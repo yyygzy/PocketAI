@@ -1,7 +1,7 @@
 # 墨匣（Moxia / PocketAI）交接说明
 
-> 快照生成时间：2026-11-17（Asia/Shanghai）；最近回写：2026-11-27
-> 源码版本：`package.json` 中 `version` 为 **1.3.0**；当前 `main` 分支 HEAD 为 `cc5aa88`（快照生成时为 `6dbeff0`）
+> 快照生成时间：2026-11-17（Asia/Shanghai）；最近回写：2026-11-29
+> 源码版本：`package.json` 中 `version` 为 **1.3.0**；当前 `main` 分支 HEAD 为 `b684127`（快照生成时为 `6dbeff0`，2026-11-27 曾为 `19743f3`）
 > 快照根目录：`E:\PocketAI-handover-1.3.0\`
 
 本文只描述仓库里已经存在的代码与文档事实。凡本次未实测、无法从代码/文档确认的内容，会明确写「待确认」，不当作结论使用。
@@ -256,7 +256,7 @@ npm run build        # electron-vite build，产物在 out/
 
 ## 6. 提交与推送状态
 
-> 当前复核（2026-11-27）：`main` HEAD 为 `19743f3`，知识库、技能、截图、P1-3、P2-2、出网 v2、冷 blob 引用计数、P2-3 v82 审计与文档口径收口均已提交并推送到 `origin/main` 与 `gitee/main`，工作区干净。Windows 与 Linux 安装包均已按该 HEAD 重新构建并同步到 `artifacts/`；下方命令输出与 `[ahead 1]` 均为 2026-11-17 历史快照，不再代表当前状态。tag / Release 状态仍待发布时复核，不作为代码遗留。
+> 当前复核（2026-11-29）：`main` HEAD 为 `b684127`，工作区除未跟踪的 `.codebuddy/` 外干净；`origin/main`（GitHub）与 `gitee/main` 均与本地 HEAD 一致，无领先提交。知识库、技能、截图、P1-3、P2-2、出网 v2、冷 blob 引用计数、P2-3 v82 审计、SEC-16/PERF、chat-merge P0–P5 批次 1/2/3 与 workbuddy 收尾均已提交并推送；下方命令输出与 `[ahead 1]` 均为 2026-11-17 历史快照。安装包仍停在 V4-Iter-507/508 按 `19743f3` 重建的版本，`b684127` 之后未重新打包；tag / Release 状态仍待发布时复核。
 
 快照生成时的实际状态（`c:\PocketAI`）：
 
@@ -275,7 +275,7 @@ v1.2.7
 v1.2.8
 ```
 
-- 分支 `main` 比 `origin/main` **领先 1 个提交**：`6dbeff0`。该提交只改 `electron-builder.linux.yml`。
+- **历史快照**：当时分支 `main` 比 `origin/main` 领先 1 个提交 `6dbeff0`（只改 `electron-builder.linux.yml`）；该提交早已推送，当前本地与两远端一致。
 - 工作区干净（`git status --porcelain` 无输出）。
 - **历史快照状态**：当时未打 `v1.3.0` 标签，最新标签为 `v1.2.8`，也尚未有 1.3.0 的 Release；当前 tag/Release 状态请另行复核。
 - `package.json` 的版本已经是 `1.3.0`，属于已提交状态。
@@ -288,7 +288,7 @@ git log origin/main..HEAD --oneline
 git tag --list
 ```
 
-> 注意：快照里 `.git` 是完整复制的，包含上述提交历史与未推送提交；但**远程仓库并没有 `6dbeff0`**。若同事需要从远程拉取，需先由持有推送权限的人推送，或直接把本快照作为源。
+> 注意：以上是 2026-11-17 的历史快照；当时远程仓库还没有 `6dbeff0`，当前该提交已是祖先，本地 `main`、`origin/main`、`gitee/main` 同为 `b684127`。
 
 ---
 

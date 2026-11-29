@@ -400,7 +400,7 @@ CREATE INDEX IF NOT EXISTS idx_conversation_runs_conv ON conversation_runs(conve
 - 提示：新增 `usage.budgetStopped` 四语文案（桌面 toast），不复用聊天入口的 `usage.budgetBlocked`（「已自动停发」）。
 - 渠道：IM 回执识别 `BUDGET_EXCEEDED` 机器码，改回本地化可读文本。
 - 两层预算不混：`RunBudget` 数「本轮还能调几次模型 / 开几条子会话」，金额预算看「按本机单价估算的钱是否到日/月上限」；两者互不替代，谁先触顶按谁的语义停。
-- **待定项（本轮明确不做）**：规划、上下文摘要、降级三类旁路 LLM 调用**尚未纳入金额计量**（它们的 usage 仍不落库）。这会改变用户触顶的速度，属产品口径变更，需要单独拍板；代码里对应位置已标 `TODO(预算口径待定)`，本轮只让它们遵守「发不发」的预算闸，不改变计量。
+- **已落地（V4-Iter-486 / `1302b89`）**：规划、上下文摘要、降级三类旁路 LLM 调用已纳入金额计量（v71 `usage_events`，口径 B），源码中不再有 `TODO(预算口径待定)`。B247 中的真机面板分项、CSV Excel 打开与三类旁路真实触发各一次仍待验。
 
 ---
 
