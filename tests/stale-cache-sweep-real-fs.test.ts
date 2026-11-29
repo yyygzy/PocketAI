@@ -78,6 +78,9 @@ beforeAll(() => {
 
 afterAll(() => {
   fs.rmSync(P.data, { recursive: true, force: true })
+  // 根目录本体也要摘掉：beforeAll 只在 P.data 下摆东西，但根目录（pocketai-sweep193）
+  // 由这里创建后若不删，每轮全量都会在 %TEMP% 留一个空壳
+  fs.rmSync(P.root, { recursive: true, force: true })
 })
 
 describe('射程（约定：只有那两个目录名）', () => {

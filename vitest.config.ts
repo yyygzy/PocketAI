@@ -11,6 +11,8 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['tests/**/*.{test,spec}.{ts,tsx}'],
+    // 每轮启动先清扫被杀进程留下的陈旧 pocketai-* 临时目录（afterAll 挂在被杀 worker 上不跑）
+    globalSetup: ['tests/global-setup.ts'],
     // §299：jsdom 文件里把 testing-library 的 asyncUtilTimeout 抬到 8s（node 文件自己跳过，见该文件）。
     setupFiles: ['tests/setup-env.ts'],
     /**

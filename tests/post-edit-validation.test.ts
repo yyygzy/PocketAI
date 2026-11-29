@@ -1,9 +1,9 @@
 // @vitest-environment node
 // 编辑后自动验证：偏好默认关 + 路径提取 + 命令摘要，不真跑 typecheck/vitest。
-import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach, afterAll } from 'vitest'
 import { EventEmitter } from 'node:events'
 import type { ChildProcess } from 'node:child_process'
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
@@ -60,6 +60,10 @@ beforeEach(() => {
 afterEach(() => {
   state.store.clear()
   spawnMock.mockReset()
+})
+
+afterAll(() => {
+  if (state.ws) rmSync(state.ws, { recursive: true, force: true })
 })
 
 describe('post-edit validation 偏好', () => {

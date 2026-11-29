@@ -1,7 +1,7 @@
 // @vitest-environment node
 // MCP 符号桥：真跑发现/参数构造，只桩 mcpManager 的进程调用。
-import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterAll } from 'vitest'
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { ToolSchema } from '../src/shared/types'
@@ -61,6 +61,10 @@ beforeEach(() => {
   state.runtimes = []
   state.calls = []
   state.failNext = false
+})
+
+afterAll(() => {
+  if (state.ws) rmSync(state.ws, { recursive: true, force: true })
 })
 
 describe('mcp.symbol 注册与安全筛选', () => {
