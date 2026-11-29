@@ -2,7 +2,7 @@
 
 版本：v2
 日期：2026-11-08
-状态：P0–P4 全部收口（含 Agent 顶级壳删除与 P5 批次 1/2）；P4 验收已按 9 条判据逐项核对并回写（2026-11-29，V4-Iter-512，见 §P4 验收记录）。
+状态：P0–P4 全部收口（含 Agent 顶级壳删除与 P5 批次 1/2/3）；P4 验收已按 9 条判据逐项核对并回写（2026-11-29，V4-Iter-512，见 §P4 验收记录）；P5 批次 3 已按 §11.3 复核并回写（2026-11-29，V4-Iter-516，见 §P5 批次 3 验收记录）。
 依据：2026-11-08 源码回读（两套壳 + 主进程共用链路）+ 2026 年主流产品公开文档调研
 
 **相对 v1 的变更摘要**
@@ -693,6 +693,15 @@ WHERE agent_mode = 1
 - 受影响用例与闸门的路径锚点全部更新；每个搬走的 hook 至少有一条行为用例打在新入口；基线按用例数计，改动后不得减少。
 - 批次 2 追加 `npm run build`，核对 chunk 无异常增长；行尾保持 LF。
 - 批次 3 追加 `npm run build` 前后对照：先在 HEAD 干净工作区构建记录产物，再在搬迁后的工作区构建比对，主 chunk 的文件名、体积、SHA-256 必须一致；行尾保持 LF，不留 re-export 转发壳。
+
+**P5 批次 3 验收记录（2026-11-29，V4-Iter-516）**
+
+1. **搬迁边界** ✓——`components/agent/` 12 份共享件齐全（`agent-shared` + 11 组件/工具，`AgentTraceList`/`TraceReplayStatus` 也在内）；`modules/agent/` 只剩 `ui.tsx`、`channels/ChannelsPanel.tsx`、`mcp/*`（另有空 `chat/` 目录，不承载代码）；`queue-settlement.ts`／`sub-session.ts` 在 `chat/`，`assistant-display.ts` 在 `utils/`。
+2. **无反向依赖、无转发壳** ✓——`modules/agent/**` 全树 grep 无 `chat`，`ChannelsPanel.tsx:15` 取 `../../../utils/assistant-display`；`modules/agent` 与 `modules/chat` 无 `export ... from` 转发壳。`waitfor-gate-364.test.ts:387` 的旧路径在 §400 历史注释里，不是路径锚点。
+3. **路径锚点与用例数** ✓——21 个受影响用例文件路径已改指新入口，`tests/`、`scripts/` 对旧路径零命中；`48be035^`→`48be035` 的 21 文件静态声明数 173→173，零减少。本批没有搬迁 hook，「每个搬走的 hook 至少一条行为用例打新入口」在批次 1/2 已满足。
+4. **闸门与类型** ✓——2026-11-29 重跑 25 文件 220 例全绿（`vmThreads` 池，含四条基线闸门；比 V4-Iter-465 当时的 217 例多 3 例，来自后续批次）；`npm run typecheck` exit 0。
+5. **build 前后对照** ✓——V4-Iter-465 当时因沙箱 junction 无法建临时 worktree，改用等价替代口径（顺序反向）：搬后产物 `index-Sgs1d6fm.js`、1,627,392 B、SHA-256 `857D02D1…69103`，回 HEAD 重建得到同名、同体积、同 SHA-256；主 chunk 零变化。
+6. **行尾** ✓——`48be035` 提交内 54 份源码/测试改动与两份文档 blob 均为 LF、无 BOM；当前 `docs/v4-iteration-ledger.md` 的 CRLF 是后续历史整体转换，非本批遗留。
 
 ### 11.4 不做
 
