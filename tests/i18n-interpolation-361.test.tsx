@@ -307,11 +307,11 @@ describe('§361 轴二：调用点与字典占位符对账（源码级）', () =
     //       联合类型加成员而表里没补，typecheck 直接红）
     //    · OutboundPanel.tsx `outbound.kind.${e.kind}`                    → kindText
     //    · OutboundPanel.tsx `outbound.transport.${e.transport}`          → transportText
-    //  ② 登记 2 发——key 由主进程 OUTBOUND_ENTRIES（26 条）枚举，渲染端不复制 26 条键就无法静态化，
+    //  ② 登记 2 发——key 由主进程 OUTBOUND_ENTRIES（现量枚举）枚举，渲染端不复制这些键就无法静态化，
     //    属数据驱动的动态取词，本面确实判不了：
     //    · OutboundPanel.tsx `t(e.labelKey)`
     //    · OutboundPanel.tsx `t(e.purposeKey)`
-    //    登记依据（静态可复核）：这两颗键的取值域封闭 = 注册表 26 条 entry × 2；且每条 key 四语都在，
+    //    登记依据（静态可复核）：这两颗键的取值域封闭 = 注册表全部 entry × 2；且每条 key 四语都在，
     //    由 outbound-coverage.test.ts 的「labelKey/purposeKey 四语存在」用例钉住。
     //  余下 5 发在改写前都不是缺陷（四语键齐全），也没有误报（都是真调用点）。
     //  计数含义：105 = "5 改写 + 2 登记"之后仍在数里的动态调用点总数，不是"闸门通过"。

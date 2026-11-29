@@ -1012,7 +1012,9 @@ let cachedFingerprint: string | null | undefined = undefined
 
 /**
  * 获取 APP_ROOT 所在硬盘的物理序列号指纹（SHA-256 前 16 位 hex）。
- * 同一硬盘跨系统一致；返回 null 表示无法获取（此时 License 不绑定设备）。
+ * 同一硬盘跨系统一致；返回 null 表示本机读不到物理序列号。
+ * 注意：许可证声明了硬盘绑定时，读不到指纹不会被当作「不绑定」，而是 fail-closed 拒绝
+ * （见 license.ts fingerprintMatches / 设备绑定检查）。仅许可证自身 disk_fingerprint 为空才是不绑定。
  */
 export function getDiskFingerprint(): string | null {
   if (cachedFingerprint !== undefined) return cachedFingerprint
