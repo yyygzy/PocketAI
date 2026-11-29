@@ -2,7 +2,7 @@
 
 版本：v2
 日期：2026-11-08
-状态：P0–P4 主体已执行（含 Agent 顶级壳删除）；P4 验收与全量回归记录待补。
+状态：P0–P4 全部收口（含 Agent 顶级壳删除与 P5 批次 1/2）；P4 验收已按 9 条判据逐项核对并回写（2026-11-29，V4-Iter-512，见 §P4 验收记录）。
 依据：2026-11-08 源码回读（两套壳 + 主进程共用链路）+ 2026 年主流产品公开文档调研
 
 **相对 v1 的变更摘要**
@@ -519,6 +519,20 @@ WHERE agent_mode = 1
 9. 三件套全绿（见 §8）。
 
 **迁移/兼容**：无数据库迁移；侧栏 `sidebar.order` / `sidebar.pinned` 做启动清洗；会话/trace/MCP/Channel 全部沿用。
+
+**P4 验收记录（2026-11-29，V4-Iter-512，逐条按上面 9 条判据核对）**
+
+1. **侧栏无 Agent 项** ✓——`SidebarModuleId`／`DEFAULT_SIDEBAR_ORDER` 已是 11 项、无 `'agent'`（`shared/types.ts:2765-2791`）；`Sidebar.tsx`/`Workspace.tsx`/`DetachedApp.tsx` grep 无 `agent` 分支残留。
+2. **旧 12 项顺序清洗保留相对顺序** ✓——`inspectSidebarOrder` 已改为「先按当前默认清单过滤、再校验长度/无重复」，并带 `changed` 标记供启动回写一次（`shared/types.ts:2832-2844`，P4 批次 0）；`tests/app-store.test.ts` 16 例钉住（旧 12 项→11 项保序、坏数据回默认）。
+3. **pinned 含 Agent 被剔除** ✓——`inspectSidebarPinned` 同步过滤＋去重＋截断（`types.ts:2850-2864`），同一测试文件覆盖。
+4. **命令面板零残留** ✓——`conv-agent` 全仓 grep 仅剩说明注释；`utils/command-palette.ts:29` 记录 P1 去重结论；`palette-nav.ts` 旧 `isAgent` 读写已于 P4 批次 1 摘除（V4-Iter-461），pending 只读写新结构 `toolsEnabled`。
+5. **分体窗口回退** ✓——`resolveDetachedModuleId` 白名单外（含 `module=agent`）回退 `'chat'`（`utils/deep-link.ts:50-58`）；`DETACHABLE_MODULE_IDS` 不含 agent。
+6. **旧深链重定向** ✓——`parseModuleDeepLink` → `resolveAgentDeepLinkTarget`（候选＝`agent_mode=1` 且未归档、`updatedAt` 降序、置顶不影响）→ 经 `requestOpenConversation` 打开；无候选落对话页默认选中；入口在 `main.tsx:93`／`App.tsx:74`；`tests/deep-link-agent-461.test.ts` 9 例钉住。按方案保留至 v1.4.0。
+7. **全量回归** ✓（引用台账基线，均晚于 P4 删壳 `dbfd248`）——V4-Iter-509（2026-11-27）：748 文件／7873 用例通过、1 文件／2 测试跳过、0 失败；SEC-16 批（2026-11-29）：770 文件／8039 用例通过、0 失败。本日另补 chat-merge 面 8 文件 73 例（queue-settlement／sub-session／chat-queue／command-palette／palette-nav／agent-shell-hint／deep-link／app-store）全绿。
+8. **通知跳转** ✓——`reply-notify.ts:38-55` 点击通知只「还原最小化 → show → focus 主窗口」，无任何 Agent 路由。
+9. **三件套** ✓——`npx tsc --noEmit` 0（2026-11-29）；vitest 定向 141＋73＋25 例全绿（vmThreads 池，见 V4-Iter-510 环境注记：本沙箱 forks 池不可用，全量基线以台账记录为准）；`npm run build` exit 0（renderer 1m38s 完成）。
+
+**验收遗留说明**：验收 2/3 的「用户旧配置实际清洗效果」与验收 7 的真机肉眼巡检（侧栏顺序、快捷键顺延后的手感）仍属 B267 口径下的真机目视项，CI 与静态核对不替代；深链重定向按方案保留至 v1.4.0，届时删除。
 
 **回滚**：`git revert` P4 提交。Agent 壳及其 MCP/Channels 标签恢复（P3 未删旧标签）；**侧栏顺序可能回默认一次**（恢复 Agent 后旧 11 项不等于 12 项默认排列），固定项需重设；会话数据无损。
 
