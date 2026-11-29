@@ -1,6 +1,6 @@
 # WorkBuddy 三项做法在 PocketAI 的落地方案
 
-- 状态：C 组全部收口（C.4、C.9、C-1、C-2 已落地；2026-11-29 复核确认 C-1 早已全链路落地、C-2 本日收口，见台账 V4-Iter-511）；B-1/B-2 等余项待实施。
+- 状态：全部收口（A-1、B-1～B-5、C 组均已落地；2026-11-29 复核，见台账 V4-Iter-514）。`A-1`＝`8ddca6d`（listState/messagesState/Skeleton）；`B-1`＝`8ddca6d`＋`3f6121f`＋`cdf5a0e`（setRunState／status 停写）；`B-2`＝`8ddca6d`（runtime-registry＋IPC＋角标）；`B-3/B-4`＝v60 `conversation_runs`／未读圆点已在；`B-5`＝status 列保留但停写（旧版本兼容）。注：文中 `ConversationList.tsx` 等路径为 2026-11-09 调研时位置，现已搬至 `modules/chat/`。
 - 日期：2026-11-09
 - 输入：`docs/research-workbuddy.md`（已读到，结论以其「可借鉴清单」为准）
 - 说明：文中路径与行号为本轮调研时的位置，实施前需按最新代码复核
@@ -112,6 +112,8 @@
 
 **A-1（必须，A/B 共用前置）列表与消息加载态**
 
+（**已落地，2026-11-29 复核确认**：`useConversationLists` 的 `listState`、`ChatModule` 的 `messagesConvId`/`messagesState`（`ChatModule.tsx:100-102,233-235`）、`components/Skeleton.tsx` 均在；提交 `8ddca6d`。本节保留方案原文供追溯。）
+
 - `useConversationLists.ts`：新增 `listState: 'idle'|'loading'|'ready'|'error'`，在 `reloadConversations` 开始/结束/失败时更新；保留现有数据，切换助手时不要把旧列表当新列表展示。
 - `ChatModule.tsx`：新增 `messagesConvId` 与 `messagesState`。`loadMessages` 开始时若 `messagesConvId !== convId`，先清空可见消息并进入 loading；渲染层只在 `messagesConvId === currentConvId && messagesState==='ready'` 时把 `messages` 传给 `ChatView`。
 - `ConversationList.tsx`：`loading && conversations.length===0` 时渲染 6–8 行骨架（形状与真实行一致），**不要**渲染「暂无会话」空态。现有空态条件已经排除「读取失败」（`ConversationList.tsx:707,796` 的 `!conversationsUnread`），加载态要加进同一个条件，避免 loading 时误判为空。
@@ -195,6 +197,8 @@
 
 ### B.1（必须）先拆 `touch()` 的副作用
 
+（**已落地，2026-11-29 复核确认**：`conversation.repo.ts:347` 的 `setRunState()` 即方案里的显式元信息方法——只写 `model`/`agent_mode`，不碰 `updated_at`、不取消归档；`touch()`（`:369`）仍服务用户可见消息活动；`conversations.status` 自 v60 停写，运行态唯一事实源为 runtime-registry＋`conversation_runs`。提交 `8ddca6d`＋`3f6121f`＋`cdf5a0e`。本节保留方案原文供追溯。）
+
 - 新增 `conversationRepo.setRunStatus(id, status)`：只更新 `status`，**不**改 `updated_at`、**不**清 `archived`。
 - 新增 `conversationRepo.setRunMeta(id, {modelLabel?, agentMode?})` 或在现有 `touch()` 上加 `bumpUpdatedAt/unarchive` 开关（推荐显式方法，避免调用点误用）。
 - 替换写入点：`engine.ts:1367-1373,1601,1627,1654`、`chat-service.ts:338,393,411,469,486`。
@@ -202,6 +206,8 @@
 - 行为变化：run 开始/结束不再改变侧栏排序、不再把归档会话顶回列表。这正是 WorkBuddy 侧栏角标成立的前提。
 
 ### B.2（必须）主进程运行态读模型
+
+（**已落地，2026-11-29 复核确认**：`src/main/chat/runtime-registry.ts`、`src/renderer/src/store/conversation-runtime-store.ts`、`IPC.CHAT_RUNTIME_STATE_EVENT`／`CHAT_GET_RUNTIME_STATES`（`shared/types.ts:3305`）均在；角标见 `modules/chat/ConversationList.tsx:935,1041-1048`（文件已随 P4/P5 从 `components/` 搬至 `modules/chat/`）；B-3 v60 `conversation_runs` 表与索引在 `database.ts:1024-1036`；B-4 未读圆点同屏（`:1095`）。提交 `8ddca6d`。本节保留方案原文供追溯。）
 
 - 新增 `src/main/chat/runtime-registry.ts`（新文件）：
   - `Map<conversationId, { requestId, mode:'chat'|'agent', state:'running'|'pending_approval'|'failed', startedAt, errorCode? }>`
