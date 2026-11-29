@@ -53,9 +53,8 @@ export function resolveWorkspacePath(relPath: string): string {
   if (abs !== ws && !abs.startsWith(ws + path.sep)) {
     throw new Error('路径超出工作目录范围')
   }
-  // 符号链接逃逸防护：对目标路径上「最深存在的祖先节点」做 realpath，
-  // 校验其真实路径仍落在工作目录的真实路径内。
-  // 不存在的后缀（待新建的文件/目录）无法逃逸，因为它们会被创建为已校验目录的子节点。
+  // 符号链接逃逸防护（SEC-16-03 重写）：从目标向上逐段 lstat/readlink，
+  // 回溯到工作目录根即终止；悬空链接也按链接本身解析，解析失败保守拒绝。
   assertWithinWorkspaceByRealpath(abs, ws)
   return abs
 }

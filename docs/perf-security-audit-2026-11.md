@@ -1304,7 +1304,7 @@ export function normalizeRecoveryCode(input: string): string {
 
 **边界与注入**
 
-- 工作目录四重路径守卫：反斜杠归一 → `posix.normalize` → NUL 检查 → `path.resolve` 前缀校验 → `assertWithinWorkspaceByRealpath` 复核（**除 SEC-16-03 的悬空链接缺口**）。
+- 工作目录四重路径守卫：反斜杠归一 → `posix.normalize` → NUL 检查 → `path.resolve` 前缀校验 → `assertWithinWorkspaceByRealpath` 复核（SEC-16-03 悬空链接缺口已由逐段 `lstat`/`readlink` 守卫修复并有回归用例，见 §3 SEC-16-03）。
 - 全授权 `'*'` 只覆盖内置工具，MCP 工具须显式 id（`tools/registry.ts:104-107`）。
 - 会话白名单粒度＝工具名＋规范化参数指纹（`agent/tool-approval.ts:58-73`）；危险档不查也不写白名单；审批 5 分钟超时按拒绝处理；无人值守场景 confirm 直接降级 `policy_deny`。
 - 命令执行前二次分类（`shell-tools.ts:545-549`），防「判定后、执行前」配置被改松；`^` 转义符先行剥离（`:262`）。

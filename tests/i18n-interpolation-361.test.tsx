@@ -292,7 +292,7 @@ describe('§361 轴二：调用点与字典占位符对账（源码级）', () =
     expect(parametrized.map(rel), '模板标记键被带参调用＝渲染出半个字面大括号').toEqual([])
   })
 
-  it('动态 key 调用点钉在 98 发：本面判不了它们，新增一发要人工对账后改这个数', () => {
+  it('动态 key 调用点钉在 103 发：本面判不了它们，新增一发要人工对账后改这个数', () => {
     // §417 P0-3a：工具策略屏两发 `tp.reason.${code}`（旧注释 99／116，现 ToolPolicyDialog.tsx:108／125）
     //   已改为 `satisfies Record<ToolPolicyReasonCode, string>` 字面表 ⇒ 动态点 −2
     //
@@ -329,6 +329,7 @@ describe('§361 轴二：调用点与字典占位符对账（源码级）', () =
     //  MCP OAuth + 目录签名信任批次：本批**零新增**动态取词（新增文案全部走字面量键）。
     //  实测 HEAD 7600b2c 的同一扫描已是 101 发（旧钉 98 早已漂移，McpCatalogModal 的
     //  `t(p.label)` 两发与 `t(riskLabelKey(...))` 一发一直存在）⇒ 本批只补记既有漂移，98→101。
+    //  8701765 新增两发动态 key ⇒ 101→103；现钉 103。
     expect(CORPUS.dynamicKey.length, `现数 ${CORPUS.dynamicKey.length}：\n${CORPUS.dynamicKey.map(rel).join('\n')}`).toBe(103)
   })
 
