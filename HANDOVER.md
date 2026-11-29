@@ -1,7 +1,7 @@
 # 墨匣（Moxia / PocketAI）交接说明
 
 > 快照生成时间：2026-11-17（Asia/Shanghai）；最近回写：2026-11-29
-> 源码版本：`package.json` 中 `version` 为 **1.3.0**；当前 `main` 分支 HEAD 为 `b684127`（快照生成时为 `6dbeff0`，2026-11-27 曾为 `19743f3`）
+> 源码版本：`package.json` 中 `version` 为 **1.3.0**；当前 `main` 分支 HEAD 为 `dd386c4`（快照生成时为 `6dbeff0`，2026-11-27 曾为 `19743f3`）
 > 快照根目录：`E:\PocketAI-handover-1.3.0\`
 
 本文只描述仓库里已经存在的代码与文档事实。凡本次未实测、无法从代码/文档确认的内容，会明确写「待确认」，不当作结论使用。
@@ -187,7 +187,7 @@ npm run build        # electron-vite build，产物在 out/
 | `0ed5380` 起 | P1-3 续跑收口 | 成功后清理旧错误占位；`fc175c1` 增加 v81 内容指纹（同目录但文件内容变了不续跑）；`d75b0b0` 启动后只自动续可续的 interrupted，failed 仍手动；`agent.autoResume='0'` 为急停开关。 |
 | `cc5aa88` | `feat(import): 落库导入结果审计` | v82 `import_result_audits`；技能/MCP 导入动作只记来源、校验状态、计数、错误码，不存包正文或凭据值；写入 fail-open。 |
 
-> 上述后续升级之后，Windows 安装包已按 `19743f3` 重建并同步到 `artifacts/`；tag / Release 仍待发布时复核。
+> 上述后续升级之后，Windows 安装包已按 `dd386c4` 重建并同步到 `artifacts/`（Linux 资产仍为 `19743f3` 那批）；tag / Release 仍待发布时复核。
 
 冷启动白屏的根因（`fe2669c` 提交说明与代码注释）：旧实现用同步 `execSync`/`execFileSync` 跑 PowerShell，Windows 上冷启动加 CIM 查询可占用主线程 15–30s，期间窗口导航、加载重试与显示兜底计时器都被推迟。现在启动路径只发起异步探测，主线程不再等待。
 
@@ -256,7 +256,7 @@ npm run build        # electron-vite build，产物在 out/
 
 ## 6. 提交与推送状态
 
-> 当前复核（2026-11-29）：`main` HEAD 为 `b684127`，工作区除未跟踪的 `.codebuddy/` 外干净；`origin/main`（GitHub）与 `gitee/main` 均与本地 HEAD 一致，无领先提交。知识库、技能、截图、P1-3、P2-2、出网 v2、冷 blob 引用计数、P2-3 v82 审计、SEC-16/PERF、chat-merge P0–P5 批次 1/2/3 与 workbuddy 收尾均已提交并推送；下方命令输出与 `[ahead 1]` 均为 2026-11-17 历史快照。安装包仍停在 V4-Iter-507/508 按 `19743f3` 重建的版本，`b684127` 之后未重新打包；tag / Release 状态仍待发布时复核。
+> 当前复核（2026-11-29）：`main` HEAD 为 `dd386c4`，工作区除未跟踪的 `.codebuddy/` 外干净；`origin/main`（GitHub）与 `gitee/main` 均与本地 HEAD 一致，无领先提交。知识库、技能、截图、P1-3、P2-2、出网 v2、冷 blob 引用计数、P2-3 v82 审计、SEC-16/PERF、chat-merge P0–P5 批次 1/2/3 与 workbuddy 收尾均已提交并推送；下方命令输出与 `[ahead 1]` 均为 2026-11-17 历史快照。Windows 安装包已按 `dd386c4` 重新构建并同步到 `artifacts/`（Linux 资产仍是 V4-Iter-508 按 `19743f3` 构建的那批）；tag / Release 状态仍待发布时复核。
 
 快照生成时的实际状态（`c:\PocketAI`）：
 
@@ -315,15 +315,15 @@ git tag --list
 
 | 文件 | 字节数 | SHA-256（与 `dist/` 源文件一致） |
 |---|---:|---|
-| `Moxia-1.3.0-x64.exe` | 336,177,961 | `E51E91247368FC651AC6F363386675FB02A025DF36FA42E0DC1BA8A4AB5EF53E` |
-| `Moxia-1.3.0-Portable-x64.exe` | 335,943,509 | `6E29BCDE1B4787A46909C8B1F1403FBD89852695767B4A966479B4E419AA3240` |
+| `Moxia-1.3.0-x64.exe` | 304,086,741 | `B854CFFE2CBBDE28C1A73F286099F0D8C6C89F9BA2E5B231D237406DC69A058F` |
+| `Moxia-1.3.0-Portable-x64.exe` | 303,852,312 | `FE2687D6F65607DD4D8CA5183C4C4351FC4BA33FE699DDE12D44E01F8E2BAC62` |
 | `Moxia-1.3.0-Linux-x86_64.AppImage` | 346,391,073 | `3BF4F7033F2E2763B9690D75A004DDB5C5A173CE1861748CF368779F9A4EE649` |
 | `Moxia-1.3.0-Linux-amd64.deb` | 264,994,632 | `B7A06929B0BCD42994E77B947C8100E6747C0F9F55741622C2F28C69F7E3F81F` |
-| `latest.yml` | 335 | `1551234B6C39E1AA186F2E335C272852CF4A32D93BD89B43CECEEE9260A02FC8` |
+| `latest.yml` | 335 | `91D775DEBB0E8FE4F02B3E5E3BA528EF0818746A729157611B7A89C511439151` |
 | `latest-linux.yml` | 546 | `B922758526F25DEDB49A3612C497387D610C3CBCB7264E99B9175141B55A83BE` |
-| `Moxia-1.3.0-x64.exe.blockmap` | 343,430 | `8D4FA0DF370E2F4C493376926CCFFAD39D5DD870FBB2BC4917C985809F8C1C6F` |
+| `Moxia-1.3.0-x64.exe.blockmap` | 310,550 | `32185F4A8CC85EFC77D9F1856DC5CB55559771140E2C2521649A13C32300D9FB` |
 
-合计 **7 个文件 / 1,283,851,486 字节**；Windows portable/NSIS 与 Linux AppImage/deb 均已按 `19743f3` 重新构建并同步，两块平台的 `latest*.yml` 与 Windows blockmap 也已更新。`dist/` 内其他旧版本文件（如 `Moxia-1.1.8-x64 (2).exe`、1.2.x 的包、`win-unpacked/`、`builder-debug.yml`）**未带入** `artifacts/`。
+合计 **7 个文件 / 1,219,636,189 字节**；Windows portable/NSIS 已按 `dd386c4` 重新构建并同步，Linux AppImage/deb 与 `latest-linux.yml` 仍是 V4-Iter-508 按 `19743f3` 构建的那一批；两块平台的 `latest*.yml` 与 Windows blockmap 均已更新。`dist/` 内其他旧版本文件（如 `Moxia-1.1.8-x64 (2).exe`、1.2.x 的包、`win-unpacked/`、`builder-debug.yml`）**未带入** `artifacts/`。
 
 自查命令（Windows PowerShell）：
 

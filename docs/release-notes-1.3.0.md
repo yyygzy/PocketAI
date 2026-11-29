@@ -1,14 +1,15 @@
 # 墨匣 1.3.0 发布说明
 
 > 状态：本文是 **1.3.0 历史发布说明**；当时代码已提交并推送至 `main`，Windows 安装包（NSIS / Portable）已构建，尚未打 `v1.3.0` 标签、尚未发布 Release。tag / Release 当前状态请另行复核。
-> 变更区间：`v1.2.8..1.3.0 基线`。当前源码 HEAD 为 `cc5aa88`，1.3.0 之后的升级不在本文范围，见下方“后续升级”指引。
+> 变更区间：`v1.2.8..1.3.0 基线`。当前源码 HEAD 为 `dd386c4`；1.3.0 之后的升级见下方“后续升级”指引。
 
 ## 1.3.0 后续升级（截至 2026-11-27）
 
 - 知识库升级五阶段已完成（`8b62b25`）：短中文 FTS 辅助路、CSV/XLSX 结构化检索、micro `sourceCoverageAtK` / `missingSources`、源文件变更检测与数据健康面板闭环。详见 `docs/kb-upgrade-plan-2026-11.md`。
 - 技能升级五阶段已完成（`67e675c` / `df6f60c` / `900d8f5` / `d173434`）：版本治理与回滚、SKILL.md 标准化、默认关闭的路由 + activation eval、`references/assets` 白名单只读、默认关闭且逐次确认的 JS 浏览器沙箱脚本执行。详见 `docs/skill-upgrade-plan-2026-11.md` 与 `docs/skill-script-sandbox-2026-11.md`。
 - 截图升级三刀已完成（`554f82c`）：macOS 整屏捕获、双平台浮窗区域框选、主窗 `+ → 截图` 的 window/screen 入口；Windows 真机验收与安装包重建已完成，macOS 授权/捕获与多显示器跨 DPI 仍未验。详见 `HANDOVER.md` 第 5.2 节。
-- 2026-11-27 追加：P2-2 第三支维护任务、流程模板从会话沉淀、出网清单 v2 allowlist 阻断、冷 blob 引用计数保护、P1-3 续跑 a–e、P2-3 v82 导入结果审计均已交付并推送；当前源码 HEAD `19743f3`。Windows 与 Linux 安装包均已按该 HEAD 重新构建并同步到 `artifacts/`；tag / Release 仍未发布。
+- 2026-11-27 追加：P2-2 第三支维护任务、流程模板从会话沉淀、出网清单 v2 allowlist 阻断、冷 blob 引用计数保护、P1-3 续跑 a–e、P2-3 v82 导入结果审计均已交付并推送；当时源码 HEAD 为 `19743f3`，Windows 与 Linux 安装包均按该 HEAD 重建并同步到 `artifacts/`。
+- 2026-11-29 追加：按 `dd386c4` 重建 Windows NSIS / portable 两个包并同步到 `artifacts/`（含折叠侧栏 logo 修复）；`latest.yml` 的 sha512/大小与新 NSIS 一致，asar 内已确认含新构建产物。Linux 资产仍为 `19743f3` 那一批；tag / Release 仍未发布，安装包未代码签名。
 - 上述升级不是历史原始 1.3.0 发布包内容；工作区已按 `554f82c` 重新打包并补做 Windows 真机复核，但 tag / Release 尚未发布。
 
 ## 安装前请先看：安装包未签名
