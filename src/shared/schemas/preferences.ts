@@ -16,7 +16,7 @@ export const uiPrefsPatchSchema = z.object({
 
 /**
  * 模块清单只允许有一份真相：`DEFAULT_SIDEBAR_ORDER`。
- * 这里曾手写 11 项枚举、漏掉 `'terminal'`（实际 12 个模块），后果是任何合法顺序都被
+ * 这里曾手写 11 项枚举、漏掉 `'terminal'`（当时 12 个模块，现为 11 项，见 `DEFAULT_SIDEBAR_ORDER`），后果是任何合法顺序都被
  * schema 拒掉 ⇒ `setSidebarOrder` 永远返回失败并被前端回滚，**侧栏拖拽排序从未生效**。
  * 派生自常量 + 下面那条「默认顺序必须自通过」的用例，一起防住第二次漂移。
  */

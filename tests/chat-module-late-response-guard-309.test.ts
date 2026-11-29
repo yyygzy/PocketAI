@@ -133,7 +133,7 @@ describe('§309 ChatModule 会话级迟到响应的身份守卫（源码级闸�
     expect(scan(SRC).every((s) => s.guarded)).toBe(true)
   })
 
-  it('两处都在第一次写会话级 state 之前挡下迟到响应', () => {
+  it('三处都在第一次写会话级 state 之前挡下迟到响应', () => {
     const bare = scan(SRC).filter((s) => !s.guarded)
     expect(bare, `没守卫就写会话级 state：${bare.map((s) => `${s.channel} 写 ${s.writes.join('/')}`).join('；')}`).toEqual([])
   })
@@ -165,7 +165,7 @@ describe('§309 ChatModule 会话级迟到响应的身份守卫（源码级闸�
     expect(scanLines(moved).find((s) => s.channel === 'listMessages')?.guarded, '守卫排在写之后必须判成没守卫').toBe(false)
   })
 
-  it('反向对照：新添一处会话级迟到写点时，"恰是两处"那条必须看得见它（防扫描器恒返回两份）', () => {
+  it('反向对照：新添一处会话级迟到写点时，"恰是三处"那条必须看得见它（防扫描器恒返回三份）', () => {
     const extra = `${SRC}${nl}const __probeSite = (id: string): void => {${nl}  window.pocketai.getConversationPin(id).then((v) => {${nl}    setActiveDraft(v)${nl}  })${nl}}${nl}`
     expect(scan(extra).map((s) => s.channel), '新站点要进名单，并且按同一判据判成没守卫').toEqual(['getConversationDraft', 'getConversationPin', 'listMessagePage', 'listMessages'])
     expect(scan(extra).find((s) => s.channel === 'getConversationPin')?.guarded).toBe(false)

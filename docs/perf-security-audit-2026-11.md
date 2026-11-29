@@ -622,7 +622,7 @@ const BASE_COMPONENTS = { a: ..., img: ..., pre: ..., code: ..., table: ..., th:
 
 ### PERF-04 · 消息/会话列表接口无 LIMIT，缺复合索引
 
-**级别** 高 ｜ **状态** 已修复 ｜ **位置** `src/main/db/repositories/message.repo.ts:75-81`、`src/main/db/repositories/conversation.repo.ts:116-131` ｜ **验证** 已实测（修复口径：v83 复合索引 + message.repo 游标分页已完成；ChatView 滚动加载接线留待下迭代）
+**级别** 高 ｜ **状态** 已修复 ｜ **位置** `src/main/db/repositories/message.repo.ts:75-81`、`src/main/db/repositories/conversation.repo.ts:116-131` ｜ **验证** 已实测（修复口径：v83 复合索引 + message.repo 游标分页已完成；ChatView 滚动加载已由 `bf5a343` 接 `MESSAGE_LIST_PAGE`，见 2026-11-28 变更记录）
 
 **问题**
 
