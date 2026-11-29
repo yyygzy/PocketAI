@@ -244,10 +244,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
     >
       {/* Logo（WCO 生效时兼任窗口拖拽区；img 禁原生拖拽防抢拖动） */}
       <div
-        className="flex items-center gap-2 px-3 h-14 border-b border-[var(--color-border)] select-none"
+        className={`flex items-center h-14 border-b border-[var(--color-border)] select-none ${
+          collapsed ? 'justify-center px-0' : 'gap-2 px-3'
+        }`}
         style={wcoTitlebar ? ({ WebkitAppRegion: 'drag' } as React.CSSProperties) : undefined}
       >
-        <img src={logoUrl} alt="墨匣" className="w-10 h-10 shrink-0" draggable={false} />
+        <img src={logoUrl} alt="墨匣" className="w-10 h-10 shrink-0 object-contain" draggable={false} />
         {!collapsed && <span className="font-bold text-base">墨匣</span>}
       </div>
 

@@ -16,6 +16,8 @@ import { zh } from '../src/renderer/src/i18n/zh'
 interface Opts {
   order?: string[]
   pinned?: string[]
+  /** 折叠态布局：默认展开 */
+  collapsed?: boolean
   /** 保存固定列表的返回（默认成功并回显） */
   setPinnedResult?: (list: string[]) => { ok: boolean; data?: string[]; error?: string }
   /** 保存顺序的返回（默认成功并回显）；给 {ok:false} 就能验回滚 */
@@ -40,7 +42,7 @@ function mount(opts: Opts = {}) {
     openDetachedWindow: () => ({ ok: true })
   })
   return mountWithProviders(
-    <Sidebar active="chat" onChange={() => {}} collapsed={false} onToggleCollapse={() => {}} onOpenReminders={() => {}} />
+    <Sidebar active="chat" onChange={() => {}} collapsed={opts.collapsed ?? false} onToggleCollapse={() => {}} onOpenReminders={() => {}} />
   )
 }
 
@@ -70,6 +72,25 @@ describe('侧栏模块列表', () => {
     expect(screen.getByText('⌃1')).toBeTruthy()
     expect(screen.getByText('⌃9')).toBeTruthy()
     expect(screen.queryByText('⌃10')).toBeNull()
+  })
+
+  it('折叠态 logo 居中且不被 56px 侧栏右边界裁切', async () => {
+    mount({ collapsed: true })
+    const logo = await screen.findByAltText('墨匣')
+    const row = logo.parentElement!
+    expect(row.className).toContain('justify-center')
+    expect(row.className).not.toContain('px-3')
+    expect(logo.className).toContain('object-contain')
+    expect(logo.closest('aside')?.getAttribute('style')).toContain('56px')
+  })
+
+  it('反向对照：展开态 logo 行仍左对齐并保留 px-3', async () => {
+    mount()
+    const logo = await screen.findByAltText('墨匣')
+    const row = logo.parentElement!
+    expect(row.className).toContain('gap-2')
+    expect(row.className).toContain('px-3')
+    expect(row.className).not.toContain('justify-center')
   })
 
   it('反向对照：库里存了自定义顺序时，第一项就是它（快捷键 ⌃1 与界面一致）', async () => {
