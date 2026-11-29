@@ -36,6 +36,49 @@ const RETRY_POOL = 'threads' // 补跑用 worker_threads，避开 fork 池的启
 const RETRY_MAX_WORKERS = 2 // 补跑并发刻意压低：被吞本来就是并发抢机器导致的
 const RETRY_BATCH_SIZE = 8 // 每批补跑多少个文件，批越小越不容易再次整批被吞
 const RETRY_MAX_ROUNDS = 2 // 同一批最多补跑几轮；仍不出现则判「超时被吞」
+export const KEEP_MAX_DIRS = 3 // --keep 的诊断目录最多留几份（按 mtime 取新）
+
+/**
+ * 失败诊断目录保留上限：%TEMP%/pocketai-test-full-* 只留最近 KEEP_MAX_DIRS 份。
+ * --keep 会在失败排查时留下整份 JSON，旧批不设上限会一直堆；这里按 mtime 从新到旧排序，
+ * 超出上限的整目录删掉（单项失败静默跳过，不为清理失败中断测试闸门）。
+ * 返回留下/删掉的名字，便于单测钉住「留新的、删旧的」而不是只数个数。
+ */
+export function pruneKeptDirs(base = tmpdir(), max = KEEP_MAX_DIRS) {
+  let names = []
+  try {
+    names = readdirSync(base)
+  } catch {
+    return { kept: [], removed: [] }
+  }
+  const dirs = []
+  for (const name of names) {
+    if (!name.startsWith('pocketai-test-full-')) continue
+    try {
+      const p = path.join(base, name)
+      if (!statSync(p).isDirectory()) continue
+      dirs.push({ name, p, mtime: statSync(p).mtimeMs })
+    } catch {
+      // 单项读不到（并发删除等）跳过，不影响其余目录
+    }
+  }
+  dirs.sort((a, b) => b.mtime - a.mtime || b.name.localeCompare(a.name))
+  const kept = []
+  const removed = []
+  for (const [i, d] of dirs.entries()) {
+    if (i < max) {
+      kept.push(d.name)
+      continue
+    }
+    try {
+      rmSync(d.p, { recursive: true, force: true })
+      removed.push(d.name)
+    } catch {
+      // 删不掉就留着（被占用等），不阻断测试流程；下轮再试
+      kept.push(d.name)
+    }
+  }
+  return { kept, removed }}
 
 const isMain = process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url
 
@@ -131,6 +174,8 @@ function chunk(list, size) {
 
 // ── 主流程 ───────────────────────────────────────────────
 function main() {
+  // 先把历史批次压到上限（没带 --keep 的轮次也清，避免长期堆积）
+  pruneKeptDirs()
   const keep = process.argv.includes('--keep')
   const tmpDir = mkdtempSync(path.join(tmpdir(), 'pocketai-test-full-'))
   const fullJson = path.join(tmpDir, 'full.json')
@@ -243,7 +288,12 @@ function main() {
   console.log(lines.join('\n'))
 
   if (!keep) rmSync(tmpDir, { recursive: true, force: true })
-  else console.log(`\n保留临时产物：${tmpDir}`)
+  else {
+    // 本轮目录刚落盘，再压一次上限：留最新的 KEEP_MAX_DIRS 份（含本轮），旧的整目录删掉
+    const { kept, removed } = pruneKeptDirs()
+    if (removed.length > 0) console.log(`\n诊断目录保留上限 ${KEEP_MAX_DIRS}：清掉 ${removed.length} 份旧目录（${removed.join(', ')}）`)
+    console.log(`\n保留临时产物：${tmpDir}（当前共 ${kept.length} 份）`)
+  }
   process.exit(code)
 }
 
