@@ -4,6 +4,7 @@
 import { BUILTIN_TOOLS } from './builtin'
 import type { BuiltinTool, ToolAgentContext, ToolClassification } from './builtin'
 import { getFsTools } from './fs-tools'
+import { PolicyUnavailableError } from './shell-config'
 import { getPatchTools } from './patch-tools'
 import { getRunTestsTools } from './run-tests'
 import { getSymbolTools } from './symbol-tools'
@@ -456,7 +457,12 @@ class ToolRegistry {
       if (builtin?.classify) {
         try {
           return stricterDecision(baseline, builtin.classify(args))
-        } catch {
+        } catch (err) {
+          // 策略读不出来 ≠ 参数不合法：前者按「继续询问」处理（有人值守弹窗、无人值守被
+          // engine 统一转 policy_deny(UNATTENDED)），后者维持 deny(BAD_ARGS)。
+          if (err instanceof PolicyUnavailableError) {
+            return { decision: 'confirm', reason: 'POLICY_UNAVAILABLE' }
+          }
           return { decision: 'deny', reason: 'BAD_ARGS' }
         }
       }

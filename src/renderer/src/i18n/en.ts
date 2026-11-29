@@ -1439,6 +1439,7 @@ export const en = {
   'agent.approval.reason.ABORTED': 'The run was aborted and not executed.',
   'agent.approval.reason.SESSION_ALLOW': 'This tool is allowed for the current session; auto-allowed this time.',
   'agent.approval.reason.FORCE_CONFIRM_OVERRIDE': 'This tool is allowed for the current session, but this kind of action requires confirmation every time; it was asked again.',
+  'agent.approval.reason.POLICY_UNAVAILABLE': 'The terminal policy could not be read this time, so this call was downgraded to per-command confirmation for safety; it was not auto-allowed by any existing policy.',
   'agent.approval.reason.UNATTENDED': 'Unattended mode does not prompt for confirmation; denied by policy.',
 
   // Appearance (opacity / custom CSS)

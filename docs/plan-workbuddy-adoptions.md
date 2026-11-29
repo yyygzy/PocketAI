@@ -1,6 +1,6 @@
 # WorkBuddy 三项做法在 PocketAI 的落地方案
 
-- 状态：方案部分落地（C.4、C.9 已收口）；C-1/C-2、B-1/B-2 等余项待实施。
+- 状态：C 组全部收口（C.4、C.9、C-1、C-2 已落地；2026-11-29 复核确认 C-1 早已全链路落地、C-2 本日收口，见台账 V4-Iter-511）；B-1/B-2 等余项待实施。
 - 日期：2026-11-09
 - 输入：`docs/research-workbuddy.md`（已读到，结论以其「可借鉴清单」为准）
 - 说明：文中路径与行号为本轮调研时的位置，实施前需按最新代码复核
@@ -309,6 +309,8 @@ CREATE INDEX IF NOT EXISTS idx_conversation_runs_conv ON conversation_runs(conve
 
 ### C.1（必须）新增 `forceConfirm` 档，并放在会话白名单之前
 
+（**已落地，2026-11-29 复核确认**：`ToolClassification.forceConfirm`／`risk:'danger'` 已贯通 builtin／shell-tools／registry／tool-approval／manager／engine 全链路；会话白名单跳过＋`FORCE_CONFIRM_OVERRIDE` 审计码＋弹窗隐藏「总是允许」（`ToolApprovalDialog.tsx:91`）＋四语文案均已在。本节保留当初方案原文供追溯。）
+
 - 扩展 `ToolClassification`：`risk?: 'danger'`（D6 已定本阶段不引入 `costly`）、`forceConfirm?: boolean`。
 - 置位规则（建议）：
   - shell：`reason` 以 `DANGEROUS_` 开头（`shell-tools.ts:132-173` 的命中项）。
@@ -320,6 +322,8 @@ CREATE INDEX IF NOT EXISTS idx_conversation_runs_conv ON conversation_runs(conve
 - 审计：`auto_allow` 只允许出现在非 force 场景；白名单确实命中却被 `forceConfirm`/`danger` 覆盖时，决策行的 `reason_code` 记独立回码 `FORCE_CONFIRM_OVERRIDE`（`decision` 仍按真实结果记，结论不变；未命中白名单不记，避免刷量）。
 
 ### C.2（必须）策略读取失败按「继续询问」，而不是 `BAD_ARGS`
+
+（**已落地，2026-11-29，V4-Iter-511**：`shell-config.ts` 新增 `PolicyUnavailableError`（原 cause 只进错误消息，供日志，不进 UI）；`registry.classify` 的 catch 分流——`PolicyUnavailableError` → `{confirm, POLICY_UNAVAILABLE}`，其余仍 `deny(BAD_ARGS)`；无人值守由 engine 现有 confirm→`policy_deny(UNATTENDED)` 统一收口，无新分支；四语 `agent.approval.reason.POLICY_UNAVAILABLE` 已加；用例 `tests/shell-policy-unavailable-511.test.ts` 6 例。本节保留方案原文供追溯。）
 
 - `shell-config.ts:getShellConfig` 捕获配置读取异常，抛类型化 `PolicyUnavailableError`（保留原始 cause 到日志，不进 UI）。
 - `registry.classify` 的 catch 分两类：
