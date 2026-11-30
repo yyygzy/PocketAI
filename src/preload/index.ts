@@ -143,6 +143,7 @@ import type {
   ToolApprovalRequestEvent,
   ApprovalAuditWarnEvent,
   McpDefinitionAlertEvent,
+  McpCallRateAlert,
   WebSearchConfig,
   CalendarConfig,
   IcsFilePickResult,
@@ -1625,6 +1626,12 @@ const api = {
     const listener = (_e: IpcRendererEvent, data: McpDefinitionAlertEvent) => handler(data)
     ipcRenderer.on(IPC.MCP_DEFINITION_ALERT_EVENT, listener)
     return () => ipcRenderer.removeListener(IPC.MCP_DEFINITION_ALERT_EVENT, listener)
+  },
+  /** U-08：调用频率异常告警（只提示不阻断，事件体无 server 自报原文） */
+  onMcpCallRateAlert: (handler: (e: McpCallRateAlert) => void): (() => void) => {
+    const listener = (_e: IpcRendererEvent, data: McpCallRateAlert) => handler(data)
+    ipcRenderer.on(IPC.MCP_CALL_RATE_ALERT_EVENT, listener)
+    return () => ipcRenderer.removeListener(IPC.MCP_CALL_RATE_ALERT_EVENT, listener)
   },
   /** 消息右键「提醒我」直建一次性提醒 */
   createReminder: (

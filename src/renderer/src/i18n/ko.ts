@@ -672,6 +672,8 @@ export const ko = {
   'agent.callLogCleared': '호출 기록을 지웠습니다',
   'agent.callLogSourceManual': '수동',
   'agent.definitionAlert': 'MCP Server {serverId}의 도구 정의가 {count}개 변경되었습니다(다이제스트 {digests}). 해당 도구는 매번 확인이 필요합니다. MCP 패널에서 도구 정의를 다시 확인하세요.',
+  'agent.callRateVolume': 'MCP Server {serverId} 호출이 비정상적으로 많습니다(1분 동안 {count}회). 경고만 표시하며 차단하지 않습니다. 도구가 반복 실행 중인지 확인하세요.',
+  'agent.callRateRepeat': 'MCP Server {serverId}의 같은 도구가 반복 호출되었습니다({count}회, 다이제스트 {digest}). 경고만 표시하며 차단하지 않습니다. 도구가 반복 실행 중인지 확인하세요.',
   'agent.nameRequired': '이름은 필수입니다',
   'agent.argsArray': 'args는 JSON 배열이어야 합니다',
   'agent.argsFail': 'args JSON 파싱 실패: {e}',

@@ -416,6 +416,8 @@ export function registerMcpHandlers(): void {
   mcpManager.onLog((evt) => broadcast(IPC.MCP_SERVER_LOG_EVENT, evt))
   // U-08 第三步：工具定义变化告警 → 广播；事件体只含本地 id 与哈希摘要
   mcpManager.onDefinitionAlert((evt) => broadcast(IPC.MCP_DEFINITION_ALERT_EVENT, evt))
+  // U-08 收尾：调用频率异常告警 → 广播（只提示不阻断）
+  mcpManager.onCallRateAlert((evt) => broadcast(IPC.MCP_CALL_RATE_ALERT_EVENT, evt))
   // Python 依赖安装（venv/pip 实时输出）→ 广播；渲染端按 serverId 自行过滤
   pythonEnvService.onInstall((evt) => broadcast(IPC.PYTHON_ENV_EVENT, evt))
 }

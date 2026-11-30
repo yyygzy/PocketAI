@@ -700,6 +700,8 @@ export const zh = {
   'agent.callLogCleared': '调用记录已清空',
   'agent.callLogSourceManual': '手工',
   'agent.definitionAlert': 'MCP Server {serverId} 的工具定义有 {count} 处变化（摘要 {digests}），相关工具已强制逐次确认；请在 MCP 面板重新确认工具定义。',
+  'agent.callRateVolume': 'MCP Server {serverId} 调用异常频繁（一分钟内 {count} 次），已提示但不阻断；请确认是否有工具陷入循环。',
+  'agent.callRateRepeat': 'MCP Server {serverId} 的同一工具被反复调用（{count} 次，摘要 {digest}），已提示但不阻断；请确认是否有工具陷入循环。',
   'agent.nameRequired': '请填写名称',
   'agent.argsArray': 'args 必须是 JSON 数组',
   'agent.argsFail': 'args JSON 解析失败: {e}',

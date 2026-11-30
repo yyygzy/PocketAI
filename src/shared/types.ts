@@ -647,6 +647,19 @@ export interface McpDefinitionAlertEvent {
   digests: string[]
 }
 
+/** U-08 收尾：MCP 调用频率异常告警（不阻断调用，不含 server 自报原文） */
+export interface McpCallRateAlert {
+  at: number
+  serverId: string
+  /** 'volume'=总调用突增；'repeat'=同一工具反复调用 */
+  kind: 'volume' | 'repeat'
+  windowMs: number
+  count: number
+  threshold: number
+  /** 仅 repeat：被调用工具名字的哈希前 8 位（不是名字原文） */
+  toolDigest?: string
+}
+
 /** mcpManager 发出的调用事件（字段与落库记录同源，id/createdAt 由主进程补） */
 export interface McpCallEvent {
   serverId: string
@@ -3416,6 +3429,7 @@ export const IPC = {
   MCP_SERVER_STATUS_EVENT: 'mcp-server:status-event',
   MCP_SERVER_LOG_EVENT: 'mcp-server:log-event',
   MCP_DEFINITION_ALERT_EVENT: 'mcp-server:definition-alert', // U-08：工具定义变化告警（不带原文）
+  MCP_CALL_RATE_ALERT_EVENT: 'mcp-server:call-rate-alert', // U-08：调用频率异常告警（不带原文）
   MCP_CALL_LOG_LIST: 'mcp:call-log-list', // 读历史调用记录（可按 server 过滤）
   MCP_CALL_LOG_CLEAR: 'mcp:call-log-clear', // 清空调用记录（传 serverId 只清该 server）
   // 连接器目录：默认只用本地内置清单；远程索引必须由用户显式配置 https 地址

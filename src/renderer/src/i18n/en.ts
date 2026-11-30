@@ -699,6 +699,8 @@ export const en = {
   'agent.callLogCleared': 'Call history cleared',
   'agent.callLogSourceManual': 'manual',
   'agent.definitionAlert': 'MCP server {serverId} changed {count} tool definitions (digests {digests}); affected tools now require per-call confirmation. Re-confirm the tool definitions in the MCP panel.',
+  'agent.callRateVolume': 'MCP server {serverId} is being called unusually often ({count} calls in a minute). This is a warning only, nothing was blocked; check whether a tool is stuck in a loop.',
+  'agent.callRateRepeat': 'One tool on MCP server {serverId} was called repeatedly ({count} times, digest {digest}). This is a warning only, nothing was blocked; check whether a tool is stuck in a loop.',
   'agent.nameRequired': 'Name is required',
   'agent.argsArray': 'args must be a JSON array',
   'agent.argsFail': 'args JSON parse error: {e}',

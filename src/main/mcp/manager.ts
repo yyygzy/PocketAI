@@ -30,6 +30,7 @@ import { envValue, mergeMcpEnv } from './env-policy'
 import { isDangerousMcpEnvKey } from '../../shared/mcp-env-policy'
 import { currentRequestId } from '../agent/run-context'
 import { noteMcpToolCall } from './outbound-metrics'
+import { noteMcpCallForRateAlert } from './call-rate-alert'
 import {
   MCP_CALL_ERROR_CHARS,
   redactStrings,
@@ -45,6 +46,7 @@ import type {
   McpServerLogEvent,
   McpCallEvent,
   McpDefinitionAlertEvent,
+  McpCallRateAlert,
   McpCallSource,
   McpToolAnnotations,
   ToolSchema
@@ -783,6 +785,9 @@ export class McpManager extends EventEmitter {
     // U-08 第一步：traceId 从 run 异步上下文读回（engine.executeWithTimeout 包裹），
     // 同一次 run 的多次调用同值；面板试运行/启动期调用无上下文 → null。
     const traceId = currentRequestId()
+    // U-08 收尾：异常频率只告警不阻断（调用在下面照常执行）；事件体无自报原文
+    const rateAlert = noteMcpCallForRateAlert(id, name)
+    if (rateAlert) this.emit('call-rate-alert', rateAlert)
     if (this.listenerCount('call') === 0) return this.invokeTool(id, name, args)
     try {
       const raw = await this.invokeTool(id, name, args)
@@ -1083,6 +1088,12 @@ export class McpManager extends EventEmitter {
   onDefinitionAlert(handler: (e: McpDefinitionAlertEvent) => void): () => void {
     this.on('definition-alert', handler)
     return () => this.off('definition-alert', handler)
+  }
+
+  /** 订阅异常调用频率告警（U-08 收尾；只告警不阻断，事件体不含自报原文） */
+  onCallRateAlert(handler: (e: McpCallRateAlert) => void): () => void {
+    this.on('call-rate-alert', handler)
+    return () => this.off('call-rate-alert', handler)
   }
 
   /** 订阅日志 */
