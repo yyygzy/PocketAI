@@ -794,6 +794,14 @@ export class McpManager extends EventEmitter {
    * 云端把它关掉而本机继续用旧列表 ⇒ Agent 还会**免确认**调用一个旧配置起的进程。
    * env/headers 也进清单：合并对本机已有的行本来就保留本机密文（merge-service 的 preserveColumns），
    * 所以真没变时不会误杀，而"值变了"正是要停机的形状。
+   *
+   * U-02（2026-11-30 拍板落地）：**基线一致性也纳入对账**。整批替换时同一 id 可能被
+   * `DELETE` 后原样写回——身份字段一模一样，上面的清单放行；但 `mcp_tool_definition_baselines`
+   * 可能已被云端那份换掉。正在跑的进程是按**旧基线**建立信任的：继续跑＝旧授权面盖在新基线上，
+   * 定义变化告警要等下次重启才会触发。fail-closed：把「在跑 entry 的工具指纹 vs 库里基线」
+   * 也比一遍，对不上（或基线没了）就摘——下次 start 按新基线重新对账、如实告警，
+   * 而不是静默沿用旧连接。日常「定义变化待确认」不经过这里（本方法只在合并/恢复后被调用），
+   * 不存在误杀待确认流程的形状。
    */
   async reconcileRuntimes(): Promise<string[]> {
     // 先一次性判完再逐条摘：中间任何一次 await 都可能被并发操作改动画像，
@@ -801,7 +809,27 @@ export class McpManager extends EventEmitter {
     const stale: string[] = []
     for (const [id, entry] of this.runtimes) {
       const current = mcpServerRepo.get(id)
-      if (!current || identityOf(current) !== identityOf(entry.record)) stale.push(id)
+      if (!current || identityOf(current) !== identityOf(entry.record)) {
+        stale.push(id)
+        continue
+      }
+      // 只有真正在跑、且这次连接抓到过工具清单的 entry 才有"基线对不对得上"可言
+      if (!entry.client || entry.status !== 'running' || entry.tools.length === 0) continue
+      const baseline = mcpToolDefinitionRepo.getBaseline(id)
+      const currentFingerprints = Object.fromEntries(
+        entry.tools.map((t) => [
+          t.remoteName ?? t.name,
+          mcpToolDefinitionFingerprint(t, entry.outputSchemaHashes[t.remoteName ?? t.name])
+        ])
+      )
+      const baselineFingerprints = baseline.fingerprints
+      if (
+        !baseline.hasBaseline ||
+        Object.keys(baselineFingerprints).length !== Object.keys(currentFingerprints).length ||
+        Object.entries(currentFingerprints).some(([n, fp]) => baselineFingerprints[n] !== fp)
+      ) {
+        stale.push(id)
+      }
     }
     for (const id of stale) await this.forget(id)
     return stale

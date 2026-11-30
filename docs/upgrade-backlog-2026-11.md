@@ -48,7 +48,7 @@
 > 1. **outputSchema 未纳入指纹**：`normalizeMcpTool` 不读 outputSchema，structured output 投毒指纹看不见。落点：normalize 增收（设长度上限）+ 纳入指纹 payload；旧基线随之全部失配 ⇒ 升级后首轮所有 server 触发一次重新确认（fail-safe，可接受），或指纹 payload 带算法版本择机平滑重算——二选一需拍板。
 > 2. **工具被移除不算变更**：对账只遍历当前清单键，server 删工具静默通过。落点：对账时对 baseline 键集做差集，「授权面内工具消失」也进告警/降级。
 > 3. **v86 迁移无 real-db 测试**：照 v62/v89 那批 real-db 升级测试范式补一条。
-> 4. （记录在案）WebDAV 合并/全量恢复替换 server 实体时，基线表不在 `reconcileRuntimes` 的身份清单里——是否把「基线与 server 配置一致性」纳入对账需单独拍板。
+> 4. （记录在案 → 2026-11-30 拍板「做」并落地）WebDAV 合并/全量恢复替换 server 实体时，基线表不在 `reconcileRuntimes` 的身份清单里。落地：身份清单放行后追加「在跑 entry 工具指纹 vs 库里基线」比对——同一 id 被 `DELETE` 后原样写回（身份字段没变）但基线被云端那份换掉、或基线整条消失 ⇒ 摘掉在跑进程，下次 start 按新基线重新对账并如实告警（fail-closed，不静默沿用旧连接的信任）；基线一致不误杀。本方法只在合并/恢复后被调用，日常「定义变化待确认」不受影响。测试：§315 describe 补三条（换基线摘/一致不停/基线没了摘）。
 >
 > 2026-11-30 落地（缺口 2/3 已实施；缺口 1 已实施，全项收口）：**工具移除差集告警**——对账时对 baseline 键集做差集，server 删工具进 `definition-alert` 事件（新增可选 `removedCount`，digests 用基线哈希，事件体仍不含自报原文）；运行时挂账 `toolsRemovedAwaitingAck`（确认入口依据），MCP 面板横幅在"只有移除、没有定义变化"时也出现（新键 `agent.toolDefRemovedHint`），ack 用当前清单重建基线闭环收窄，确认前每次重连重复告警（与定义变化同一口径）；toast 补 `agent.definitionAlertRemoved` 句。**v86 real-db 测试**（`mcp-tool-definition-v86-real-db.test.ts`）：全新库路径（表存在 + 迁移登记 + 基线往返 + FK CASCADE）与升级路径（drop 后从 database.ts 源码抽取 v86 up 原文重放，不手抄 DDL）。**缺口 1（outputSchema 纳入指纹，fail-safe 口径已拍板）**：`normalizeToolList` 对每个 exposed 工具的 `outputSchema`（非对象 → 无条目）做 `stableJson` 后 sha256，超 `MAX_MCP_TOOL_OUTPUT_SCHEMA_CHARS`（64K，与 inputSchema 同口径）**拒绝启动**——截断会让指纹对截断点之后的变化失明，不如说清楚；指纹 payload 升 v2（`{v:2, name, description, parameters, annotations, outputSchemaHash}`），运行时只存哈希 hex（不存原文，内存边界可控）。**fail-safe 拍板理由**：v2 payload 与 v1 基线必然失配 ⇒ 升级后每台 server 首轮一次「重新确认」——平滑重算会静默换基线、弱化 rug pull 语义（新指纹从未被用户确认就自动当基线＝静默续期旧授权），一次良性打扰换安全正确；对账与 ack 同参取 `outputSchemaHashes`（不一致会导致 ack 后基线与下次对账失配、告警死循环），stop/handleExit 清连接态哈希。测试补四条：outputSchema 变化降级+ack 后闭环、手塞 v1 旧基线升级首轮全量重确认、未声明 outputSchema 不误报、超限拒启动。
 
@@ -65,7 +65,7 @@
 
 ### U-03 授权根收口（P0 / S–M / 待运维）
 
-> 2026-11-30 客户端侧复核：SEC-16-02/15 已闭合代码侧——交付树无私钥进 Git、`check-no-private-key.cjs` 挂五个 dist 脚本链、v1/v2 兼容矩阵测试齐备（旧 RSA 证/新 Ed25519 证 × 新客户端，公钥未配置时新证 fail-closed）、签发脚本私钥缺失守卫有测试钉住（`tests/license-key-version-sec16-15.test.ts`）。剩余全部是运维动作：私钥移出交付目录并轮换、离线生成 Ed25519 公钥填入 `ED25519_PUBLIC_KEY_B64`（`src/main/license/public-key.ts:18` 注释写明步骤）。
+> 2026-11-30 客户端侧复核：SEC-16-02/15 已闭合代码侧——交付树无私钥进 Git、`check-no-private-key.cjs` 挂五个 dist 脚本链、v1/v2 兼容矩阵测试齐备（旧 RSA 证/新 Ed25519 证 × 新客户端，公钥未配置时新证 fail-closed）、签发脚本私钥缺失守卫有测试钉住（`tests/license-key-version-sec16-15.test.ts`）。剩余全部是运维动作：私钥移出交付目录并轮换、离线生成 Ed25519 公钥填入 `ED25519_PUBLIC_KEY_B64`（`src/main/license/public-key.ts:18` 注释写明步骤）。2026-11-30 拍板：暂不动（维持待运维）。
 
 - **现状**：`build/license-private.pem` 曾留在交付工作区；`ED25519_PUBLIC_KEY_B64` 为空字符串，版本化验签 fail-closed。拿到工作区的人理论上可签任意许可证。
 - **建议方向**：私钥移出交付目录并轮换密钥对；离线生成 Ed25519 公钥写入 `ED25519_PUBLIC_KEY_B64`；与下一批安装包同批上线；保留旧 RSA 证长期并存策略，并写清签发过渡矩阵。
@@ -87,7 +87,7 @@
 > ⑤ **低配档自动收起入口（M–L，建议单独拍板）**：现状全是「常驻入口 + 触发后提示」，`ZeroToolCallNotice.tsx:49` 注释明写「只提示、不阻断」是既有契约；要收起需把 `local-capacity` 档位与 `tool-capability` tier 经 policy 快照下发渲染端（渲染层不参与判断的纪律），处理 unknown 档不得误收，改动面横跨 ChatView/PopupApp/Composer 且多处断言要重写——这改的是「提示 vs 收起」的产品口径，不只是补入口。
 > **建议排期**：①②③ 合成一个 S 档批次先做（同一主题「能力够得着」，风险低、断言改动少）；④ 随后单独一批；⑤ 拿着这条评估单独拍板。
 >
-> 2026-11-30 落地（①②③④ 已实施，⑤ 仍待拍板）：①replayable 徽标可点触发账本回放（busy 置灰，结果复用检查器渲染，四语文案同步改写）；②能力中心授权区内置助手行改可点复制、复制后直接进编辑器 focusMcp；③委派返回卡按 `parseDelegationResultChildPrefixes` 的 8 位前缀唯一命中给入口，ChatModule 经 `listChildConversations` 拉直接子会话（读失败按空处理），侧栏口径不动；④助手级 per-run 授权三态（迁移 v90：`assistants.per_run_tool_grant` 可空列，NULL=跟随全局/false=显式禁/true=显式允许，全局开关是总闸只做收窄），判定收敛在纯函数 `assistantAllowsPerRunGrant`（引擎 run 准入与 policySnapshot/RunbookPanel 勾选 UI 消费同一份），AssistantEditor 工具权限区三态 checkbox，duplicate 与 toolPermissions 同口径复制，save 区分「未传保持」与「显式 null 重置」。测试：`assistant-per-run-grant-real-db.test.ts`（真库迁移/三态往返/未传保持/duplicate）+ 437 徽标测试更新；⑤低配档自动收起（M–L）仍是唯一未动项。
+> 2026-11-30 落地（①②③④ 已实施，⑤ 仍待拍板）：①replayable 徽标可点触发账本回放（busy 置灰，结果复用检查器渲染，四语文案同步改写）；②能力中心授权区内置助手行改可点复制、复制后直接进编辑器 focusMcp；③委派返回卡按 `parseDelegationResultChildPrefixes` 的 8 位前缀唯一命中给入口，ChatModule 经 `listChildConversations` 拉直接子会话（读失败按空处理），侧栏口径不动；④助手级 per-run 授权三态（迁移 v90：`assistants.per_run_tool_grant` 可空列，NULL=跟随全局/false=显式禁/true=显式允许，全局开关是总闸只做收窄），判定收敛在纯函数 `assistantAllowsPerRunGrant`（引擎 run 准入与 policySnapshot/RunbookPanel 勾选 UI 消费同一份），AssistantEditor 工具权限区三态 checkbox，duplicate 与 toolPermissions 同口径复制，save 区分「未传保持」与「显式 null 重置」。测试：`assistant-per-run-grant-real-db.test.ts`（真库迁移/三态往返/未传保持/duplicate）+ 437 徽标测试更新；⑤低配档自动收起（M–L）2026-11-30 拍板「不藏」：维持 `ZeroToolCallNotice`「只提示、不阻断」既有契约，本项否决收口。
 
 - **现状**：dry-run 回放已落地但无 UI 入口、真机未验；`perRunToolGrant` 默认关闭；内置助手不能直接改工具授权，必须先“复制为我的助手”；子会话仍不进侧栏。能力投资已经发生，但用户够不着。
 - **建议方向**：把 dry-run 挂到回放四态徽标旁；per-run 授权做成助手级显式开关；内置助手在 MCP 授权页给“一键复制为我的助手”；低配档能力检测从“只提示”升级为自动收起不可用工具入口；子会话至少在消息卡片里可展开。
@@ -100,6 +100,8 @@
   4. 低配档自动隐藏工具循环/截图问答/长任务续跑；Linux 给可操作提示而非只说不支持。
 
 ### U-05 发布资产一致性与真机闸门（P0 / M / 待运维）
+
+> 2026-11-30 拍板：暂跳过（维持待运维）。
 
 - **现状**：Windows 包已按当前 HEAD 重建；Linux 资产仍停留在旧 HEAD。macOS 截图授权、跨 DPI 多屏、WPS 打开 CSV 等真机项未闭合。
 - **建议方向**：Linux 资产用当前 HEAD 重出并对齐 `latest-linux.yml`；按平台分组跑发布闸门，至少覆盖 macOS 截图授权、混合 DPI 多屏、WPS CSV；tag / Release 状态复核并回写 HANDOVER。

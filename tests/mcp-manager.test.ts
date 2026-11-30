@@ -1203,6 +1203,52 @@ describe('McpManager — §315 reconcileRuntimes 只摘"已经不是那条记录
     mocks.clients[1]!.callOnLog('stderr', 'srv2 照旧')
     expect(logLines).toEqual(['srv2:srv2 照旧'])
   })
+
+  // ---- U-02 拍板项（2026-11-30）：基线一致性也纳入对账 ----
+  // 整批替换时同一 id 可能被 DELETE 后原样写回（身份字段没变 ⇒ 身份清单放行），
+  // 但基线表可能已被云端那份换掉：在跑进程是按旧基线建立信任的，对不上就该摘。
+
+  it('U-02：基线被整批换成对不上的 ⇒ 摘（身份字段原样也不放行）', async () => {
+    const tool = {
+      name: 'get_user',
+      description: '获取用户',
+      inputSchema: { type: 'object', properties: {} }
+    }
+    mocks.requestImpl = async () => ({ tools: [tool] })
+    mocks.repoList = [makeRecord()]
+    await mgr.start('srv1')
+    const client = mocks.clients[0]!
+    defMocks.baselines.set('srv1', { get_user: `sha256:${'0'.repeat(64)}` })
+    expect(await mgr.reconcileRuntimes()).toEqual(['srv1'])
+    expect(client.shutdown, '信任根已被换 ⇒ 杀掉旧进程，下次 start 按新基线重新对账').toHaveBeenCalled()
+  })
+
+  it('U-02：基线与在跑清单一致 ⇒ 不停（真没换就不误杀）', async () => {
+    const tool = {
+      name: 'get_user',
+      description: '获取用户',
+      inputSchema: { type: 'object', properties: {} }
+    }
+    mocks.requestImpl = async () => ({ tools: [tool] })
+    mocks.repoList = [makeRecord()]
+    await mgr.start('srv1')
+    const client = mocks.clients[0]!
+    expect(await mgr.reconcileRuntimes()).toEqual([])
+    expect(client.shutdown).not.toHaveBeenCalled()
+  })
+
+  it('U-02：基线整条没了 ⇒ 摘（在跑进程的信任根已不在库里）', async () => {
+    const tool = {
+      name: 'get_user',
+      description: '获取用户',
+      inputSchema: { type: 'object', properties: {} }
+    }
+    mocks.requestImpl = async () => ({ tools: [tool] })
+    mocks.repoList = [makeRecord()]
+    await mgr.start('srv1')
+    defMocks.baselines.clear()
+    expect(await mgr.reconcileRuntimes()).toEqual(['srv1'])
+  })
 })
 
 // ---------- §317：createClient 那次 await 期间被删除 ⇒ 不许写回 map、不许拉起进程 ----------
