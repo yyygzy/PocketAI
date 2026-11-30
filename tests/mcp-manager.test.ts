@@ -34,12 +34,16 @@ const mocks = vi.hoisted(() => ({
   // requestImpl 接收 (method, params, timeoutMs)，便于按 method 区分握手与 tools/call 行为
   spawnImpl: (async () => {}) as () => Promise<void>,
   requestImpl: (async () => ({})) as (...args: unknown[]) => Promise<unknown>,
+  logInfo: [] as string[],
+  serverDirCalls: [] as string[],
   reset() {
     this.clients = []
     this.repoList = []
     this.envState = { status: 'none' }
     this.spawnImpl = async () => {}
     this.requestImpl = async () => ({})
+    this.logInfo = []
+    this.serverDirCalls = []
   }
 }))
 
@@ -138,6 +142,18 @@ vi.mock('../src/main/mcp/python-env', () => ({
       installedPackages: []
     }))
   },
+  serverDir: (id: string) => {
+    mocks.serverDirCalls.push(id)
+    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(id)) {
+      throw new Error(`非法 MCP Server ID: ${id}`)
+    }
+    const base = '/ext/mcp'
+    const dir = `${base}/${id}`
+    if (!dir.startsWith(base + '/')) {
+      throw new Error(`MCP Server 目录路径越界: ${id}`)
+    }
+    return dir
+  },
   venvPython: (id: string) => `/venv/${id}/python.exe`,
   venvDir: (id: string) => `/venv/${id}`,
   venvBinDir: (id: string) => `/venv/${id}/bin`
@@ -167,7 +183,7 @@ vi.mock('node:fs', () => {
 vi.mock('../src/main/logger', () => ({
   createLogger: () => ({
     debug: () => {},
-    info: () => {},
+    info: (msg: string) => mocks.logInfo.push(msg),
     warn: () => {},
     error: () => {}
   })
@@ -302,6 +318,26 @@ describe('McpManager — start 基础校验', () => {
   it('缺 command → throw "缺少 stdio command"', async () => {
     mocks.repoList = [makeRecord({ command: null })]
     await expect(mgr.start('srv1')).rejects.toThrow('缺少 stdio command')
+  })
+
+  it('stdio start → cwd 经 serverDir 校验，审计行只记危险 env 键名', async () => {
+    mocks.repoList = [makeRecord({ env: { API_KEY: 'should-not-appear', LD_PRELOAD: 'evil' } })]
+    mocks.requestImpl = async () => ({ tools: [] })
+    const r = await mgr.start('srv1')
+    expect(r.status).toBe('running')
+    expect(mocks.serverDirCalls).toEqual(['srv1'])
+    expect(mocks.clients[0]!.opts.cwd).toBe('/ext/mcp/srv1')
+    const line = mocks.logInfo.find((l) => l.includes('stdio 沙箱边界'))
+    expect(line).toBeDefined()
+    expect(line).toContain('cwd=/ext/mcp/srv1')
+    expect(line).toContain('LD_PRELOAD')
+    expect(line).not.toContain('should-not-appear')
+  })
+
+  it('越界 server id → 在 serverDir 处拒绝，不创建 client', async () => {
+    mocks.repoList = [makeRecord({ id: '../evil' })]
+    await expect(mgr.start('../evil')).rejects.toThrow('非法 MCP Server ID: ../evil')
+    expect(mocks.clients).toHaveLength(0)
   })
 })
 

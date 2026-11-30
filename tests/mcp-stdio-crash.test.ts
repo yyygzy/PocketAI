@@ -27,6 +27,7 @@ vi.mock('../src/main/db/repositories/mcp-tool-definition.repo', () => ({
 }))
 vi.mock('../src/main/mcp/python-env', () => ({
   pythonEnvService: { getEnvState: async () => ({ status: 'none' }) },
+  serverDir: (id: string) => path.join(extDir, id),
   venvPython: (id: string) => `/venv/${id}/python.exe`,
   venvDir: (id: string) => `/venv/${id}`,
   venvBinDir: (id: string) => `/venv/${id}/bin`

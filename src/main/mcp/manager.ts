@@ -13,9 +13,8 @@ import {
 import { HttpJsonRpcClient, McpAuthError } from './http-transport'
 import { mcpServerRepo } from '../db/repositories/mcp-server.repo'
 import { mcpToolDefinitionRepo } from '../db/repositories/mcp-tool-definition.repo'
-import { MCP_EXTENSIONS_DIR } from '../portable'
 import { errMsg } from '../error'
-import { pythonEnvService, venvPython, venvDir, venvBinDir } from './python-env'
+import { pythonEnvService, serverDir, venvPython, venvDir, venvBinDir } from './python-env'
 import { createLogger } from '../logger'
 import { humanizeMcpStartError } from './error-hints'
 import { assertMcpConnectAllowed } from '../agent/dry-run-scope'
@@ -609,10 +608,10 @@ export class McpManager extends EventEmitter {
     // stdio 传输
     if (!record.command) throw new Error('缺少 stdio command')
 
-    // 准备 cwd：优先 extensions/mcp/{serverId}/
-    // U-01 第一步：这是**软隔离**——cwd 按 server 隔离（id 白名单保证目录名不穿越），
-    // 但没有 OS 级文件/网络隔离；边界口径在启动留痕 + 表单提示里如实告知用户。
-    const serverCwd = path.join(MCP_EXTENSIONS_DIR, record.id)
+    // 准备 cwd：extensions/mcp/{serverId}/，复用 serverDir() 的 id 白名单 + resolve 越界复核。
+    // U-01 第一步：这是**软隔离**——cwd 按 server 隔离，但没有 OS 级文件/网络隔离；
+    // 边界口径在启动留痕 + 表单提示里如实告知用户。
+    const serverCwd = serverDir(record.id)
     if (!fs.existsSync(serverCwd)) {
       fs.mkdirSync(serverCwd, { recursive: true })
     }
