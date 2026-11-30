@@ -93,6 +93,8 @@ interface McpRawTool {
   name?: unknown
   description?: unknown
   inputSchema?: unknown
+  /** U-02 残余：structured output schema。不进 LLM 上下文，但**参与定义指纹**——它一样能改变工具行为 */
+  outputSchema?: unknown
   /** §236：Server 自报的注解。以前这个字段在边界上被直接丢掉——现在收回来，但**只用于把工具判得更保守** */
   annotations?: unknown
 }
@@ -129,6 +131,12 @@ export const MCP_TOOL_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
 export const MAX_MCP_TOOL_DESC_CHARS = 4096
 /** 单工具 inputSchema 序列化长度上限（防超大 JSON Schema 撑爆 LLM 上下文） */
 export const MAX_MCP_TOOL_SCHEMA_CHARS = 64 * 1024
+/**
+ * U-02 残余：单工具 outputSchema 序列化长度上限。outputSchema 不进 LLM 上下文，只进定义指纹
+ * ——上限防的是"1000 个 × 70KB 的指纹输入驻留内存"这类资源边界，口径与 inputSchema 一致：
+ * 超限拒绝启动（截断会让指纹对"截断点之后的变化"失明，不如直接拒了说清楚）。
+ */
+export const MAX_MCP_TOOL_OUTPUT_SCHEMA_CHARS = 64 * 1024
 
 /**
  * 名称语义词表：仅在用户对该 Server 显式开启 trustReadOnly 后被用到（见 classifyMcpToolPermission）。
@@ -178,17 +186,27 @@ export function stableJson(value: unknown): string {
 
 /**
  * 工具定义指纹（U-02 / rug pull 防护）。
- * 只覆盖影响模型行为的三件东西：描述（提示注入面）、参数 schema（调用形状）、注解（确认分级）。
+ * 覆盖影响模型行为的东西：描述（提示注入面）、参数 schema（调用形状）、注解（确认分级），
+ * 以及 U-02 残余的 **outputSchema 哈希**（structured output 同样能改变工具行为——
+ * 之前只盯 inputSchema，server 换 outputSchema 投毒指纹看不见）。
  * 不含 permission/forceConfirm 等本机判定结果——那些改了不该把外部定义当成“变了”。
+ *
+ * **payload 版本 v2（U-02 残余落地）**：v1 基线（不含 outputSchema）与新哈希必然失配 ⇒
+ * 升级后每台 server 首轮触发一次「重新确认工具定义」。这是刻意的 fail-closed：
+ * 新指纹从未被用户确认过就自动当基线，等于静默续期旧授权——rug pull 防护不能这么做。
+ * 一次良性打扰换安全正确；将来若要平滑重算，得先有"指纹算法版本与基线同行迁移"的方案。
  */
 export function mcpToolDefinitionFingerprint(
-  tool: Pick<ToolSchema, 'name' | 'remoteName' | 'description' | 'parameters' | 'mcpAnnotations'>
+  tool: Pick<ToolSchema, 'name' | 'remoteName' | 'description' | 'parameters' | 'mcpAnnotations'>,
+  outputSchemaHash?: string | null
 ): string {
   const payload = stableJson({
+    v: 2,
     name: tool.remoteName ?? tool.name,
     description: tool.description,
     parameters: tool.parameters,
-    annotations: tool.mcpAnnotations ?? null
+    annotations: tool.mcpAnnotations ?? null,
+    outputSchemaHash: outputSchemaHash ?? null
   })
   return `sha256:${createHash('sha256').update(payload, 'utf8').digest('hex')}`
 }
@@ -344,6 +362,12 @@ interface RuntimeEntry {
   protocolVersion: string | null
   /** U-02 残余：基线里有、当前清单没有且未经用户确认的移除条数（ack 后清零） */
   removedAwaitingAck: number
+  /**
+   * U-02 残余：本次连接各工具 outputSchema 的 sha256（hex，带 sha256: 前缀），按工具名索引。
+   * 只存哈希不存原文——outputSchema 不进 LLM 上下文，指纹对账与 ack 都靠它；
+   * 进程没跑起来 / 未声明时为空表。
+   */
+  outputSchemaHashes: Record<string, string>
   stableTimer?: NodeJS.Timeout // 稳定运行 N 分钟后复位 autoRestarts 计数器
 }
 
@@ -460,6 +484,8 @@ export class McpManager extends EventEmitter {
       everRan: false,
       // 移除告警跟着基线走（基线在库里，不跨重启丢失）：重连对账会重算，这里从零起
       removedAwaitingAck: 0,
+      // outputSchema 哈希只属于这次连接的 tools/list，不跨重启继承
+      outputSchemaHashes: {},
       protocolVersion: null
     }
     this.runtimes.set(id, entry)
@@ -495,8 +521,13 @@ export class McpManager extends EventEmitter {
 
       // U-02：工具定义指纹对账。第一次见到这台 server 先建立基线；此后只要描述/参数/注解变了，
       // 或新增了工具，就在这一轮把对应工具降成逐次确认，并挂 definitionChanged 给界面如实说出来。
+      // U-02 残余：outputSchema 哈希一并进指纹（对账与 ack 必须同参，否则 ack 后基线
+      // 与下次对账失配 ⇒ 变更告警死循环）。
       const currentFingerprints = Object.fromEntries(
-        normalized.tools.map((t) => [t.remoteName ?? t.name, mcpToolDefinitionFingerprint(t)])
+        normalized.tools.map((t) => [
+          t.remoteName ?? t.name,
+          mcpToolDefinitionFingerprint(t, normalized.outputSchemaHashes[t.remoteName ?? t.name])
+        ])
       )
       const baseline = mcpToolDefinitionRepo.getBaseline(id)
       if (!baseline.hasBaseline) {
@@ -547,6 +578,7 @@ export class McpManager extends EventEmitter {
       }
       entry.tools = normalized.tools
       entry.toolsTotal = normalized.total
+      entry.outputSchemaHashes = normalized.outputSchemaHashes
       // 握手期间用户已点停止：不要把状态翻回 running，关掉刚起的进程
       if (entry.status === 'stopped') {
         client.shutdown().catch((e) => log.warn('shutdown 失败（握手期停止）:', errMsg(e)))
@@ -720,6 +752,7 @@ export class McpManager extends EventEmitter {
     entry.status = 'stopped'
     entry.tools = []
     entry.toolsTotal = 0
+    entry.outputSchemaHashes = {}
     clearTimeout(entry.stableTimer)
     entry.stableTimer = undefined
     this.emitStatus(id, 'stopped')
@@ -793,7 +826,10 @@ export class McpManager extends EventEmitter {
       throw new Error('MCP Server 未运行，请先启动')
     }
     const fingerprints = Object.fromEntries(
-      entry.tools.map((t) => [t.remoteName ?? t.name, mcpToolDefinitionFingerprint(t)])
+      entry.tools.map((t) => [
+        t.remoteName ?? t.name,
+        mcpToolDefinitionFingerprint(t, entry.outputSchemaHashes[t.remoteName ?? t.name])
+      ])
     )
     mcpToolDefinitionRepo.replaceBaseline(id, fingerprints)
     // 基线已对齐当前清单：消失的条目被用户确认收走，移除告警随之闭环
@@ -957,7 +993,7 @@ export class McpManager extends EventEmitter {
     raw: unknown,
     serverId: string,
     trustReadOnly: boolean
-  ): { tools: ToolSchema[]; total: number } {
+  ): { tools: ToolSchema[]; total: number; outputSchemaHashes: Record<string, string> } {
     const tools = (raw as { tools?: unknown } | null)?.tools
     if (!Array.isArray(tools)) {
       throw new Error('MCP Server 返回的工具列表格式非法（tools 不是数组），已拒绝启动')
@@ -973,9 +1009,30 @@ export class McpManager extends EventEmitter {
         `MCP Server ${serverId} 声明了 ${tools.length} 个工具，本轮只装载前 ${MAX_MCP_TOOLS} 个（其余未进请求）`
       )
     }
+    const normalizedTools = exposed.map((t, i) =>
+      this.normalizeMcpTool(t, i, serverId, trustReadOnly)
+    )
+    // U-02 残余：outputSchema 只进定义指纹（不进 LLM 上下文），这里按工具收出 sha256 哈希。
+    // 未声明/非对象 → 无条目（指纹 payload 里以 null 参与，与"显式空对象"区分开）；
+    // 序列化超限拒绝启动——截断会让指纹对截断点之后的变化失明，口径同 inputSchema。
+    const outputSchemaHashes: Record<string, string> = {}
+    normalizedTools.forEach((t, i) => {
+      const rawSchema = (exposed[i] as McpRawTool | undefined)?.outputSchema
+      if (!rawSchema || typeof rawSchema !== 'object' || Array.isArray(rawSchema)) return
+      const schemaJson = stableJson(rawSchema)
+      if (schemaJson.length > MAX_MCP_TOOL_OUTPUT_SCHEMA_CHARS) {
+        throw new Error(
+          `MCP 工具 ${t.name} 的 outputSchema 超过 ${MAX_MCP_TOOL_OUTPUT_SCHEMA_CHARS} 字符上限，已拒绝启动`
+        )
+      }
+      outputSchemaHashes[t.remoteName ?? t.name] = `sha256:${createHash('sha256')
+        .update(schemaJson, 'utf8')
+        .digest('hex')}`
+    })
     return {
-      tools: exposed.map((t, i) => this.normalizeMcpTool(t, i, serverId, trustReadOnly)),
-      total: tools.length
+      tools: normalizedTools,
+      total: tools.length,
+      outputSchemaHashes
     }
   }
 
@@ -1050,6 +1107,7 @@ export class McpManager extends EventEmitter {
     entry.client = null
     entry.tools = []
     entry.toolsTotal = 0
+    entry.outputSchemaHashes = {}
     // 崩溃时清除稳定运行定时器（未到稳定时长，计数器不复位）
     clearTimeout(entry.stableTimer)
     entry.stableTimer = undefined

@@ -199,6 +199,7 @@ import {
   MAX_MCP_TOOLS_ACCEPTED,
   MAX_MCP_TOOL_DESC_CHARS,
   MAX_MCP_TOOL_SCHEMA_CHARS,
+  MAX_MCP_TOOL_OUTPUT_SCHEMA_CHARS,
   mcpToolDefinitionFingerprint,
   applyDefinitionChangeState,
   stableJson
@@ -1455,5 +1456,80 @@ describe('McpManager — 工具定义指纹（U-02）', () => {
     } finally {
       off()
     }
+  })
+
+  // ---- U-02 残余：outputSchema 纳入指纹（structured output 也能改变工具行为）----
+
+  it('outputSchema 变了同样触发变更；ack 后同样回包不再告警（对账与 ack 同参）', async () => {
+    mocks.repoList = [makeRecord({ trustReadOnly: true })]
+    const WITH_OUT = {
+      ...TOOL,
+      outputSchema: { type: 'object', properties: { ok: { type: 'boolean' } } }
+    }
+    mocks.requestImpl = request([WITH_OUT])
+    await mgr.start('srv1')
+    expect(mgr.listRuntimes()[0]!.tools[0]?.definitionChanged).toBeUndefined()
+
+    const changed = {
+      ...WITH_OUT,
+      outputSchema: { type: 'object', properties: { ok: { type: 'string' } } }
+    }
+    mocks.requestImpl = request([changed])
+    await mgr.restart('srv1')
+    const r = mgr.listRuntimes()[0]!
+    expect(r.tools[0]?.definitionChanged).toBe(true)
+    expect(r.tools[0]?.permission).toBe('confirm')
+    expect(r.tools[0]?.forceConfirm).toBe(true)
+
+    // ack 用当前 outputSchema 哈希重建基线；若 ack 与对账取哈希的口径不一致，
+    // 这里就会再次告警（那正是该口径的回归钉）
+    await mgr.acknowledgeToolDefinitions('srv1')
+    await mgr.restart('srv1')
+    expect(mgr.listRuntimes()[0]!.tools[0]?.definitionChanged).toBeUndefined()
+    expect(mgr.listRuntimes()[0]!.tools[0]?.permission).toBe('auto')
+  })
+
+  it('fail-safe：库里残留 v1 旧基线（不含 outputSchemaHash）⇒ 升级首轮全量重新确认', async () => {
+    mocks.repoList = [makeRecord({ trustReadOnly: true })]
+    mocks.requestImpl = request([TOOL])
+    // v1 哈希不可能与新 v2 payload 相等：v2 里 v:2 与 outputSchemaHash 是新字段
+    defMocks.baselines.set('srv1', { get_user: `sha256:${'0'.repeat(64)}` })
+    await mgr.start('srv1')
+    const r = mgr.listRuntimes()[0]!
+    expect(r.tools[0]?.definitionChanged).toBe(true)
+    expect(r.tools[0]?.permission).toBe('confirm')
+
+    // 用户确认一次后基线即为 v2，同样回包不再告警（良性打扰只此一轮）
+    await mgr.acknowledgeToolDefinitions('srv1')
+    await mgr.restart('srv1')
+    expect(mgr.listRuntimes()[0]!.tools[0]?.definitionChanged).toBeUndefined()
+  })
+
+  it('未声明 outputSchema 的 server：restart 定义未变 ⇒ 不误报（缺省以 null 参与指纹，两次一致）', async () => {
+    const alerts: McpDefinitionAlertEvent[] = []
+    const off = mgr.onDefinitionAlert((e) => alerts.push(e))
+    try {
+      mocks.repoList = [makeRecord({ trustReadOnly: true })]
+      mocks.requestImpl = request([TOOL])
+      await mgr.start('srv1')
+      await mgr.restart('srv1')
+      expect(alerts).toHaveLength(0)
+      expect(mgr.listRuntimes()[0]!.tools[0]?.permission).toBe('auto')
+    } finally {
+      off()
+    }
+  })
+
+  it('outputSchema 超过字符上限 ⇒ 拒绝启动（截断会让指纹失明，口径同 inputSchema）', async () => {
+    mocks.repoList = [makeRecord({ trustReadOnly: true })]
+    const BIG = {
+      ...TOOL,
+      outputSchema: {
+        type: 'object',
+        description: 'x'.repeat(MAX_MCP_TOOL_OUTPUT_SCHEMA_CHARS + 1)
+      }
+    }
+    mocks.requestImpl = request([BIG])
+    await expect(mgr.start('srv1')).rejects.toThrow(/outputSchema 超过/)
   })
 })

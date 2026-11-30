@@ -114,7 +114,10 @@ vi.mock('../src/main/mcp/manager', () => ({
     stopAll: async () => {},
     onCall: () => {},
     onStatus: () => {},
-    onLog: () => {}
+    onLog: () => {},
+    // U-08 起 registerMcpHandlers 会挂定义变化/频率告警订阅，mock 缺了就是收集期 TypeError
+    onDefinitionAlert: () => {},
+    onCallRateAlert: () => {}
   }
 }))
 
