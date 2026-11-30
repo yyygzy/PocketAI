@@ -8,7 +8,7 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { screen } from '@testing-library/react'
+import { screen, fireEvent, waitFor } from '@testing-library/react'
 import type { ChannelConfig, ChannelType } from '../src/shared/types'
 import { mountWithProviders, stubPocketai, pocketaiCalls } from './helpers/renderer'
 import { CapabilitySettingsPanel, ConnectionSettingsPanel } from '../src/renderer/src/modules/settings/EmbeddedAgentPanels'
@@ -64,6 +64,29 @@ function stubChannels(): void {
 }
 
 describe('① 设置页两个分区挂的是真面板', () => {
+  it('能力（MCP）：精简提示词开关默认关，勾选后写回设置（U-07 第二步）', async () => {
+    stubMcp()
+    stubPocketai({
+      listMcpServers: () => [],
+      getMcpRuntimes: () => [],
+      listMcpCallLogs: () => ({ ok: true, logs: [] }),
+      getMcpSitePolicy: () => ({ allowedHosts: [], allowOtherHosts: true }),
+      onMcpStatus: () => () => {},
+      onMcpLog: () => () => {},
+      onPythonEnvEvent: () => () => {},
+      getPythonPipSource: () => ({ ok: true, source: 'official' }),
+      getAgentToolSurface: () => 'grouped',
+      getAgentCompactPrompt: () => ({ ok: true, data: { enabled: false } }),
+      setAgentCompactPrompt: (on: boolean) => ({ ok: true, data: { enabled: on } })
+    })
+    mountWithProviders(<CapabilitySettingsPanel />)
+    const box = (await screen.findByTestId('compact-agent-prompt')) as HTMLInputElement
+    expect(box.checked).toBe(false)
+    fireEvent.click(box)
+    await waitFor(() => expect(box.checked).toBe(true))
+    expect(pocketaiCalls().some((c) => c.fn === 'setAgentCompactPrompt' && c.args[0] === true)).toBe(true)
+  })
+
   it('能力（MCP）：面板真的挂载并发出 listMcpServers，空态文案可见', async () => {
     stubMcp()
     mountWithProviders(<CapabilitySettingsPanel />)

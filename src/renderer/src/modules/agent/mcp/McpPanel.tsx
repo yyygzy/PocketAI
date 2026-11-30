@@ -82,6 +82,10 @@ export const McpPanel: React.FC = () => {
   // 写失败 ⇒ 开关退回原值并常驻点名，不靠 toast 说完就算。
   const [surfaceUnread, setSurfaceUnread] = useState<{ error?: string } | null>(null)
   const [surfaceSaveError, setSurfaceSaveError] = useState('')
+  // U-07 第二步：精简默认提示词（默认关，仅 grouped 面生效）
+  const [compactPrompt, setCompactPrompt] = useState(false)
+  const [compactUnread, setCompactUnread] = useState<{ error?: string } | null>(null)
+  const [compactSaveError, setCompactSaveError] = useState('')
   // §336：调用日志切换 server 时旧请求可能迟到，用代次计数器钉住"只接受最新那一发"
   const callLogGenRef = useRef(0)
 
@@ -110,6 +114,53 @@ export const McpPanel: React.FC = () => {
       alive = false
     }
   }, [])
+
+  // 精简提示词开关读一次（读不到保持默认关并上屏说明）
+  useEffect(() => {
+    let alive = true
+    void window.pocketai
+      .getAgentCompactPrompt()
+      .then((r) => {
+        if (!alive) return
+        if (hasIpcFailed(r) || !r.data) {
+          setCompactUnread({ error: r.error })
+          return
+        }
+        setCompactUnread(null)
+        setCompactPrompt(r.data.enabled)
+      })
+      .catch((e: unknown) => {
+        if (!alive) return
+        setCompactUnread({ error: errText(e, '') })
+        logIpcError('agent.compactPromptGet', e)
+      })
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  // 写开关：先动、回读为准；失败退回原值并把原因常驻在这格下面
+  const handleCompactPromptChange = (next: boolean): void => {
+    const prev = compactPrompt
+    setCompactPrompt(next)
+    setCompactSaveError('')
+    void window.pocketai
+      .setAgentCompactPrompt(next)
+      .then((r) => {
+        if (hasIpcFailed(r) || !r.data) {
+          setCompactPrompt(prev)
+          setCompactSaveError(r.error || t('common.unknownError'))
+          return
+        }
+        setCompactUnread(null)
+        setCompactPrompt(r.data.enabled)
+      })
+      .catch((e: unknown) => {
+        setCompactPrompt(prev)
+        setCompactSaveError(errText(e, t('common.unknownError')))
+        logIpcError('agent.compactPromptSet', e)
+      })
+  }
 
   // 写开关：先动、回读为准；失败退回原值并把原因留在那颗开关下面
   const handleSurfaceModeChange = (next: 'grouped' | 'full'): void => {
@@ -494,6 +545,29 @@ export const McpPanel: React.FC = () => {
           {surfaceSaveError && (
             <p role="alert" className="text-[10px] leading-4 text-[var(--color-danger)]">
               {t('agent.toolSurfaceSaveFailed', { msg: surfaceSaveError })}
+            </p>
+          )}
+          {/* U-07 第二步：精简默认提示词（默认关，只在 grouped 面生效；自定义助手模板不受影响） */}
+          {compactUnread && (
+            <ShowingDefaultsNotice what={t('agent.compactPromptName')} msg={ipcFailText(compactUnread, t('common.unknownError'))} />
+          )}
+          <label className="flex items-center gap-2 text-[11px] font-medium text-[var(--color-text)]">
+            <input
+              type="checkbox"
+              data-testid="compact-agent-prompt"
+              checked={compactPrompt}
+              onChange={(e) => handleCompactPromptChange(e.target.checked)}
+            />
+            {t('agent.compactPromptName')}
+          </label>
+          <p className="text-[10px] leading-4 text-[var(--color-text-muted)]">
+            {surfaceMode === 'grouped'
+              ? t('agent.compactPromptHint')
+              : t('agent.compactPromptFullHint')}
+          </p>
+          {compactSaveError && (
+            <p role="alert" className="text-[10px] leading-4 text-[var(--color-danger)]">
+              {t('agent.compactPromptSaveFailed', { msg: compactSaveError })}
             </p>
           )}
         </div>

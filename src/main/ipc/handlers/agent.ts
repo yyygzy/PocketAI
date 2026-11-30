@@ -53,6 +53,10 @@ import {
 } from '../../agent/thinking-prefs'
 import { getToolSurfaceMode, setToolSurfaceMode } from '../../agent/tool-surface-prefs'
 import {
+  getCompactAgentPromptPrefs,
+  setCompactAgentPromptEnabled
+} from '../../agent/compact-prompt-prefs'
+import {
   listModelContextWindows,
   setModelContextWindow
 } from '../../agent/model-window-prefs'
@@ -341,6 +345,16 @@ export function registerAgentHandlers(): void {
     (_e, payload: { mode: 'grouped' | 'full' }) => setToolSurfaceMode(payload.mode),
     argsSchema(toolSurfaceModeSchema)
   )
+
+  // ---------- 精简系统提示词开关（U-07 第二步，默认关）----------
+  // 与工具面模式同属开销偏好，读不到按关；写失败按失败回，不让界面误以为生效。
+  safeHandle(IPC.AGENT_GET_COMPACT_PROMPT, () => ({ ok: true as const, data: getCompactAgentPromptPrefs() }))
+  safeHandle(IPC.AGENT_SET_COMPACT_PROMPT, (_e, enabled: boolean) => {
+    if (!setCompactAgentPromptEnabled(enabled)) {
+      return { ok: false as const, error: '精简提示词设置保存失败' }
+    }
+    return { ok: true as const, data: getCompactAgentPromptPrefs() }
+  }, argsSchema(z.boolean()))
 
   // ---------- 每台模型可选的上下文窗口（V4-Iter-234）----------
   // 只存「这台模型能装多少」这一个输入；每轮带多少历史由引擎按它算，见 planHistoryWindow。

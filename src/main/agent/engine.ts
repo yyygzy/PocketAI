@@ -416,7 +416,8 @@ interface PreparedDelegation {
 
 // Agent 默认系统提示词（V4-Iter-97 契约：不含 {{tools}} 文本清单）已拆到独立轻模块
 // （U-07 第一步：静态开销探针要同尺度量，engine 的 import 链太重）。
-import { DEFAULT_AGENT_PROMPT } from './default-agent-prompt'
+import { DEFAULT_AGENT_PROMPT, resolveSystemPrompt } from './default-agent-prompt'
+import { isCompactAgentPromptEnabled } from './compact-prompt-prefs'
 import { estimateTokens } from './token-estimate'
 // 保留从这里导出以兼容既有调用/测试（探针与 agent-prompt-tools.test.ts）
 export { DEFAULT_AGENT_PROMPT, estimateTokens }
@@ -1448,6 +1449,19 @@ class AgentEngine {
         providerEndpointLocal(target.providerId),
         target.model
       )
+      /**
+       * U-07 第二步：精简提示词只在两条件同时成立时替代平台默认版——
+       * 分组裁剪面 + 用户显式开启；助手自定义模板与 full 面一字不动。
+       * 放在这里（toolsText/检索触发判定之后）是安全的：两版都含 {{knowledge}}、
+       * 都不含 {{tools}}，渲染用的是同一个 effectivePrompt 变量。
+       */
+      if (effectivePrompt === DEFAULT_AGENT_PROMPT) {
+        effectivePrompt = resolveSystemPrompt({
+          assistantPrompt: null,
+          grouped: surfacePlan.mode === 'grouped',
+          compactEnabled: isCompactAgentPromptEnabled()
+        })
+      }
       const surfaceSelection = selectToolSurface({
         tools: permittedSurface,
         permissions: toolPermissions,

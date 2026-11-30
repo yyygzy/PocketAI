@@ -107,7 +107,9 @@
 
 ### U-07 渐进式工具发现 / 上下文裁剪（P1 / L / 进行中）
 
-> 2026-11-30 第一步（静态开销探针与 CI 闸门）已落地：`tests/agent-static-token-probe.test.ts`，口径与引擎历史窗口预算一致（`estimateTokens(prompt) + estimateTokens(JSON.stringify(tools))`，另计 toolsHint）。基线（估算口径，比真分词器高估 15–20%）：full 全量面 **12716**（39 枚工具：prompt 1797 + schema 9619 + hint 1300）；grouped 裸配 **5364**（14 枚常驻：prompt 1797 + schema 3025 + hint 542）；grouped 满命中 **9258**。与台账旧数 3851–4469 相比显著恶化，主因 v77/v79 免费工具扩容（19→39 枚）。离 ≤2048 的差距构成：提示词 1797（未精简）+ 常驻面 3567。下一步：① 低配精简提示词（保留安全段）；② 常驻组瘦身（delegate/skill.run_script 等低频能力移出常驻）；③ net 组细分（15 枚命中即全进是满命中 9258 的主因）。
+> 2026-11-30 第一步（静态开销探针与 CI 闸门）已落地：`tests/agent-static-token-probe.test.ts`，口径与引擎历史窗口预算一致（`estimateTokens(prompt) + estimateTokens(JSON.stringify(tools))`，另计 toolsHint）。基线（估算口径，比真分词器高估 15–20%）：full 全量面 **12716**（39 枚工具：prompt 1797 + schema 9619 + hint 1300）；grouped 裸配 **5364**（14 枚常驻：prompt 1797 + schema 3025 + hint 542）；grouped 满命中 **9258**。与台账旧数 3851–4469 相比显著恶化，主因 v77/v79 免费工具扩容（19→39 枚）。
+>
+> 2026-11-30 第二步（精简提示词）已落地：新增默认关的 `agent.compact_prompt_enabled`（MCP 面板「精简默认提示词」开关），仅在 grouped 面且助手未自定义模板时用精简版；安全段逐字保留并由测试锁定。实测（估算口径）裸配 5364 → 4350（prompt 1797→783）；离 ≤2048 仍差常驻面 3025，常驻组瘦身会改变小模型可见能力面，须单独决策后再动。net 组细分（15 枚命中即全进是满命中 9258 的主因）同属后续待决策项。
 
 - **现状**：已有“按需装载工具（省上下文）”开关，但内部实测单步静态开销 3851–4469 tokens，与小上下文同驻在算术上冲突。
 - **建议方向**：工具 schema 按助手实际授权面裁剪；加 `search_tools` 元工具，模型先搜工具名再取完整 schema；按 MCP 2026-07-28 的稳定顺序与 `ttlMs`/`cacheScope` 做缓存；常驻技能改为触发后注入；提升 prompt cache 命中率。
