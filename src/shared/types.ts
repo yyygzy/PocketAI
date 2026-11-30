@@ -631,6 +631,8 @@ export interface McpCallLogRecord {
   error: string | null
   /** 发起这次调用的 Agent run（U-08 起；同一次 run 的多次调用同值。面板试运行/历史行为 null） */
   traceId: string | null
+  /** 这次调用所属连接的 MCP 协议版本（U-08 第二步；历史行为 null） */
+  protocolVersion: string | null
   createdAt: number
 }
 
@@ -647,6 +649,8 @@ export interface McpCallEvent {
   error: string | null
   /** 发起 run 的 requestId（run 异步上下文自动携带；无上下文=null，事件构造方不必关心） */
   traceId?: string | null
+  /** server 声明的协议版本（由 manager 从 entry 带入，事件构造方不必关心） */
+  protocolVersion?: string | null
 }
 /** RAG 检索命中的知识库 chunk 引用来源；联网搜索/网页抓取来源复用同一结构 */
 export interface MessageSource {
@@ -1153,6 +1157,8 @@ export interface McpServerRuntime extends McpServerRecord {
   /** 因超过 MAX_MCP_TOOLS 而未进入请求的条数（= toolsTotal - tools.length） */
   toolsHeldBack: number
   lastError: string | null
+  /** initialize 回包声明的协议版本（U-08 第二步；未握手/回包异常为 null） */
+  protocolVersion?: string | null
   pid?: number
 }
 

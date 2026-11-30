@@ -178,7 +178,8 @@ describe('MCP 调用记录 trace_id 真库往返（U-08）', () => {
       argsPreview: null,
       resultPreview: null,
       error: null,
-      traceId: 'run-trace-abc'
+      traceId: 'run-trace-abc',
+      protocolVersion: '2025-06-18'
     })
     mcpCallLogRepo.append({
       serverId: 'srv-trace-1',
@@ -196,7 +197,9 @@ describe('MCP 调用记录 trace_id 真库往返（U-08）', () => {
     const withTrace = rows.find((r) => r.tool === 't_with_trace')
     const withoutTrace = rows.find((r) => r.tool === 't_without_trace')
     expect(withTrace?.traceId).toBe('run-trace-abc')
+    expect(withTrace?.protocolVersion).toBe('2025-06-18')
     expect(withoutTrace?.traceId).toBeNull()
+    expect(withoutTrace?.protocolVersion).toBeNull()
 
     // 跨重启（等价于应用重启）后同值
     dbService.close()
@@ -204,6 +207,7 @@ describe('MCP 调用记录 trace_id 真库往返（U-08）', () => {
     dbService.runMigrations()
     const again = mcpCallLogRepo.list('srv-trace-1', 10)
     expect(again.find((r) => r.tool === 't_with_trace')?.traceId).toBe('run-trace-abc')
+    expect(again.find((r) => r.tool === 't_with_trace')?.protocolVersion).toBe('2025-06-18')
     mcpCallLogRepo.clear('srv-trace-1')
   })
 })

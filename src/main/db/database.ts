@@ -1734,6 +1734,15 @@ const MIGRATIONS: Migration[] = [
     up: `
       ALTER TABLE mcp_call_log ADD COLUMN trace_id TEXT;
     `
+  },
+  {
+    // v88: MCP 调用记录补 protocol_version（U-08 第二步）。
+    // 记录这次调用所属连接协商出的协议版本；与 trace_id 同属可空加法迁移，旧行不动。
+    version: 88,
+    name: 'mcp_call_log_protocol_version',
+    up: `
+      ALTER TABLE mcp_call_log ADD COLUMN protocol_version TEXT;
+    `
   }
 ]
 

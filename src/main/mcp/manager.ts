@@ -52,6 +52,25 @@ import type {
 const MCP_PROTOCOL_VERSION = '2024-11-05'
 
 /**
+ * U-08 第二步：从 initialize 回包里取 server 声明的协议版本。
+ * 这是外部输入：只接受短的可打印 ASCII（日期式版本号 / 语义版本），其余一律
+ * 回退到我们请求的版本常量——不让 server 把任意字符串塞进审计库或面板 tooltip。
+ */
+function readServerProtocolVersion(result: unknown): string {
+  if (!result || typeof result !== 'object') return MCP_PROTOCOL_VERSION
+  const raw = (result as { protocolVersion?: unknown }).protocolVersion
+  if (
+    typeof raw === 'string' &&
+    raw.length > 0 &&
+    raw.length <= 32 &&
+    /^[A-Za-z0-9._-]+$/.test(raw)
+  ) {
+    return raw
+  }
+  return MCP_PROTOCOL_VERSION
+}
+
+/**
  * 收窄 Server 自报的 annotations：五个已知布尔 + 一个 title，其余（类型不对、未知键、嵌套）一律丢掉。
  * 这是外部边界：不假设形状，也不把没收进白名单的东西带给渲染层。
  */
@@ -319,6 +338,8 @@ interface RuntimeEntry {
   startPromise: Promise<McpServerRuntime> | null // 进行中的启动（并发去重，防重复 spawn 孤儿进程）
   /** 本次进程是否曾经握手成功进入 running：只有「跑起来过又崩了」才值得自动重启 */
   everRan: boolean
+  /** initialize 回包声明的协议版本（U-08 第二步：随每次调用进审计记录） */
+  protocolVersion: string | null
   stableTimer?: NodeJS.Timeout // 稳定运行 N 分钟后复位 autoRestarts 计数器
 }
 
@@ -360,6 +381,7 @@ export class McpManager extends EventEmitter {
       toolsTotal: entry?.toolsTotal ?? 0,
       toolsHeldBack: Math.max(0, (entry?.toolsTotal ?? 0) - tools.length),
       lastError: entry?.lastError ?? null,
+      protocolVersion: entry?.protocolVersion ?? null,
       pid: entry?.client?.pid
     }
   }
@@ -428,7 +450,9 @@ export class McpManager extends EventEmitter {
       startToken,
       startPromise: null,
       // 不跨启动继承：每次 spawn 都是一个新进程，「这次跑起来过吗」必须从零算
-      everRan: false
+      // 协议版本同样只属于这次连接，不跨重启继承
+      everRan: false,
+      protocolVersion: null
     }
     this.runtimes.set(id, entry)
     this.emitStatus(id, 'starting')
@@ -449,8 +473,10 @@ export class McpManager extends EventEmitter {
         },
         handshakeTimeout
       )
-      // 兼容 server 返回的 protocolVersion（v1 不强制校验版本一致性）
-      void initResult
+      // 兼容 server 返回的 protocolVersion（v1 不强制校验版本一致性）。
+      // U-08 第二步：把 server 实际声明的版本留在这次连接的 entry 上，随调用进审计；
+      // 回包缺失/形状不对时按我们请求的版本记（那是这条连接真正使用的版本）。
+      entry.protocolVersion = readServerProtocolVersion(initResult)
 
       // initialized 通知
       client.notify('notifications/initialized')
@@ -758,7 +784,8 @@ export class McpManager extends EventEmitter {
         argsPreview: summarizeMcpArgs(args),
         resultPreview: summarizeMcpResult(raw),
         error: bizError ? 'server 返回 isError=true' : null,
-        traceId
+        traceId,
+        protocolVersion: this.runtimes.get(id)?.protocolVersion ?? null
       } satisfies McpCallEvent)
       return raw
     } catch (e) {
@@ -771,7 +798,8 @@ export class McpManager extends EventEmitter {
         argsPreview: summarizeMcpArgs(args),
         resultPreview: null,
         error: summarizeMcpError(e),
-        traceId
+        traceId,
+        protocolVersion: this.runtimes.get(id)?.protocolVersion ?? null
       } satisfies McpCallEvent)
       throw e
     }

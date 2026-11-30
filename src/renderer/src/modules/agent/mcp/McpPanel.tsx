@@ -888,7 +888,7 @@ export const McpPanel: React.FC = () => {
                     <div
                       key={l.id}
                       className="truncate"
-                      title={[l.argsPreview, l.resultPreview].filter(Boolean).join(' / ')}
+                      title={[l.protocolVersion, l.argsPreview, l.resultPreview].filter(Boolean).join(' / ')}
                     >
                       <span className="text-[var(--color-text-muted)]">
                         [{new Date(l.createdAt).toLocaleTimeString('zh-CN', { hour12: false })}]

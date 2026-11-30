@@ -378,6 +378,8 @@ describe('McpManager — start 成功路径', () => {
     const r = await mgr.start('srv1')
     expect(r.status).toBe('running')
     expect(r.tools).toHaveLength(2)
+    // U-08 第二步：initialize 回包声明的协议版本随 runtime 状态上屏
+    expect(r.protocolVersion).toBe('2024-11-05')
     // SEC-5：未显式信任的 Server，只读命名也是 confirm（名字由 Server 自报）
     expect(r.tools[0]).toMatchObject({ id: 'mcp:srv1:get_user', name: 'get_user', permission: 'confirm' })
     expect(r.tools[1]).toMatchObject({ id: 'mcp:srv1:list_items', name: 'list_items', permission: 'confirm' })
@@ -969,6 +971,32 @@ describe('McpManager — 调用记录事件（onCall）', () => {
     await mgr.callTool('srv1', 'fetch', {})
     expect(calls).toHaveLength(1)
     expect(calls[0]!.traceId).toBeNull()
+  })
+
+  // U-08 第二步：调用事件带这次连接协商的协议版本；外部输入只接受短 ASCII，
+  // 其余（缺失/超长/带空格/注入串）回退到请求版本，不污染审计库与 tooltip。
+  it('调用事件带 initialize 协商的协议版本；非法回包回退到请求版本', async () => {
+    // beforeEach 已把 srv1 启动过；先停掉，强制用新桩重新握手
+    await mgr.stop('srv1')
+    let reqIdx = 0
+    mocks.requestImpl = async () => (++reqIdx === 1 ? { protocolVersion: '2025-06-18' } : { tools: [] })
+    await mgr.start('srv1')
+
+    const calls: McpCallEvent[] = []
+    mgr.onCall((e) => calls.push(e))
+    mocks.requestImpl = async () => ({ content: [{ type: 'text', text: 'ok' }] })
+    await mgr.callTool('srv1', 'fetch', {})
+    expect(calls[0]!.protocolVersion).toBe('2025-06-18')
+
+    // 再起一台 server：回包给注入串 → 审计里记请求版本而不是原文
+    mocks.repoList = [...mocks.repoList, makeRecord({ id: 'srv2', name: 'srv2' })]
+    reqIdx = 0
+    mocks.requestImpl = async () => (++reqIdx === 1 ? { protocolVersion: '2024-11-05 <script>x</script>' } : { tools: [] })
+    await mgr.start('srv2')
+    mgr.onCall((e) => calls.push(e))
+    mocks.requestImpl = async () => ({ content: [{ type: 'text', text: 'ok' }] })
+    await mgr.callTool('srv2', 'fetch', {})
+    expect(calls[1]!.protocolVersion).toBe('2024-11-05')
   })
 
   it('server 正常响应但带 isError → 记为失败，结果照旧返回给调用方', async () => {

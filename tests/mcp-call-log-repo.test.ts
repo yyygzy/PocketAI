@@ -81,14 +81,20 @@ describe('mcpCallLogRepo.append', () => {
     expect(params[5]).toBeNull()
     expect(params[6]).toBeNull()
     expect(params[7]).toBe('boom')
-    // U-08：trace_id 在 created_at 之前（v87 加列顺序）；事件未带 traceId → 存 NULL
+    // U-08：trace_id、protocol_version 在 created_at 之前（v87/v88 加列顺序）
     expect(params[8]).toBeNull()
-    expect(typeof params[9]).toBe('number')
+    expect(params[9]).toBeNull()
+    expect(typeof params[10]).toBe('number')
   })
 
   it('事件带 traceId → 原样落库（U-08：同一次 run 的多次调用同值）', () => {
     mcpCallLogRepo.append(evt({ traceId: 'run-trace-1' }))
     expect(state.params[0]![8]).toBe('run-trace-1')
+  })
+
+  it('事件带 protocolVersion → 原样落库（U-08 第二步）', () => {
+    mcpCallLogRepo.append(evt({ protocolVersion: '2025-06-18' }))
+    expect(state.params[0]![9]).toBe('2025-06-18')
   })
 
   it('耗时四舍五入，不存小数', () => {
@@ -141,6 +147,7 @@ describe('mcpCallLogRepo.list / clear', () => {
         result_preview: undefined,
         error: 'boom',
         trace_id: null,
+        protocol_version: null,
         created_at: 111
       }
     ]
@@ -156,18 +163,21 @@ describe('mcpCallLogRepo.list / clear', () => {
       resultPreview: null,
       error: 'boom',
       traceId: null,
+      protocolVersion: null,
       createdAt: 111
     })
   })
 
   it('行映射：trace_id 原样读出；v87 之前的行没有该列 → null（U-08）', () => {
     state.rows = [
-      { id: 1, server_id: 's', tool: 'a', source: 'agent', ok: 1, duration_ms: 1, args_preview: null, result_preview: null, error: null, trace_id: 'run-1', created_at: 1 },
+      { id: 1, server_id: 's', tool: 'a', source: 'agent', ok: 1, duration_ms: 1, args_preview: null, result_preview: null, error: null, trace_id: 'run-1', protocol_version: '2024-11-05', created_at: 1 },
       { id: 2, server_id: 's', tool: 'b', source: 'agent', ok: 1, duration_ms: 1, args_preview: null, result_preview: null, error: null, created_at: 2 }
     ]
     const [a, b] = mcpCallLogRepo.list(null)
     expect(a!.traceId).toBe('run-1')
+    expect(a!.protocolVersion).toBe('2024-11-05')
     expect(b!.traceId).toBeNull()
+    expect(b!.protocolVersion).toBeNull()
   })
 
   it('v62 之前的行没有 source（或值异常）→ 一律按 agent 读，不抛错', () => {
