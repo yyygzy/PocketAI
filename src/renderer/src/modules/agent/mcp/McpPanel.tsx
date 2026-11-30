@@ -857,10 +857,17 @@ export const McpPanel: React.FC = () => {
                     </button>
                     {expandedServers[r.id] && (
                       <div className="mt-1 space-y-1.5">
-                        {rt.tools.some((tool) => tool.definitionChanged) && (
+                        {(rt.tools.some((tool) => tool.definitionChanged) ||
+                          (rt.toolsRemovedAwaitingAck ?? 0) > 0) && (
                           <div className="rounded border border-[var(--color-warning)] bg-[var(--color-warning-bg)] p-1.5 space-y-1">
+                            {/* U-02 残余：只有移除、没有定义变化时说移除这件事（变化的那句已有），
+                                两个入口同一颗确认键——ack 用当前清单重建基线，一并收走 */}
                             <p className="text-[10px] leading-4 text-[var(--color-text)]">
-                              {t('agent.toolDefChangedHint')}
+                              {rt.tools.some((tool) => tool.definitionChanged)
+                                ? t('agent.toolDefChangedHint')
+                                : t('agent.toolDefRemovedHint', {
+                                    n: rt.toolsRemovedAwaitingAck ?? 0
+                                  })}
                             </p>
                             <MiniBtn onClick={() => void handleAcknowledgeToolDefinitions(r.id)}>
                               {t('agent.toolDefAck')}

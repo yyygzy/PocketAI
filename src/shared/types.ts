@@ -652,6 +652,12 @@ export interface McpDefinitionAlertEvent {
   changedCount: number
   /** 变化工具的定义哈希前 8 位（仅用于排障对账，不写名字/描述/schema 原文） */
   digests: string[]
+  /**
+   * U-02 残余：基线里有、本次清单**没有**的工具条数（server 删了工具）。
+   * 没有对象可降级（它已不在 tools/list 里），处置与变更同口径：告警 + 需要用户确认后
+   * 基线才收窄；确认前每次重连重复告警。缺省/0 = 无移除。
+   */
+  removedCount?: number
 }
 
 /** U-08 收尾：MCP 调用频率异常告警（不阻断调用，不含 server 自报原文） */
@@ -1196,6 +1202,8 @@ export interface McpServerRuntime extends McpServerRecord {
   lastError: string | null
   /** initialize 回包声明的协议版本（U-08 第二步；未握手/回包异常为 null） */
   protocolVersion?: string | null
+  /** U-02 残余：基线里有、当前清单没有且**未经用户确认**的移除条数（确认后清零） */
+  toolsRemovedAwaitingAck?: number
   pid?: number
 }
 

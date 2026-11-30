@@ -1393,4 +1393,67 @@ describe('McpManager — 工具定义指纹（U-02）', () => {
       off()
     }
   })
+
+  // U-02 残余：工具「被移除」也是定义面变化——基线里有、清单里没有。没有对象可降级
+  //（它已不在 tools/list 里），处置与变更同口径：告警 + 需要确认后基线才收窄。
+  it('工具从清单消失 ⇒ removedCount 告警 + 运行时挂账；确认后基线收窄、告警停', async () => {
+    const TOOL2 = { ...TOOL, name: 'get_user_extra', description: '获取用户扩展' }
+    const alerts: McpDefinitionAlertEvent[] = []
+    const off = mgr.onDefinitionAlert((e) => alerts.push(e))
+    try {
+      mocks.repoList = [makeRecord()]
+      mocks.requestImpl = request([TOOL, TOOL2])
+      await mgr.start('srv1')
+      expect(alerts).toHaveLength(0)
+
+      // server 删了 TOOL2（清单只剩 TOOL），留在清单里的 TOOL 定义没变
+      mocks.requestImpl = request([TOOL])
+      await mgr.restart('srv1')
+      expect(alerts).toHaveLength(1)
+      const a = alerts[0]!
+      expect(a.changedCount).toBe(0)
+      expect(a.removedCount).toBe(1)
+      expect(a.digests).toHaveLength(1)
+      expect(a.digests[0]).toMatch(/^[0-9a-f]{8}$/)
+      expect(JSON.stringify(a)).not.toContain('get_user_extra')
+      // 运行时挂账：面板横幅确认入口的依据（此刻清单里没有 definitionChanged 工具）
+      expect(mgr.listRuntimes()[0]!.toolsRemovedAwaitingAck).toBe(1)
+
+      // 未确认前基线仍是旧值 → 再连仍告警（与定义变化同一口径）
+      await mgr.restart('srv1')
+      expect(alerts).toHaveLength(2)
+
+      // ack 用当前清单重建基线 → 消失的条目被收走，之后不再告警
+      await mgr.acknowledgeToolDefinitions('srv1')
+      expect(mgr.listRuntimes()[0]!.toolsRemovedAwaitingAck).toBe(0)
+      await mgr.restart('srv1')
+      expect(alerts).toHaveLength(2)
+      expect(defMocks.baselines.get('srv1')).not.toHaveProperty('get_user_extra')
+    } finally {
+      off()
+    }
+  })
+
+  it('定义变化与工具移除同时发生 ⇒ 两类计数齐报，变化对象照常降级', async () => {
+    const TOOL2 = { ...TOOL, name: 'get_user_extra', description: '获取用户扩展' }
+    const alerts: McpDefinitionAlertEvent[] = []
+    const off = mgr.onDefinitionAlert((e) => alerts.push(e))
+    try {
+      mocks.repoList = [makeRecord()]
+      mocks.requestImpl = request([TOOL, TOOL2])
+      await mgr.start('srv1')
+
+      const changed = { ...TOOL, description: '获取用户（改了描述）' }
+      mocks.requestImpl = request([changed])
+      await mgr.restart('srv1')
+      expect(alerts).toHaveLength(1)
+      const a = alerts[0]!
+      expect(a.changedCount).toBe(1)
+      expect(a.removedCount).toBe(1)
+      expect(a.digests).toHaveLength(2)
+      expect(mgr.listRuntimes()[0]!.tools[0]?.definitionChanged).toBe(true)
+    } finally {
+      off()
+    }
+  })
 })

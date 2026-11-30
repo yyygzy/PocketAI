@@ -342,6 +342,8 @@ interface RuntimeEntry {
   everRan: boolean
   /** initialize 回包声明的协议版本（U-08 第二步：随每次调用进审计记录） */
   protocolVersion: string | null
+  /** U-02 残余：基线里有、当前清单没有且未经用户确认的移除条数（ack 后清零） */
+  removedAwaitingAck: number
   stableTimer?: NodeJS.Timeout // 稳定运行 N 分钟后复位 autoRestarts 计数器
 }
 
@@ -384,6 +386,8 @@ export class McpManager extends EventEmitter {
       toolsHeldBack: Math.max(0, (entry?.toolsTotal ?? 0) - tools.length),
       lastError: entry?.lastError ?? null,
       protocolVersion: entry?.protocolVersion ?? null,
+      // U-02 残余：面板横幅要靠它把"只有移除、没有定义变化"的 server 也带出确认入口
+      toolsRemovedAwaitingAck: entry?.removedAwaitingAck ?? 0,
       pid: entry?.client?.pid
     }
   }
@@ -454,6 +458,8 @@ export class McpManager extends EventEmitter {
       // 不跨启动继承：每次 spawn 都是一个新进程，「这次跑起来过吗」必须从零算
       // 协议版本同样只属于这次连接，不跨重启继承
       everRan: false,
+      // 移除告警跟着基线走（基线在库里，不跨重启丢失）：重连对账会重算，这里从零起
+      removedAwaitingAck: 0,
       protocolVersion: null
     }
     this.runtimes.set(id, entry)
@@ -501,21 +507,40 @@ export class McpManager extends EventEmitter {
             (n) => baseline.fingerprints[n] !== currentFingerprints[n]
           )
         )
-        if (changedNames.size > 0) {
+        // U-02 残余：工具「被移除」也是定义面变化——基线里有、本次清单没有（server 删了工具）。
+        // 它已不在 tools/list 里，没有对象可降级；处置与变更同口径：告警 + 需要用户确认后基线
+        // 才收窄（ack 用当前清单重建基线，消失的条目随之清掉）。确认前每次重连都会重复告警——
+        // 与「定义变化未确认前重复告警」同一口径，不是 bug。
+        const removedNames = Object.keys(baseline.fingerprints).filter(
+          (n) => !(n in currentFingerprints)
+        )
+        entry.removedAwaitingAck = removedNames.length
+        if (changedNames.size > 0 || removedNames.length > 0) {
           // U-08 第三步：告警只写本地 id + 定义哈希摘要。
           // 工具名/描述/schema 都是 server 自报的外部输入 —— 它们可能就是提示注入载荷本身，
-          // 写进日志等于把攻击文本再粘一遍（也污染审计检索）。排障用哈希前 8 位对账即可。
-          const digests = Array.from(changedNames)
-            .sort()
-            .map((n) => (currentFingerprints[n] ?? '').replace(/^sha256:/, '').slice(0, 8) || 'unknown')
+          // 写进日志等于把攻击文本再粘一遍（也污染审计检索）。排障用哈希前 8 位对账即可；
+          // 移除的条目没有"当前"指纹，摘要取基线里那份（它消失前最后被确认过的形状）。
+          const digests = [
+            ...Array.from(changedNames)
+              .sort()
+              .map(
+                (n) => (currentFingerprints[n] ?? '').replace(/^sha256:/, '').slice(0, 8) || 'unknown'
+              ),
+            ...removedNames
+              .sort()
+              .map(
+                (n) => (baseline.fingerprints[n] ?? '').replace(/^sha256:/, '').slice(0, 8) || 'unknown'
+              )
+          ]
           log.warn(
-            `MCP Server ${id} 的工具定义有 ${changedNames.size} 处变化，已降级为逐次确认；摘要=${digests.join(',')}`
+            `MCP Server ${id} 的工具定义有 ${changedNames.size} 处变化、${removedNames.length} 个工具从清单消失，变化已降级为逐次确认；摘要=${digests.join(',')}`
           )
           this.emit('definition-alert', {
             at: Date.now(),
             serverId: id,
             changedCount: changedNames.size,
-            digests
+            digests,
+            removedCount: removedNames.length
           } satisfies McpDefinitionAlertEvent)
           normalized.tools = applyDefinitionChangeState(normalized.tools, changedNames)
         }
@@ -771,6 +796,8 @@ export class McpManager extends EventEmitter {
       entry.tools.map((t) => [t.remoteName ?? t.name, mcpToolDefinitionFingerprint(t)])
     )
     mcpToolDefinitionRepo.replaceBaseline(id, fingerprints)
+    // 基线已对齐当前清单：消失的条目被用户确认收走，移除告警随之闭环
+    entry.removedAwaitingAck = 0
     entry.tools = entry.tools.map((t) => resetDefinitionChangeState(t, entry.record.trustReadOnly))
     this.emitStatus(id, entry.status)
     return this.toRuntime(entry.record)

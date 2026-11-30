@@ -49,6 +49,8 @@
 > 2. **工具被移除不算变更**：对账只遍历当前清单键，server 删工具静默通过。落点：对账时对 baseline 键集做差集，「授权面内工具消失」也进告警/降级。
 > 3. **v86 迁移无 real-db 测试**：照 v62/v89 那批 real-db 升级测试范式补一条。
 > 4. （记录在案）WebDAV 合并/全量恢复替换 server 实体时，基线表不在 `reconcileRuntimes` 的身份清单里——是否把「基线与 server 配置一致性」纳入对账需单独拍板。
+>
+> 2026-11-30 落地（缺口 2/3 已实施，缺口 1 仍待拍板）：**工具移除差集告警**——对账时对 baseline 键集做差集，server 删工具进 `definition-alert` 事件（新增可选 `removedCount`，digests 用基线哈希，事件体仍不含自报原文）；运行时挂账 `toolsRemovedAwaitingAck`（确认入口依据），MCP 面板横幅在"只有移除、没有定义变化"时也出现（新键 `agent.toolDefRemovedHint`），ack 用当前清单重建基线闭环收窄，确认前每次重连重复告警（与定义变化同一口径）；toast 补 `agent.definitionAlertRemoved` 句。**v86 real-db 测试**（`mcp-tool-definition-v86-real-db.test.ts`）：全新库路径（表存在 + 迁移登记 + 基线往返 + FK CASCADE）与升级路径（drop 后从 database.ts 源码抽取 v86 up 原文重放，不手抄 DDL）。
 
 - **现状**：工具名、描述、参数 schema 由 Server 自报；注解已按“只收紧不放宽”处理，但注解本身不可信。没有对完整工具定义做哈希锁定，也没有定义变化后的重新同意。
 - **建议方向**：首次授权时保存工具名 + 描述 + inputSchema/outputSchema 的规范哈希；重连时比对；变化时暂停自动授权并弹窗重新确认；UI 用“会读哪些目录 / 是否联网 / 是否删除发送支付”表达风险，保留“查看完整定义”高级入口。

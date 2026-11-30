@@ -18,9 +18,18 @@ export function McpDefinitionAlertListener() {
     let off: (() => void) | undefined
     try {
       off = window.pocketai.onMcpDefinitionAlert((e) => {
-        toast.warning(
-          t('agent.definitionAlert', { serverId: e.serverId, count: e.changedCount, digests: e.digests.join(',') })
-        )
+        // U-02 残余：工具「从清单消失」是定义面变化的一种——changed=0 且有移除时，
+        // 主文案那句"0 个定义变化"会撒谎；两种事实各有各的句子。
+        const main = t('agent.definitionAlert', {
+          serverId: e.serverId,
+          count: e.changedCount,
+          digests: e.digests.join(',')
+        })
+        const removed =
+          e.removedCount && e.removedCount > 0
+            ? '\n' + t('agent.definitionAlertRemoved', { count: e.removedCount })
+            : ''
+        toast.warning(e.changedCount > 0 ? main + removed : removed || main)
       })
     } catch (e2) {
       reportIpcError('mcp.definitionAlertSubscribe')(e2)
