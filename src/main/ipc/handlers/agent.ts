@@ -89,7 +89,7 @@ import {
   skipToolProbe
 } from '../../agent/tool-capability'
 import { idSchema } from '../../../shared/schemas/providers'
-import { isPerRunToolGrantEnabled, setPerRunToolGrantEnabled } from '../../agent/run-tool-scope'
+import { assistantAllowsPerRunGrant, isPerRunToolGrantEnabled, setPerRunToolGrantEnabled } from '../../agent/run-tool-scope'
 
 const log = createLogger('agent')
 
@@ -103,7 +103,9 @@ export function registerAgentHandlers(): void {
     IPC.TOOL_POLICY_SNAPSHOT,
     (_e, assistantId?: string) => {
       const record = assistantId ? assistantRepo.get(assistantId) : null
-      const enabled = isPerRunToolGrantEnabled()
+      // U-04④：助手级三态收窄——显式 false 的助手，RunbookPanel 的逐轮勾选 UI 直接收起
+      //（引擎侧 run 准入用同一个 assistantAllowsPerRunGrant 兜底，两处不各写一份）
+      const enabled = isPerRunToolGrantEnabled() && assistantAllowsPerRunGrant(record)
       if (!record) return { ...toolRegistry.policySnapshot(), perRunGrantEnabled: enabled }
       const permissions = resolveAgentToolPermissions(record.toolPermissions, {
         hasAssistant: true,

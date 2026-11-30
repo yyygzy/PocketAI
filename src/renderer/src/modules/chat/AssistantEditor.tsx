@@ -35,6 +35,8 @@ export const AssistantEditor: React.FC<Props> = ({ initial, providers, onCancel,
   const [kbIds, setKbIds] = useState<string[]>(initial.knowledgeBaseIds ?? [])
   const [skillIds, setSkillIds] = useState<string[]>(initial.skillIds ?? [])
   const [toolPermissions, setToolPermissions] = useState<string[]>(initial.toolPermissions ?? [])
+  // U-04④：助手级逐轮授权三态（null=跟随全局），保存时随 ASSISTANT_SAVE 落库
+  const [perRunGrant, setPerRunGrant] = useState<boolean | null>(initial.perRunToolGrant ?? null)
   const [kbs, setKbs] = useState<KnowledgeBase[]>([])
   const [tools, setTools] = useState<ToolSchema[]>([])
   const [skills, setSkills] = useState<SkillRecord[]>([])
@@ -200,7 +202,8 @@ export const AssistantEditor: React.FC<Props> = ({ initial, providers, onCancel,
         defaultModel: providerId && model ? model : null,
         knowledgeBaseIds: kbIds,
         skillIds,
-        toolPermissions
+        toolPermissions,
+        perRunToolGrant: perRunGrant
       })
       // 196：safeHandle 把「助手数量超限」这类抛错转成 {ok:false} 返回值，不是 rejection
       // ⇒ 只挂 catch 会照常走 onSaved，界面闪一句「已保存」而实际什么都没存。
@@ -424,6 +427,26 @@ export const AssistantEditor: React.FC<Props> = ({ initial, providers, onCancel,
         <label className="block text-xs text-[var(--color-text-muted)] mb-1">
           {t('ae.toolsLabel')}
         </label>
+        {/* U-04④：助手级逐轮工具授权三态（null=跟随全局 / true=允许 / false=禁用）。
+            全局开关是总闸，这里只做收窄；模板确认页的勾选 UI 按主进程同一判定收起 */}
+        <label className="flex items-center gap-2 text-[11px] font-medium text-[var(--color-text)]">
+          <input
+            type="checkbox"
+            data-testid="ae-per-run-grant"
+            ref={(el) => {
+              if (el) el.indeterminate = perRunGrant === null
+            }}
+            checked={perRunGrant === true}
+            onChange={() => setPerRunGrant((p) => (p === null ? true : p === true ? false : null))}
+          />
+          {t('ae.perRunGrant')} ·{' '}
+          {perRunGrant === null
+            ? t('ae.perRunGrantFollow')
+            : perRunGrant
+              ? t('ae.perRunGrantOn')
+              : t('ae.perRunGrantOff')}
+        </label>
+        <p className="text-[10px] leading-4 text-[var(--color-text-muted)]">{t('ae.perRunGrantHint')}</p>
         <div className="flex flex-wrap gap-1.5 mb-1">
           <button onClick={toggleAllowAll} className={chipCls(allowAll)}>
             {t('ae.allowAll')}

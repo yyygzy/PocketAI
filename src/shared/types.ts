@@ -125,6 +125,13 @@ export interface AssistantRecord {
   isBuiltin: boolean
   isPinned: boolean
   createdAt: number
+  /**
+   * U-04④：助手级 per-run 工具授权（逐轮 grant）三态。
+   * null/undefined = 跟随全局开关 `agent.perRunToolGrant`（缺省，行为不变）；
+   * false = 本助手显式禁用（即使全局开着）；true = 显式允许（全局关时仍关——总闸在全局）。
+   * 只收窄不放大，与工具授权/注解同一口径。
+   */
+  perRunToolGrant?: boolean | null
   /** 仅内置助手在列表返回时填充：是否已被「启用」进我的助手列表 */
   enabled?: boolean
 }

@@ -21,6 +21,8 @@ interface AssistantRow {
   is_builtin: number
   is_pinned: number
   created_at: number
+  /** v90：助手级 per-run 授权三态；1=允许 0=禁用 NULL=跟随全局。旧库读出 undefined 按缺省处理 */
+  per_run_tool_grant?: number | null
 }
 
 export function safeArray(s: string | null): string[] {
@@ -59,7 +61,12 @@ export function rowToRecord(row: AssistantRow): AssistantRecord {
     welcomeMessage: row.welcome_message ?? '',
     isBuiltin: row.is_builtin === 1,
     isPinned: row.is_pinned === 1,
-    createdAt: row.created_at
+    createdAt: row.created_at,
+    // v90：三态映射。undefined（迁移前的旧 row 形状）与 NULL 同义 = 跟随全局
+    perRunToolGrant:
+      row.per_run_tool_grant === null || row.per_run_tool_grant === undefined
+        ? null
+        : row.per_run_tool_grant === 1
   }
 }
 
@@ -156,32 +163,38 @@ export const assistantRepo = {
       welcomeMessage: input.welcomeMessage ?? '',
       isBuiltin: false,
       isPinned: input.isPinned ?? existing?.isPinned ?? false,
-      createdAt: existing?.createdAt ?? Date.now()
+      createdAt: existing?.createdAt ?? Date.now(),
+      // v90：**未传（undefined）保持原值**（编辑器不摆这个开关时不应悄悄改行为）；
+      // 显式 null 是"重置为跟随全局"，必须落得住——不能用 ?? 链（它会把 null 当空值跳过）
+      perRunToolGrant:
+        input.perRunToolGrant !== undefined ? input.perRunToolGrant : (existing?.perRunToolGrant ?? null)
     }
 
     if (existing) {
       db.prepare(
         `UPDATE assistants SET name=?, description=?, avatar=?, system_prompt=?,
            default_provider_id=?, default_model=?, default_params=?, tool_permissions=?,
-           skill_ids=?, knowledge_base_ids=?, welcome_message=?, is_pinned=? WHERE id=?`
+           skill_ids=?, knowledge_base_ids=?, welcome_message=?, is_pinned=?, per_run_tool_grant=? WHERE id=?`
       ).run(
         record.name, record.description, record.avatar, record.systemPrompt,
         record.defaultProviderId, record.defaultModel, JSON.stringify(record.defaultParams),
         JSON.stringify(record.toolPermissions), JSON.stringify(record.skillIds),
-        JSON.stringify(record.knowledgeBaseIds), record.welcomeMessage, record.isPinned ? 1 : 0, id
+        JSON.stringify(record.knowledgeBaseIds), record.welcomeMessage, record.isPinned ? 1 : 0,
+        record.perRunToolGrant === null ? null : record.perRunToolGrant ? 1 : 0, id
       )
     } else {
       db.prepare(
         `INSERT INTO assistants
            (id, name, description, avatar, system_prompt, default_provider_id, default_model,
-            default_params, tool_permissions, skill_ids, knowledge_base_ids, welcome_message, is_builtin, is_pinned, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`
+            default_params, tool_permissions, skill_ids, knowledge_base_ids, welcome_message, is_builtin, is_pinned, created_at, per_run_tool_grant)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`
       ).run(
         id, record.name, record.description, record.avatar, record.systemPrompt,
         record.defaultProviderId, record.defaultModel, JSON.stringify(record.defaultParams),
         JSON.stringify(record.toolPermissions), JSON.stringify(record.skillIds),
         JSON.stringify(record.knowledgeBaseIds), record.welcomeMessage,
-        record.isPinned ? 1 : 0, record.createdAt
+        record.isPinned ? 1 : 0, record.createdAt,
+        record.perRunToolGrant === null ? null : record.perRunToolGrant ? 1 : 0
       )
     }
     return mustGet(() => this.get(id), '助手')
@@ -212,7 +225,9 @@ export const assistantRepo = {
       skillIds: overrides?.skillIds ?? src.skillIds,
       knowledgeBaseIds: overrides?.knowledgeBaseIds ?? src.knowledgeBaseIds,
       welcomeMessage: src.welcomeMessage,
-      isPinned: false
+      isPinned: false,
+      // v90：复制语义与 toolPermissions 一致——副本带着同样的授权偏好
+      perRunToolGrant: src.perRunToolGrant
     })
   },
 

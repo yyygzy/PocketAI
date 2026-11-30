@@ -47,6 +47,19 @@ export function setPerRunToolGrantEnabled(on: boolean): boolean {
   }
 }
 
+/**
+ * U-04④：助手级三态判定——**只有显式 false 才禁用**。
+ * null/undefined（跟随全局）与 true（显式允许）都放行；全局开关 `isPerRunToolGrantEnabled()`
+ * 仍是总闸，这里只做助手侧收窄——「只收窄不放大」与工具授权/注解同一口径。
+ * 导出纯函数：引擎（run 准入）与 policySnapshot（RunbookPanel 勾选 UI）消费同一份判定，
+ * 两处各写一份迟早漂移。
+ */
+export function assistantAllowsPerRunGrant(
+  assistant?: { perRunToolGrant?: boolean | null } | null
+): boolean {
+  return assistant?.perRunToolGrant !== false
+}
+
 /** 启动前复核失败的两个回码（渲染端按 code 出四语文案） */
 export type RunToolGrantCode = 'RUN_TOOL_NOT_GRANTED' | 'RUN_TOOL_UNAVAILABLE'
 

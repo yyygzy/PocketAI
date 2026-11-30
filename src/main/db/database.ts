@@ -1757,6 +1757,18 @@ const MIGRATIONS: Migration[] = [
       ALTER TABLE mcp_servers ADD COLUMN allowed_hosts TEXT NOT NULL DEFAULT '[]';
       ALTER TABLE mcp_servers ADD COLUMN network_mode TEXT NOT NULL DEFAULT 'deny';
     `
+  },
+  {
+    // v90: 助手级 per-run 工具授权三态（U-04④）。
+    //
+    // NULL = 跟随全局开关 `agent.perRunToolGrant`（缺省，旧行全部 NULL ⇒ 行为不变）；
+    // 1 = 本助手显式允许；0 = 本助手显式禁用（即使全局开着）。全局开关是总闸，
+    // 这里只做助手侧收窄——「只收窄不放大」与工具授权/注解同一口径。
+    version: 90,
+    name: 'assistant_per_run_tool_grant',
+    up: `
+      ALTER TABLE assistants ADD COLUMN per_run_tool_grant INTEGER;
+    `
   }
 ]
 

@@ -84,6 +84,8 @@
 > ④ **per-run 授权助手级开关（S–M）**：全局开关已有（设置页 `settings-per-run-grant`，缺省关），缺的是助手级。落点：`AssistantRecord` 加字段 + `engine.ts` `resolveRunToolScope` 调用处加「全局 AND 助手」一层判断 + `AssistantEditor` 工具权限区 UI；注意 `checkRunToolScopeForResume` 续跑复核不能因开关关闭误判旧 run 的落库 scope。
 > ⑤ **低配档自动收起入口（M–L，建议单独拍板）**：现状全是「常驻入口 + 触发后提示」，`ZeroToolCallNotice.tsx:49` 注释明写「只提示、不阻断」是既有契约；要收起需把 `local-capacity` 档位与 `tool-capability` tier 经 policy 快照下发渲染端（渲染层不参与判断的纪律），处理 unknown 档不得误收，改动面横跨 ChatView/PopupApp/Composer 且多处断言要重写——这改的是「提示 vs 收起」的产品口径，不只是补入口。
 > **建议排期**：①②③ 合成一个 S 档批次先做（同一主题「能力够得着」，风险低、断言改动少）；④ 随后单独一批；⑤ 拿着这条评估单独拍板。
+>
+> 2026-11-30 落地（①②③④ 已实施，⑤ 仍待拍板）：①replayable 徽标可点触发账本回放（busy 置灰，结果复用检查器渲染，四语文案同步改写）；②能力中心授权区内置助手行改可点复制、复制后直接进编辑器 focusMcp；③委派返回卡按 `parseDelegationResultChildPrefixes` 的 8 位前缀唯一命中给入口，ChatModule 经 `listChildConversations` 拉直接子会话（读失败按空处理），侧栏口径不动；④助手级 per-run 授权三态（迁移 v90：`assistants.per_run_tool_grant` 可空列，NULL=跟随全局/false=显式禁/true=显式允许，全局开关是总闸只做收窄），判定收敛在纯函数 `assistantAllowsPerRunGrant`（引擎 run 准入与 policySnapshot/RunbookPanel 勾选 UI 消费同一份），AssistantEditor 工具权限区三态 checkbox，duplicate 与 toolPermissions 同口径复制，save 区分「未传保持」与「显式 null 重置」。测试：`assistant-per-run-grant-real-db.test.ts`（真库迁移/三态往返/未传保持/duplicate）+ 437 徽标测试更新；⑤低配档自动收起（M–L）仍是唯一未动项。
 
 - **现状**：dry-run 回放已落地但无 UI 入口、真机未验；`perRunToolGrant` 默认关闭；内置助手不能直接改工具授权，必须先“复制为我的助手”；子会话仍不进侧栏。能力投资已经发生，但用户够不着。
 - **建议方向**：把 dry-run 挂到回放四态徽标旁；per-run 授权做成助手级显式开关；内置助手在 MCP 授权页给“一键复制为我的助手”；低配档能力检测从“只提示”升级为自动收起不可用工具入口；子会话至少在消息卡片里可展开。

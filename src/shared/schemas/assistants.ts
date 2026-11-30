@@ -42,6 +42,8 @@ const assistantRecordFull = z.object({
   skillIds: z.array(z.string().max(ASST_MAX_ID_CHARS)).max(ASST_MAX_REF_ITEMS),
   knowledgeBaseIds: z.array(z.string().max(ASST_MAX_ID_CHARS)).max(ASST_MAX_REF_ITEMS),
   welcomeMessage: z.string().max(ASST_MAX_WELCOME_CHARS),
+  // U-04④：助手级 per-run 授权三态（null=跟随全局；引擎只认显式 false 为禁用）
+  perRunToolGrant: z.boolean().nullable(),
   isBuiltin: z.boolean(),
   isPinned: z.boolean(),
   createdAt: z.number().int().nonnegative()

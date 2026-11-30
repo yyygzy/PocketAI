@@ -62,7 +62,7 @@ import { injectAttachments, appendTextAttachments, buildImageParts } from '../ch
 import { errMsg, isAbortError } from '../error'
 import { createLogger } from '../logger'
 import { createApproval, toolArgsFingerprint } from './tool-approval'
-import { isPerRunToolGrantEnabled, resolveRunToolScope } from './run-tool-scope'
+import { assistantAllowsPerRunGrant, isPerRunToolGrantEnabled, resolveRunToolScope } from './run-tool-scope'
 import { withRunContext } from './run-context'
 import { markRunStarted, markRunFinished, markRunCheckpoint, markRunAnchor } from '../chat/runtime-registry'
 import { recordApprovalDecision } from './approval-audit'
@@ -1386,7 +1386,13 @@ class AgentEngine {
       let toolPermissions = baseToolPermissions
       if (runToolScope) {
         toolPermissions = runToolScope.toolIds
-      } else if (!resume && isPerRunToolGrantEnabled() && payload.toolGrant) {
+      } else if (
+        !resume &&
+        isPerRunToolGrantEnabled() &&
+        // U-04④：助手级三态收窄——显式 false 的助手不认 grant（续跑走落库 scope，不受此判定影响）
+        assistantAllowsPerRunGrant(assistant) &&
+        payload.toolGrant
+      ) {
         const resolvedScope = resolveRunToolScope(baseToolPermissions, payload.toolGrant)
         runToolScope = resolvedScope.scope
         toolPermissions = resolvedScope.effective
