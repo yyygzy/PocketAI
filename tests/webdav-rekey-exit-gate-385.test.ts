@@ -6,8 +6,8 @@
 // （用户路径：禁用加密 → 再在解锁窗首次设密码）。
 // 本闸门守六件事：
 //   A 契约：`WebDAVRekeyTicket{cfg, undecryptable}` 与两个导出的签名齐，restore 交回"写没写成"
-//   B 五处同源：encryption.ts 四处＋index.ts 一处，每处 capture 早于换钥、换钥早于 restore、留一条痕
-//   C 三发带回 count：禁用／启用／恢复码的回值都有那颗（§383 的候选 ④ 本体）
+//   B 六处同源：encryption.ts 五处（含 U-01 凭据保护切换）＋index.ts 一处，每处 capture 早于换钥、换钥早于 restore、留一条痕
+//   C 四发带回 count：禁用／启用／恢复码／凭据保护切换的回值都有那颗（§383 的候选 ④ 本体）
 //   D 消费面四处各自绑门：设置页两发 toast、向导与解锁窗各自那句，且数字走 params、不许硬写中文
 //   E 四语：`enc.rotateUndecryptable` 四语齐、都含 {n}、每语只一颗（本批复用它，不新增键）
 //   F 手抄 backup-service 桩且测轮换的测试必须带上这两颗成员（§381 的 G 同族：漏成员只有跑到那一发才红）
@@ -115,7 +115,15 @@ function rekeySites(src: string, fileName: string): Array<{ capture: number; swa
     const text = body.getText(file)
     const capture = text.indexOf('captureWebDAVForRekey()')
     if (capture < 0) return
-    const swaps = ['commitNewMasterKeyState(', 'dbService.enableEncryption(', "rekey = ''"]
+    const swaps = [
+      'commitNewMasterKeyState(',
+      'dbService.enableEncryption(',
+      "rekey = ''",
+      // U-01：凭据保护切换换的是字段密钥，不是 DB 主密钥
+      'appConfigRepo.setCredentialFieldKeySealed(',
+      'masterKeyManager.setKeychainKey(',
+      'masterKeyManager.clearKeychainKey('
+    ]
       .map((m) => text.indexOf(m))
       .filter((p) => p >= 0)
     found.push({
@@ -157,18 +165,18 @@ describe('A 契约：一对出口＋一张票，restore 要交回"写没写成"'
   })
 })
 
-describe('B 五处同源：capture 早于换钥、换钥早于 restore、每处留一条痕', () => {
-  it('encryption.ts 四处（改密／启用／禁用／恢复码）', () => {
-    expect(ROTATE_SITES.length, '现数走出口的轮换点数').toBe(4)
+describe('B 六处同源：capture 早于换钥、换钥早于 restore、每处留一条痕', () => {
+  it('encryption.ts 五处（改密／启用／禁用／恢复码／凭据保护切换）', () => {
+    expect(ROTATE_SITES.length, '现数走出口的轮换点数').toBe(5)
   })
 
   it('index.ts 一处＝§383 漏收的那第五发（boot 首次设主密码）', () => {
     expect(BOOT_SITES.length, 'boot 那一发没走出口＝那一行的口令会被换钥判死').toBe(1)
   })
 
-  it('每一处（五处一起过）：顺序对、且留一条痕', () => {
+  it('每一处（六处一起过）：顺序对、且留一条痕', () => {
     const all = [...ROTATE_SITES, ...BOOT_SITES]
-    expect(all.length).toBe(5)
+    expect(all.length).toBe(6)
     for (const [i, s] of all.entries()) {
       expect(s.swap, `第 ${i + 1} 处找不到"换钥那一步"`).toBeGreaterThan(-1)
       expect(s.restore, `第 ${i + 1} 处没有 restore 那一句`).toBeGreaterThan(-1)
@@ -187,13 +195,13 @@ describe('B 五处同源：capture 早于换钥、换钥早于 restore、每处�
 })
 
 describe('C 三发带回 count（§383 候选 ④ 的本体：解不开不只改密那发才有）', () => {
-  it('四发的 return 都带 undecryptableCount，且都并进同一个 N（字段级 ∧ 出口那颗）', () => {
+  it('五发的 return 都带 undecryptableCount，且都并进同一个 N（字段级 ∧ 出口那颗）', () => {
     expect(count(ROTATE, 'undecryptableCount: (fieldSnapshot.undecryptable?.length ?? 0) + (webdavTicket.undecryptable ? 1 : 0)'),
-      '现数四处（改密／启用／禁用／恢复码）').toBe(4)
+      '现数五处（改密／启用／禁用／恢复码／凭据保护切换）').toBe(5)
   })
 
-  it('四发逐通道（按身份钉）：回调体里既走出口、又把那颗带回 return', () => {
-    for (const ch of ['ENCRYPTION_CHANGE_PASSWORD', 'ENCRYPTION_DISABLE', 'ENCRYPTION_ENABLE', 'ENCRYPTION_RECOVER']) {
+  it('五发逐通道（按身份钉）：回调体里既走出口、又把那颗带回 return', () => {
+    for (const ch of ['ENCRYPTION_CHANGE_PASSWORD', 'ENCRYPTION_DISABLE', 'ENCRYPTION_ENABLE', 'ENCRYPTION_RECOVER', 'ENCRYPTION_SET_CREDENTIAL_PROTECTION']) {
       const body = handlerBody(ch, ROTATE, 'encryption.ts')
       expect(body, `${ch} 的回调体没读到（通道改名？判据要跟着搬）`).not.toBe('')
       expect(body, `${ch} 没走这一对出口`).toContain('captureWebDAVForRekey()')
@@ -202,8 +210,8 @@ describe('C 三发带回 count（§383 候选 ④ 的本体：解不开不只改
     }
   })
 
-  it('preload 三处类型都带上那颗（类型不诚实＝渲染层读不到，只有 tsc 看得见）', () => {
-    expect(count(PRELOAD, 'undecryptableCount?: number'), '改密＋禁用＋启用＋恢复码').toBe(4)
+  it('preload 四处类型都带上那颗（类型不诚实＝渲染层读不到，只有 tsc 看得见）', () => {
+    expect(count(PRELOAD, 'undecryptableCount?: number'), '改密＋禁用＋启用＋恢复码＋凭据保护切换').toBe(5)
     expect(PRELOAD).toMatch(/disableEncryption: \(password: string\): Promise<\{ ok: boolean; error\?: string; undecryptableCount\?: number; canceled\?: boolean \}>/)
     expect(PRELOAD).toMatch(/enableEncryption: \(password: string\): Promise<\{ ok: boolean; error\?: string; undecryptableCount\?: number \}>/)
     expect(PRELOAD).toMatch(/Promise<AuthResult & \{ recoveryCode\?: string; undecryptableCount\?: number \}>/)

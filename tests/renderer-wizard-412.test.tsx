@@ -64,8 +64,10 @@ function mount(over: Record<string, unknown> = {}, onClose: () => void = () => {
     getHardwareInfo: () => ({ ok: true, data: hardware }),
     getEncryptionStatus: () => ({
       mode: 'none', unlocked: true, dbEncrypted: false, fieldEncrypted: true,
-      masterPasswordVerified: false, kdfN: null, kdfAtCurrentTier: false
+      masterPasswordVerified: false, kdfN: null, kdfAtCurrentTier: false,
+      credentialProtection: 'unprotected', keychainAvailable: true
     }),
+    setCredentialProtection: () => ({ ok: true }),
     recommendModels: () => ({ ok: false }),
     listProviders: () => [ollama],
     listAssistants: () => [builtinAssistant],
@@ -91,13 +93,21 @@ function mount(over: Record<string, unknown> = {}, onClose: () => void = () => {
   return { view: mountWithProviders(<FirstRunWizard variant="full" onClose={onClose} />), saved }
 }
 
-/** 从首启一路点到完成页（本地 Ollama 那条预设：不要 Key、也不要主密码 ⇒ 写链最短） */
+/** U-01：安全步显式启用钥匙串后才能继续 */
+async function chooseKeychain() {
+  fireEvent.click(document.querySelector('[data-wizard-security="keychain"]')!)
+  fireEvent.click(await screen.findByText('确认使用系统钥匙串'))
+  await screen.findByText(/已启用系统钥匙串保护/)
+}
+
+/** 从首启一路点到完成页（本地 Ollama 那条预设：不需要 API Key ⇒ 写链最短） */
 async function walk(
   over: Record<string, unknown> = {},
   onClose: () => void = () => {}
 ): Promise<{ container: HTMLElement; saved: Array<Record<string, unknown>> }> {
   const { view, saved } = mount(over, onClose)
   fireEvent.click(screen.getByText('下一步'))
+  await chooseKeychain()
   fireEvent.click(screen.getByText('下一步'))
   fireEvent.click(await screen.findByText(/^Ollama$/))
   fireEvent.click(screen.getByText('下一步'))

@@ -1,8 +1,9 @@
 // 加密 IPC：主密码设置/解锁/轮换/启停、恢复密钥、剪贴板敏感内容守卫
 import { BrowserWindow, dialog } from 'electron'
-import { IPC } from '../../../shared/types'
+import { IPC, type CredentialProtection } from '../../../shared/types'
 import { dbService } from '../../db/database'
 import { masterKeyManager } from '../../crypto/master-key'
+import { isOsKeychainAvailable, newFieldKey, sealFieldKey } from '../../crypto/os-keychain'
 import { commitNewMasterKeyState, kdfStatus, prepareNewMasterKey, verifyAndOpenMasterKey } from '../../crypto/master-password'
 import { exportFieldCredentials, restoreFieldCredentials } from '../../crypto/credential-rotation'
 import { countStoredCredentials, type CredentialInventory } from '../../crypto/credential-inventory'
@@ -72,7 +73,13 @@ export function registerEncryptionHandlers(): void {
       // 所以屏上没差别＝无牙；但字段名会被下一个人当事实用（`backup-service.ts` 早就为同一个坑写过注释）。
       masterPasswordVerified: masterKeyManager.isDbEncrypted(),
       kdfN: kdf?.N ?? null,
-      kdfAtCurrentTier: kdf?.atCurrent ?? false
+      kdfAtCurrentTier: kdf?.atCurrent ?? false,
+      credentialProtection: masterKeyManager.isDbEncrypted()
+        ? 'master'
+        : masterKeyManager.hasKeychainKey()
+          ? 'keychain'
+          : appConfigRepo.getCredentialProtection(),
+      keychainAvailable: isOsKeychainAvailable()
     }
   })
   safeHandle(IPC.ENCRYPTION_AUTH_STATUS, () => {
@@ -395,6 +402,59 @@ export function registerEncryptionHandlers(): void {
       undecryptableCount: (fieldSnapshot.undecryptable?.length ?? 0) + (webdavTicket.undecryptable ? 1 : 0)
     }
   }, argsSchema(newMasterPasswordSchema))
+
+  safeHandle(IPC.ENCRYPTION_SET_CREDENTIAL_PROTECTION, async (_e, value: CredentialProtection) => {
+    // U-01：仅在明文 DB（无主密码）下切换字段保护方式；db 模式的字段密钥归主密码派生，
+    // 不在向导里偷偷改，避免两套语义混在一起。
+    if (value !== 'keychain' && value !== 'unprotected') {
+      return { ok: false, error: '不支持的凭据保护方式' }
+    }
+    if (masterKeyManager.isDbEncrypted()) {
+      return { ok: false, error: '当前已启用主密码，无需再切换凭据保护方式' }
+    }
+    const from: CredentialProtection = masterKeyManager.hasKeychainKey() ? 'keychain' : appConfigRepo.getCredentialProtection()
+    if (from === value) return { ok: true, undecryptableCount: 0 }
+    if (value === 'keychain' && !isOsKeychainAvailable()) {
+      return { ok: false, error: '当前系统不支持钥匙串保护' }
+    }
+
+    const inventory = countStoredCredentials()
+    const { captureWebDAVForRekey, restoreWebDAVAfterRekey } = await import('../../backup/backup-service')
+    const webdavTicket = captureWebDAVForRekey()
+    const fieldSnapshot = exportFieldCredentials()
+
+    try {
+      if (value === 'keychain') {
+        const key = newFieldKey()
+        appConfigRepo.setCredentialFieldKeySealed(sealFieldKey(key))
+        appConfigRepo.setCredentialProtection('keychain')
+        masterKeyManager.setKeychainKey(key)
+      } else {
+        masterKeyManager.clearKeychainKey()
+        appConfigRepo.setCredentialFieldKeySealed(null)
+        appConfigRepo.setCredentialProtection('unprotected')
+      }
+    } catch (e) {
+      // 任何一步没走完都退回原方式：字段快照还没在新密钥下落盘，旧字段密钥仍可用。
+      masterKeyManager.clearKeychainKey()
+      appConfigRepo.setCredentialFieldKeySealed(null)
+      appConfigRepo.setCredentialProtection('unprotected')
+      return { ok: false, error: `切换凭据保护方式失败: ${errMsg(e)}` }
+    }
+
+    restoreWebDAVAfterRekey(webdavTicket)
+    if (webdavTicket.undecryptable) log.warn('WebDAV 备份口令用旧字段密钥解不开，本次保护方式切换未重写（需用户在设置页重填）')
+    restoreFieldCredentials(fieldSnapshot)
+    securityEventRepo.append({
+      kind: 'credential_protection_changed',
+      message: `字段凭据保护方式：${from} → ${value}（${inventory.total} 项已重写）`,
+      detail: { ...inventory, from, to: value }
+    })
+    return {
+      ok: true,
+      undecryptableCount: (fieldSnapshot.undecryptable?.length ?? 0) + (webdavTicket.undecryptable ? 1 : 0)
+    }
+  })
 
   // ---------- 恢复密钥 ----------
   // 这一发回来的是"状态"而不是一个布尔：包在不在 ＋ 它是不是从一份解析不出来的 config.json 里

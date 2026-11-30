@@ -5,7 +5,7 @@
 //  四个密钥轮换点把它当明文回写＝那份口令永久解不开，而屏上「已配置」照旧）。
 // 本闸门守六件事：
 //   A 契约：三态的 `RemoteExistence`／`passwordUndecryptable`／`blobsProbeUnknown` 都在，且出 IPC 用的是掩码视图那份类型
-//   B 轮换四处：§385 起都走同一对出口（capture → 换钥 → restore），逐处钉顺序与留痕；自己读／自己写／自己判那三形归零
+//   B 轮换五处：§385 起都走同一对出口（capture → 换钥 → restore），逐处钉顺序与留痕；自己读／自己写／自己判那三形归零
 //   C 计数：`exists` 才计去重，`unknown` 另立一档并进结果与日志；旧的 `if (await remoteExists(...))` 归零
 //   D 消费面：设置页那句「解不开」必须同时绑 `cfg` 与那颗 flag（挂在别的条件上＝那张脸永不出现或永远出现）
 //   E 那句「几个没能确认」只在计数 >0 时追加，且数字走 params（不许在字典里写死、也不许手替）
@@ -83,7 +83,15 @@ function rekeySites(src: string, fileName: string): Array<{ capture: number; swa
     const text = body.getText(file)
     const capture = text.indexOf('captureWebDAVForRekey()')
     if (capture < 0) return
-    const swaps = ['commitNewMasterKeyState(', 'dbService.enableEncryption(', "rekey = ''"]
+    const swaps = [
+      'commitNewMasterKeyState(',
+      'dbService.enableEncryption(',
+      "rekey = ''",
+      // U-01：凭据保护切换换的是字段密钥
+      'appConfigRepo.setCredentialFieldKeySealed(',
+      'masterKeyManager.setKeychainKey(',
+      'masterKeyManager.clearKeychainKey('
+    ]
       .map((m) => text.indexOf(m))
       .filter((p) => p >= 0)
     found.push({
@@ -171,14 +179,14 @@ describe('A 契约：三态与两颗新字段都在，且不许退回旧形状',
   })
 })
 
-describe('B 轮换四处：都走同一对出口、capture 排在换钥之前、四处都留痕、改前那几形归零', () => {
+describe('B 轮换五处：都走同一对出口、capture 排在换钥之前、五处都留痕、改前那几形归零', () => {
   // §385 把这一族收成一对出口（capture → 换钥 → restore）⇒ 本节的判据跟着换：
   // 不再数"每处自己声明了那颗 flag"（那种形状已不存在，数出来永远是 0＝空转），
   // 改成按函数体身份钉"这一处真的走了出口、且顺序对"。第五处在 `src/main/index.ts`，由 §385 的新闸门守。
   const sites = rekeySites(ENC, 'encryption.ts')
 
-  it('现数 4 处走出口（改密／启用／禁用／恢复码），少一处＝漏收一个轮换点', () => {
-    expect(sites.length, '现数走出口的轮换点数').toBe(4)
+  it('现数 5 处走出口（改密／启用／禁用／恢复码／凭据保护切换），少一处＝漏收一个轮换点', () => {
+    expect(sites.length, '现数走出口的轮换点数').toBe(5)
   })
 
   it('每一处：capture 早于换钥、换钥早于 restore（顺序反了＝那一行救不回来）', () => {

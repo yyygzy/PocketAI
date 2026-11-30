@@ -627,6 +627,7 @@ describe('§364 闸门：waitFor 的门不许等 A、断言却读 B（屏）', (
       // C2 改密强制保存新恢复码：净新增 4 颗门——等轮换弹窗标题、等确认键从禁用转可用（复制/另存各一路）、等复制失败提示；
       // 到货见证都写在门里第一句，门后只读按钮 disabled 与提示文本，未引入新形状。上限 8→12，不留余量。
       'tests/renderer-rotate-undecryptable-faces-385.test.tsx': 12,
+      'tests/renderer-settings-agent-panels-460.test.tsx': 1,
       'tests/renderer-settings-webdav-undecryptable-381.test.tsx': 12,
       'tests/renderer-sidebar-badge-250.test.tsx': 1,
       'tests/renderer-sidebar-nav.test.tsx': 2,
@@ -684,8 +685,8 @@ describe('§364 闸门：waitFor 的门不许等 A、断言却读 B（屏）', (
       // §364 本轮把「等提示消失就断附件栏」那一发改成等图片实际上屏 ⇒ 4→3，上限＝现数 3。
       'tests/screenshot-p1-4.test.tsx': 3,
       // 编辑后自动验证开关：乐观更新后必须等 IPC 回填 checked，才能断言真的写进设置。
-      // 上限＝现数 1，不留余量。
-      'tests/renderer-appearance-panel.test.tsx': 1,
+      // 另三颗等 compact prompt / per-run grant 的开关回执上屏；上限＝现数 4，不留余量。
+      'tests/renderer-appearance-panel.test.tsx': 4,
       // 翻译页 ack 回执回归：清空/删除要等列表从屏上消失，再断言空态与 toast 面。
       // 上限＝现数 6，不留余量。
       'tests/translate-ack-ok-true.test.tsx': 6
@@ -746,7 +747,7 @@ describe('§364 闸门：waitFor 的门不许等 A、断言却读 B（屏）', (
       // SEC-16-11（reveal token）给本文件上方用例补桩后这颗「不在场」判据再次下移 293→298，判语本身不变（人工过目确认：同用例同形状）
       'tests/renderer-provider-settings.test.tsx:298 -> :299',
       'tests/renderer-websearch-b3.test.tsx:74 -> :76', // §404 现量＋10：补搜索深度三档（档位选择与行内说明）插在上方，形状与判语一字未动；SEC-1 收口批删掉确认弹层后整体上移，重钉为 74→76
-      'tests/renderer-wizard-328.test.tsx:211 -> :212',
+      'tests/renderer-wizard-328.test.tsx:222 -> :223', // U-01：安全步 helper 插入后行号下移；判定语义未变
       'tests/capability-visibility-428.test.tsx:103 -> :104', // §429 迁移（原 §436 判语沿用）：门等 `reads === 1`（失败那一发已发出、渲染已重跑），紧随断言网格没长出假 0；门与断言读同一屏、失败落屏与计数条件同批 ⇒ 只会漏报，不会假红。
       'tests/chat-deep-search-running-461.test.tsx:191 -> :192', // §461 深搜提示：门等 getWebSearchConfig 那一发发出，紧随断言「quick 档屏上没有深搜提示」；门放行时配置 promise 未必已落地 ⇒ 只会假绿，判定本身由 judgeDeepSearchRunning 的三档单测兜底。
       'tests/chat-deep-search-running-461.test.tsx:198 -> :199', // §461 同上：auto 档末步没带 deepSearch，断言提示不在场。

@@ -29,11 +29,13 @@ function expectNoRotateNotice(): void {
 
 const none: EncryptionStatus = {
   mode: 'none', unlocked: true, dbEncrypted: false, fieldEncrypted: true,
-  masterPasswordVerified: false, kdfN: null, kdfAtCurrentTier: false
+  masterPasswordVerified: false, kdfN: null, kdfAtCurrentTier: false,
+  credentialProtection: 'unprotected', keychainAvailable: true
 }
 const dbUnlocked: EncryptionStatus = {
   mode: 'db', unlocked: true, dbEncrypted: true, fieldEncrypted: true,
-  masterPasswordVerified: true, kdfN: 131072, kdfAtCurrentTier: true
+  masterPasswordVerified: true, kdfN: 131072, kdfAtCurrentTier: true,
+  credentialProtection: 'master', keychainAvailable: true
 }
 
 beforeEach(() => localStorage.clear())
@@ -133,6 +135,7 @@ describe('385 首启向导：首次设主密码那一格（这一发是 fixed ke
 
   async function setPwd(count: number | undefined) {
     stub(none, count)
+    fireEvent.click(document.querySelector('[data-wizard-security="master"]')!)
     // 加密卡片在 step 1：两个框必须常驻，按钮在第一个框非空时才出现
     const first = screen.getByPlaceholderText(zh['unlock.phNewPwd']) as HTMLInputElement
     const second = screen.getByPlaceholderText(zh['unlock.phConfirm']) as HTMLInputElement

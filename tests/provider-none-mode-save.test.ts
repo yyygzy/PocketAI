@@ -19,6 +19,7 @@ vi.mock('../src/main/crypto/master-key', () => ({
     getMode: () => mocks.mode,
     getFieldKey: () => mocks.key,
     hasKey: () => true,
+    hasKeychainKey: () => false,
     isDbEncrypted: () => mocks.mode === 'db'
   }
 }))

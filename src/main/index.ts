@@ -80,6 +80,7 @@ import { installPermissionGuards } from './security/permissions'
 import { initBackupScheduler } from './backup/backup-scheduler'
 // §385：boot 首次设主密码那一发也要搬 WebDAV 备份口令，与四发轮换点共用同一对出口
 import { captureWebDAVForRekey, restoreWebDAVAfterRekey } from './backup/backup-service'
+import { openFieldKey } from './crypto/os-keychain'
 import { initTaskScheduler } from './backup/task-scheduler'
 import { initReminderScheduler } from './reminder/scheduler'
 import { applyOpacityToMainWindows, awaitRendererTheme, hasStoredUiTheme, MAIN_WINDOW_MARKER, markThemedWindow, syncNativeTheme, titlebarOverlayFor, windowBackground, type MarkedBrowserWindow } from './ui-preferences'
@@ -449,6 +450,28 @@ async function boot(): Promise<void> {
 
     closeUnlockWindow()
     bootMark('解锁流程完成（含用户输入等待）')
+  }
+
+  // U-01：keychain 模式下 DB 仍是明文，字段密钥必须先从 OS 钥匙串解封，
+  // 后面的历史明文迁移才会用真正的字段密钥落盘。解不开一律 fail-closed：
+  // 带着固定混淆密钥继续等于把已受保护的凭据降成"看起来还在"的密文。
+  if (appConfigRepo.getCredentialProtection() === 'keychain' && !masterKeyManager.hasKeychainKey()) {
+    const sealed = appConfigRepo.getCredentialFieldKeySealed()
+    if (!sealed) {
+      dialog.showErrorBox(
+        '凭据保护异常',
+        '本机配置为使用系统钥匙串保护凭据，但找不到封装后的字段密钥。请从备份恢复数据，或在设置页重新配置凭据保护。'
+      )
+      app.quit()
+      return
+    }
+    try {
+      masterKeyManager.setKeychainKey(openFieldKey(sealed))
+    } catch (e) {
+      dialog.showErrorBox('凭据保护异常', `系统钥匙串无法解封字段密钥：${errMsg(e)}`)
+      app.quit()
+      return
+    }
   }
 
   // 阶段 2（时序优化）：主窗口尽早创建。

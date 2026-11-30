@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // U-01 第一步：stdio 表单的「沙箱边界」可见提示。
-// cwd 隔离与 env 白名单是软边界，没有 OS 级隔离——这条边界必须让用户在
+// cwd 隔离与 env 危险键拦截是软边界，没有 OS 级隔离——这条边界必须让用户在
 // 配置 Server 时看到，而不是只躺在审计文档里。钉住三点：
 //   1) stdio 表单显示沙箱边界说明；
 //   2) http 表单没有这块（http 无子进程沙箱概念，URL 另有出网策略）；
@@ -24,6 +24,8 @@ describe('McpForm 沙箱边界提示', () => {
     expect(screen.getByTestId('mcp-sandbox-notice')).toBeTruthy()
     expect(screen.getByText(TITLE)).toBeTruthy()
     expect(screen.getByText(HINT).textContent).toContain('没有操作系统级文件/网络隔离')
+    expect(HINT).toContain('危险环境变量键会被拒收')
+    expect(HINT).not.toContain('白名单')
   })
 
   it('http 表单不显示沙箱边界块', () => {

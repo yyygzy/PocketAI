@@ -24,18 +24,19 @@
 
 ## 一、P0：先做
 
-### U-01 本地 MCP Server 沙箱 + 凭据进系统钥匙串（P0 / L / 待决策）
+### U-01 本地 MCP Server 沙箱 + 凭据进系统钥匙串（P0 / L / 进行中）
 
-- **现状**：本地 server 以子进程启动，启动前有命令确认；但进程仍继承用户环境，缺少 OS 级目录/网络隔离。凭据走本地数据库字段混淆；`none` 模式使用固定混淆密钥，不是机密性边界。
-- **建议方向**：默认限制工作目录；网络默认拒绝，按 server 配置域名白名单；敏感 server 单独隔离；API Key / OAuth Token 存 Windows Credential Manager / macOS Keychain / Linux Secret Service；首启向导把“设置主密码”做成不可静默跳过的显式选择。
+- **现状**：stdio 启动前的命令确认、每 server 独立 cwd、危险 env 键拦截与启动审计已落地；本批又把 cwd 切到 `serverDir()` 严格校验，并修正表单对 env 策略的措辞。凭据仍以字段密文落库；新增 Electron `safeStorage` 封装随机字段密钥（Windows Credential Manager / macOS Keychain / Linux Secret Service），首启向导改为 OS 钥匙串 / 主密码 / 不保护三选一，跳过按钮不再静默选择不保护。OS 级目录/网络隔离仍未实现。
+- **已更新决策（2026-11-30）**：新安装在 `safeStorage.isEncryptionAvailable()` 为真时默认推荐 OS 钥匙串保护，覆盖原先“保留 none 默认”的口径；老库缺省仍按 `unprotected` 兼容。钥匙串范围仅为字段密钥，不把每条凭据拆成系统凭据项，以复用现有 reveal、备份与换钥链。
+- **建议方向**：继续按每 server `allowedDirs` / `allowedHosts` 建策略模型并做 Windows 平台可行性（AppContainer / Job Object / 防火墙）；OS enforcement 未就绪前 UI 不得暗示白名单已生效。
 - **证据**：
-  - 内部：`docs/security-audit-ledger.md:224`（SEC-Batch-15 明确未做 OS 级沙箱 / 网络白名单 / CPU 内存限额）；`src/main/tools/skill-script-tools.ts:6-7`（自陈无 OS 级沙箱）；`src/main/crypto/master-key.ts:22-28,53`（固定混淆密钥）；`docs/perf-security-audit-2026-11.md:784-828`（SEC-16-08）；`docs/security-audit-ledger.md:227`（2026-11-28 决策保留 none 默认）。
+  - 内部：`docs/security-audit-ledger.md:224`（SEC-Batch-15 明确未做 OS 级沙箱 / 网络白名单 / CPU 内存限额）；`src/main/mcp/outbound-policy.ts:18-21`（stdio 网络由 OS 直连，当前无法按域名拦截）；`src/main/crypto/os-keychain.ts`（safeStorage 字段密钥封装）；`src/renderer/src/modules/wizard/FirstRunWizard.tsx`（三选一）；`docs/perf-security-audit-2026-11.md:784-828`（SEC-16-08）。
   - 外部：OWASP MCP Security Cheat Sheet §3 Sandbox and Isolate MCP Servers、§6 Authentication / Authorization / Transport Security；https://cheatsheetseries.owasp.org/cheatsheets/MCP_Security_Cheat_Sheet.html
 - **验收标准**：
-  1. 新 server 默认只能访问显式允许目录，越界读写被拒且有可见提示。
-  2. 默认无网络；开白名单后只放指定域名，异常目标进审计。
-  3. 凭据不出现在配置文件、日志和模型上下文；重启后无需重填。
-  4. 首启向导中“不设主密码”是用户显式选择且有风险说明，不再是不可见的默认路径。
+  1. 新 server 默认只能访问显式允许目录，越界读写被拒且有可见提示。**（未做：待 Windows OS 沙箱）**
+  2. 默认无网络；开白名单后只放指定域名，异常目标进审计。**（未做：待 Windows OS 沙箱）**
+  3. 凭据不出现在配置文件、日志和模型上下文；重启后无需重填。**（本批完成：safeStorage 保护字段密钥，密文仍落库）**
+  4. 首启向导中“不设主密码”是用户显式选择且有风险说明，不再是不可见的默认路径。**（本批完成：三选一 + 风险勾选）**
 
 ### U-02 工具定义变更检测 / rug pull 防护（P0 / M / 待决策）
 

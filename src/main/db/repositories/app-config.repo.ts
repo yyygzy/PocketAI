@@ -10,6 +10,7 @@ import { errMsg } from '../../error'
 import { createLogger } from '../../logger'
 import { KDF_LEGACY, normalizeKdfParams, type KdfParams } from '../../crypto/index'
 import { clampSkillRoutingTopN, DEFAULT_SKILL_ROUTING_TOP_N } from '../../../shared/skill-routing'
+import type { CredentialProtection } from '../../../shared/types'
 
 const log = createLogger('config')
 
@@ -53,6 +54,7 @@ const KEYS = {
   HAS_MASTER_PASSWORD: 'has_master_password',
   MASTER_PASSWORD_SALT: 'master_password_salt', // base64 编码
   MASTER_KDF: 'master_kdf', // scrypt 档位 JSON（SEC-32②；主通道在 config.json，此处为回退副本）
+  CREDENTIAL_PROTECTION: 'credential_protection', // 'unprotected' | 'keychain' | 'master'；缺省=unprotected
   CIPHER_TYPE: 'cipher_type',
   AUTO_LOCK_TIMEOUT: 'auto_lock_timeout', // ms，0=永不
   LICENSE_PATH: 'license_path', // 默认 license.lic 的路径
@@ -186,6 +188,25 @@ function writeSaltToConfigFile(b64: string | null): void {
     // 而它下一次表现出来的位置是启动解锁那句"密码错误"
     log.warn(`salt 写 config.json 失败（DB 里的回退副本仍在）: ${errMsg(e)}`)
   }
+}
+
+// ---------- 字段密钥的安全封装通道（U-01） ----------
+//
+// 这把密钥必须在 DB 打开前可读：keychain 模式下 DB 仍是明文，但字段密钥本身
+// 不能被别人从数据目录直接拿走。safeStorage 密文放在 config.json；明文密钥
+// 不写 app_config，也不进任何日志。与恢复包共用 mutateConfigFile，避免互相抹掉。
+
+function readCredentialFieldKeyFromConfigFile(): string | null {
+  const cfg = readConfigFile('字段密钥')
+  const v = cfg?.credentialFieldKeySealed
+  return typeof v === 'string' && v ? v : null
+}
+
+function writeCredentialFieldKeyToConfigFile(sealed: string | null): void {
+  mutateConfigFile((cfg) => {
+    if (sealed === null) delete cfg.credentialFieldKeySealed
+    else cfg.credentialFieldKeySealed = sealed
+  })
 }
 
 
@@ -332,6 +353,24 @@ export const appConfigRepo = {
 
   setEncryptionMode(mode: EncryptionMode): void {
     this.set(KEYS.ENCRYPTION_MODE, mode)
+  },
+
+  /** 老库没有这一项 ⇒ 固定混淆密钥的历史行为 */
+  getCredentialProtection(): CredentialProtection {
+    const raw = this.get(KEYS.CREDENTIAL_PROTECTION)
+    return raw === 'keychain' || raw === 'master' || raw === 'unprotected' ? raw : 'unprotected'
+  },
+
+  setCredentialProtection(value: CredentialProtection): void {
+    this.set(KEYS.CREDENTIAL_PROTECTION, value)
+  },
+
+  getCredentialFieldKeySealed(): string | null {
+    return readCredentialFieldKeyFromConfigFile()
+  },
+
+  setCredentialFieldKeySealed(sealed: string | null): void {
+    writeCredentialFieldKeyToConfigFile(sealed)
   },
 
   hasMasterPassword(): boolean {

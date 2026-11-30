@@ -34,6 +34,9 @@ class MasterKeyManager {
   /** 无密码模式下字段加密用的固定密钥（只用于 apiKeys 等需要保护但没有主密码的场景） */
   private fixedFieldKey: Buffer | null = null
 
+  /** U-01：OS 钥匙串解封出来的字段密钥；DB 仍是 none 模式 */
+  private keychainFieldKey: Buffer | null = null
+
   /** 当前加密模式 */
   private mode: EncryptionMode = 'none'
 
@@ -50,6 +53,7 @@ class MasterKeyManager {
       // 返回旧主密钥（下面优先取 masterKey）——禁用加密时 restoreFieldCredentials 于是用**旧密钥**重加密
       // 落盘，而下次启动是按固定密钥解的 ⇒ 全部字段凭据 fail-closed 成空串（界面上像「Key 全没了」）。
       this.masterKey = null
+      this.keychainFieldKey = null
       this.fixedFieldKey = deriveKeySync(FIXED_KEY_PASSWORD, FIXED_KEY_SALT, KDF_LEGACY).key
       this.unlocked = true
     }
@@ -83,16 +87,35 @@ class MasterKeyManager {
     this.unlocked = true
   }
 
+  /** 设置 OS 钥匙串保护的字段密钥（DB 仍为 none 模式） */
+  setKeychainKey(key: Buffer): void {
+    if (key.length !== 32) throw new Error('字段密钥长度无效')
+    this.masterKey = null
+    this.keychainFieldKey = key
+    this.unlocked = true
+  }
+
+  /** 退回固定混淆密钥；调用方须先用旧密钥搬完字段凭据 */
+  clearKeychainKey(): void {
+    this.keychainFieldKey = null
+    this.fixedFieldKey = deriveKeySync(FIXED_KEY_PASSWORD, FIXED_KEY_SALT, KDF_LEGACY).key
+  }
+
   /** 清除密钥（隐私锁/加密锁触发）。db 模式下字段加密走 masterKey，随之失效；
-   *  none 模式的 fixedFieldKey 是公开可再生的混淆密钥，保留以维持后台功能 */
+   *  none 模式的 fixedFieldKey 与 keychainFieldKey 保留以维持后台功能 */
   clear(): void {
     this.masterKey = null
-    this.unlocked = false
+    this.unlocked = this.fixedFieldKey !== null || this.keychainFieldKey !== null
   }
 
   /** 是否已解锁 */
   hasKey(): boolean {
     return this.unlocked
+  }
+
+  /** 是否已有 OS 钥匙串解封出的字段密钥 */
+  hasKeychainKey(): boolean {
+    return this.keychainFieldKey !== null
   }
 
   /** 是否启用了 DB 级加密 */
@@ -106,12 +129,13 @@ class MasterKeyManager {
   }
 
   /**
-   * 获取字段加密密钥（db 模式=主密钥，none 模式=固定混淆密钥）。
-   * db 模式锁定期间两者皆空 → 抛错，杜绝「用错误密钥加密落盘」；
-   * 此状态下加密/解密调用方都应已被锁网关或调度器挡住。
+   * 获取字段加密密钥：db 模式=主密钥，keychain 模式=OS 解封密钥，
+   * 其余 none 库=固定混淆密钥。db 模式锁定期间三者皆空 → 抛错，
+   * 杜绝「用错误密钥加密落盘」；此状态下调用方应已被锁网关挡住。
    */
   getFieldKey(): Buffer {
     if (this.masterKey) return this.masterKey
+    if (this.keychainFieldKey) return this.keychainFieldKey
     if (this.fixedFieldKey) return this.fixedFieldKey
     throw new Error('字段加密密钥不可用：加密模式已锁定')
   }

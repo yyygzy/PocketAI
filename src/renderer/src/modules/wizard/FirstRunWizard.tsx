@@ -25,6 +25,7 @@ import type {
   HardwareProbeState,
   ModelRecommendation,
   EncryptionStatus,
+  CredentialProtection,
   ProviderRecord,
   AssistantRecord,
   ProviderType,
@@ -111,6 +112,11 @@ export const FirstRunWizard: React.FC<{ variant: WizardVariant; onClose: () => v
   // §385：这一发同样是换钥（fixed key → 主密码密钥）；没能跟着重写的凭据条数必须在「已设置」旁边说一句
   const [encUndecryptable, setEncUndecryptable] = useState(0)
   const [encErr, setEncErr] = useState('')
+  // U-01：首启必须显式选择凭据保护方式；null=还没选，不能静默当「不保护」。
+  const [securityChoice, setSecurityChoice] = useState<CredentialProtection | null>(null)
+  const [securityDone, setSecurityDone] = useState(false)
+  const [unprotectAck, setUnprotectAck] = useState(false)
+  const [protectErr, setProtectErr] = useState('')
 
   /**
    * §264 第五面（收 `wizard.listAssistants` 那一发）：旧写法失败侧只有一句 `return`，`assistants` 停在 `[]`，
@@ -202,6 +208,13 @@ export const FirstRunWizard: React.FC<{ variant: WizardVariant; onClose: () => v
       }
       setEncFail(null)
       setEncStatus(v)
+      if (v.mode === 'db') {
+        setSecurityChoice('master')
+        setSecurityDone(true)
+      } else if (v.credentialProtection === 'keychain') {
+        setSecurityChoice('keychain')
+        setSecurityDone(true)
+      }
     }).catch((e: unknown) => {
       setEncFail({ error: errText(e, '') })
       logIpcError('wizard.getEncryptionStatus', e)
@@ -218,6 +231,12 @@ export const FirstRunWizard: React.FC<{ variant: WizardVariant; onClose: () => v
   }, [])
 
   async function finish() {
+    // U-01：安全选择是不可跳过的显式步骤；「跳过向导」只能跳过配置页，不能跳过保护方式。
+    if (variant === 'full' && !securityDone) {
+      setStep(1)
+      setProtectErr(t('wizard.securityRequired'))
+      return
+    }
     setBusy(true)
     setFinishErr('')
     // §328：这一发的结果原本无人看。`safeHandle` 把写库失败转成 resolve 的 `{ok:false}` ⇒ 下面那个 catch
@@ -476,13 +495,46 @@ export const FirstRunWizard: React.FC<{ variant: WizardVariant; onClose: () => v
         return
       }
       setEncDone(true)
+      setSecurityChoice('master')
+      setSecurityDone(true)
       setPwd(''); setPwd2('')
       setEncUndecryptable(r.undecryptableCount ?? 0)
-      setEncStatus({ ...(encStatus ?? { mode: 'none' as const }), mode: 'db' } as EncryptionStatus)
+      setEncStatus({ ...(encStatus ?? { mode: 'none' as const }), mode: 'db', credentialProtection: 'master' } as EncryptionStatus)
       // 这一发读现在有了**当场知道**的状态 ⇒ 「读不到」那句必须收回（不然它会挂在「已设置」旁边）
       setEncFail(null)
     } catch (e) {
       setEncErr(errText(e, t('enc.fail')))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /** U-01：显式选择 OS 钥匙串 / 不保护；主密码走上面的 enableEncryption。 */
+  async function chooseProtection(value: 'keychain' | 'unprotected') {
+    setProtectErr('')
+    if (value === 'keychain' && encStatus && !encStatus.keychainAvailable) {
+      setProtectErr(t('wizard.protectUnavailable'))
+      return
+    }
+    if (value === 'unprotected' && !unprotectAck) {
+      setProtectErr(t('wizard.protectNoneAckRequired'))
+      return
+    }
+    setBusy(true)
+    try {
+      const r = await window.pocketai.setCredentialProtection(value)
+      if (!r.ok) {
+        setProtectErr(r.error ?? t('wizard.protectFail'))
+        return
+      }
+      setSecurityChoice(value)
+      setSecurityDone(true)
+      setEncStatus({
+        ...(encStatus ?? { mode: 'none' as const }),
+        credentialProtection: value
+      } as EncryptionStatus)
+    } catch (e) {
+      setProtectErr(errText(e, t('wizard.protectFail')))
     } finally {
       setBusy(false)
     }
@@ -532,10 +584,11 @@ export const FirstRunWizard: React.FC<{ variant: WizardVariant; onClose: () => v
   }
 
   async function handleSetupNext() {
-    // B1：主进程在明文模式下拒存任何新 API Key。这里先挡一道，是为了给出一条**当场能解决**的话
-    // （而不是等 IPC 报错），并开放回跳到安全步——此时还没发生任何写入，回跳不会造成 Key 重复追加
-    const needsMaster = encStatus?.mode !== 'db' && !encDone && !!selectedPreset?.needKey && !!apiKey.trim()
-    if (needsMaster) {
+    // B1：主进程在「无有效保护」下拒存任何新 API Key。keychain 模式虽然 DB 仍是 none，
+    // 但字段密钥受 OS 账户保护，必须视作已保护，否则用户选了推荐档仍被拦住。
+    const protectedEnough = encDone || encStatus?.mode === 'db' || encStatus?.credentialProtection === 'keychain'
+    const needsProtection = !protectedEnough && !!selectedPreset?.needKey && !!apiKey.trim()
+    if (needsProtection) {
       setSetupErr(t('wizard.keyNeedsMaster'))
       setJumpToSecurity(true)
       return
@@ -692,7 +745,7 @@ export const FirstRunWizard: React.FC<{ variant: WizardVariant; onClose: () => v
         </>
       )}
 
-      {/* ── Step 1: 安全（放在填 Key 之前——B1 口径：未设主密码不保存任何新凭据） ── */}
+      {/* ── Step 1: 安全（放在填 Key 之前；U-01：三选一必须显式确认） ── */}
       {step === 1 && (
         <>
           <h1 className="text-lg font-semibold text-[var(--color-text)] mb-1">
@@ -701,73 +754,111 @@ export const FirstRunWizard: React.FC<{ variant: WizardVariant; onClose: () => v
           <p className="text-[12px] text-[var(--color-text-muted)] leading-relaxed mb-4">
             {t('wizard.secSubtitle')}
           </p>
-          {/* 加密卡片（可选）
-              §385 现量撞出的分支顺序：成功那发会把 encStatus 一并写成 mode:'db'（见上面 enableEncryption），
-              而「已经有主密码」那一支原先排在 encDone 之前 ⇒ 刚设完这一发走的是 encAlready，
-              encDone 那一格（含 wizard.encDoneHint 那句"去生成恢复密钥"）在 step 1 永远画不出来。
-              「本次刚设好」比「已有主密码」更具体，所以让它先判。 */}
           {encFail && <ShowingDefaultsNotice what={t('enc.dbEnc')} msg={ipcFailText(encFail, t('common.unknownError'))} />}
-          {encDone ? (
-            <div className="rounded-lg border border-[var(--color-success)] p-3 text-[12px] text-[var(--color-success)]">
-              ✅ {t('wizard.encDone')}
-              <div className="text-[11px] text-[var(--color-text-muted)] mt-1 leading-relaxed">
-                {t('wizard.encDoneHint')}
-              </div>
-              {/* §385：这一发也是换钥——没能跟着重写的凭据必须在「已设置」旁边说一句，别等用户下次用到才发现 */}
-              {encUndecryptable > 0 && (
-                <div className="unlock-recovery-warn text-[11px] mt-1 leading-relaxed">
-                  {t('enc.rotateUndecryptable', { n: encUndecryptable })}
-                </div>
-              )}
-            </div>
-          ) : encStatus?.mode === 'db' ? (
-            <div className="rounded-lg border border-[var(--color-success)] p-3 text-[12px] text-[var(--color-success)]">
-              ✅ {t('wizard.encAlready')}
-            </div>
-          ) : (
-            <div className="rounded-lg border border-[var(--color-border)] p-3">
-              <div className="text-[12px] text-[var(--color-text)] font-medium mb-1">
-                🔐 {t('wizard.encOptionalTitle')}
-              </div>
-              <p className="text-[11px] text-[var(--color-warning)] mb-2">{t('secret.unprotectedBadge')}</p>
-              <p className="text-[11px] text-[var(--color-text-muted)] leading-relaxed mb-2">
-                {t('wizard.encOptionalHint')}
-              </p>
-              {isPortable && (
-                <p className="unlock-recovery-warn mb-2 text-[11px]">{t('wizard.portableEncWarn')}</p>
-              )}
-              {/* 两个框必须常驻：原先以 pwd.length === 0 为条件渲染，输一个字符就整块消失，
-                  确认框再也填不上 ⇒ pwd2 恒为空 ⇒ 永远「两次输入不一致」，向导里设不了主密码 */}
-              <div className="flex gap-2">
-                <input
-                  type="password"
-                  className="input flex-1"
-                  value={pwd}
-                  onChange={(e) => setPwd(e.target.value)}
-                  placeholder={t('unlock.phNewPwd')}
-                  disabled={busy}
-                />
-                <input
-                  type="password"
-                  className="input flex-1"
-                  value={pwd2}
-                  onChange={(e) => setPwd2(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && void enableEncryption()}
-                  placeholder={t('unlock.phConfirm')}
-                  disabled={busy}
-                />
-              </div>
-              {encErr && <div className="text-[11px] text-[var(--color-danger)] mt-2">{encErr}</div>}
-              <div className="flex justify-end gap-2 mt-2">
-                {pwd.length > 0 && (
-                  <button className="btn-primary" disabled={busy} onClick={enableEncryption}>
-                    {busy ? t('common.processing') : t('wizard.encBtn')}
-                  </button>
-                )}
-              </div>
+          {protectErr && (
+            <div className="text-[11px] text-[var(--color-danger)] mb-2" data-wizard-protect-error>
+              {protectErr}
             </div>
           )}
 
+          <div className="flex flex-col gap-2" data-wizard-security-choices>
+            <button
+              type="button"
+              className={`rounded-lg border p-3 text-left ${securityChoice === 'keychain' ? 'border-[var(--color-accent)]' : 'border-[var(--color-border)]'}`}
+              data-wizard-security="keychain"
+              disabled={busy || encStatus?.mode === 'db' || encStatus?.keychainAvailable === false}
+              onClick={() => setSecurityChoice('keychain')}
+            >
+              <div className="text-[12px] font-medium">🔐 {t('wizard.protectKeychain')}</div>
+              <div className="text-[11px] text-[var(--color-text-muted)] leading-relaxed mt-1">{t('wizard.protectKeychainHint')}</div>
+            </button>
+            <button
+              type="button"
+              className={`rounded-lg border p-3 text-left ${securityChoice === 'master' ? 'border-[var(--color-accent)]' : 'border-[var(--color-border)]'}`}
+              data-wizard-security="master"
+              disabled={busy}
+              onClick={() => setSecurityChoice('master')}
+            >
+              <div className="text-[12px] font-medium">🔑 {t('wizard.protectMaster')}</div>
+              <div className="text-[11px] text-[var(--color-text-muted)] leading-relaxed mt-1">{t('wizard.protectMasterHint')}</div>
+            </button>
+            <button
+              type="button"
+              className={`rounded-lg border p-3 text-left ${securityChoice === 'unprotected' ? 'border-[var(--color-danger)]' : 'border-[var(--color-border)]'}`}
+              data-wizard-security="unprotected"
+              disabled={busy || encStatus?.mode === 'db'}
+              onClick={() => setSecurityChoice('unprotected')}
+            >
+              <div className="text-[12px] font-medium text-[var(--color-warning)]">⚠️ {t('wizard.protectNone')}</div>
+              <div className="text-[11px] text-[var(--color-text-muted)] leading-relaxed mt-1">{t('wizard.protectNoneHint')}</div>
+            </button>
+          </div>
+
+          {securityChoice === 'keychain' && (
+            <div className="rounded-lg border border-[var(--color-border)] p-3 mt-3">
+              {securityDone ? (
+                <div className="text-[12px] text-[var(--color-success)]">✅ {t('wizard.protectKeychainDone')}</div>
+              ) : (
+                <button className="btn-primary" disabled={busy || !encStatus?.keychainAvailable} onClick={() => void chooseProtection('keychain')}>
+                  {busy ? t('common.processing') : t('wizard.protectApply')}
+                </button>
+              )}
+            </div>
+          )}
+
+          {securityChoice === 'master' && (
+            <div className="rounded-lg border border-[var(--color-border)] p-3 mt-3">
+              {encDone || encStatus?.mode === 'db' ? (
+                <div className="text-[12px] text-[var(--color-success)]">
+                  ✅ {encDone ? t('wizard.encDone') : t('wizard.encAlready')}
+                  {encDone && encUndecryptable > 0 && (
+                    <div className="unlock-recovery-warn text-[11px] mt-1 leading-relaxed">
+                      {t('enc.rotateUndecryptable', { n: encUndecryptable })}
+                    </div>
+                  )}
+                  {encDone && (
+                    <div className="text-[11px] text-[var(--color-text-muted)] mt-1 leading-relaxed">{t('wizard.encDoneHint')}</div>
+                  )}
+                </div>
+              ) : (
+                <>
+                  <p className="text-[11px] text-[var(--color-text-muted)] leading-relaxed mb-2">{t('wizard.encOptionalHint')}</p>
+                  {isPortable && (
+                    <p className="unlock-recovery-warn mb-2 text-[11px]">{t('wizard.portableEncWarn')}</p>
+                  )}
+                  {/* 两个框必须常驻：输一个字符就把确认框藏掉会让 pwd2 永远为空 */}
+                  <div className="flex gap-2">
+                    <input type="password" className="input flex-1" value={pwd} onChange={(e) => setPwd(e.target.value)} placeholder={t('unlock.phNewPwd')} disabled={busy} />
+                    <input type="password" className="input flex-1" value={pwd2} onChange={(e) => setPwd2(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && void enableEncryption()} placeholder={t('unlock.phConfirm')} disabled={busy} />
+                  </div>
+                  {encErr && <div className="text-[11px] text-[var(--color-danger)] mt-2">{encErr}</div>}
+                  <div className="flex justify-end gap-2 mt-2">
+                    {pwd.length > 0 && (
+                      <button className="btn-primary" disabled={busy} onClick={enableEncryption}>
+                        {busy ? t('common.processing') : t('wizard.encBtn')}
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {securityChoice === 'unprotected' && (
+            <div className="unlock-recovery-warn rounded-lg p-3 mt-3 text-[11px] leading-relaxed">
+              <label className="flex items-start gap-2">
+                <input type="checkbox" checked={unprotectAck} onChange={(e) => setUnprotectAck(e.target.checked)} disabled={busy || securityDone} />
+                <span>{t('wizard.protectNoneAck')}</span>
+              </label>
+              {securityDone ? (
+                <div className="text-[var(--color-success)] mt-2">✅ {t('wizard.protectNoneDone')}</div>
+              ) : (
+                <button className="btn-primary mt-2" disabled={busy || !unprotectAck} onClick={() => void chooseProtection('unprotected')}>
+                  {busy ? t('common.processing') : t('wizard.protectNoneConfirm')}
+                </button>
+              )}
+            </div>
+          )}
         </>
       )}
 
@@ -984,8 +1075,12 @@ export const FirstRunWizard: React.FC<{ variant: WizardVariant; onClose: () => v
             )}
           </div>
 
-          {/* 加密状态（设置主密码的入口已前移到 step 1） */}
-          {encStatus?.mode === 'db' || encDone ? (
+          {/* 凭据保护状态（选择入口已前移到 step 1） */}
+          {securityChoice === 'keychain' || encStatus?.credentialProtection === 'keychain' ? (
+            <div className="rounded-lg border border-[var(--color-success)] p-3 text-[12px] text-[var(--color-success)]">
+              ✅ {t('wizard.protectKeychainDone')}
+            </div>
+          ) : encStatus?.mode === 'db' || encDone ? (
             <div className="rounded-lg border border-[var(--color-success)] p-3 text-[12px] text-[var(--color-success)]">
               ✅ {t('wizard.encDone')}
             </div>
@@ -996,7 +1091,7 @@ export const FirstRunWizard: React.FC<{ variant: WizardVariant; onClose: () => v
           )}
 
           {/* 小贴士 */}
-          {!encDone && encStatus?.mode !== 'db' && (
+          {!securityDone && (
             <div className="rounded-lg bg-[var(--color-hover-overlay)] p-3 text-[11px] text-[var(--color-text-muted)] leading-relaxed mt-3">
               {t('wizard.doneTips')}
             </div>

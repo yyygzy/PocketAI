@@ -154,7 +154,8 @@ import type {
   SandboxFileMeta,
   ImageGeneratePayload,
   ImageResult,
-  ImageListItem
+  ImageListItem,
+  CredentialProtection
 } from '../shared/types'
 
 const api = {
@@ -1487,6 +1488,8 @@ const api = {
     ipcRenderer.invoke(IPC.ENCRYPTION_DISABLE, password),
   enableEncryption: (password: string): Promise<{ ok: boolean; error?: string; undecryptableCount?: number }> =>
     ipcRenderer.invoke(IPC.ENCRYPTION_ENABLE, password),
+  setCredentialProtection: (value: CredentialProtection): Promise<{ ok: boolean; error?: string; undecryptableCount?: number }> =>
+    ipcRenderer.invoke(IPC.ENCRYPTION_SET_CREDENTIAL_PROTECTION, value),
   // 状态而非布尔：`has`＝有没有这把包；`carriedFrom`＝这把包是从哪份"解析不出来的文件"里
   // 按字段取回的（'config.json' 或某份 config.json.corrupt-* 的名字；null＝来源正常）
   hasRecoveryKey: (): Promise<{ has: boolean; carriedFrom: string | null }> =>

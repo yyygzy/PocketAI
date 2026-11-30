@@ -50,8 +50,10 @@ function mount(over: Record<string, unknown> = {}, onClose = () => {}) {
     getHardwareInfo: () => ({ ok: true, data: hardware }),
     getEncryptionStatus: () => ({
       mode: 'none', unlocked: true, dbEncrypted: false, fieldEncrypted: true,
-      masterPasswordVerified: false, kdfN: null, kdfAtCurrentTier: false
+      masterPasswordVerified: false, kdfN: null, kdfAtCurrentTier: false,
+      credentialProtection: 'unprotected', keychainAvailable: true
     }),
+    setCredentialProtection: () => ({ ok: true }),
     recommendModels: () => ({ ok: false }),
     listProviders: () => [ollama],
     listAssistants: () => [builtinAssistant],
@@ -79,6 +81,13 @@ function mount(over: Record<string, unknown> = {}, onClose = () => {}) {
 
 const next = () => fireEvent.click(screen.getByText('下一步'))
 
+/** U-01：走到安全步后先显式启用钥匙串，才能继续走配置步 */
+async function chooseKeychain() {
+  fireEvent.click(document.querySelector('[data-wizard-security="keychain"]')!)
+  fireEvent.click(await screen.findByText('确认使用系统钥匙串'))
+  await screen.findByText(/已启用系统钥匙串保护/)
+}
+
 /**
  * 从首启一路点到完成页（本地 Ollama 那条预设：不要 Key、也不要主密码 ⇒ 写链最短）。
  * 返回 render 结果好查 data 属性；`onClose` 用来判"该不该关窗"。
@@ -86,6 +95,7 @@ const next = () => fireEvent.click(screen.getByText('下一步'))
 async function walk(over: Record<string, unknown> = {}, onClose = () => {}) {
   const view = mount(over, onClose)
   next()
+  await chooseKeychain()
   next()
   fireEvent.click(await screen.findByText(/^Ollama$/))
   next()
@@ -102,6 +112,7 @@ describe('328 向导：三发写在不判信封', () => {
     const closed = vi.fn()
     const view = mount(over, closed)
     next()
+    await chooseKeychain()
     next()
     fireEvent.click(await screen.findByText(/^Ollama$/))
     next()

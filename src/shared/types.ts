@@ -2363,6 +2363,14 @@ export interface UpdateEvent {
 // ---------- 加密 ----------
 export type EncryptionMode = 'none' | 'db' | 'field'
 
+/**
+ * 字段凭据的保护方式。与 `EncryptionMode`（DB 级是否加密）正交：
+ * - `master`：字段密钥由主密码派生（mode='db'）；
+ * - `keychain`：字段密钥由 OS 钥匙串封装（mode 仍是 'none'）；
+ * - `unprotected`：源码固定混淆密钥，仅作兼容，不是机密性边界。
+ */
+export type CredentialProtection = 'unprotected' | 'keychain' | 'master'
+
 export interface EncryptionStatus {
   mode: EncryptionMode
   /** 「此刻有没有可用的密钥」——none 模式恒 true（没东西要解锁），db 模式锁定时 false */
@@ -2383,6 +2391,10 @@ export interface EncryptionStatus {
   kdfN: number | null
   /** 该库是否已用现行档位（false ⇒ 改一次密码即自动升档） */
   kdfAtCurrentTier: boolean
+  /** 字段凭据当前保护方式；老库缺省为 'unprotected' */
+  credentialProtection: CredentialProtection
+  /** 当前平台能否用 Electron safeStorage 封装字段密钥 */
+  keychainAvailable: boolean
 }
 
 /** 主密码解锁 / 恢复码重置的统一返回：成功仅 ok；失败带错误与主进程限流信息 */
@@ -3669,6 +3681,7 @@ export const IPC = {
   ENCRYPTION_CHANGE_PASSWORD: 'encryption:change-password', // 密码轮换（设置页内，old → new）
   ENCRYPTION_DISABLE: 'encryption:disable', // 禁用加密（需密码验证）
   ENCRYPTION_ENABLE: 'encryption:enable', // 设置页启用加密（明文 DB → 设置主密码）
+  ENCRYPTION_SET_CREDENTIAL_PROTECTION: 'encryption:set-credential-protection', // 字段凭据保护方式切换（OS 钥匙串 / 不保护）
   ENCRYPTION_HAS_RECOVERY: 'encryption:has-recovery', // 是否已生成恢复密钥
   ENCRYPTION_GENERATE_RECOVERY: 'encryption:generate-recovery', // 生成/重新生成恢复密钥（返回明文码，仅一次）
   ENCRYPTION_DISABLE_RECOVERY: 'encryption:disable-recovery', // 删除恢复密钥

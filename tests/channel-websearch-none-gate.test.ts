@@ -33,7 +33,8 @@ vi.mock('../src/main/crypto/master-key', () => ({
   masterKeyManager: {
     getMode: () => mocks.mode,
     getFieldKey: () => mocks.key,
-    hasKey: () => true
+    hasKey: () => true,
+    hasKeychainKey: () => false
   }
 }))
 

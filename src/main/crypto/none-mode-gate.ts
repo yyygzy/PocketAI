@@ -16,9 +16,13 @@ import { masterKeyManager } from './master-key'
 /** 引导语：两处拒绝文案共用，避免口径漂移 */
 export const NONE_MODE_HINT = '请先在「设置 → 数据与安全」中设置主密码后重试。'
 
-/** 是否处于未设主密码的明文模式 */
+/** 是否处于「无有效凭据保护」：none 且没有 OS 钥匙串字段密钥 */
 export function isNoneMode(): boolean {
-  return masterKeyManager.getMode() === 'none'
+  // 旧测试桩只实现 getMode()/getFieldKey()，这里按"没有钥匙串密钥"处理，
+  // 避免把历史 none 模式的既有写入闸全打断。
+  const keychainProtected = typeof masterKeyManager.hasKeychainKey === 'function'
+    && masterKeyManager.hasKeychainKey()
+  return masterKeyManager.getMode() === 'none' && !keychainProtected
 }
 
 /**

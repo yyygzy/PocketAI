@@ -35,8 +35,10 @@ function mount(encMode: 'none' | 'db' = 'none', over: Record<string, unknown> = 
     getHardwareInfo: () => ({ ok: true, data: hardware }),
     getEncryptionStatus: () => ({
       mode: encMode, unlocked: true, dbEncrypted: encMode === 'db', fieldEncrypted: true,
-      masterPasswordVerified: true, kdfN: encMode === 'db' ? 131072 : null, kdfAtCurrentTier: true
+      masterPasswordVerified: true, kdfN: encMode === 'db' ? 131072 : null, kdfAtCurrentTier: true,
+      credentialProtection: encMode === 'db' ? 'master' : 'unprotected', keychainAvailable: true
     }),
+    setCredentialProtection: () => ({ ok: true }),
     recommendModels: () => ({ ok: false }),
     listProviders: () => [],
     listAssistants: () => [builtinAssistant],
@@ -63,17 +65,44 @@ function mount(encMode: 'none' | 'db' = 'none', over: Record<string, unknown> = 
 }
 
 const next = () => fireEvent.click(screen.getByText('下一步'))
+const securityOption = (name: string): Element => {
+  const el = document.querySelector(`[data-wizard-security="${name}"]`)
+  expect(el, `安全步缺少 ${name} 选项`).toBeTruthy()
+  return el!
+}
+
+/** U-01：选完不等于生效，必须点确认；这条把 keychain 那两发走完 */
+async function chooseKeychain() {
+  fireEvent.click(securityOption('keychain'))
+  fireEvent.click(await screen.findByText('确认使用系统钥匙串'))
+  await screen.findByText(/已启用系统钥匙串保护/)
+}
+
+/** 主密码只切到表单，真正完成要等 enableEncryption 成功 */
+function chooseMaster() {
+  fireEvent.click(securityOption('master'))
+}
+
+/** 不保护需要勾选风险确认 + 确认按钮 */
+async function chooseUnprotected() {
+  fireEvent.click(securityOption('unprotected'))
+  fireEvent.click(screen.getByRole('checkbox'))
+  fireEvent.click(screen.getByText('确认不保护'))
+  await screen.findByText(/已显式选择不保护/)
+}
 
 /** step 0 → step 1（安全） */
 async function goToSecurityStep() {
   mount()
   next()
-  await screen.findByText(/先设主密码/)
+  await screen.findByText(/选择凭据保护方式/)
 }
 
 /** step 1 → step 2（快速配置：预设 + Key + 助手） */
-async function goToSetupStep() {
+async function goToSetupStep(mode: 'keychain' | 'unprotected' = 'keychain') {
   await goToSecurityStep()
+  if (mode === 'keychain') await chooseKeychain()
+  else await chooseUnprotected()
   next()
   fireEvent.click(await screen.findByText('DeepSeek'))
 }
@@ -83,10 +112,10 @@ async function fillKey(value: string) {
 }
 
 describe('向导步骤与措辞', () => {
-  it('安全步在填 Key 之前：step 1 就能看到加密卡片', async () => {
+  it('安全步在填 Key 之前：step 1 就能看到三选一保护卡片', async () => {
     await goToSecurityStep()
-    expect(screen.getByText(/设置主密码（推荐）/)).toBeTruthy()
-    expect(screen.getByText(/零保护|明文/)).toBeTruthy()
+    expect(screen.getByText(/系统钥匙串保护（推荐）/)).toBeTruthy()
+    expect(screen.getByText(/不保护（不推荐）/)).toBeTruthy()
     // 这一步还没有任何凭据输入口
     expect(screen.queryByPlaceholderText(/API Key/)).toBeNull()
   })
@@ -100,7 +129,7 @@ describe('向导步骤与措辞', () => {
     expect(dots).toHaveLength(4)
     expect(screen.queryByPlaceholderText(/API Key/)).toBeNull()
     next()
-    await screen.findByText(/先设主密码/)
+    await screen.findByText(/选择凭据保护方式/)
     // 安全步仍然没有凭据输入口（Key 要到第 2 步选完预设才出现，见下面那条用例）
     expect(screen.queryByPlaceholderText(/API Key/)).toBeNull()
   })
@@ -116,6 +145,7 @@ describe('向导步骤与措辞', () => {
 describe('新设口令闸门（SEC-32①，现位于 step 1）', () => {
   async function typeTwice(pwd: string) {
     await goToSecurityStep()
+    chooseMaster()
     const inputs = document.querySelectorAll('input[type=password]')
     expect(inputs.length).toBe(2)
     fireEvent.change(inputs[0]!, { target: { value: pwd } })
@@ -136,24 +166,25 @@ describe('新设口令闸门（SEC-32①，现位于 step 1）', () => {
 })
 
 describe('B1 前置拦截：明文模式下不 put 新 Key', () => {
-  it('填了 Key 点下一步 → 就地引导回安全步，且没有发出 saveProvider', async () => {
-    await goToSetupStep()
+  it('显式选了不保护后填 Key 点下一步 → 就地引导回安全步，且没有发出 saveProvider', async () => {
+    await goToSetupStep('unprotected')
     await fillKey('sk-should-not-be-saved')
     fireEvent.click(screen.getByText('内置助手'))
     next()
-    expect(await screen.findByText(/未设置主密码，API Key 不会被保存/)).toBeTruthy()
-    expect(screen.getByRole('button', { name: /回到上一步设置主密码/ })).toBeTruthy()
+    expect(await screen.findByText(/尚未选择有效的凭据保护方式，API Key 不会被保存/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: /回到上一步选择保护方式/ })).toBeTruthy()
     expect(calledFns()).not.toContain('saveProvider')
   })
 
   it('按引导回到 step 1 设好主密码后，同一份配置可正常保存', async () => {
-    await goToSetupStep()
+    await goToSetupStep('unprotected')
     await fillKey('sk-after-master')
     fireEvent.click(screen.getByText('内置助手'))
     next()
-    await screen.findByText(/未设置主密码，API Key 不会被保存/)
+    await screen.findByText(/尚未选择有效的凭据保护方式，API Key 不会被保存/)
 
-    fireEvent.click(screen.getByRole('button', { name: /回到上一步设置主密码/ }))
+    fireEvent.click(screen.getByRole('button', { name: /回到上一步选择保护方式/ }))
+    chooseMaster()
     const inputs = document.querySelectorAll('input[type=password]')
     fireEvent.change(inputs[0]!, { target: { value: 'a-long-master-phrase' } })
     fireEvent.change(inputs[1]!, { target: { value: 'a-long-master-phrase' } })
@@ -166,9 +197,10 @@ describe('B1 前置拦截：明文模式下不 put 新 Key', () => {
     await waitFor(() => expect(screen.getByText(/一切就绪/)).toBeTruthy())
   })
 
-  it('本地模型（不需要 Key）在明文模式下不受闸门影响', async () => {
+  it('本地模型（不需要 Key）在有效保护下不受闸门影响', async () => {
     mount()
     next()
+    await chooseKeychain()
     next()
     fireEvent.click(await screen.findByText(/Ollama/))
     next()
@@ -211,6 +243,7 @@ describe('147 完成页探针：只在点名时发，失败不阻塞完成', () 
   async function toDone(over: Record<string, unknown> = {}) {
     const view = mount('none', { listProviders: () => [ollama], probeDelegateCapability: okProbe, ...over })
     next()
+    await chooseKeychain()
     next()
     fireEvent.click(await screen.findByText(/^Ollama$/))
     next()
@@ -322,6 +355,7 @@ describe('151 保存前重新取 provider 清单', () => {
   async function walkWith(over: Record<string, unknown>) {
     const view = mount('none', over)
     next()
+    await chooseKeychain()
     next()
     fireEvent.click(await screen.findByText(/^Ollama$/))
     next()
@@ -360,6 +394,7 @@ describe('151 保存前重新取 provider 清单', () => {
       }
     })
     next()
+    await chooseKeychain()
     next()
     fireEvent.click(await screen.findByText(/^Ollama$/))
     next()
@@ -386,6 +421,7 @@ describe('151 保存前重新取 provider 清单', () => {
       }
     })
     next()
+    await chooseKeychain()
     next()
     fireEvent.click(await screen.findByText(/^Ollama$/))
     next()
@@ -420,14 +456,14 @@ const defaultsLine = (what: string, msg: string): string =>
   T('common.loadFailedDefaults').replace('{what}', what).replace('{msg}', msg)
 
 describe('§256 向导里两发读的失败面：一句「读不到」，但不把必经路卡死', () => {
-  it('加密状态读不到 ⇒ 说的是「当前显示的是默认值」，而设密码那张表单照常在场', async () => {
+  it('加密状态读不到 ⇒ 说的是「当前显示的是默认值」，而三选一照常在场', async () => {
     mount('none', { getEncryptionStatus: () => ({ ok: false, error: 'ENC_LOCK:库被占用' }) })
     next()
     await screen.findByText(new RegExp(failedLine('ENC_LOCK:库被占用')))
     const alert = screen.queryAllByRole('alert').map((e) => e.textContent ?? '')
     expect(alert.join(' ')).toContain(defaultsLine(T('enc.dbEnc'), 'ENC_LOCK:库被占用'))
-    // 这一句只是说实话，不接管流程：表单还在，用户仍能走下去
-    expect(screen.queryByText(/设置主密码（推荐）/)).toBeTruthy()
+    // 这一句只是说实话，不接管流程：三选一还在，用户仍能走下去
+    expect(screen.queryByText(/系统钥匙串保护（推荐）/)).toBeTruthy()
   })
 
   it('模型推荐读不到 ⇒ 那一行硬件档位换成「读不到：原因」，不再整行消失', async () => {
@@ -449,6 +485,7 @@ describe('§256 向导里两发读的失败面：一句「读不到」，但不�
     mount('none', { getEncryptionStatus: () => ({ ok: false, error: 'ENC_LOCK:库被占用' }) })
     next()
     await screen.findByText(new RegExp(failedLine('ENC_LOCK:库被占用')))
+    chooseMaster()
     const inputs = document.querySelectorAll('input[type=password]')
     fireEvent.change(inputs[0]!, { target: { value: 'PASSWORD-12345' } })
     fireEvent.change(inputs[1]!, { target: { value: 'PASSWORD-12345' } })

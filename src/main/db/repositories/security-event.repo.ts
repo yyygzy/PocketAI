@@ -12,6 +12,8 @@ const log = createLogger('security-event')
 export type SecurityEventKind =
   | 'encryption_disabled'
   | 'encryption_enabled'
+  /** U-01：字段凭据保护方式切换（只记方式与数量，不记密钥） */
+  | 'credential_protection_changed'
   /** 单次凭据揭示（SEC-16-11：id + 时间，绝不含密钥值） */
   | 'credential_reveal'
   /** 终端命令执行/拦截（SEC-16-04：文本经 log-redact 截断） */
