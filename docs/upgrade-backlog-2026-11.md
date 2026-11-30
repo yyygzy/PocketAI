@@ -52,6 +52,8 @@
 
 ### U-03 授权根收口（P0 / S–M / 待运维）
 
+> 2026-11-30 客户端侧复核：SEC-16-02/15 已闭合代码侧——交付树无私钥进 Git、`check-no-private-key.cjs` 挂五个 dist 脚本链、v1/v2 兼容矩阵测试齐备（旧 RSA 证/新 Ed25519 证 × 新客户端，公钥未配置时新证 fail-closed）、签发脚本私钥缺失守卫有测试钉住（`tests/license-key-version-sec16-15.test.ts`）。剩余全部是运维动作：私钥移出交付目录并轮换、离线生成 Ed25519 公钥填入 `ED25519_PUBLIC_KEY_B64`（`src/main/license/public-key.ts:18` 注释写明步骤）。
+
 - **现状**：`build/license-private.pem` 曾留在交付工作区；`ED25519_PUBLIC_KEY_B64` 为空字符串，版本化验签 fail-closed。拿到工作区的人理论上可签任意许可证。
 - **建议方向**：私钥移出交付目录并轮换密钥对；离线生成 Ed25519 公钥写入 `ED25519_PUBLIC_KEY_B64`；与下一批安装包同批上线；保留旧 RSA 证长期并存策略，并写清签发过渡矩阵。
 - **证据**：

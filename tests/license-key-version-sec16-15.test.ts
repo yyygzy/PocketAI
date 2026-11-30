@@ -200,3 +200,28 @@ describe('SEC-16-15 发行脚本私钥外部化 + Ed25519 签发', () => {
     expect(() => ISSUE.issueLicense({ owner: 'x', plan: 'pro', days: 1, keyPath, algorithm: 'rsa' })).toThrow(/私钥类型为 ed25519/)
   })
 })
+
+// U-03 验收 4：签发脚本在没有私钥的环境下不能签发。
+// 注意：兜底默认路径 build/license-private.pem 在交付工作区是事故快照（不得移动/读取），
+// 所以这里只钉显式路径与 env 路径两个分支——它们与兜底分支共用同一个守卫逻辑，
+// 兜底分支"文件存在则直接用"是发行侧运维决策（SEC-16-02 移出后自然失效），代码侧不替用户收紧。
+describe('U-03 签发脚本私钥缺失守卫', () => {
+  it('显式 keyPath 指向不存在的文件 → 明确报错，不产出任何证', () => {
+    expect(() =>
+      ISSUE.issueLicense({ owner: 'x', plan: 'pro', days: 1, keyPath: join(tmpdir(), 'pocketai-no-such-key.pem') })
+    ).toThrow(/缺少私钥/)
+  })
+
+  it('POCKETAI_LICENSE_PRIVATE_KEY_PATH 指向不存在的文件 → 明确报错', () => {
+    process.env.POCKETAI_LICENSE_PRIVATE_KEY_PATH = join(tmpdir(), 'pocketai-no-such-key.pem')
+    delete process.env.POCKETAI_LICENSE_PRIVATE_KEY
+    expect(() => ISSUE.issueLicense({ owner: 'x', plan: 'pro', days: 1 })).toThrow(/缺少私钥/)
+  })
+
+  it('私钥内容无效 → 明确报错，不静默产出验不过的证', () => {
+    tempDir = mkdtempSync(join(tmpdir(), 'pocketai-sec15-'))
+    const keyPath = join(tempDir, 'garbage.pem')
+    writeFileSync(keyPath, 'not a pem at all', 'utf8')
+    expect(() => ISSUE.issueLicense({ owner: 'x', plan: 'pro', days: 1, keyPath })).toThrow(/私钥内容无效/)
+  })
+})
