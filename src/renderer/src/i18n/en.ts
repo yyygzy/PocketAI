@@ -698,6 +698,7 @@ export const en = {
   'agent.callLogRefresh': 'Refresh',
   'agent.callLogCleared': 'Call history cleared',
   'agent.callLogSourceManual': 'manual',
+  'agent.definitionAlert': 'MCP server {serverId} changed {count} tool definitions (digests {digests}); affected tools now require per-call confirmation. Re-confirm the tool definitions in the MCP panel.',
   'agent.nameRequired': 'Name is required',
   'agent.argsArray': 'args must be a JSON array',
   'agent.argsFail': 'args JSON parse error: {e}',

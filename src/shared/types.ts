@@ -636,6 +636,17 @@ export interface McpCallLogRecord {
   createdAt: number
 }
 
+/** U-08 第三步：工具定义变化告警（只带本地 serverId 与哈希摘要，绝不含 server 自报的原文） */
+export interface McpDefinitionAlertEvent {
+  at: number
+  /** 本机的 server id（白名单字符集，不是 server 自报名） */
+  serverId: string
+  /** 变化/新增的工具条数 */
+  changedCount: number
+  /** 变化工具的定义哈希前 8 位（仅用于排障对账，不写名字/描述/schema 原文） */
+  digests: string[]
+}
+
 /** mcpManager 发出的调用事件（字段与落库记录同源，id/createdAt 由主进程补） */
 export interface McpCallEvent {
   serverId: string
@@ -3404,6 +3415,7 @@ export const IPC = {
   MCP_SERVER_GET_RUNTIMES: 'mcp-server:get-runtimes', // 一次性拉取所有运行时状态
   MCP_SERVER_STATUS_EVENT: 'mcp-server:status-event',
   MCP_SERVER_LOG_EVENT: 'mcp-server:log-event',
+  MCP_DEFINITION_ALERT_EVENT: 'mcp-server:definition-alert', // U-08：工具定义变化告警（不带原文）
   MCP_CALL_LOG_LIST: 'mcp:call-log-list', // 读历史调用记录（可按 server 过滤）
   MCP_CALL_LOG_CLEAR: 'mcp:call-log-clear', // 清空调用记录（传 serverId 只清该 server）
   // 连接器目录：默认只用本地内置清单；远程索引必须由用户显式配置 https 地址

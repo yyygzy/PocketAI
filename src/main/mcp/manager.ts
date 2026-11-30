@@ -44,6 +44,7 @@ import type {
   McpServerStatusEvent,
   McpServerLogEvent,
   McpCallEvent,
+  McpDefinitionAlertEvent,
   McpCallSource,
   McpToolAnnotations,
   ToolSchema
@@ -500,9 +501,21 @@ export class McpManager extends EventEmitter {
           )
         )
         if (changedNames.size > 0) {
+          // U-08 第三步：告警只写本地 id + 定义哈希摘要。
+          // 工具名/描述/schema 都是 server 自报的外部输入 —— 它们可能就是提示注入载荷本身，
+          // 写进日志等于把攻击文本再粘一遍（也污染审计检索）。排障用哈希前 8 位对账即可。
+          const digests = Array.from(changedNames)
+            .sort()
+            .map((n) => (currentFingerprints[n] ?? '').replace(/^sha256:/, '').slice(0, 8) || 'unknown')
           log.warn(
-            `MCP Server ${record.name} 的工具定义有 ${changedNames.size} 处变化，已降级为逐次确认：${Array.from(changedNames).sort().join('、')}`
+            `MCP Server ${id} 的工具定义有 ${changedNames.size} 处变化，已降级为逐次确认；摘要=${digests.join(',')}`
           )
+          this.emit('definition-alert', {
+            at: Date.now(),
+            serverId: id,
+            changedCount: changedNames.size,
+            digests
+          } satisfies McpDefinitionAlertEvent)
           normalized.tools = applyDefinitionChangeState(normalized.tools, changedNames)
         }
       }
@@ -1064,6 +1077,12 @@ export class McpManager extends EventEmitter {
   onCall(handler: (e: McpCallEvent) => void): () => void {
     this.on('call', handler)
     return () => this.off('call', handler)
+  }
+
+  /** 订阅工具定义变化告警（U-08 第三步；事件体不含任何 server 自报原文） */
+  onDefinitionAlert(handler: (e: McpDefinitionAlertEvent) => void): () => void {
+    this.on('definition-alert', handler)
+    return () => this.off('definition-alert', handler)
   }
 
   /** 订阅日志 */

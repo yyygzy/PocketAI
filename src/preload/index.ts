@@ -142,6 +142,7 @@ import type {
   ShellConfig,
   ToolApprovalRequestEvent,
   ApprovalAuditWarnEvent,
+  McpDefinitionAlertEvent,
   WebSearchConfig,
   CalendarConfig,
   IcsFilePickResult,
@@ -1618,6 +1619,12 @@ const api = {
     const listener = (_e: IpcRendererEvent, data: ApprovalAuditWarnEvent) => handler(data)
     ipcRenderer.on(IPC.AGENT_APPROVAL_AUDIT_WARN_EVENT, listener)
     return () => ipcRenderer.removeListener(IPC.AGENT_APPROVAL_AUDIT_WARN_EVENT, listener)
+  },
+  /** U-08：工具定义变化告警（事件体只有本地 id 与哈希摘要，没有 server 自报原文） */
+  onMcpDefinitionAlert: (handler: (e: McpDefinitionAlertEvent) => void): (() => void) => {
+    const listener = (_e: IpcRendererEvent, data: McpDefinitionAlertEvent) => handler(data)
+    ipcRenderer.on(IPC.MCP_DEFINITION_ALERT_EVENT, listener)
+    return () => ipcRenderer.removeListener(IPC.MCP_DEFINITION_ALERT_EVENT, listener)
   },
   /** 消息右键「提醒我」直建一次性提醒 */
   createReminder: (

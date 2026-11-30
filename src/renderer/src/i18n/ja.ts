@@ -671,6 +671,7 @@ export const ja = {
   'agent.callLogRefresh': '更新',
   'agent.callLogCleared': '呼び出し記録を消去しました',
   'agent.callLogSourceManual': '手動',
+  'agent.definitionAlert': 'MCP Server {serverId} のツール定義が {count} 件変更されました（ダイジェスト {digests}）。該当ツールは毎回確認が必要です。MCP パネルでツール定義を再確認してください。',
   'agent.nameRequired': '名前は必須です',
   'agent.argsArray': 'args は JSON 配列でなければなりません',
   'agent.argsFail': 'args JSON 解析失敗: {e}',

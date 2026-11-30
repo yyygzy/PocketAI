@@ -414,6 +414,8 @@ export function registerMcpHandlers(): void {
   // MCP 状态变化 / 日志事件 → 广播给所有窗口
   mcpManager.onStatus((evt) => broadcast(IPC.MCP_SERVER_STATUS_EVENT, evt))
   mcpManager.onLog((evt) => broadcast(IPC.MCP_SERVER_LOG_EVENT, evt))
+  // U-08 第三步：工具定义变化告警 → 广播；事件体只含本地 id 与哈希摘要
+  mcpManager.onDefinitionAlert((evt) => broadcast(IPC.MCP_DEFINITION_ALERT_EVENT, evt))
   // Python 依赖安装（venv/pip 实时输出）→ 广播；渲染端按 serverId 自行过滤
   pythonEnvService.onInstall((evt) => broadcast(IPC.PYTHON_ENV_EVENT, evt))
 }
