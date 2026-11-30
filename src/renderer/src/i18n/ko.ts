@@ -870,6 +870,8 @@ export const ko = {
   'agent.f.headers': '사용자 지정 헤더(JSON 객체, 선택)',
   'agent.f.trustReadOnly': '이 Server의 읽기 전용 이름 도구(get/list/read 등)를 신뢰하여 확인 생략',
   'agent.f.trustReadOnlyHint': '기본은 꺼져 있습니다: 도구 이름은 Server이 스스로 신고하므로 신뢰할 때까지 매번 확인합니다',
+  'agent.f.sandboxTitle': '샌드박스 경계(stdio)',
+  'agent.f.sandboxHint': '이 Server는 전용 작업 디렉터리에서 실행되며 환경 변수는 화이트리스트로 필터링됩니다(PATH, LD_PRELOAD, NODE_OPTIONS 등 위험 키는 거부). 실행 전 전체 명령을 확인할 수 있습니다. OS 수준의 파일/네트워크 격리는 없으므로 Server 프로세스는 여전히 로컬 파일을 읽고 쓰고 네트워크에 접근할 수 있습니다. 신뢰할 수 있는 출처의 Server만 설치하세요.',
   'agent.headersObject': 'headers는 JSON 객체여야 합니다',
   'agent.headersFail': 'headers JSON 파싱 실패: {e}',
   'agent.revealSecrets': '비밀값 표시',

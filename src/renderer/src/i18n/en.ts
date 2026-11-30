@@ -897,6 +897,8 @@ export const en = {
   'agent.f.headers': 'Custom headers (JSON object, optional)',
   'agent.f.trustReadOnly': 'Trust this server’s read-only named tools (get/list/read… skip confirmation)',
   'agent.f.trustReadOnlyHint': 'Off by default: tool names are self-reported by the server, so every call asks you first',
+  'agent.f.sandboxTitle': 'Sandbox boundary (stdio)',
+  'agent.f.sandboxHint': 'This server runs in its own working directory; environment variables pass a whitelist (PATH, LD_PRELOAD, NODE_OPTIONS and other dangerous keys are rejected), and the full command is shown for confirmation before launch. There is no OS-level file/network isolation: the server process can still read and write local files and access the network. Only install servers from trusted sources.',
   'agent.headersObject': 'headers must be a JSON object',
   'agent.headersFail': 'Failed to parse headers JSON: {e}',
   'agent.revealSecrets': 'Reveal secrets',

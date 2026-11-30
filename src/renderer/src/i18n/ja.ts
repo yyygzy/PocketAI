@@ -870,6 +870,8 @@ export const ja = {
   'agent.f.headers': 'カスタムヘッダー（JSON オブジェクト、任意）',
   'agent.f.trustReadOnly': 'この Server の読み取り系ツール名（get/list/read 等）を信頼して確認を省略',
   'agent.f.trustReadOnlyHint': '既定では OFF。ツール名は Server 側の自己申告のため、信頼するまで毎回確認します',
+  'agent.f.sandboxTitle': 'サンドボックス境界（stdio）',
+  'agent.f.sandboxHint': 'この Server は専用の作業ディレクトリで起動し、環境変数はホワイトリストでフィルタされます（PATH・LD_PRELOAD・NODE_OPTIONS などの危険なキーは拒否）。起動前に完全なコマンドを確認できます。OS レベルのファイル/ネットワーク分離はないため、Server プロセスはローカルファイルの読み書きやネットワークへの接続が可能です。信頼できる提供元の Server のみインストールしてください。',
   'agent.headersObject': 'headers は JSON オブジェクトである必要があります',
   'agent.headersFail': 'headers の JSON 解析に失敗しました: {e}',
   'agent.revealSecrets': 'シークレットを表示',

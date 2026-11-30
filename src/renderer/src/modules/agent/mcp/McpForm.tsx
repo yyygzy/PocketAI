@@ -464,6 +464,16 @@ export const McpForm: React.FC<Props> = ({ initial, onCancel, onSaved }) => {
             />
             {revealRow}
           </div>
+          {/* U-01 第一步：把真实沙箱边界透明化——cwd/env/命令确认是软边界，没有 OS 级隔离 */}
+          <div
+            data-testid="mcp-sandbox-notice"
+            className="rounded-md border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-3"
+          >
+            <p className="text-xs font-medium mb-1">{t('agent.f.sandboxTitle')}</p>
+            <p className="text-[11px] text-[var(--color-text-muted)] leading-relaxed">
+              {t('agent.f.sandboxHint')}
+            </p>
+          </div>
         </>
       ) : (
         <>

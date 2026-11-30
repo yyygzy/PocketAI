@@ -27,6 +27,7 @@ import {
   sanitizeHost
 } from './outbound-policy'
 import { envValue, mergeMcpEnv } from './env-policy'
+import { isDangerousMcpEnvKey } from '../../shared/mcp-env-policy'
 import { noteMcpToolCall } from './outbound-metrics'
 import {
   MCP_CALL_ERROR_CHARS,
@@ -567,10 +568,18 @@ export class McpManager extends EventEmitter {
     if (!record.command) throw new Error('缺少 stdio command')
 
     // 准备 cwd：优先 extensions/mcp/{serverId}/
+    // U-01 第一步：这是**软隔离**——cwd 按 server 隔离（id 白名单保证目录名不穿越），
+    // 但没有 OS 级文件/网络隔离；边界口径在启动留痕 + 表单提示里如实告知用户。
     const serverCwd = path.join(MCP_EXTENSIONS_DIR, record.id)
     if (!fs.existsSync(serverCwd)) {
       fs.mkdirSync(serverCwd, { recursive: true })
     }
+    const droppedEnvKeys = Object.keys(record.env ?? {}).filter((k) => isDangerousMcpEnvKey(k))
+    log.info(
+      `stdio 沙箱边界: server=${record.id} cwd=${serverCwd} 危险 env 键已拒收=${
+        droppedEnvKeys.length > 0 ? droppedEnvKeys.join(',') : '无'
+      }`
+    )
 
     // 根据运行时类型准备 command / args / env
     // - binary：record.command 即可执行文件，原样启动

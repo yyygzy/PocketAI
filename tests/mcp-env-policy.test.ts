@@ -27,6 +27,26 @@ describe('MCP_SERVER_SAVE env 键名校验', () => {
   })
 })
 
+// U-01 第一步：server id 是 spawn cwd 的目录名（MCP_EXTENSIONS_DIR/{id}）。
+// 白名单 ^[a-zA-Z0-9_-]{1,64}$ 保证目录名不会带分隔符或穿越段——一旦放行 '../x'，
+// 子进程的启动目录就落在专用沙箱目录之外，cwd 这层软隔离即告失效。
+describe('MCP Server id 目录名白名单（cwd 软隔离的前提）', () => {
+  it('穿越段、路径分隔符、空白与点目录一律拒绝', () => {
+    for (const bad of ['../evil', 'a/b', 'a\\b', '..', '.', 'a..b', 'a b', '中文id', '']) {
+      expect(
+        mcpServerSaveSchema.safeParse({ name: 'x', id: bad }).success,
+        `id=${JSON.stringify(bad)} 应被拒绝`
+      ).toBe(false)
+    }
+  })
+
+  it('合法 id（字母/数字/下划线/短横线，≤64）照常放行', () => {
+    for (const ok of ['srv-1', 'a'.repeat(64), 'ABC_012-xyz']) {
+      expect(mcpServerSaveSchema.safeParse({ name: 'x', id: ok }).success).toBe(true)
+    }
+  })
+})
+
 describe('运行时 env 合并', () => {
   it('危险键被丢弃，普通变量保留', () => {
     expect(

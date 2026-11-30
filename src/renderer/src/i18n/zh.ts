@@ -898,6 +898,8 @@ export const zh = {
   'agent.f.headers': '自定义请求头（JSON 对象，可选）',
   'agent.f.trustReadOnly': '信任该 Server 的只读命名工具（get/list/read 等免确认）',
   'agent.f.trustReadOnlyHint': '默认关闭：工具名由 Server 自报，未信任时每次调用都需你确认',
+  'agent.f.sandboxTitle': '沙箱边界（stdio）',
+  'agent.f.sandboxHint': '本 Server 以独立工作目录启动，环境变量按白名单过滤（PATH、LD_PRELOAD、NODE_OPTIONS 等危险键拒收），启动前会展示完整命令供确认。当前没有操作系统级文件/网络隔离：Server 进程仍可读写本机文件、访问网络，请只安装可信来源的 Server。',
   'agent.headersObject': 'headers 必须是 JSON 对象',
   'agent.headersFail': 'headers JSON 解析失败: {e}',
   'agent.revealSecrets': '显示密钥',
