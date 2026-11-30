@@ -57,6 +57,10 @@ import {
   setCompactAgentPromptEnabled
 } from '../../agent/compact-prompt-prefs'
 import {
+  getToolCatalogPrefs,
+  setToolCatalogEnabled
+} from '../../agent/tool-catalog-prefs'
+import {
   listModelContextWindows,
   setModelContextWindow
 } from '../../agent/model-window-prefs'
@@ -354,6 +358,16 @@ export function registerAgentHandlers(): void {
       return { ok: false as const, error: '精简提示词设置保存失败' }
     }
     return { ok: true as const, data: getCompactAgentPromptPrefs() }
+  }, argsSchema(z.boolean()))
+
+  // ---------- 工具目录模式开关（U-07 第三步，默认关）----------
+  // 与精简提示词同属开销偏好；目录模式把常驻组 schema 换成「即时工具 + 目录 + tools_load」。
+  safeHandle(IPC.AGENT_GET_TOOL_CATALOG, () => ({ ok: true as const, data: getToolCatalogPrefs() }))
+  safeHandle(IPC.AGENT_SET_TOOL_CATALOG, (_e, enabled: boolean) => {
+    if (!setToolCatalogEnabled(enabled)) {
+      return { ok: false as const, error: '工具目录模式设置保存失败' }
+    }
+    return { ok: true as const, data: getToolCatalogPrefs() }
   }, argsSchema(z.boolean()))
 
   // ---------- 每台模型可选的上下文窗口（V4-Iter-234）----------

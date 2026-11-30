@@ -85,7 +85,9 @@ import { buildAvailableToolsHint } from './tool-prompt-hint'
 import { validateToolArguments } from './tool-args-validate'
 import { isTextProtocolForced } from './text-protocol-prefs'
 import { readToolSurfaceModePref } from './tool-surface-prefs'
-import { resolveToolSurfacePlan, selectToolSurface } from '../../shared/tool-groups'
+import { resolveToolSurfacePlan, selectToolSurface, TOOL_GROUP_OF, type ToolGroupId } from '../../shared/tool-groups'
+import { buildToolsLoadSchema, parseToolsLoadArgs, refreshCatalogInPrompt, TOOLS_LOAD_TOOL_NAME } from './tool-catalog'
+import { isToolCatalogEnabled } from './tool-catalog-prefs'
 import { shouldFallbackOnClaim, shouldFallbackOnEmptySurface } from '../../shared/tool-surface-fallback'
 import { resolveContextWindow } from './model-window-prefs'
 import { thinkingParamFor } from './thinking-prefs'
@@ -396,6 +398,13 @@ interface AgentRunContext {
   recentToolSignatures: string[] // 最近几步工具调用签名，用于检测死循环（相同工具+参数重复调用）
   /** v66：已经进入过几次工具步。>0 ⇒ 可能已有副作用，重启对账只能判"重来" */
   toolStepsDone: number
+  // ---- U-07 目录模式（默认关；off 时下面三格保持空档形状） ----
+  /** 本 run 已通过 tools_load 显式装载的组；关键词命中之外的模型自取通道 */
+  loadedToolGroups: Set<ToolGroupId>
+  /** 目录模式是否在本 run 生效（grouped 面 + 开关开 + 非文本协议 + 未走空集兜底） */
+  catalogActive: boolean
+  /** 当前仍在「可装载目录」里的工具；装载成功后同步收缩并回写提示词目录段 */
+  catalogHeldBack: ToolSchema[]
 }
 
 /**
@@ -1462,11 +1471,20 @@ class AgentEngine {
           compactEnabled: isCompactAgentPromptEnabled()
         })
       }
+      /**
+       * U-07 第三步：目录模式开关（默认关）。grouped 面 + 用户显式开启才生效；
+       * 文本协议（协议段自带完整 schema）与空集兜底（整面换全量，目录会说反话）都不叠加。
+       */
+      const catalogRequested = surfacePlan.mode === 'grouped' && isToolCatalogEnabled()
+      /** 本 run 的模型自取装载集：tools_load 成功后写入，下一个 LLM 步据此扩 tools */
+      const runLoadedGroups = new Set<ToolGroupId>()
       const surfaceSelection = selectToolSurface({
         tools: permittedSurface,
         permissions: toolPermissions,
         message: content,
-        mode: surfacePlan.mode
+        mode: surfacePlan.mode,
+        catalogMode: catalogRequested,
+        loadedGroups: runLoadedGroups
       })
       const delegationEnabled = !asChild && isDelegationEnabledFor(target.providerId, target.model)
       /** 同一套委派/子级过滤，分别作用在"全量授权面"与"分组裁剪面"上 */
@@ -1541,8 +1559,21 @@ class AgentEngine {
       const forcedTextProtocol = tools.length > 0 && isTextProtocolForced(target.providerId, target.model)
       /** 因「'*' 只给内置」而被挡下的 MCP 工具数，随 DONE 事件回传用于零调用提示 */
       const mcpHeldBack = countMcpHeldBack(toolPermissions, toolRegistry.listAll())
+      /**
+       * U-07 第三步：目录模式在本 run 的最终判定。
+       * 空集兜底换上了全量面 ⇒ 目录再说"尚未装载"就是反话；文本协议的 schema 已整段进
+       * 协议段，目录里的 tools_load 也不该再以原生工具出现。两者都不叠加（fail-safe：
+       * 条件不满足就整体退回常驻四组的老路，不做半个目录）。
+       */
+      const catalogActive = catalogRequested && !emptyFallback && !forcedTextProtocol
+      /** 当前仍在「可装载目录」里的工具；tools_load 装载成功后收缩并回写提示词目录段 */
+      const catalogHeldBack: ToolSchema[] = catalogActive ? [...surfaceSelection.heldBackList] : []
+      /** tools_load 元工具：只进请求 schema，不进 toolRegistry（装载动作在引擎分发循环里截走） */
+      const metaSchema = catalogActive ? buildToolsLoadSchema() : null
+      const catalogTools = metaSchema ? [...tools, metaSchema] : tools
+      const catalogFullTools = metaSchema ? [...fullTools, metaSchema] : fullTools
       const toolsText = /\{\{\s*tools\s*\}\}/.test(effectivePrompt)
-        ? toolRegistry.formatForPrompt(tools)
+        ? toolRegistry.formatForPrompt(catalogTools)
         : ''
 
       // §236：按需档只有在模型真拿得到 load_skill 时才是实话 ⇒ 判据取自**这次实际生效的工具面**，
@@ -1566,10 +1597,13 @@ class AgentEngine {
        * 工具面为准的清单，明确"未列出 = 不可用"，让提示词与请求面成为同一份事实。
        * 文本协议模式跳过：那份清单已由协议段带 schema 完整注入，不再重复。
        */
-      const toolsHint = forcedTextProtocol ? '' : buildAvailableToolsHint(tools)
-      const renderedPromptWithTools = toolsHint
-        ? `${renderedPrompt}\n\n${toolsHint}`
-        : renderedPrompt
+      const toolsHint = forcedTextProtocol ? '' : buildAvailableToolsHint(catalogTools)
+      // U-07 目录模式：可装载目录追加在可用清单之后（标记包裹，tools_load 装载后原地收缩）；
+      // 非目录模式传空清单——没有标记且目录为空 ⇒ refreshCatalogInPrompt 原样返回，提示词零扰动
+      const renderedPromptWithTools = refreshCatalogInPrompt(
+        toolsHint ? `${renderedPrompt}\n\n${toolsHint}` : renderedPrompt,
+        catalogActive ? catalogHeldBack : []
+      )
 
       // 持久化用户消息
       // v73 续跑：这条消息在崩溃前就落库了 —— 不重新插入、不重复 emit（否则一次中断变两条用户消息），
@@ -1640,7 +1674,7 @@ class AgentEngine {
       const windowPlan = planHistoryWindow({
         allHistory,
         systemPrompt: renderedPromptWithTools,
-        tools,
+        tools: catalogTools,
         declaredTokens: declaredWindow,
         outputReserveTokens
       })
@@ -1706,7 +1740,7 @@ class AgentEngine {
       // 即使点名勾上了某条 MCP 工具，发给模型的清单里有它、执行时却报 TOOL_NOT_ALLOWED。
       // 子 run 例外：授权必须**物化成具体 id**（父面筛出来的那几条），不许带着 '*' 往下传——
       // 否则"子级不得扩张"这条只能靠注释保证（方案 §144 硬规矩①）。
-      const allowedToolIds = asChild ? new Set<string>(tools.map((t) => t.id)) : new Set<string>(toolPermissions)
+      const allowedToolIds = asChild ? new Set<string>(catalogTools.map((t) => t.id)) : new Set<string>(toolPermissions)
 
       // 显式规划阶段（Plan-and-Execute）：
       // 首轮对话（无历史工具调用）先让 LLM 输出执行计划，注入 system prompt 引导后续执行。
@@ -1790,8 +1824,8 @@ class AgentEngine {
         messages,
         master,
         userMsg,
-        tools,
-        fullTools,
+        tools: catalogTools,
+        fullTools: catalogFullTools,
         fallbackEnabled: surfacePlan.fallbackToFull,
         surfaceFallbackUsed: emptyFallback,
         allowedToolIds,
@@ -1802,6 +1836,10 @@ class AgentEngine {
         skillIds,
         emit,
         unattended: unattended ?? false,
+        // U-07 目录模式：装载状态挂 run 级 ctx（ALS 只包工具执行段，主循环不在内）
+        loadedToolGroups: runLoadedGroups,
+        catalogActive,
+        catalogHeldBack,
         // v73：续跑从断点编号（steps_done 是"这一步之前的边界"），工具步数原样接上
         stepCount: resume?.startStep ?? 0,
         maxSteps: MAX_STEPS,
@@ -2412,6 +2450,14 @@ class AgentEngine {
       ctx.surfaceFallbackUsed = true
       const fromCount = ctx.tools.length
       ctx.tools = ctx.fullTools
+      // U-07 目录模式：全量面换上后目录里"尚未装载"成了反话——整段摘除（heldBack 清空）
+      if (ctx.catalogActive) {
+        ctx.catalogHeldBack = []
+        const sysMsg = ctx.messages.find((m) => m.role === 'system')
+        if (sysMsg && typeof sysMsg.content === 'string') {
+          sysMsg.content = refreshCatalogInPrompt(sysMsg.content, [])
+        }
+      }
       logger.warn(
         `[agent] tool_surface_fallback reason=model_claims_no_tools requestId=${ctx.requestId} step=${stepIndex} from=${fromCount} to=${ctx.fullTools.length}`
       )
@@ -2659,6 +2705,16 @@ class AgentEngine {
           continue
         }
         pendingDelegations.push({ idx: i, prepared: prepared.plan })
+        continue
+      }
+
+      /**
+       * U-07 目录模式：tools_load 元工具先于分类截走。它刻意不进 toolRegistry——没有
+       * 副作用、不需要审批，也不该被 UNKNOWN_TOOL 闸门拦；装载动作全在 handleToolsLoad
+       * 内完成（扩 ctx.tools + 收缩目录段回写提示词），下一个 LLM 步请求里即见新工具。
+       */
+      if (ctx.catalogActive && tc.function.name === TOOLS_LOAD_TOOL_NAME) {
+        results[i] = this.handleToolsLoad(ctx, tc)
         continue
       }
 
@@ -3244,6 +3300,67 @@ class AgentEngine {
    * 或自己把活干完）。预算与开关两条闸门都在这里再判一次——与工具面筛除是**同一个谓辞**
    * （`isDelegationEnabledFor` / `delegation.ts` 的预算函数 / `mayAssignDistinctModelRole`），不是第二份口径。
    */
+  /**
+   * U-07 目录模式：tools_load 的引擎内装载。不进 toolRegistry、免审批、免分类
+   * （分发循环里先于 deny/confirm 截走）——它没有副作用，只是扩本 run 的工具面。
+   * 装载写进 ctx.loadedToolGroups / ctx.tools，同步收缩 ctx.catalogHeldBack 并回写
+   * system 提示词里的目录段；下一个 LLM 步的请求即携带新组工具，无需重建 ctx。
+   */
+  private handleToolsLoad(ctx: AgentRunContext, tc: ToolCall): ToolResult {
+    const fail = (content: string): ToolResult => ({
+      toolCallId: tc.id,
+      name: tc.function.name,
+      content,
+      isError: true
+    })
+    const parsed = parseToolsLoadArgs(tc.function.arguments)
+    if (!parsed.ok) return fail(`TOOLS_LOAD_BAD_ARGS: ${parsed.error}`)
+
+    const fresh = parsed.groups.filter((g) => !ctx.loadedToolGroups.has(g))
+    if (fresh.length === 0) {
+      return {
+        toolCallId: tc.id,
+        name: tc.function.name,
+        content: `工具组 ${parsed.groups.join('、')} 本轮已装载过，组内工具可直接调用，无需重复装载。`
+      }
+    }
+    for (const g of fresh) ctx.loadedToolGroups.add(g)
+
+    // 新进面的工具从全量授权面里捞：fullTools 里的 tools_load 自身（id=tools.load）没有
+    // 分组登记，会被 group===undefined 过滤掉，不会被当成"新工具"重复追加
+    const freshSet = new Set<ToolGroupId>(fresh)
+    const newlyAvailable = ctx.fullTools.filter((t) => {
+      const group = TOOL_GROUP_OF[t.id]
+      return (
+        t.source === 'builtin' &&
+        group !== undefined &&
+        freshSet.has(group) &&
+        !ctx.tools.some((existing) => existing.id === t.id)
+      )
+    })
+    ctx.tools = [...ctx.tools, ...newlyAvailable]
+    ctx.catalogHeldBack = ctx.catalogHeldBack.filter((t) => {
+      const group = TOOL_GROUP_OF[t.id]
+      return group === undefined || !freshSet.has(group)
+    })
+
+    const sysMsg = ctx.messages.find((m) => m.role === 'system')
+    if (sysMsg && typeof sysMsg.content === 'string') {
+      sysMsg.content = refreshCatalogInPrompt(sysMsg.content, ctx.catalogHeldBack)
+    }
+    logger.info(
+      `[agent] tools_load groups=${fresh.join(',')} newTools=${newlyAvailable.length} requestId=${ctx.requestId}`
+    )
+    return {
+      toolCallId: tc.id,
+      name: tc.function.name,
+      content:
+        newlyAvailable.length > 0
+          ? `已装载工具组：${fresh.join('、')}。新可用工具：${newlyAvailable.map((t) => t.name).join('、')}。现在可以直接调用了。`
+          : `已装载工具组：${fresh.join('、')}，这些工具已在本轮可用清单里，直接使用即可。`
+    }
+  }
+
   private prepareDelegation(
     ctx: AgentRunContext,
     tc: ToolCall

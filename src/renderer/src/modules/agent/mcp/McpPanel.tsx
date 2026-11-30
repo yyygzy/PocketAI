@@ -86,6 +86,10 @@ export const McpPanel: React.FC = () => {
   const [compactPrompt, setCompactPrompt] = useState(false)
   const [compactUnread, setCompactUnread] = useState<{ error?: string } | null>(null)
   const [compactSaveError, setCompactSaveError] = useState('')
+  // U-07 第三步：工具目录模式（默认关，仅 grouped 面生效）
+  const [toolCatalog, setToolCatalog] = useState(false)
+  const [catalogUnread, setCatalogUnread] = useState<{ error?: string } | null>(null)
+  const [catalogSaveError, setCatalogSaveError] = useState('')
   // §336：调用日志切换 server 时旧请求可能迟到，用代次计数器钉住"只接受最新那一发"
   const callLogGenRef = useRef(0)
 
@@ -159,6 +163,53 @@ export const McpPanel: React.FC = () => {
         setCompactPrompt(prev)
         setCompactSaveError(errText(e, t('common.unknownError')))
         logIpcError('agent.compactPromptSet', e)
+      })
+  }
+
+  // 目录模式开关读一次（读不到保持默认关并上屏说明）
+  useEffect(() => {
+    let alive = true
+    void window.pocketai
+      .getAgentToolCatalog()
+      .then((r) => {
+        if (!alive) return
+        if (hasIpcFailed(r) || !r.data) {
+          setCatalogUnread({ error: r.error })
+          return
+        }
+        setCatalogUnread(null)
+        setToolCatalog(r.data.enabled)
+      })
+      .catch((e: unknown) => {
+        if (!alive) return
+        setCatalogUnread({ error: errText(e, '') })
+        logIpcError('agent.toolCatalogGet', e)
+      })
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  // 写开关：先动、回读为准；失败退回原值并把原因常驻在这格下面
+  const handleToolCatalogChange = (next: boolean): void => {
+    const prev = toolCatalog
+    setToolCatalog(next)
+    setCatalogSaveError('')
+    void window.pocketai
+      .setAgentToolCatalog(next)
+      .then((r) => {
+        if (hasIpcFailed(r) || !r.data) {
+          setToolCatalog(prev)
+          setCatalogSaveError(r.error || t('common.unknownError'))
+          return
+        }
+        setCatalogUnread(null)
+        setToolCatalog(r.data.enabled)
+      })
+      .catch((e: unknown) => {
+        setToolCatalog(prev)
+        setCatalogSaveError(errText(e, t('common.unknownError')))
+        logIpcError('agent.toolCatalogSet', e)
       })
   }
 
@@ -575,6 +626,29 @@ export const McpPanel: React.FC = () => {
           {compactSaveError && (
             <p role="alert" className="text-[10px] leading-4 text-[var(--color-danger)]">
               {t('agent.compactPromptSaveFailed', { msg: compactSaveError })}
+            </p>
+          )}
+          {/* U-07 第三步：工具目录模式（默认关，只在 grouped 面生效；云端 full 面不变） */}
+          {catalogUnread && (
+            <ShowingDefaultsNotice what={t('agent.toolCatalogName')} msg={ipcFailText(catalogUnread, t('common.unknownError'))} />
+          )}
+          <label className="flex items-center gap-2 text-[11px] font-medium text-[var(--color-text)]">
+            <input
+              type="checkbox"
+              data-testid="catalog-agent-prompt"
+              checked={toolCatalog}
+              onChange={(e) => handleToolCatalogChange(e.target.checked)}
+            />
+            {t('agent.toolCatalogName')}
+          </label>
+          <p className="text-[10px] leading-4 text-[var(--color-text-muted)]">
+            {surfaceMode === 'grouped'
+              ? t('agent.toolCatalogHint')
+              : t('agent.toolCatalogFullHint')}
+          </p>
+          {catalogSaveError && (
+            <p role="alert" className="text-[10px] leading-4 text-[var(--color-danger)]">
+              {t('agent.toolCatalogSaveFailed', { msg: catalogSaveError })}
             </p>
           )}
         </div>

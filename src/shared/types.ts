@@ -3580,6 +3580,8 @@ export const IPC = {
   AGENT_SET_TOOL_SURFACE: 'agent:set-tool-surface', // 切换工具面装载模式（全局，不建表）
   AGENT_GET_COMPACT_PROMPT: 'agent:get-compact-prompt', // 精简系统提示词开关（默认关，只读）
   AGENT_SET_COMPACT_PROMPT: 'agent:set-compact-prompt', // 开/关精简提示词（仅 grouped 面生效）
+  AGENT_GET_TOOL_CATALOG: 'agent:get-tool-catalog', // 工具目录模式开关（默认关，只读）
+  AGENT_SET_TOOL_CATALOG: 'agent:set-tool-catalog', // 开/关工具目录模式（仅 grouped 面生效）
   AGENT_LIST_DELEGATE_CAPS: 'agent:list-delegate-caps', // 已判出的"能不能当管控者"清单（只读，带 stale）
   AGENT_PROBE_DELEGATE_CAP: 'agent:probe-delegate-cap', // 对一台模型跑一次委派探针（会发真请求，用户点出来的）
   AGENT_ABORT_DELEGATE_PROBE: 'agent:abort-delegate-probe', // §246：停止正在跑的那一发探针（不下结论、不改写判定）

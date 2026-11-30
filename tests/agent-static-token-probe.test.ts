@@ -45,6 +45,7 @@ import { selectToolSurface } from '../src/shared/tool-groups'
 import { buildAvailableToolsHint } from '../src/main/agent/tool-prompt-hint'
 import { estimateTokens } from '../src/main/agent/token-estimate'
 import { DEFAULT_AGENT_PROMPT, COMPACT_AGENT_PROMPT } from '../src/main/agent/default-agent-prompt'
+import { buildToolCatalog, buildToolsLoadSchema } from '../src/main/agent/tool-catalog'
 
 const promptTokens = estimateTokens(DEFAULT_AGENT_PROMPT)
 const compactPromptTokens = estimateTokens(COMPACT_AGENT_PROMPT)
@@ -55,6 +56,24 @@ const bare = selectToolSurface({ tools: fullSurface, permissions: ['*'], message
 // net/file/schedule 的关键词各放一份 ⇒ 满命中，selectToolSurface 内部按分数取前 2 组
 const fullMessage = '联网搜索天气汇率文件写入目录保存日程提醒闹钟 calendar'
 const maxHit = selectToolSurface({ tools: fullSurface, permissions: ['*'], message: fullMessage, mode: 'grouped' })
+
+// U-07 第三步：目录模式（默认关）。裸配 = 只有即时工具 + tools_load 元工具，
+// 其余工具以目录行进提示词；满命中 = 关键词带上 2 组。
+const catalogBare = selectToolSurface({
+  tools: fullSurface,
+  permissions: ['*'],
+  message: '',
+  mode: 'grouped',
+  catalogMode: true
+})
+const catalogMaxHit = selectToolSurface({
+  tools: fullSurface,
+  permissions: ['*'],
+  message: fullMessage,
+  mode: 'grouped',
+  catalogMode: true
+})
+const metaSchema = buildToolsLoadSchema()
 
 function account(
   label: string,
@@ -82,6 +101,40 @@ const mCompact = account(
   bare.tools,
   compactPromptTokens
 )
+
+/** 目录模式账目：schema/hint 同口径，目录行是第三块固定开销（随装载收缩） */
+function accountCatalog(
+  label: string,
+  tools: ReturnType<typeof toolRegistry.listAll>,
+  heldBack: readonly ToolSchemaLike[]
+): { schema: number; hint: number; catalog: number; total: number } {
+  const schema = estimateTokens(JSON.stringify(tools))
+  const hint = estimateTokens(buildAvailableToolsHint(tools))
+  const catalog = estimateTokens(buildToolCatalog(heldBack))
+  const total = promptTokens + schema + hint + catalog
+  console.log(
+    `[token-probe] ${label}: tools=${tools.length} heldBack=${heldBack.length} prompt=${promptTokens} schema=${schema} hint=${hint} catalog=${catalog} 静态合计=${total}`
+  )
+  return { schema, hint, catalog, total }
+}
+
+type ToolSchemaLike = Parameters<typeof buildToolCatalog>[0][number]
+
+const mCatalogBare = accountCatalog(
+  '目录模式 裸配（即时工具+tools_load+目录）',
+  [...catalogBare.tools, metaSchema],
+  catalogBare.heldBackList
+)
+const mCatalogMax = accountCatalog(
+  '目录模式 满命中（+2 组，目录相应缩小）',
+  [...catalogMaxHit.tools, metaSchema],
+  catalogMaxHit.heldBackList
+)
+
+// 目录模式防回涨上限：基线 = 2026-11-30 本提交实测值（估算口径，见台账 U-07 回写）。
+// 上限 = 基线四舍五入到百位再 +50 的松量；目录行文案/工具增删必须同时动这里。
+const CATALOG_BARE_CEILING = 3850
+const CATALOG_MAX_CEILING = 7150
 
 describe('U-07 静态开销探针（estimateTokens 代理口径，防回涨闸门）', () => {
   it('注册表与分组表自洽：全量面非空、裸配面确实比全量小、满命中面介于两者之间', () => {
@@ -114,5 +167,26 @@ describe('U-07 静态开销探针（estimateTokens 代理口径，防回涨闸�
     expect(bareFace).toBeLessThan(fullFace)
     // 收窄至少要省下一半：达不到就说明分组裁剪形同虚设
     expect(bareFace * 2).toBeLessThan(fullFace)
+  })
+
+  it('目录模式自洽：裸配只剩即时工具+元工具，满命中把目录换成 schema（总量仍小于满命中裸配）', () => {
+    const bareIds = catalogBare.tools.map((t) => t.id)
+    expect(bareIds).toEqual(expect.arrayContaining(['time.now', 'calculator']))
+    // 即时工具之外的内置工具全进目录
+    expect(catalogBare.heldBackList.length).toBeGreaterThan(0)
+    expect(catalogMaxHit.tools.length).toBeGreaterThan(catalogBare.tools.length)
+    expect(catalogMaxHit.heldBackList.length).toBeLessThan(catalogBare.heldBackList.length)
+  })
+
+  it('目录模式防回涨上限：基线为本提交实测值（见台账 U-07 回写），超线必须显式抬门槛并记原因', () => {
+    // 基线与上限口径同上（四舍五入到百位 +50 松量）。目录行文案改动必须动这里。
+    expect(mCatalogBare.total).toBeLessThanOrEqual(CATALOG_BARE_CEILING)
+    expect(mCatalogMax.total).toBeLessThanOrEqual(CATALOG_MAX_CEILING)
+  })
+
+  it('目录模式的固定开销（schema+hint+catalog）显著小于普通裸配的工具面——这是目录模式存在的理由', () => {
+    const catalogFace = mCatalogBare.schema + mCatalogBare.hint + mCatalogBare.catalog
+    const bareFace = mBare.schema + mBare.hint
+    expect(catalogFace).toBeLessThan(bareFace)
   })
 })

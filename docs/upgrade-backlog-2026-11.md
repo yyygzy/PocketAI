@@ -118,6 +118,28 @@
 >
 > 2026-11-30 第二步（精简提示词）已落地：新增默认关的 `agent.compact_prompt_enabled`（MCP 面板「精简默认提示词」开关），仅在 grouped 面且助手未自定义模板时用精简版；安全段逐字保留并由测试锁定。实测（估算口径）裸配 5364 → 4350（prompt 1797→783）；离 ≤2048 仍差常驻面 3025，常驻组瘦身会改变小模型可见能力面，须单独决策后再动。net 组细分（15 枚命中即全进是满命中 9258 的主因）同属后续待决策项。
 
+> 2026-11-30 第三步评估（常驻组瘦身 token 账与风险，估算口径，`estimateTokens` 高估 15–20%；供拍板，未改组）：
+>
+> **各组面开销（schema+hint）**：core 2140（9 枚）＞ file 3510（6）＞ net 3233（15）＞ schedule 765（4）＞ skill 607（2）＞ shell 583（2）＞ delegate 393（1）。常驻四组 core+shell+skill+delegate = 3025+542。
+>
+> **候选方案**（裸配合计 / 开精简提示词后）：
+> | 方案 | 常驻 | 裸配 | 精简后 | 净省（vs 现状） |
+> |---|---|---|---|---|
+> | 现状 | core+shell+skill+delegate | 5364 | 4350 | — |
+> | A：移出 skill+delegate | core+shell | 4468 | 3454 | −896 |
+> | E：仅移 delegate | core+shell+skill | 5023 | 4009 | −341 |
+> | F：仅移 skill | core+shell+delegate | 4809 | 3795 | −569 |
+> | B（仅参考，连 shell 也移） | core | 3937 | 2923 | −1427 |
+>
+> **风险与缓解**：
+> 1. **设计张力**：现口径注释明言 shell/skill/delegate 常驻是"用户显式开启的能力，消息没提到就藏起来＝悄悄关掉开关"。移出常驻与该口径冲突，缓解：仅 grouped（本地/小模型）面生效（full 云端面不变），并在组命中词表里补 delegate/skill 的触发词。
+> 2. **MAX_EXPOSED_GROUPS=2 的预算挤占**：可裁剪组从 3 变 5 后，"前 2 组"意味着一条消息同时命中 net/file 时 skill/delegate 仍然不可见。缓解：提到 3（满命中上限从 9258 → 再涨约 600），或对 skill/delegate 单独给"命中即保送"通道。
+> 3. **漏装载后果是变慢不是变错**：delegate 漏了模型就自己单线程做；skill 漏了模型只能凭记忆回答。触发词盲区（delegate："帮我整理这些文件并总结"这类隐含委托；skill：用户凭记忆说技能名）是主要漏判源。
+>
+> **待拍板**：选 A/E/F/不加词表细分还是 B，以及 MAX_EXPOSED_GROUPS 是否 2→3；拍板后实施并同步抬 `agent-static-token-probe` 的防回涨上限基线。
+>
+> 2026-11-30 第三步落地（工具目录模式，混合方案取代上面 A/E/F/B 静态瘦身拍板）：新增默认关的 `agent.tool_catalog_enabled`（MCP 面板「工具目录模式」开关，仅 grouped 面 + 非文本协议 + 未走空集兜底时生效；full 云端面不变）。机制：常驻四组让位给「即时工具」（`time.now`/`calculator`）+ 关键词命中组 + 本 run 已装载组；其余内置工具以目录行（名字+首句描述+`[组]` 标签）进 system prompt（`<!-- tool-catalog-start/end -->` 标记包裹）；`tools_load` 元工具（引擎内截走，不进 toolRegistry、免审批、不被 UNKNOWN_TOOL 闸门拦）由模型按目录自取装载，装载结果写进 run 级 `loadedToolGroups` 并原地收缩目录段。skill/delegate 也进关键词装载面（漏判由 tools_load 兜底）；运行中「模型声称无工具」兜底换全量时整段摘除目录。实测（估算口径）：目录模式裸配 **3771**（prompt 1797 + schema 458 + hint 100 + catalog 1416，其中工具面固定开销 1974）；目录模式满命中 **7043**（+2 组后目录缩小为 794）。防回涨上限已钉：`CATALOG_BARE_CEILING=3850` / `CATALOG_MAX_CEILING=7150`。测试：`tests/tool-catalog.test.ts`（目录构建/实参校验/回写四路径/选择语义 21 例）+ 探针新增目录基线两例；`tool-groups.test.ts` 的「可裁剪与常驻不重叠」断言按新口径更新（交集仅 skill/delegate）。
+
 - **现状**：已有“按需装载工具（省上下文）”开关，但内部实测单步静态开销 3851–4469 tokens，与小上下文同驻在算术上冲突。
 - **建议方向**：工具 schema 按助手实际授权面裁剪；加 `search_tools` 元工具，模型先搜工具名再取完整 schema；按 MCP 2026-07-28 的稳定顺序与 `ttlMs`/`cacheScope` 做缓存；常驻技能改为触发后注入；提升 prompt cache 命中率。
 - **证据**：

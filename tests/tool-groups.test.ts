@@ -102,9 +102,14 @@ describe('分组表覆盖运行时工具面', () => {
     expect(stale).toEqual([])
   })
 
-  it('可裁剪组与常驻组不重叠，且都落在已知组名里', () => {
+  it('可裁剪组与常驻组的交集只有目录模式搬走的那两组，且组名全覆盖', () => {
+    // U-07 目录模式：skill/delegate 从常驻 schema 搬进「可装载目录」（消息提及时关键词
+    // 装载、漏判由 tools_load 兜底）；非目录模式它们仍按 ALWAYS_ON 常驻，行为不回退。
+    const relocated = new Set(['skill', 'delegate'])
     for (const g of PRUNABLE_GROUPS) {
-      expect(ALWAYS_ON_GROUPS.has(g)).toBe(false)
+      if (!relocated.has(g)) {
+        expect(ALWAYS_ON_GROUPS.has(g)).toBe(false)
+      }
     }
     const known = new Set([...ALWAYS_ON_GROUPS, ...PRUNABLE_GROUPS])
     for (const g of Object.values(TOOL_GROUP_OF)) {

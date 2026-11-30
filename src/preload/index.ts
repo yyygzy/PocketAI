@@ -1158,6 +1158,11 @@ const api = {
     ipcRenderer.invoke(IPC.AGENT_GET_COMPACT_PROMPT),
   setAgentCompactPrompt: (enabled: boolean): Promise<{ ok: boolean; data?: { enabled: boolean }; error?: string }> =>
     ipcRenderer.invoke(IPC.AGENT_SET_COMPACT_PROMPT, enabled),
+  /** U-07 第三步：工具目录模式开关（默认关；仅 grouped 面生效） */
+  getAgentToolCatalog: (): Promise<{ ok: boolean; data?: { enabled: boolean }; error?: string }> =>
+    ipcRenderer.invoke(IPC.AGENT_GET_TOOL_CATALOG),
+  setAgentToolCatalog: (enabled: boolean): Promise<{ ok: boolean; data?: { enabled: boolean }; error?: string }> =>
+    ipcRenderer.invoke(IPC.AGENT_SET_TOOL_CATALOG, enabled),
   /** §234：每台模型声明的上下文窗口（键 `providerId::model`，值为 token 数）。失败分支是 {ok:false} */
   getModelContextWindows: (): Promise<Record<string, number> | { ok: false; error: string }> =>
     ipcRenderer.invoke(IPC.AGENT_GET_MODEL_WINDOWS),

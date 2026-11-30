@@ -148,17 +148,18 @@ export const ALWAYS_ON_GROUPS: ReadonlySet<ToolGroupId> = new Set<ToolGroupId>([
   'delegate'
 ])
 
-/** 可裁剪的组（用于断言与界面文案，不参与判定顺序） */
-export const PRUNABLE_GROUPS: ReadonlyArray<ToolGroupId> = ['net', 'file', 'schedule']
-
 /** 一轮最多再额外装载几个可裁剪组 */
 export const MAX_EXPOSED_GROUPS = 2
+
+/** 目录模式（U-07 第三步）下的「即时工具」：不进目录、schema 恒在——
+ *  高频且体量小，为「现在几点/算一下」省掉一轮 tools_load 往返。 */
+export const INSTANT_TOOL_IDS: ReadonlySet<string> = new Set(['time.now', 'calculator'])
 
 /**
  * 组命中词表。确定性、无模型参与：它只影响"多带一两个组"，
  * 漏判的代价是少带一个域（用户下一轮换个说法就能进），不会误裁常驻组。
  */
-const GROUP_KEYWORDS: Readonly<Record<'net' | 'file' | 'schedule', readonly string[]>> = {
+const GROUP_KEYWORDS: Readonly<Record<'net' | 'file' | 'schedule' | 'skill' | 'delegate', readonly string[]>> = {
   net: [
     '联网', '搜索', '搜一下', '查一下', '网页', '链接', '网址', '天气', '温度', '新闻',
     '汇率', '币价', '加密货币', '比特币', '翻译', '节假日', '放假', '空气质量', '词典', '百科',
@@ -185,8 +186,21 @@ const GROUP_KEYWORDS: Readonly<Record<'net' | 'file' | 'schedule', readonly stri
   ],
   schedule: [
     '日程', '日历', '提醒', '闹钟', '会议', '排期', 'calendar', 'reminder', 'remind', 'schedule', 'ics'
+  ],
+  // U-07 目录模式：skill/delegate 不再常驻，消息提到才装载。已知盲区见台账 U-07 第三步评估——
+  // 隐含委托（"帮我整理这些文件并总结"）不命中，靠 tools_load 元工具由模型自取兜底。
+  skill: [
+    '技能', 'skill', '脚本', '运行脚本', '写脚本', '沙箱脚本', '浏览器脚本', '技能库', 'load_skill', '跑技能'
+  ],
+  delegate: [
+    '子代理', '子会话', '委派', '委托', '分派', 'delegate', '子任务', '并行处理', '交给助手', '让另一个助手', '后台跑'
   ]
 }
+
+/** 可裁剪的组（用于断言与界面文案，不参与判定顺序）。
+ *  U-07 目录模式：skill/delegate 也进入关键词装载面（它们不再是常驻 schema）。
+ *  元素类型钉在 GROUP_KEYWORDS 的键上——词表漏一个组编译期就报错，而不是运行期裁错。 */
+export const PRUNABLE_GROUPS: ReadonlyArray<keyof typeof GROUP_KEYWORDS> = ['net', 'file', 'schedule', 'skill', 'delegate']
 
 export interface ToolSurfaceResult {
   /** 本轮真正进入请求的工具（顺序与入参一致） */
@@ -195,6 +209,8 @@ export interface ToolSurfaceResult {
   groups: ToolGroupId[]
   /** 因分组裁剪而未进入请求的内置工具数（**不是** mcpHeldBack 那个数字） */
   heldBackTools: number
+  /** 被裁掉的工具明细（目录模式用它们构建「可装载目录」；常规模式一般不消费） */
+  heldBackList: ToolSchema[]
 }
 
 /**
@@ -205,7 +221,7 @@ export function scoreToolGroups(message: string): Array<{ group: ToolGroupId; sc
   const text = String(message ?? '').toLowerCase()
   const out: Array<{ group: ToolGroupId; score: number }> = []
   for (const group of PRUNABLE_GROUPS) {
-    const words = GROUP_KEYWORDS[group as 'net' | 'file' | 'schedule']
+    const words = GROUP_KEYWORDS[group]
     let score = 0
     for (const w of words) {
       if (!w) continue
@@ -242,14 +258,19 @@ export function selectToolSurface(input: {
   permissions: string[]
   message: string
   mode: ToolSurfaceMode
+  /** U-07 目录模式：常驻组不再整组进 schema，只保留即时工具；被裁工具进 heldBackList 供目录构建 */
+  catalogMode?: boolean
+  /** 本 run 已通过 tools_load 显式装载的组（关键词命中之外的补充通道） */
+  loadedGroups?: ReadonlySet<ToolGroupId>
 }): ToolSurfaceResult {
-  const { tools, permissions, message, mode } = input
+  const { tools, permissions, message, mode, catalogMode, loadedGroups } = input
   if (mode !== 'grouped' || !permissions.includes('*')) {
-    return { tools, groups: [], heldBackTools: 0 }
+    return { tools, groups: [], heldBackTools: 0, heldBackList: [] }
   }
   const picked = pickToolGroups(message)
   const pickedSet = new Set<ToolGroupId>(picked)
   const kept: ToolSchema[] = []
+  const heldBackList: ToolSchema[] = []
   let heldBackTools = 0
   for (const tool of tools) {
     if (tool.source !== 'builtin') {
@@ -258,11 +279,23 @@ export function selectToolSurface(input: {
     }
     const group = TOOL_GROUP_OF[tool.id]
     // 未登记的 id：fail-open（见文件头第 2 条）
-    if (!group || ALWAYS_ON_GROUPS.has(group) || pickedSet.has(group)) {
+    if (!group) {
       kept.push(tool)
       continue
     }
+    const isResident = catalogMode
+      ? INSTANT_TOOL_IDS.has(tool.id) // 目录模式：整组常驻让位给「即时工具」
+      : ALWAYS_ON_GROUPS.has(group)
+    if (
+      isResident ||
+      pickedSet.has(group) ||
+      (loadedGroups && loadedGroups.has(group))
+    ) {
+      kept.push(tool)
+      continue
+    }
+    heldBackList.push(tool)
     heldBackTools++
   }
-  return { tools: kept, groups: picked, heldBackTools }
+  return { tools: kept, groups: picked, heldBackTools, heldBackList }
 }
