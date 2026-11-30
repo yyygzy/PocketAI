@@ -1120,7 +1120,7 @@ export const en = {
   'agent.traceResult': 'Output',
   'agent.traceModel': 'Model',
   'agent.traceNoIo': 'This step has no input or output on record (older than the logging change)',
-  'agent.traceReplay.replayable': 'Replayable: the offloaded cache file and its message row are both still on this machine (status only — no execution entry here)',
+  'agent.traceReplay.replayable': 'Replayable: the offloaded cache file and its message row are both still on this machine — click the badge to replay from the ledger only (no model rerun, no tool execution)',
   'agent.traceReplay.short.replayable': 'Replayable',
   'agent.traceReplay.expired': 'Expired: the offloaded cache file or its message row has been cleaned up, so the full text can no longer be read back',
   'agent.traceReplay.short.expired': 'Expired',

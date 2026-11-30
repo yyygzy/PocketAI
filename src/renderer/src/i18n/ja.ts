@@ -1093,7 +1093,7 @@ export const ja = {
   'agent.traceResult': '出力',
   'agent.traceModel': 'モデル',
   'agent.traceNoIo': 'このステップの入力／出力は記録されていません（記録の導入より前）',
-  'agent.traceReplay.replayable': 'リプレイ可：退避キャッシュと対応するメッセージ行が本機に残っています（状態表示のみ、実行入口はありません）',
+  'agent.traceReplay.replayable': 'リプレイ可：退避キャッシュと対応するメッセージ行が本機に残っています。バッジをクリックすると帳簿のみで再生します（モデル再実行・ツール実行なし）',
   'agent.traceReplay.short.replayable': 'リプレイ可',
   'agent.traceReplay.expired': 'リプレイ期限切れ：退避キャッシュまたは対応するメッセージ行が整理され、原文を読み戻せません',
   'agent.traceReplay.short.expired': '期限切れ',

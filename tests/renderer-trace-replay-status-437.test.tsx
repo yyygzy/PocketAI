@@ -6,7 +6,8 @@
 //   ② `replay` 为 `undefined`（DB/fs 异常时主进程按约定不附这一颗）单独落「判定不可用」，
 //      **不许默认成 expired 或 never_stored**——这是本批最重要的一条；
 //   ③ 四态不是只靠颜色：短词与符号两两不同，悬停文案各说各的成因；
-//   ④ 四态节点里没有按钮／没有任何执行入口（本批只读，不做回放/dry-run/续跑）；
+//   ④ 不传 onReplay 时四态节点里没有按钮（纯展示口径保留）；U-04① 起传入 onReplay 时
+//      replayable 徽标本身可点触发账本回放（busy 置灰），其余三态永远纯展示；
 //   ⑤ `AgentTraceList` 真把 `tr.replay` 递给这个组件，且挂在主行内（结构锚点，防"组件写了但没接上"）。
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -35,7 +36,7 @@ const SHORT = {
 }
 
 describe('§437 回放状态：行内徽标（三档事实＋一档判定不可用）', () => {
-  it('replayable：短词常显、悬停说清"还留着"，且不提供执行入口', () => {
+  it('replayable：短词常显、悬停说清"还留着且可点回放"；不传 onReplay 时不提供按钮', () => {
     const { container } = mountWithProviders(<TraceReplayStatus replay="replayable" />)
     const node = screen.getByTestId('trace-replay-replayable')
     expect(node.textContent).toContain('↺')
@@ -43,11 +44,38 @@ describe('§437 回放状态：行内徽标（三档事实＋一档判定不可�
     expect(node.getAttribute('title')).toBe(LONG.replayable)
     expect(LONG.replayable).toContain('缓存文件')
     expect(LONG.replayable).toContain('消息记录')
-    expect(LONG.replayable).toContain('不提供执行入口')
+    // U-04①：入口从"不提供"改成"徽标可点"，旧口径句子必须退场（否则悬停文案说谎）
+    expect(LONG.replayable).toContain('回放')
+    expect(LONG.replayable).not.toContain('不提供执行入口')
     expect(screen.queryByTestId('trace-replay-expired')).toBeNull()
     expect(screen.queryByTestId('trace-replay-never-stored')).toBeNull()
     expect(screen.queryByTestId('trace-replay-unavailable')).toBeNull()
     expect(container.querySelectorAll('button').length).toBe(0)
+  })
+
+  it('U-04①：传 onReplay 时 replayable 徽标变可点按钮，busy 置灰；其余三态仍无按钮', () => {
+    let fired = 0
+    const first = mountWithProviders(
+      <TraceReplayStatus replay="replayable" onReplay={() => fired++} />
+    )
+    const btn = screen.getByTestId('trace-replay-replayable')
+    expect(btn.tagName).toBe('BUTTON')
+    btn.click()
+    expect(fired).toBe(1)
+    first.unmount()
+    const second = mountWithProviders(
+      <TraceReplayStatus replay="replayable" onReplay={() => fired++} replayBusy />
+    )
+    const busyBtn = screen.getByTestId('trace-replay-replayable') as HTMLButtonElement
+    expect(busyBtn.disabled).toBe(true)
+    second.unmount()
+    for (const r of ['expired', 'never_stored'] as const) {
+      const { container: c2, unmount: um2 } = mountWithProviders(
+        <TraceReplayStatus replay={r} onReplay={() => fired++} />
+      )
+      expect(c2.querySelectorAll('button').length).toBe(0)
+      um2()
+    }
   })
 
   it('expired：悬停写明是冷数据被清理导致，不含糊成"不可用"', () => {
@@ -99,14 +127,16 @@ describe('§437 回放状态：行内徽标（三档事实＋一档判定不可�
     expect(LONG.unavailable).not.toContain('当时未存')
   })
 
-  it('AgentTraceList 把 tr.replay 递给徽标并挂在主行内（不另起一行、不挤压工具名）', () => {
+  it('AgentTraceList 把 tr.replay 递给徽标并挂在主行内；行内 dry-run 入口经 onDryReplay 透传', () => {
     const src = fs.readFileSync(LIST, 'utf-8')
     expect(src).toContain("import { TraceReplayStatus } from './TraceReplayStatus'")
-    const statusIdx = src.indexOf('<TraceReplayStatus replay={tr.replay} />')
-    expect(statusIdx).toBeGreaterThan(-1)
+    // U-04①：行内透传（replay + 按行 requestId 触发 + busy 置灰），组件只有这一处挂点
+    expect(src).toContain('<TraceReplayStatus')
+    expect(src).toContain('onDryReplay')
+    expect(src).toContain('onReplay={onDryReplay ? () => onDryReplay(tr.requestId) : undefined}')
+    expect(src.split('<TraceReplayStatus').length - 1).toBe(1)
     // 位置身份：紧跟在主行的 tokens 之后（同一个 `line` 片段里），不是行外独立节点
-    expect(statusIdx).toBeGreaterThan(src.indexOf('{stepTokens &&'))
-    expect(src.split('<TraceReplayStatus replay={tr.replay} />').length - 1).toBe(1)
+    expect(src.indexOf('<TraceReplayStatus')).toBeGreaterThan(src.indexOf('{stepTokens &&'))
     // 布局身份：ml-auto＋shrink-0＋nowrap＝靠右、不压工具名、不换行加高
     const comp = fs.readFileSync(COMPONENT, 'utf-8')
     expect(comp).toContain('ml-auto shrink-0 whitespace-nowrap')

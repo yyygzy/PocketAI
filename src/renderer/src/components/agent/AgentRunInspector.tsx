@@ -57,12 +57,18 @@ export const AgentRunInspector: React.FC<AgentRunInspectorProps> = ({ run, onOpe
 
   const childIds = run.childConversationIds ?? []
 
-  const runDryReplay = async (): Promise<void> => {
+  /**
+   * U-04①：run 级按钮与行内徽标入口共用同一份状态/结果。
+   * 子 run 的 trace 行（parentRequestId 非 undefined）回放它自己那段账本（requestId 不同），
+   * 判定互不干扰；busy 中重复触发直接吞掉（行内按钮已置灰，这里再兜一道）。
+   */
+  const runDryReplay = async (requestId: string = run.requestId): Promise<void> => {
+    if (dryRunBusy) return
     setDryRunBusy(true)
     setDryRunError(null)
     setDryRun(null)
     try {
-      const result = await window.pocketai.replayTraceDryRun(run.requestId)
+      const result = await window.pocketai.replayTraceDryRun(requestId)
       if (hasIpcFailed(result)) {
         setDryRunError(ipcFailText(result, t('agent.unknownError')))
         return
@@ -140,7 +146,13 @@ export const AgentRunInspector: React.FC<AgentRunInspectorProps> = ({ run, onOpe
       {!loading && !unread && traces && traces.length === 0 && (
         <div className="text-xs text-[var(--color-text-muted)]">{t('agent.traceEmpty')}</div>
       )}
-      {!loading && !unread && traces && traces.length > 0 && <AgentTraceList traces={traces} />}
+      {!loading && !unread && traces && traces.length > 0 && (
+        <AgentTraceList
+          traces={traces}
+          onDryReplay={(rid) => void runDryReplay(rid)}
+          dryReplayBusy={dryRunBusy}
+        />
+      )}
 
       {childIds.length > 0 && (
         <div data-testid="agent-run-subsessions" className="flex flex-wrap items-center gap-x-1.5">

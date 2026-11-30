@@ -13,13 +13,36 @@ import { useI18n } from '../../i18n'
  * 四态不只靠颜色区分：符号（↺／⧗／∅／!）+ 短词各自不同；成因长句放 `title`
  * （悬停可见），「判定不可用」那句保留"读不出来不等于已清理，也不等于没存过"。
  * 徽标 `shrink-0 whitespace-nowrap ml-auto`：不挤压工具名，也不给每一行加高。
- * 本批只显示状态，不提供任何执行入口（没有回放按钮、dry-run、续跑）。
+ *
+ * U-04①：`replayable` 态在传入 `onReplay` 时徽标本身可点——只按账本回放（dry-run），
+ * 回放结果由调用方（轮次检查器）展示，本组件只负责触发；不传 `onReplay` 保持纯展示
+ * （旧口径不变）。`replayBusy` 置灰入口防重复触发。
  */
 const BADGE = 'ml-auto shrink-0 whitespace-nowrap rounded border px-1 text-[10px] leading-tight'
 
-export const TraceReplayStatus: React.FC<{ replay?: TraceReplayState }> = ({ replay }) => {
+export const TraceReplayStatus: React.FC<{
+  replay?: TraceReplayState
+  /** U-04①：replayable 态的行内回放入口；不传 = 纯展示徽标（旧口径） */
+  onReplay?: () => void
+  /** 一次回放进行中：入口置灰，防重复触发 */
+  replayBusy?: boolean
+}> = ({ replay, onReplay, replayBusy }) => {
   const { t } = useI18n()
   if (replay === 'replayable') {
+    if (onReplay) {
+      return (
+        <button
+          type="button"
+          data-testid="trace-replay-replayable"
+          disabled={replayBusy}
+          onClick={onReplay}
+          title={t('agent.traceReplay.replayable')}
+          className={`${BADGE} border-[var(--color-success)] text-[var(--color-success)] hover:opacity-80 disabled:opacity-50 transition-opacity cursor-pointer`}
+        >
+          <span aria-hidden="true">↺</span> {t('agent.traceReplay.short.replayable')}
+        </button>
+      )
+    }
     return (
       <span
         data-testid="trace-replay-replayable"

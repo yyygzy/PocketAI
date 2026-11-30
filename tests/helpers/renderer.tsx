@@ -81,6 +81,8 @@ export function stubPocketai(impls: Record<string, Impl> = {}): void {
   if (!state.impls.has('getPostEditValidation')) state.impls.set('getPostEditValidation', () => ({ ok: true, data: { enabled: false } }))
   // U-07：精简提示词缺省关，McpPanel 挂载即读；专门断言者自行覆盖
   if (!state.impls.has('getAgentCompactPrompt')) state.impls.set('getAgentCompactPrompt', () => ({ ok: true, data: { enabled: false } }))
+  // U-07 第三步：工具目录模式缺省关，McpPanel 挂载即读；专门断言者自行覆盖
+  if (!state.impls.has('getAgentToolCatalog')) state.impls.set('getAgentToolCatalog', () => ({ ok: true, data: { enabled: false } }))
   // per-run 工具授权开关缺省关，AppearancePanel 挂载即读；专门断言者自行覆盖
   if (!state.impls.has('getPerRunToolGrant')) state.impls.set('getPerRunToolGrant', () => ({ ok: true, data: { enabled: false } }))
   // 出网策略面板挂载即读；默认关闭，专门断言策略的用例自行覆盖。

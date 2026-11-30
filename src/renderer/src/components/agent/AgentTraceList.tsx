@@ -22,6 +22,14 @@ interface AgentTraceListProps {
    */
   resolveSubSessions?: (trace: AgentTraceRecord) => ConversationRecord[]
   onOpenSubSession?: (conversationId: string) => void
+  /**
+   * U-04①：replayable 徽标变行内 dry-run 入口（按该行 requestId 回放整段账本）。
+   * 回放状态与结果由调用方展示（轮次检查器顶部那块），列表只负责触发。
+   * 不传 = 徽标纯展示（旧口径）。
+   */
+  onDryReplay?: (requestId: string) => void
+  /** 一次回放进行中：行内入口整体置灰 */
+  dryReplayBusy?: boolean
 }
 
 /**
@@ -31,7 +39,9 @@ interface AgentTraceListProps {
 export const AgentTraceList: React.FC<AgentTraceListProps> = ({
   traces,
   resolveSubSessions,
-  onOpenSubSession
+  onOpenSubSession,
+  onDryReplay,
+  dryReplayBusy
 }) => {
   const { t } = useI18n()
   /** 逐条展开「入参／返回」（键=trace 行 id，天然唯一，切会话不用清） */
@@ -83,8 +93,13 @@ export const AgentTraceList: React.FC<AgentTraceListProps> = ({
             {tr.toolName && <span className="text-[var(--color-accent)]">{tr.toolName}</span>}
             <span className="text-[var(--color-text-muted)]">{formatRunDuration(tr.durationMs ?? 0)}</span>
             {stepTokens && <span className="text-[var(--color-text-muted)]">{stepTokens}</span>}
-            {/* 回放状态的行内徽标挂主行右端（ml-auto）：不另起一行，也不挤压工具名 */}
-            <TraceReplayStatus replay={tr.replay} />
+            {/* 回放状态的行内徽标挂主行右端（ml-auto）：不另起一行，也不挤压工具名。
+                U-04①：传入 onDryReplay 时 replayable 徽标可点触发账本回放 */}
+            <TraceReplayStatus
+              replay={tr.replay}
+              onReplay={onDryReplay ? () => onDryReplay(tr.requestId) : undefined}
+              replayBusy={dryReplayBusy}
+            />
           </>
         )
         return (

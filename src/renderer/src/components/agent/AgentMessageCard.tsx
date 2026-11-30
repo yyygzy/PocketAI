@@ -5,7 +5,7 @@ import { useI18n } from '../../i18n'
 import { CopyButton } from '../../components/CopyButton'
 import { AttachmentGrid } from '../../components/AttachmentGrid'
 import { extractFirstHtmlBlock, delegateRoleLabel, type AgentMessage } from './agent-shared'
-import { readDelegateRoleForDisplay } from '../../../../shared/delegation-rules'
+import { readDelegateRoleForDisplay, parseDelegationResultChildPrefixes, DELEGATE_TOOL_NAME } from '../../../../shared/delegation-rules'
 import { HtmlBlockActions } from './HtmlBlockActions'
 import { FsWriteActions } from './FsWriteActions'
 import { ArtifactActions, readArtifactResult } from './ArtifactActions'
@@ -167,7 +167,14 @@ const AgentMessageCardImpl: React.FC<{
   snapshotAvailable?: boolean
   /** 快照存在性这一发没查成 ⇒ 不是"本机没有"，卡片要把「暂时无法确认」说上屏（§436） */
   snapshotUnconfirmed?: boolean
-}> = ({ m, onDelete, onRerun, onRegenerate, onRemind, snapshotAvailable, snapshotUnconfirmed }) => {
+  /**
+   * U-04③：委派返回卡上的子会话入口（按返回值里的 8 位前缀唯一命中后跳转）。
+   * 两个 prop 必须成对传入：缺解析器就不渲染入口（宁可不给，也不赌是哪一趟）。
+   */
+  onOpenSubSession?: (conversationId: string) => void
+  /** 8 位前缀 → 直接子会话解析（由调用方对直接子会话列表做唯一命中判定） */
+  resolveSubSessions?: (prefixes: string[]) => { id: string }[]
+}> = ({ m, onDelete, onRerun, onRegenerate, onRemind, snapshotAvailable, snapshotUnconfirmed, onOpenSubSession, resolveSubSessions }) => {
   const { t } = useI18n()
   const [showReasoning, setShowReasoning] = useState(false)
   const [showSources, setShowSources] = useState(false)
@@ -311,6 +318,12 @@ const AgentMessageCardImpl: React.FC<{
   }
 
   if (m.role === 'tool' && m.toolResult) {
+    // U-04③：委派返回卡按返回值里的 8 位前缀解析子会话入口——前缀 → 直接子会话唯一命中才给
+    // 按钮（宁可不给，也不赌是哪一趟；与 AgentTraceList 同一口径）
+    const delegateKids =
+      m.toolResult.name === DELEGATE_TOOL_NAME && onOpenSubSession && resolveSubSessions
+        ? resolveSubSessions(parseDelegationResultChildPrefixes(toolResultText))
+        : []
     return (
       <div className={`text-xs px-3 py-2 rounded border ${m.isError ? 'border-[var(--color-danger-bg)] bg-[var(--color-danger-bg)]' : 'border-[var(--color-success-bg)] bg-[var(--color-success-bg)]'}`} onContextMenu={handleCtx}>
         <div className={`font-mono ${m.isError ? 'text-[var(--color-danger)]' : 'text-[var(--color-success)]'}`}>
@@ -334,6 +347,22 @@ const AgentMessageCardImpl: React.FC<{
             snapshotAvailable={snapshotAvailable}
             snapshotUnconfirmed={snapshotUnconfirmed}
           />
+        )}
+        {/* U-04③：委派返回卡上的子会话入口（前缀唯一命中才渲染；点开走既有只读跳转链） */}
+        {delegateKids.length > 0 && onOpenSubSession && (
+          <div className="mt-1.5 flex flex-wrap gap-x-1.5">
+            {delegateKids.map((k, i) => (
+              <button
+                key={k.id}
+                onClick={() => onOpenSubSession(k.id)}
+                data-testid={`agent-msg-open-sub-${m.id}-${i}`}
+                title={k.id}
+                className="px-1.5 py-0.5 rounded border border-[var(--color-accent)] text-[var(--color-accent)] hover:opacity-80 transition-opacity"
+              >
+                {t('agent.openSubSession')}
+              </button>
+            ))}
+          </div>
         )}
         <CardActions copyText={toolResultText} onDelete={del} />
         {ctxMenuNode}

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { ProviderRecord, MessageRecord, ChatTarget, ChatAttachment, AssistantRecord, ReminderRepeatRule, UsagePricing, AgentRunIndexEntry, AgentSessionStats, ChatResumeBlockCode, ChatResumeCandidate, RunToolGrant } from '../../../../shared/types'
+import type { ProviderRecord, MessageRecord, ChatTarget, ChatAttachment, AssistantRecord, ReminderRepeatRule, UsagePricing, AgentRunIndexEntry, AgentSessionStats, ChatResumeBlockCode, ChatResumeCandidate, RunToolGrant, ConversationRecord } from '../../../../shared/types'
 import { useI18n } from '../../i18n'
 import { HomeStatusPanel } from '../../components/HomeStatusPanel'
 import { ModelSelector } from './ModelSelector'
@@ -274,6 +274,11 @@ interface Props {
     conversationId: string,
     anchor: { turnKey: string; requestId?: string | null }
   ) => void
+  /**
+   * U-04③：当前会话的直接子会话（ChatModule 经 `listChildConversations` 拉取）。
+   * 委派返回卡按返回值里的 8 位前缀在这里唯一命中后给入口；不传/为空 = 不渲染入口。
+   */
+  childConversations?: ConversationRecord[]
   /** P1-5：套用流程模板（把模板的提示词摘要与本轮勾选交给 ChatModule 落进草稿/待发授权） */
   onApplyRunbook?: (text: string, grant?: RunToolGrant) => void
   /** P1-5：把一轮成功结束的 run 存成流程模板（失败提示由 ChatModule 负责） */
@@ -369,6 +374,7 @@ export const ChatView: React.FC<Props> = ({
   focusMessageId,
   focusRunRequestId,
   onOpenSubSession,
+  childConversations,
   onApplyRunbook,
   onSaveRunAsRunbook,
   onSaveConversationAsRunbook,
@@ -408,6 +414,20 @@ export const ChatView: React.FC<Props> = ({
     const m = msgById.get(id)
     if (m) onForward?.(m)
   }, [msgById, onForward])
+  // U-04③：委派返回卡上的子会话解析——8 位前缀在直接子会话里**唯一命中**才给入口
+  // （0 个或 ≥2 个都不给，宁可不给也不赌是哪一趟；与 AgentTraceList 同一口径）
+  const resolveDelegateSubSessions = useCallback(
+    (prefixes: string[]): ConversationRecord[] => {
+      if (!childConversations || childConversations.length === 0) return []
+      const hits: ConversationRecord[] = []
+      for (const p of prefixes) {
+        const matched = childConversations.filter((c) => c.id.startsWith(p))
+        if (matched.length === 1) hits.push(matched[0]!)
+      }
+      return hits
+    },
+    [childConversations]
+  )
   const scrollBoxRef = useRef<HTMLDivElement>(null)
   const streaming = streamingProp ?? liveColumns !== null
   // 「深度检索中…」：单一判定在 `useDeepSearchRunning`（Agent 模式 + 运行中 + 末步 web_search 才读配置）
@@ -1421,7 +1441,20 @@ export const ChatView: React.FC<Props> = ({
                     {agentCards ? (
                       <div className="space-y-3" data-testid="chat-agent-turn">
                         {agentCards.map((c) => (
-                          <AgentMessageCard key={c.id} m={c} />
+                          <AgentMessageCard
+                            key={c.id}
+                            m={c}
+                            onOpenSubSession={
+                              onOpenSubSession
+                                ? (id) =>
+                                    onOpenSubSession(id, {
+                                      turnKey,
+                                      requestId: runSummary?.requestId ?? null
+                                    })
+                                : undefined
+                            }
+                            resolveSubSessions={resolveDelegateSubSessions}
+                          />
                         ))}
                       </div>
                     ) : comparing ? (

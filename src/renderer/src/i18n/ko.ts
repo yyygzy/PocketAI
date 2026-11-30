@@ -1093,7 +1093,7 @@ export const ko = {
   'agent.traceResult': '결과',
   'agent.traceModel': '모델',
   'agent.traceNoIo': '이 단계의 입력／결과가 기록되지 않았습니다(기록 기능 도입 이전)',
-  'agent.traceReplay.replayable': '재생 가능: 오프로드된 캐시 파일과 해당 메시지 행이 이 기기에 남아 있습니다(상태 표시만, 실행 진입점은 없음)',
+  'agent.traceReplay.replayable': '재생 가능: 오프로드된 캐시 파일과 해당 메시지 행이 이 기기에 남아 있습니다. 배지를 클릭하면 장부만으로 재생합니다(모델 재실행·도구 실행 없음)',
   'agent.traceReplay.short.replayable': '재생 가능',
   'agent.traceReplay.expired': '만료됨: 오프로드된 캐시 파일 또는 해당 메시지 행이 정리되어 원문을 다시 읽을 수 없습니다',
   'agent.traceReplay.short.expired': '만료',

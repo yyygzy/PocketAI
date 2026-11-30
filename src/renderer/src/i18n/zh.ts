@@ -1121,7 +1121,7 @@ export const zh = {
   'agent.traceResult': '返回',
   'agent.traceModel': '模型',
   'agent.traceNoIo': '这一步没留下入参／返回（早于该记录上线）',
-  'agent.traceReplay.replayable': '可回放：退避的缓存文件与对应消息记录都还在本机（仅显示状态，不提供执行入口）',
+  'agent.traceReplay.replayable': '可回放：退避的缓存文件与对应消息记录都还在本机，点击徽标可只按账本回放（不重跑模型、不执行工具）',
   'agent.traceReplay.short.replayable': '可回放',
   'agent.traceReplay.expired': '已过期：退避的缓存文件或对应消息记录已被清理，原文读不回来了',
   'agent.traceReplay.short.expired': '已过期',

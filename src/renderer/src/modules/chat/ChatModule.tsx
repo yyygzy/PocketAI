@@ -81,6 +81,28 @@ export const ChatModule: React.FC = () => {
   const [assistantsUnread, setAssistantsUnread] = useState<{ error: string } | null>(null)
   const [currentAssistantId, setCurrentAssistantId] = useState<string>('asst-default')
   const [currentConvId, setCurrentConvId] = useState<string | null>(null)
+  /** U-04③：当前会话的直接子会话（委派返回卡按 8 位前缀在这里唯一命中后给入口）。会话切换即重拉，读失败按空处理。 */
+  const [childConversations, setChildConversations] = useState<ConversationRecord[]>([])
+  useEffect(() => {
+    if (!currentConvId) {
+      setChildConversations([])
+      return
+    }
+    let alive = true
+    void window.pocketai
+      .listChildConversations(currentConvId)
+      .then((rows) => {
+        if (!alive) return
+        // 信封失败按"没有子会话"处理：入口只是消失，不弹错误（这不是用户要做成事的路径）
+        setChildConversations(hasIpcFailed(rows) || !Array.isArray(rows) ? [] : rows)
+      })
+      .catch(() => {
+        if (alive) setChildConversations([])
+      })
+    return () => {
+      alive = false
+    }
+  }, [currentConvId])
   /**
    * Agent 模式开关（P0-4b-1）：**按会话落库**（`conversations.agent_mode`，迁移 v57）。
    * 取值以会话记录为准（切会话/重启各自恢复各自的）；`agentModeByConv` 只剩两件事：
@@ -2286,6 +2308,7 @@ export const ChatModule: React.FC = () => {
         focusMessageId={focusMessageId}
         focusRunRequestId={focusRunRequestId}
         onOpenSubSession={handleOpenSubSession}
+        childConversations={childConversations}
         onApplyRunbook={handleApplyRunbook}
         onSaveRunAsRunbook={handleSaveRunAsRunbook}
         onSaveConversationAsRunbook={handleSaveConversationAsRunbook}

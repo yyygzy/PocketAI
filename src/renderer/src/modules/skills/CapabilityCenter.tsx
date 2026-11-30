@@ -640,21 +640,32 @@ export const CapabilityCenter: React.FC<Props> = ({ onClose, onChanged, onTrialR
     [t, toast]
   )
 
-  const handleCopyBuiltin = useCallback(async () => {
-    const builtin = assistants.find((a) => a.isBuiltin)
-    if (!builtin) return
-    try {
-      const copy = await window.pocketai.duplicateAssistant(builtin.id)
-      if (hasIpcFailed(copy)) {
-        toast.error(ipcFailText(copy, t('common.unknownError')))
-        return
+  /**
+   * U-04②：内置助手一键复制。无参 = 复制第一个内置助手（旧口径，给「无自建助手」那格的
+   * 总按钮）；带 id = 复制指定内置助手（授权区那颗按名字的按钮）。复制成功后直接进编辑器
+   * （对齐助手市场 handleDuplicate 的口径：复制完立即可勾 MCP 授权）。
+   */
+  const handleCopyBuiltin = useCallback(
+    async (assistantId?: string): Promise<void> => {
+      const builtin = assistantId
+        ? assistants.find((a) => a.id === assistantId)
+        : assistants.find((a) => a.isBuiltin)
+      if (!builtin) return
+      try {
+        const copy = await window.pocketai.duplicateAssistant(builtin.id)
+        if (hasIpcFailed(copy)) {
+          toast.error(ipcFailText(copy, t('common.unknownError')))
+          return
+        }
+        await reloadAssistants()
+        toast.success(t('cap.assistantCopied', { name: assistantDisplayName(copy, t) }))
+        setEditor({ initial: copy, focusMcp: true })
+      } catch (e) {
+        toast.error(errText(e, t('common.unknownError')))
       }
-      await reloadAssistants()
-      toast.success(t('cap.assistantCopied', { name: assistantDisplayName(copy, t) }))
-    } catch (e) {
-      toast.error(errText(e, t('common.unknownError')))
-    }
-  }, [assistants, reloadAssistants, t, toast])
+    },
+    [assistants, reloadAssistants, t, toast]
+  )
 
   const toggleLogs = (serverId: string) =>
     setLogsOpenId((cur) => (cur === serverId ? null : serverId))
@@ -1210,7 +1221,7 @@ const DetailView: React.FC<{
   onRetryAssistants: () => void
   onBind: (skill: SkillRecord, assistant: AssistantRecord) => void
   onCreateAssistant: () => void
-  onCopyBuiltin: () => void
+  onCopyBuiltin: (assistantId?: string) => void
   onAuthorize: (a: AssistantRecord) => void
   onStart: (s: McpServerRecord) => void
   onStop: (s: McpServerRecord) => void
@@ -1291,7 +1302,7 @@ const InstalledSkillDetail: React.FC<{
   onRetryAssistants: () => void
   onBind: (skill: SkillRecord, assistant: AssistantRecord) => void
   onCreateAssistant: () => void
-  onCopyBuiltin: () => void
+  onCopyBuiltin: (assistantId?: string) => void
 }> = ({
   item,
   assistants,
@@ -1418,7 +1429,7 @@ const InstalledSkillDetail: React.FC<{
                 {t('cap.createAssistant')}
               </button>
               {builtinAssistants.length > 0 && (
-                <button className="btn-ghost text-xs" onClick={onCopyBuiltin}>
+                <button className="btn-ghost text-xs" onClick={() => void onCopyBuiltin()}>
                   {t('cap.copyBuiltin')}
                 </button>
               )}
@@ -1528,7 +1539,7 @@ const McpServerDetail: React.FC<{
   onRetryAssistants: () => void
   onAuthorize: (a: AssistantRecord) => void
   onCreateAssistant: () => void
-  onCopyBuiltin: () => void
+  onCopyBuiltin: (assistantId?: string) => void
   onTrialRun?: (serverId: string) => void
 }> = ({
   item,
@@ -1731,7 +1742,7 @@ const McpServerDetail: React.FC<{
                   {t('cap.createAssistant')}
                 </button>
                 {builtinAssistants.length > 0 && (
-                  <button className="btn-ghost text-xs" onClick={onCopyBuiltin}>
+                  <button className="btn-ghost text-xs" onClick={() => void onCopyBuiltin()}>
                     {t('cap.copyBuiltin')}
                   </button>
                 )}
@@ -1753,11 +1764,12 @@ const McpServerDetail: React.FC<{
                 {builtinAssistants.map((a) => (
                   <button
                     key={a.id}
-                    disabled
+                    data-mcp-copy-builtin={a.id}
+                    onClick={() => void onCopyBuiltin(a.id)}
                     title={t('cap.authorizeBuiltinReason')}
-                    className="text-[11px] px-2 py-1 rounded border border-[var(--color-border)] text-[var(--color-text-muted)] opacity-50"
+                    className="text-[11px] px-2 py-1 rounded border border-[var(--color-accent)] text-[var(--color-accent)] hover:opacity-80 transition-opacity"
                   >
-                    {assistantDisplayName(a, t)} · {t('cap.mcp.authorize')}
+                    {assistantDisplayName(a, t)} · {t('cap.copyBuiltin')}
                   </button>
                 ))}
               </div>
