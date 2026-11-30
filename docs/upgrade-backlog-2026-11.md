@@ -29,6 +29,10 @@
 - **现状**：stdio 启动前的命令确认、每 server 独立 cwd、危险 env 键拦截与启动审计已落地；本批又把 cwd 切到 `serverDir()` 严格校验，并修正表单对 env 策略的措辞。凭据仍以字段密文落库；新增 Electron `safeStorage` 封装随机字段密钥（Windows Credential Manager / macOS Keychain / Linux Secret Service），首启向导改为 OS 钥匙串 / 主密码 / 不保护三选一，跳过按钮不再静默选择不保护。v89 已为每 server 增加 `allowed_dirs` / `allowed_hosts` / `network_mode` 策略列（默认空 + deny），McpForm 可编辑，启动确认弹窗与启动审计如实标注「尚未由 OS 强制」。OS 级目录/网络隔离仍未实现。
 - **已更新决策（2026-11-30）**：新安装在 `safeStorage.isEncryptionAvailable()` 为真时默认推荐 OS 钥匙串保护，覆盖原先“保留 none 默认”的口径；老库缺省仍按 `unprotected` 兼容。钥匙串范围仅为字段密钥，不把每条凭据拆成系统凭据项，以复用现有 reveal、备份与换钥链。
 - **建议方向**：继续按每 server `allowedDirs` / `allowedHosts` 建策略模型并做 Windows 平台可行性（AppContainer / Job Object / 防火墙）；OS enforcement 未就绪前 UI 不得暗示白名单已生效。
+- **Windows 可行性探针（2026-11-30，`scripts/u01-sandbox-probe/win-sandbox-probe.ps1`）**：
+  - **已实锤（Q2）**：不提权创建出站防火墙规则直接被拒（"拒绝访问"）⇒ per-domain 网络白名单的 enforcement 需要**管理员权限**（或 WFP/驱动方案）。按既定决策这需要回来重新拍板：默认断网 + 显式全放/不放，或接受安装期一次提权。
+  - **已实锤（Q1，本机）**：零能力 AppContainer 档案可按当前用户创建；但带 `SECURITY_CAPABILITIES` 的 `CreateProcessW` 一律 GLE=193。已系统排除：镜像 ACL（cmd.exe 有 ALL APPLICATION PACKAGES RX）、镜像位置（放已授权目录同败）、cwd（换 C:\Windows 同败）、属性表机制（C-7 仅句柄表成功）、本会话沙箱（无沙箱复跑同败）。当前令牌为正常 Medium 完整性。本机 SecurityCenter 显示**腾讯电脑管家系统防护**活跃（Defender 已停用）——第三方安全软件进程钩子拦截 AC 子进程并返回伪造 193 是已知模式，**高度疑似元凶**。
+  - **判定办法**：临时退出腾讯电脑管家后复跑探针，C-2/C-3 转成功即坐实；若退出后仍 193，则 AppContainer enforcement 判定为不可移植（不同机器表现不一致），U-01 第 1/2 条验收继续按"策略已保存、透明留痕、不宣称隔离"执行，OS 强制挪到发布门禁（U-05）真机清单再评估。
 - **证据**：
   - 内部：`docs/security-audit-ledger.md:224`（SEC-Batch-15 明确未做 OS 级沙箱 / 网络白名单 / CPU 内存限额）；`src/main/mcp/outbound-policy.ts:18-21`（stdio 网络由 OS 直连，当前无法按域名拦截）；`src/main/crypto/os-keychain.ts`（safeStorage 字段密钥封装）；`src/renderer/src/modules/wizard/FirstRunWizard.tsx`（三选一）；`docs/perf-security-audit-2026-11.md:784-828`（SEC-16-08）。
   - 外部：OWASP MCP Security Cheat Sheet §3 Sandbox and Isolate MCP Servers、§6 Authentication / Authorization / Transport Security；https://cheatsheetseries.owasp.org/cheatsheets/MCP_Security_Cheat_Sheet.html
