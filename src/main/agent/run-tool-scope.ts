@@ -31,6 +31,22 @@ export function isPerRunToolGrantEnabled(): boolean {
   }
 }
 
+/**
+ * 开关写入（U-04：给设置页一个可见入口）。
+ * 库没开/写失败一律回 false：宁可让界面报"没存上"，也不能让主进程那边
+ * 以为是开着而实际没落库——这个开关打开意味着用户同意逐轮发 grant，
+ * 两边口径必须来自同一行配置。
+ */
+export function setPerRunToolGrantEnabled(on: boolean): boolean {
+  try {
+    if (!dbService.isOpen()) return false
+    appConfigRepo.set(PER_RUN_TOOL_GRANT_KEY, on ? '1' : '0')
+    return isPerRunToolGrantEnabled() === on
+  } catch {
+    return false
+  }
+}
+
 /** 启动前复核失败的两个回码（渲染端按 code 出四语文案） */
 export type RunToolGrantCode = 'RUN_TOOL_NOT_GRANTED' | 'RUN_TOOL_UNAVAILABLE'
 

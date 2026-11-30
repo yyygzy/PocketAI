@@ -1,0 +1,205 @@
+# 墨匣 Moxia / PocketAI — 后续升级台账（2026-11）
+
+> 建立日期：2026-11-30。基准 HEAD `e937af8`（本地、`origin/main`、`gitee/main` 一致）。
+> 状态标记：`待决策` / `待运维` / `已规划` / `进行中` / `已落地` / `已否决`
+> 优先级：`P0` = 先做（安全/可达性/发布闭合）；`P1` = 高价值（体验/效率）；`P2` = 战略型（协议/商业化/体积）。
+> 工作量：`S` ≤ 2 人日；`M` 3–7 人日；`L` 2–4 周；`XL` > 4 周。估算含实现、定向测试与文档回写，不含真机长周期等待。
+> 证据口径：内部证据只回源仓库文档/代码；外部证据已回源官方页面（核对日期 2026-11-30）。行号会漂移，关键处同时写函数名或常量名。
+> 本台账只建立升级清单，**不代表已排期**；建立时未改动代码、未提交、未推送。
+
+---
+
+## 0. 结论摘要
+
+按“用户价值 / 风险”排序：
+
+1. **先做三件**：`U-06` `.mcpb` 一键安装、`U-01` 本地 MCP 沙箱 + 系统钥匙串、`U-04` 已实现能力的用户入口。
+2. **安全底座同步补**：`U-02` 工具定义变更检测、`U-03` 授权根收口、`U-05` 发布资产一致性。
+3. **效率项随后**：`U-07` 渐进式工具发现、`U-08` 结构化审计 + Trace。
+4. **协议/商业化暂缓**：`U-09`、`U-10`、`U-11` 等远程 MCP 或销售场景明确后再排期。
+
+产品当前已有但不要推倒重来的能力：模板 / 连接器目录 / 导入导出、启动命令确认、MCP 工具逐助手勾选、工具默认需确认、注解只收紧不放宽、运行时日志 / 调用记录、环境变量白名单、站点出网策略。这些与 OWASP MCP 安全建议的方向一致。
+
+---
+
+## 一、P0：先做
+
+### U-01 本地 MCP Server 沙箱 + 凭据进系统钥匙串（P0 / L / 待决策）
+
+- **现状**：本地 server 以子进程启动，启动前有命令确认；但进程仍继承用户环境，缺少 OS 级目录/网络隔离。凭据走本地数据库字段混淆；`none` 模式使用固定混淆密钥，不是机密性边界。
+- **建议方向**：默认限制工作目录；网络默认拒绝，按 server 配置域名白名单；敏感 server 单独隔离；API Key / OAuth Token 存 Windows Credential Manager / macOS Keychain / Linux Secret Service；首启向导把“设置主密码”做成不可静默跳过的显式选择。
+- **证据**：
+  - 内部：`docs/security-audit-ledger.md:224`（SEC-Batch-15 明确未做 OS 级沙箱 / 网络白名单 / CPU 内存限额）；`src/main/tools/skill-script-tools.ts:6-7`（自陈无 OS 级沙箱）；`src/main/crypto/master-key.ts:22-28,53`（固定混淆密钥）；`docs/perf-security-audit-2026-11.md:784-828`（SEC-16-08）；`docs/security-audit-ledger.md:227`（2026-11-28 决策保留 none 默认）。
+  - 外部：OWASP MCP Security Cheat Sheet §3 Sandbox and Isolate MCP Servers、§6 Authentication / Authorization / Transport Security；https://cheatsheetseries.owasp.org/cheatsheets/MCP_Security_Cheat_Sheet.html
+- **验收标准**：
+  1. 新 server 默认只能访问显式允许目录，越界读写被拒且有可见提示。
+  2. 默认无网络；开白名单后只放指定域名，异常目标进审计。
+  3. 凭据不出现在配置文件、日志和模型上下文；重启后无需重填。
+  4. 首启向导中“不设主密码”是用户显式选择且有风险说明，不再是不可见的默认路径。
+
+### U-02 工具定义变更检测 / rug pull 防护（P0 / M / 待决策）
+
+- **现状**：工具名、描述、参数 schema 由 Server 自报；注解已按“只收紧不放宽”处理，但注解本身不可信。没有对完整工具定义做哈希锁定，也没有定义变化后的重新同意。
+- **建议方向**：首次授权时保存工具名 + 描述 + inputSchema/outputSchema 的规范哈希；重连时比对；变化时暂停自动授权并弹窗重新确认；UI 用“会读哪些目录 / 是否联网 / 是否删除发送支付”表达风险，保留“查看完整定义”高级入口。
+- **证据**：
+  - 内部：`src/main/mcp/manager.ts:110-160`（注解只收紧）；`src/shared/mcp-annotations.ts`；`src/renderer/src/i18n/zh.ts:679-680`（注解由 Server 自报）；`src/shared/mcp-catalog-trust.ts`（目录信任库已有雏形）。
+  - 外部：OWASP MCP Security Cheat Sheet Key Risks（Tool Poisoning / Rug Pull / Tool Shadowing）、Best Practices §9 Supply Chain Security、§11 Consent & Installation Security；同上链接。
+- **验收标准**：
+  1. 工具定义哈希随首次授权落库，稳定可复算。
+  2. 修改 server 的工具描述或 schema 后重连，必须弹重新确认；确认前不自动授权。
+  3. 用例覆盖“定义未变静默通过”“定义变化阻断”“只改描述也阻断”。
+  4. 安装/变更页同时给人话权限摘要和完整定义入口。
+
+### U-03 授权根收口（P0 / S–M / 待运维）
+
+- **现状**：`build/license-private.pem` 曾留在交付工作区；`ED25519_PUBLIC_KEY_B64` 为空字符串，版本化验签 fail-closed。拿到工作区的人理论上可签任意许可证。
+- **建议方向**：私钥移出交付目录并轮换密钥对；离线生成 Ed25519 公钥写入 `ED25519_PUBLIC_KEY_B64`；与下一批安装包同批上线；保留旧 RSA 证长期并存策略，并写清签发过渡矩阵。
+- **证据**：
+  - 内部：`docs/perf-security-audit-2026-11.md:166-205`（SEC-16-02 状态“修复中”）；`docs/security-audit-ledger.md:225`（用户运维待办）；`src/main/license/public-key.ts:18`（公钥为空）；`HANDOVER.md:341-348`（私钥未进 Git 但留在磁盘）。
+- **验收标准**：
+  1. 交付树与安装包中均无 `build/license-private.pem`。
+  2. 公钥常量非空，新证验签通过，伪造证被拒。
+  3. 有 v1/v2 兼容矩阵测试：旧证在新客户端、旧客户端遇新证均有明确结果。
+  4. 签发脚本在没有私钥的环境下不能签发。
+
+### U-04 已实现能力的用户入口（P0 / M / 待决策）
+
+- **现状**：dry-run 回放已落地但无 UI 入口、真机未验；`perRunToolGrant` 默认关闭；内置助手不能直接改工具授权，必须先“复制为我的助手”；子会话仍不进侧栏。能力投资已经发生，但用户够不着。
+- **建议方向**：把 dry-run 挂到回放四态徽标旁；per-run 授权做成助手级显式开关；内置助手在 MCP 授权页给“一键复制为我的助手”；低配档能力检测从“只提示”升级为自动收起不可用工具入口；子会话至少在消息卡片里可展开。
+- **证据**：
+  - 内部：`docs/product-plan-2026-11.md:106,158,183`；`src/main/run-tool-scope.ts:18`；`src/shared/types.ts:1909,3509`；`docs/agent-multi-role-plan.md:233,387`；`src/renderer/src/i18n/zh.ts:655,1051,2151`；验收清单 B51。
+- **验收标准**：
+  1. 回放徽标旁有可点的 dry-run 入口，真机走完一轮并留验收记录。
+  2. per-run 授权开关默认状态、开启后行为、关闭后忽略 scope 均有测试。
+  3. 内置助手点 MCP 工具时给出一键复制路径，复制后立即可勾选。
+  4. 低配档自动隐藏工具循环/截图问答/长任务续跑；Linux 给可操作提示而非只说不支持。
+
+### U-05 发布资产一致性与真机闸门（P0 / M / 待运维）
+
+- **现状**：Windows 包已按当前 HEAD 重建；Linux 资产仍停留在旧 HEAD。macOS 截图授权、跨 DPI 多屏、WPS 打开 CSV 等真机项未闭合。
+- **建议方向**：Linux 资产用当前 HEAD 重出并对齐 `latest-linux.yml`；按平台分组跑发布闸门，至少覆盖 macOS 截图授权、混合 DPI 多屏、WPS CSV；tag / Release 状态复核并回写 HANDOVER。
+- **证据**：
+  - 内部：`HANDOVER.md:259,326`；`docs/release-notes-1.3.0.md:10,153`；`docs/product-plan-2026-11.md:56,160`；`docs/agent-multi-role-plan.md:3`。
+- **验收标准**：
+  1. `git rev-parse HEAD` 与各平台 Release 资产批次一致。
+  2. `check:update-yml` 对每个平台的 sha512/size 通过。
+  3. 真机清单中 macOS 授权、跨屏 DPI、WPS CSV 均有明确通过/失败记录。
+  4. HANDOVER 当前 HEAD、资产批次、未验项三项同步更新。
+
+---
+
+## 二、P1：高价值
+
+### U-06 `.mcpb` 一键安装 + 内置运行时 + 可信目录（P1 / L–XL / 待决策）
+
+- **现状**：已有模板、连接器目录、JSON 导入导出；但 Python 模板仍需“先保存 → 安装依赖 → 再启动”，小白容易卡在 Node/Python 与依赖上。
+- **建议方向**：支持 Anthropic 开源的 `.mcpb`（MCP Bundle）格式：拖入即安装，内置 Node/Python 运行时，敏感配置进系统钥匙串，自动更新；建可信目录，展示发布者、版本、来源、权限、审阅状态和风险等级。
+- **证据**：
+  - 内部：`src/shared/mcp-templates.ts:30-183`；`src/renderer/src/modules/agent/mcp/McpTemplatesModal.tsx`；`src/renderer/src/modules/agent/mcp/McpCatalogModal.tsx`；`src/renderer/src/i18n/zh.ts:762-774,859-865`。
+  - 外部：Anthropic Desktop Extensions（2025-06-26 发布，2025-09-11 改名 `.mcpb`）；https://www.anthropic.com/research/desktop-extensions
+- **验收标准**：
+  1. 拖入一个合格 `.mcpb` 后无需终端、无需手改 JSON 即可安装并启动。
+  2. Node/Python 模板在目标机上不依赖用户预装运行时。
+  3. `user_config` 中敏感项进系统钥匙串，不落明文配置。
+  4. 安装页展示人话权限摘要；卸载/更新可审计；不可信来源有明确警告。
+
+### U-07 渐进式工具发现 / 上下文裁剪（P1 / L / 待决策）
+
+- **现状**：已有“按需装载工具（省上下文）”开关，但内部实测单步静态开销 3851–4469 tokens，与小上下文同驻在算术上冲突。
+- **建议方向**：工具 schema 按助手实际授权面裁剪；加 `search_tools` 元工具，模型先搜工具名再取完整 schema；按 MCP 2026-07-28 的稳定顺序与 `ttlMs`/`cacheScope` 做缓存；常驻技能改为触发后注入；提升 prompt cache 命中率。
+- **证据**：
+  - 内部：`docs/agent-multi-role-plan.md:34,37,231-233`；`src/renderer/src/modules/agent/mcp/McpPanel.tsx:457-482`；`src/renderer/src/i18n/zh.ts:675-676`。
+  - 外部：MCP 2026-07-28 changelog Minor changes #3（确定性顺序）与 #5（`ttlMs` / `cacheScope`）；https://modelcontextprotocol.io/specification/2026-07-28/changelog
+- **验收标准**：
+  1. 单步静态开销降到 ≤2048 tokens（可先用工具 schema 裁剪达成）。
+  2. 100+ 工具场景下不把全量 schema 发给模型；搜索元工具可用。
+  3. `tools/list` 顺序稳定、缓存命中可观测；工具列表变化能触发重建索引。
+  4. 小上下文角色重新评估，不再“恒关”。
+
+### U-08 结构化审计 + OpenTelemetry Trace（P1 / M–L / 待决策）
+
+- **现状**：已有运行时日志和调用记录；协议级 Logging 在 MCP 2026-07-28 已被弃用。
+- **建议方向**：每次工具调用记录工具名、结果、`isError`、耗时、server、协议版本、trace ID；参数只记 schema 形状/哈希/策略决定/审批人；用 W3C `traceparent` / `tracestate` / `baggage` 串起 Host、Server、下游 API；对工具定义变化、新工具突然出现、异常频率做告警。
+- **证据**：
+  - 内部：`src/main/db/repositories/mcp-call-log.repo.ts`；`src/renderer/src/i18n/zh.ts:690-695`；`src/main/db/repositories/mcp-oauth.repo.ts`。
+  - 外部：MCP 2026-07-28 changelog Minor changes #2（OpenTelemetry trace context）与 Deprecated #5（Logging）；同上链接；OWASP MCP Cheat Sheet §10 Monitoring, Logging & Auditing。
+- **验收标准**：
+  1. 每条调用有 trace ID 和耗时；日志不含凭据、token、完整参数值、PII。
+  2. 一次跨 Host→Server→下游 API 的调用能用同一 trace 串起来。
+  3. 工具定义哈希变化触发告警，告警不把工具描述原文写进日志。
+  4. 新实现不再依赖协议级 Logging。
+
+---
+
+## 三、P2：战略型
+
+### U-09 MCP 2026-07-28 协议双栈适配（P2 / XL / 待决策）
+
+- **现状**：产品支持 stdio/http；导入时把 SSE 映射为 HTTP。当前实现属于旧协议时代；2026-07-28 规范已是无状态模型。
+- **建议方向**：做 dual-era adapter：先 `server/discover`，失败回退 `initialize` 探测；请求带协议版本与能力；兼容旧 `resultType` 缺失；UI 标注兼容风险。不要直接放弃旧 server。
+- **证据**：
+  - 内部：`src/shared/mcp-import.ts:65-90`（SSE→HTTP 映射）；`src/main/mcp/manager.ts`（initialize 链路）；`docs/agent-multi-role-plan.md:415`。
+  - 外部：MCP 2026-07-28 changelog Major changes #1–#9、Minor changes #4/#7/#8/#12、Deprecated #1–#4；https://modelcontextprotocol.io/specification/2026-07-28/changelog
+- **验收标准**：
+  1. 新 server 走 `server/discover` 成功；旧 server 回退 `initialize` 成功。
+  2. 协议版本不匹配返回明确错误，UI 给出可操作提示。
+  3. 双栈用例覆盖无状态请求、MRTR、`resultType` 缺失兼容、旧 HTTP+SSE 拒绝路径。
+  4. 发布说明写清兼容矩阵与弃用窗口。
+
+### U-10 OAuth 2.1 / OIDC / Resource Indicators / CIMD（P2 / XL / 待决策）
+
+- **现状**：内部已决策“无远程 server 需求前不动”；当前 OAuth 服务含 DCR + 手动 client_id，没有受保护资源元数据、resource 参数、`iss` 校验、CIMD、增量 scope。
+- **建议方向**：当远程 MCP 成为明确卖点再做：RFC 9728 Protected Resource Metadata、RFC 8707 resource、RFC 9207 `iss` 校验、CIMD 优先且 DCR 回退、增量 scope consent、token 按 issuer 隔离且不转发下游、凭据进系统钥匙串。
+- **证据**：
+  - 内部：`docs/agent-multi-role-plan.md:415`；`src/main/mcp/oauth/service.ts:5,153`；`src/renderer/src/i18n/zh.ts:780-802`。
+  - 外部：OWASP MCP Cheat Sheet §6；MCP 2026-07-28 changelog Minor changes #7–#9；https://modelcontextprotocol.io/specification/2026-07-28/changelog
+- **验收标准**：
+  1. 授权请求带 `resource`，token audience 与本 server 匹配。
+  2. 授权响应中的 `iss` 被校验；换授权服务器时重新注册，不复用 token。
+  3. DCR 不可用时能回退已支持 CIMD 的服务；scope 增量同意有 UI。
+  4. Token 不出现在日志、配置、模型上下文，且不转发给下游 API。
+
+### U-11 席位 / 宽限期 / 自助解绑 / v1→v2 兼容（P2 / L / 待决策）
+
+- **现状**：席位、宽限期无代码字段；客户端无自助解绑入口；服务端只有 `POST /v1/admin/unbind`。v2 许可证在 1.2.8 及更早客户端验签失败。
+- **建议方向**：先做客户端自助解绑（复用 `unbindCode` 纯函数）和 v1→v2 兼容矩阵，再加席位/宽限期字段；默认签发切换前给旧客户端明确降级路径。
+- **证据**：
+  - 内部：`docs/product-plan-2026-11.md:139-146`；`HANDOVER.md:352,355`；`docs/release-notes-1.3.0.md` 授权章节。
+- **验收标准**：
+  1. 用户可在客户端自助解绑，换机流程无需卖家调 API/CLI。
+  2. 席位/宽限期字段落库并参与 license 判定，旧证不丢失既有权益。
+  3. v1/v2 兼容矩阵覆盖新旧客户端 × 新旧证。
+  4. 解绑、续期、过期三条路径有真机或可回源测试记录。
+
+### U-12 体积与启动成本（P2 / M–L / 待决策）
+
+- **现状**：Windows NSIS 约 304 MB、Portable 约 303 MB、AppImage 约 346 MB；内置 embedding 模型约 24 MB；大库/大附件升级迁移明显变慢。
+- **建议方向**：内置 embedding 模型改按需下载/可选安装；迁移改为后台分块 + 可恢复进度；硬件探测等重活继续推到窗口 `show` 之后；对目标机做冷启动专项复测，量化最近的非阻塞 i18n 预载和异步缓存扫描收益。
+- **证据**：
+  - 内部：`HANDOVER.md:69,318-321`；`docs/verify-checklist.md:47`；`docs/release-notes-1.3.0.md:153`；`src/renderer/src/main.tsx:99-101`；`src/main/steward/stale-cache-sweep.ts:72,108,135,289`。
+- **验收标准**：
+  1. 安装包体积下降可量化，且首次可用能力不退化。
+  2. 大库迁移可暂停/续跑，进度可见，中断不留半态。
+  3. 冷启动有前后对照数据，不靠主观“感觉快了”。
+  4. 异步化不降低缓存清扫的安全闸门。
+
+---
+
+## 四、暂不做 / 需先决策
+
+1. **不为了新协议直接放弃旧 server**：`U-09` 必须双栈，先探测再回退。
+2. **不在无远程 server 需求时全面重写 OAuth**：`U-10` 等卖点明确后再排期。
+3. **不把 MCP 工具默认自动放行**：即使只读命名工具的“信任”开关，也只是用户显式选择；高风险工具始终强制确认。
+4. **不在文档里把“真机未验”写成“已通过”**：本台账只记升级项，不替代验收清单。
+
+---
+
+## 五、外部资料核对记录
+
+| 主题 | 官方来源 | 核对日期 | 用在哪几条 |
+|---|---|---|---|
+| MCP 2026-07-28 规范变化 | https://modelcontextprotocol.io/specification/2026-07-28/changelog | 2026-11-30 | U-07、U-08、U-09、U-10 |
+| MCP 安全最佳实践 | https://cheatsheetseries.owasp.org/cheatsheets/MCP_Security_Cheat_Sheet.html | 2026-11-30 | U-01、U-02、U-10 |
+| OWASP Agentic Applications Top 10 发布公告 | https://genai.owasp.org/2025/12/09/owasp-genai-security-project-releases-top-10-risks-and-mitigations-for-agentic-ai-security/ | 2026-11-30 | U-01、U-02（方向性依据） |
+| Desktop Extensions / `.mcpb` | https://www.anthropic.com/research/desktop-extensions | 2026-11-30 | U-06 |
+| Electron 安全清单 | https://electronjs.org/docs/latest/tutorial/security | 2026-11-30 | U-01、U-05（发布与壳层基线） |

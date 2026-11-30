@@ -2574,6 +2574,9 @@ export const AppearancePanel: React.FC = () => {
   // 编辑后自动验证：缺省关；读取失败保持关，但必须上屏
   const [postEditValidation, setPostEditValidation] = useState(false)
   const [postEditValidationErr, setPostEditValidationErr] = useState<string | null>(null)
+  // per-run 工具授权通道：缺省关；读取失败保持关并上屏（§226 同款）
+  const [perRunGrant, setPerRunGrant] = useState(false)
+  const [perRunGrantErr, setPerRunGrantErr] = useState<string | null>(null)
   // §226：这一页是**三发彼此独立的读**（界面偏好／窗口行为／回复通知）；谁没读到就只有谁那几项是默认值，
   // 混成一句会把成功读到的那几项也说成默认值 ⇒ 三个原因各说各的
   const [uiErr, setUiErr] = useState<string | null>(null)
@@ -2649,6 +2652,18 @@ export const AppearancePanel: React.FC = () => {
     }).catch((e) => {
       setPostEditValidationErr(errText(e, t('common.unknownError')))
       logIpcError('settings.getPostEditValidation', e)
+    })
+    // per-run 工具授权通道：读不到保持默认关，不让用户以为授权面已放开
+    window.pocketai.getPerRunToolGrant().then((r) => {
+      if (!r.ok || !r.data) {
+        setPerRunGrantErr(ipcFailText(r, t('common.unknownError')))
+        return
+      }
+      setPerRunGrantErr('')
+      setPerRunGrant(r.data.enabled)
+    }).catch((e) => {
+      setPerRunGrantErr(errText(e, t('common.unknownError')))
+      logIpcError('settings.getPerRunToolGrant', e)
     })
   }, [])
 
@@ -2775,6 +2790,23 @@ export const AppearancePanel: React.FC = () => {
     } catch (e) {
       setPostEditValidation(!next)
       setPostEditValidationErr(errText(e, t('common.unknownError')))
+    }
+  }
+
+  const togglePerRunGrant = async (next: boolean) => {
+    setPerRunGrant(next)
+    try {
+      const r = await window.pocketai.setPerRunToolGrant(next)
+      if (!r.ok || !r.data) {
+        setPerRunGrant(!next)
+        setPerRunGrantErr(ipcFailText(r, t('common.unknownError')))
+        return
+      }
+      setPerRunGrant(r.data.enabled)
+      setPerRunGrantErr('')
+    } catch (e) {
+      setPerRunGrant(!next)
+      setPerRunGrantErr(errText(e, t('common.unknownError')))
     }
   }
 
@@ -2951,6 +2983,22 @@ export const AppearancePanel: React.FC = () => {
           <span className="text-[var(--color-text)]">{t('set.autoValidate')}</span>
         </label>
         <p className="text-[10px] text-[var(--color-text-muted)] mt-0.5 ml-6">{t('set.autoValidateHint')}</p>
+      </div>
+
+      {/* per-run 工具授权通道：默认关；开启后套用模板时可勾选"这一轮要用的工具"，逐轮生效 */}
+      <div>
+        {perRunGrantErr && <ShowingDefaultsNotice what={t('set.perRunGrant')} msg={perRunGrantErr} />}
+        <label className="flex items-center gap-2 cursor-pointer">
+          <input
+            data-testid="settings-per-run-grant"
+            type="checkbox"
+            className="w-4 h-4 accent-[var(--color-accent)]"
+            checked={perRunGrant}
+            onChange={(e) => void togglePerRunGrant(e.target.checked)}
+          />
+          <span className="text-[var(--color-text)]">{t('set.perRunGrant')}</span>
+        </label>
+        <p className="text-[10px] text-[var(--color-text-muted)] mt-0.5 ml-6">{t('set.perRunGrantHint')}</p>
       </div>
 
       {notice && (

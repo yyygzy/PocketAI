@@ -951,6 +951,13 @@ export interface ToolSchema {
    */
   forceConfirm?: boolean
   /**
+   * 仅 source='mcp'：这次 tools/list 返回的工具定义与用户上次确认过的基线不一致
+   * （描述 / 参数 schema / 注解任一变化，或这是该 Server 新增的工具）。
+   * 它只是把“变了”这件事说出来；真正的安全语义由 permission/forceConfirm 决定——
+   * 变更中的工具会被同时降成 confirm + forceConfirm。
+   */
+  definitionChanged?: boolean
+  /**
    * 成本提示档（只声明、只展示）：'high' 表示该工具可能调用外部付费服务，
    * 实际开销取决于用户的服务商／知识库配置。仅用于策略屏与能力中心的提示，
    * 不参与权限判定、不改变审批与执行行为。
@@ -3374,6 +3381,8 @@ export const IPC = {
   MCP_SERVER_STOP: 'mcp-server:stop',
   MCP_SERVER_RESTART: 'mcp-server:restart',
   MCP_SERVER_LIST_TOOLS: 'mcp-server:list-tools',
+  /** U-02：用户显式确认当前 tools/list 的工具定义，把它固化成新基线并解除逐次确认降级 */
+  MCP_TOOL_DEFINITIONS_ACK: 'mcp-tool-definitions:ack',
   /** MCP 出网站点级约束（全局）：读/写 app_config 里的 mcp_http_site_policy */
   MCP_SITE_POLICY_GET: 'mcp-server:site-policy-get',
   MCP_SITE_POLICY_SET: 'mcp-server:site-policy-set',
@@ -3535,6 +3544,8 @@ export const IPC = {
   AGENT_SET_PRIVACY: 'agent:set-privacy', // 开/关隐私模式，回传最新状态
   AGENT_GET_POST_EDIT_VALIDATION: 'agent:get-post-edit-validation', // 编辑后自动验证（默认关），只读
   AGENT_SET_POST_EDIT_VALIDATION: 'agent:set-post-edit-validation', // 开/关编辑后自动验证，回传最新状态
+  AGENT_GET_PER_RUN_TOOL_GRANT: 'agent:get-per-run-tool-grant', // per-run 工具授权通道开关（默认关），只读
+  AGENT_SET_PER_RUN_TOOL_GRANT: 'agent:set-per-run-tool-grant', // 开/关 per-run 工具授权通道，回传最新状态
 
   // ---------- License 授权（商业版） ----------
   LICENSE_ACTIVATE: 'license:activate',

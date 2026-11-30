@@ -4,6 +4,7 @@
 import { EventEmitter } from 'node:events'
 import path from 'node:path'
 import fs from 'node:fs'
+import { createHash } from 'node:crypto'
 import {
   StdioJsonRpcClient,
   McpTransportError,
@@ -11,6 +12,7 @@ import {
 } from './json-rpc'
 import { HttpJsonRpcClient, McpAuthError } from './http-transport'
 import { mcpServerRepo } from '../db/repositories/mcp-server.repo'
+import { mcpToolDefinitionRepo } from '../db/repositories/mcp-tool-definition.repo'
 import { MCP_EXTENSIONS_DIR } from '../portable'
 import { errMsg } from '../error'
 import { pythonEnvService, venvPython, venvDir, venvBinDir } from './python-env'
@@ -129,6 +131,82 @@ export function mcpToolForceConfirm(name: string, annotations?: McpToolAnnotatio
   if (annotations?.destructiveHint === true || annotations?.openWorldHint === true) return true
   const lower = (name ?? '').toLowerCase()
   return MCP_DANGEROUS_KEYWORDS.some((kw) => lower.includes(kw))
+}
+
+/**
+ * 稳定 JSON 序列化：键递归排序，数组保留顺序。
+ * 工具定义指纹必须对“同一份定义、不同 JSON 键序”给出同一个哈希，否则 server 只是换了
+ * 序列化顺序就能骗出一次“定义变化”。数组顺序是有语义的，保持原样。
+ */
+export function stableJson(value: unknown): string {
+  const walk = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(walk)
+    if (v && typeof v === 'object') {
+      return Object.fromEntries(
+        Object.entries(v as Record<string, unknown>)
+          .sort(([a], [b]) => (a === b ? 0 : a < b ? -1 : 1))
+          .map(([k, vv]) => [k, walk(vv)])
+      )
+    }
+    return v
+  }
+  return JSON.stringify(walk(value))
+}
+
+/**
+ * 工具定义指纹（U-02 / rug pull 防护）。
+ * 只覆盖影响模型行为的三件东西：描述（提示注入面）、参数 schema（调用形状）、注解（确认分级）。
+ * 不含 permission/forceConfirm 等本机判定结果——那些改了不该把外部定义当成“变了”。
+ */
+export function mcpToolDefinitionFingerprint(
+  tool: Pick<ToolSchema, 'name' | 'remoteName' | 'description' | 'parameters' | 'mcpAnnotations'>
+): string {
+  const payload = stableJson({
+    name: tool.remoteName ?? tool.name,
+    description: tool.description,
+    parameters: tool.parameters,
+    annotations: tool.mcpAnnotations ?? null
+  })
+  return `sha256:${createHash('sha256').update(payload, 'utf8').digest('hex')}`
+}
+
+/** 把一轮 tools/list 与基线的差异摊到工具上：变更/新增一律降成逐次确认，且不允许会话级放行 */
+export function applyDefinitionChangeState(
+  tools: ToolSchema[],
+  changedNames: ReadonlySet<string>
+): ToolSchema[] {
+  if (changedNames.size === 0) return tools
+  return tools.map((t) => {
+    if (!changedNames.has(t.remoteName ?? t.name)) return t
+    return {
+      ...t,
+      definitionChanged: true,
+      permission: 'confirm',
+      forceConfirm: true
+    }
+  })
+}
+
+/**
+ * 用户显式确认当前定义后清掉“变更中”标记。
+ * 这里要重新算本机判定，而不是沿用变更期间的 forceConfirm=true，
+ * 否则一次普通工具的确认会被永久放大成“每次都要问”。
+ */
+function resetDefinitionChangeState(tool: ToolSchema, trustReadOnly: boolean): ToolSchema {
+  const name = tool.remoteName ?? tool.name
+  const permission = classifyMcpToolPermission(name, trustReadOnly, tool.mcpAnnotations)
+  const next: ToolSchema = {
+    ...tool,
+    definitionChanged: false,
+    permission
+  }
+  // 这里必须显式清掉变更期间挂上的 forceConfirm；否则一次普通工具的确认会被永久放大成“每次都要问”
+  if (permission === 'confirm' && mcpToolForceConfirm(name, tool.mcpAnnotations)) {
+    next.forceConfirm = true
+  } else {
+    delete next.forceConfirm
+  }
+  return next
 }
 
 /**
@@ -378,6 +456,28 @@ export class McpManager extends EventEmitter {
       // 拉取工具列表（外部协议边界：形状/数量/字段大小全部收紧后才进入运行时）
       const toolsResult = await client.request<unknown>('tools/list', {}, handshakeTimeout)
       const normalized = this.normalizeToolList(toolsResult, id, entry.record.trustReadOnly)
+
+      // U-02：工具定义指纹对账。第一次见到这台 server 先建立基线；此后只要描述/参数/注解变了，
+      // 或新增了工具，就在这一轮把对应工具降成逐次确认，并挂 definitionChanged 给界面如实说出来。
+      const currentFingerprints = Object.fromEntries(
+        normalized.tools.map((t) => [t.remoteName ?? t.name, mcpToolDefinitionFingerprint(t)])
+      )
+      const baseline = mcpToolDefinitionRepo.getBaseline(id)
+      if (!baseline.hasBaseline) {
+        mcpToolDefinitionRepo.replaceBaseline(id, currentFingerprints)
+      } else {
+        const changedNames = new Set(
+          Object.keys(currentFingerprints).filter(
+            (n) => baseline.fingerprints[n] !== currentFingerprints[n]
+          )
+        )
+        if (changedNames.size > 0) {
+          log.warn(
+            `MCP Server ${record.name} 的工具定义有 ${changedNames.size} 处变化，已降级为逐次确认：${Array.from(changedNames).sort().join('、')}`
+          )
+          normalized.tools = applyDefinitionChangeState(normalized.tools, changedNames)
+        }
+      }
       entry.tools = normalized.tools
       entry.toolsTotal = normalized.total
       // 握手期间用户已点停止：不要把状态翻回 running，关掉刚起的进程
@@ -599,6 +699,24 @@ export class McpManager extends EventEmitter {
       throw new Error('MCP Server 未运行，请先启动')
     }
     return entry.tools
+  }
+
+  /**
+   * 用户显式确认当前 tools/list 的定义后，把它固化成新基线并清掉“变更中”标记。
+   * 只允许在 running 状态下做；未运行时没有可确认的现实，留着旧基线反而能挡住下一次启动。
+   */
+  async acknowledgeToolDefinitions(id: string): Promise<McpServerRuntime> {
+    const entry = this.runtimes.get(id)
+    if (!entry || !entry.client || entry.status !== 'running') {
+      throw new Error('MCP Server 未运行，请先启动')
+    }
+    const fingerprints = Object.fromEntries(
+      entry.tools.map((t) => [t.remoteName ?? t.name, mcpToolDefinitionFingerprint(t)])
+    )
+    mcpToolDefinitionRepo.replaceBaseline(id, fingerprints)
+    entry.tools = entry.tools.map((t) => resetDefinitionChangeState(t, entry.record.trustReadOnly))
+    this.emitStatus(id, entry.status)
+    return this.toRuntime(entry.record)
   }
 
   /**

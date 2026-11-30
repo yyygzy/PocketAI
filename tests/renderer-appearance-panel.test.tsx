@@ -36,7 +36,9 @@ function mount(prefs: Record<string, unknown> = {}) {
     setLaunchAtLogin: (v: boolean) => ({ launchAtLogin: v }),
     setCloseToTray: (v: boolean) => ({ closeToTray: v }),
     setReplyNotifyEnabled: (v: boolean) => v,
-    setPostEditValidation: (v: boolean) => ({ ok: true, data: { enabled: v } })
+    setPostEditValidation: (v: boolean) => ({ ok: true, data: { enabled: v } }),
+    getPerRunToolGrant: () => ({ ok: true, data: { enabled: false } }),
+    setPerRunToolGrant: (v: boolean) => ({ ok: true, data: { enabled: v } })
   })
   mountWithProviders(<AppearancePanel />)
 }
@@ -121,5 +123,43 @@ describe('外观面板 — 编辑后自动验证', () => {
     fireEvent.click(box)
     await waitFor(() => expect(box.checked).toBe(true))
     expect(pocketaiCalls().some((c) => c.fn === 'setPostEditValidation' && c.args[0] === true)).toBe(true)
+  })
+})
+
+describe('外观面板 — per-run 工具授权开关', () => {
+  it('默认关；勾选后写回开关值并调用 setPerRunToolGrant', async () => {
+    mount()
+    const box = await screen.findByTestId('settings-per-run-grant') as HTMLInputElement
+    expect(box.checked).toBe(false)
+    fireEvent.click(box)
+    await waitFor(() => expect(box.checked).toBe(true))
+    expect(pocketaiCalls().some((c) => c.fn === 'setPerRunToolGrant' && c.args[0] === true)).toBe(true)
+  })
+
+  it('挂载读到开关已开：显示为开（不是常量默认）', async () => {
+    stubPocketai({
+      getUiPrefs: () => ({ ok: true, data: { opacity: 1, chatFontSize: 'medium', codeCollapseLines: 5 } }),
+      getWindowBehavior: () => ({ launchAtLogin: false, closeToTray: false }),
+      getReplyNotifyEnabled: () => true,
+      getPerRunToolGrant: () => ({ ok: true, data: { enabled: true } })
+    })
+    mountWithProviders(<AppearancePanel />)
+    const box = await screen.findByTestId('settings-per-run-grant') as HTMLInputElement
+    await waitFor(() => expect(box.checked).toBe(true))
+  })
+
+  it('写库失败：回滚到关闭并把原因显示出来', async () => {
+    stubPocketai({
+      getUiPrefs: () => ({ ok: true, data: { opacity: 1, chatFontSize: 'medium', codeCollapseLines: 5 } }),
+      getWindowBehavior: () => ({ launchAtLogin: false, closeToTray: false }),
+      getReplyNotifyEnabled: () => true,
+      getPerRunToolGrant: () => ({ ok: true, data: { enabled: false } }),
+      setPerRunToolGrant: () => ({ ok: false, error: '存不下' })
+    })
+    mountWithProviders(<AppearancePanel />)
+    const box = await screen.findByTestId('settings-per-run-grant') as HTMLInputElement
+    fireEvent.click(box)
+    await waitFor(() => expect(box.checked).toBe(false))
+    expect(await screen.findByText(/存不下/)).toBeTruthy()
   })
 })

@@ -885,6 +885,11 @@ const api = {
     id: string
   ): Promise<{ ok: boolean; tools?: ToolSchema[]; error?: string }> =>
     ipcRenderer.invoke(IPC.MCP_SERVER_LIST_TOOLS, id),
+  /** U-02：确认当前工具定义，把它固化为新基线；成功后返回最新运行时状态 */
+  acknowledgeMcpToolDefinitions: (
+    id: string
+  ): Promise<{ ok: boolean; runtime?: McpServerRuntime; error?: string }> =>
+    ipcRenderer.invoke(IPC.MCP_TOOL_DEFINITIONS_ACK, id),
   // 面板手动试运行：argsJson 为未解析 JSON 字符串，解析在主进程做
   callMcpServerTool: (
     id: string,
@@ -1185,6 +1190,11 @@ const api = {
     ipcRenderer.invoke(IPC.AGENT_GET_POST_EDIT_VALIDATION),
   setPostEditValidation: (enabled: boolean): Promise<{ ok: boolean; data?: { enabled: boolean }; error?: string }> =>
     ipcRenderer.invoke(IPC.AGENT_SET_POST_EDIT_VALIDATION, enabled),
+  /** per-run 工具授权通道开关（缺省关）；读取失败由界面上屏 */
+  getPerRunToolGrant: (): Promise<{ ok: boolean; data?: { enabled: boolean }; error?: string }> =>
+    ipcRenderer.invoke(IPC.AGENT_GET_PER_RUN_TOOL_GRANT),
+  setPerRunToolGrant: (enabled: boolean): Promise<{ ok: boolean; data?: { enabled: boolean }; error?: string }> =>
+    ipcRenderer.invoke(IPC.AGENT_SET_PER_RUN_TOOL_GRANT, enabled),
   /** 已判出的"这台模型当得了管控者吗"清单（带 stale：本地镜像换了就该重探） */
   listDelegateCapabilities: (): Promise<DelegateCapabilityView[]> =>
     ipcRenderer.invoke(IPC.AGENT_LIST_DELEGATE_CAPS),

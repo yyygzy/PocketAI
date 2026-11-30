@@ -243,6 +243,13 @@ export function registerMcpHandlers(): void {
     ok: true as const,
     tools: await mcpManager.listTools(id)
   }), argsSchema(idSchema))
+  // U-02：用户显式确认当前工具定义。确认前变更中的工具已经被降成逐次确认；
+  // 确认后才把这份定义固化为新基线，并让普通工具恢复原有权限分级。
+  safeHandle(IPC.MCP_TOOL_DEFINITIONS_ACK, async (_e, id: string) => {
+    const runtime = await mcpManager.acknowledgeToolDefinitions(id)
+    invalidateToolSurface() // 权限分级可能从 confirm 回到 auto，工具面缓存要作废
+    return { ok: true as const, runtime: maskRuntime(runtime) }
+  }, argsSchema(idSchema))
   // 面板手动试运行：用户显式点击的调试动作，不走 assistant 权限链路。
   // argsJson 解析失败/非对象视为用户输入问题，返回结构化错误供行内展示；
   // callTool 抛错（未运行/传输失败）由 safeHandle 兜底转 { ok:false,error }。

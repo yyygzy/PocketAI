@@ -17,6 +17,14 @@ vi.mock('../src/main/db/repositories/mcp-server.repo', () => ({
     get: (id: string) => mocks.repoList.find((r) => r.id === id) ?? null
   }
 }))
+
+// U-02：这份用例只关心崩溃计数，不关心指纹持久化；替身让它“已建基线且不变”
+vi.mock('../src/main/db/repositories/mcp-tool-definition.repo', () => ({
+  mcpToolDefinitionRepo: {
+    getBaseline: () => ({ hasBaseline: true, fingerprints: {} }),
+    replaceBaseline: () => {}
+  }
+}))
 vi.mock('../src/main/mcp/python-env', () => ({
   pythonEnvService: { getEnvState: async () => ({ status: 'none' }) },
   venvPython: (id: string) => `/venv/${id}/python.exe`,

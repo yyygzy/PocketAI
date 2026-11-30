@@ -1696,6 +1696,31 @@ const MIGRATIONS: Migration[] = [
     up: `
       CREATE INDEX IF NOT EXISTS idx_kb_docs_source ON kb_documents(source);
     `
+  },
+  {
+    // v86: MCP 工具定义指纹（U-02 / rug pull 防护）。
+    //
+    // 为什么必须落库：tools/list 只存在于运行时内存，重启后“上次授权过的工具长什么样”无从对账。
+    // 这张表把每个工具的稳定哈希存下来，下一次握手直接和库里比对；描述/参数 schema/注解任一变化都算变更。
+    // `hasBaseline` 用单独一张一行表记“这个 server 已经建立过基线”，避免零工具 server 在后续新增工具时漏报。
+    version: 86,
+    name: 'mcp_tool_definitions',
+    up: `
+      CREATE TABLE IF NOT EXISTS mcp_tool_definitions (
+        server_id TEXT NOT NULL,
+        tool_name TEXT NOT NULL,
+        definition_hash TEXT NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (server_id, tool_name),
+        FOREIGN KEY (server_id) REFERENCES mcp_servers(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS mcp_tool_definition_baselines (
+        server_id TEXT PRIMARY KEY,
+        updated_at INTEGER NOT NULL,
+        FOREIGN KEY (server_id) REFERENCES mcp_servers(id) ON DELETE CASCADE
+      );
+    `
   }
 ]
 

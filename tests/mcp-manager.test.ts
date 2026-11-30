@@ -107,6 +107,25 @@ vi.mock('../src/main/db/repositories/mcp-server.repo', () => ({
   }
 }))
 
+/** U-02：工具定义基线的内存替身；按 serverId 分开，避免多 server 用例互相污染 */
+const defMocks = vi.hoisted(() => ({
+  baselines: new Map<string, Record<string, string>>(),
+  replaceCalls: [] as Array<{ id: string; fingerprints: Record<string, string> }>
+}))
+
+vi.mock('../src/main/db/repositories/mcp-tool-definition.repo', () => ({
+  mcpToolDefinitionRepo: {
+    getBaseline: (id: string) => ({
+      hasBaseline: defMocks.baselines.has(id),
+      fingerprints: defMocks.baselines.get(id) ?? {}
+    }),
+    replaceBaseline: (id: string, fingerprints: Record<string, string>) => {
+      defMocks.baselines.set(id, { ...fingerprints })
+      defMocks.replaceCalls.push({ id, fingerprints })
+    }
+  }
+}))
+
 vi.mock('../src/main/mcp/python-env', () => ({
   pythonEnvService: {
     getEnvState: vi.fn(async () => ({
@@ -162,7 +181,10 @@ import {
   MAX_MCP_TOOLS,
   MAX_MCP_TOOLS_ACCEPTED,
   MAX_MCP_TOOL_DESC_CHARS,
-  MAX_MCP_TOOL_SCHEMA_CHARS
+  MAX_MCP_TOOL_SCHEMA_CHARS,
+  mcpToolDefinitionFingerprint,
+  applyDefinitionChangeState,
+  stableJson
 } from '../src/main/mcp/manager'
 import { McpTransportError } from '../src/main/mcp/json-rpc'
 
@@ -194,6 +216,8 @@ let events: McpServerStatusEvent[]
 beforeEach(() => {
   vi.useFakeTimers({ now: BASE_TIME })
   mocks.reset()
+  defMocks.baselines.clear()
+  defMocks.replaceCalls.length = 0
   mgr = new McpManager()
   events = []
   mgr.onStatus((e) => events.push(e))
@@ -1141,5 +1165,106 @@ describe('McpManager — §317 启动与删除交错：写回 entry 之前要现
     await started
     expect(mocks.clients[0]!.shutdown, '握手回来发现自己已被摘走 ⇒ 关掉刚拉起的进程').toHaveBeenCalled()
     expect(events.filter((e) => e.status === 'running'), '别把 running 与工具清单写给已删除的 id').toEqual([])
+  })
+})
+
+// ---------- U-02：工具定义指纹 / rug pull 防护 ----------
+describe('McpManager — 工具定义指纹（U-02）', () => {
+  const TOOL = {
+    name: 'get_user',
+    description: '获取用户',
+    inputSchema: {
+      type: 'object',
+      properties: { id: { type: 'string' } }
+    }
+  }
+  const request = (tools: unknown[]) => async (method: unknown) =>
+    method === 'tools/list' ? { tools } : {}
+
+  it('指纹对 JSON 键序稳定：同一份定义只是换了键序，哈希必须一致', () => {
+    const a = mcpToolDefinitionFingerprint({
+      name: 't',
+      description: 'd',
+      parameters: { type: 'object', properties: { a: { type: 'string', maxLength: 1 } } }
+    })
+    const b = mcpToolDefinitionFingerprint({
+      name: 't',
+      description: 'd',
+      parameters: { properties: { a: { maxLength: 1, type: 'string' } }, type: 'object' }
+    })
+    expect(a).toBe(b)
+    expect(stableJson({ b: 1, a: [2, { z: 3, y: 4 }] })).toBe(stableJson({ a: [2, { y: 4, z: 3 }], b: 1 }))
+  })
+
+  it('第一次握手建立基线，但不当成“定义变化”来报', async () => {
+    mocks.repoList = [makeRecord({ trustReadOnly: true })]
+    mocks.requestImpl = request([TOOL])
+    const r = await mgr.start('srv1')
+    expect(r.tools[0]?.definitionChanged).toBeUndefined()
+    expect(r.tools[0]?.permission).toBe('auto')
+    expect(defMocks.baselines.get('srv1')).toHaveProperty('get_user')
+    expect(defMocks.replaceCalls).toHaveLength(1)
+  })
+
+  it('第二次握手定义没变 ⇒ 不打变更标，也不把 auto 降成 confirm', async () => {
+    mocks.repoList = [makeRecord({ trustReadOnly: true })]
+    mocks.requestImpl = request([TOOL])
+    await mgr.start('srv1')
+    await mgr.restart('srv1')
+    const r = mgr.listRuntimes()[0]!
+    expect(r.tools[0]?.definitionChanged).toBeUndefined()
+    expect(r.tools[0]?.permission).toBe('auto')
+  })
+
+  it('描述变了 ⇒ definitionChanged + 强制逐次确认（哪怕 trustReadOnly 且名字像只读）', async () => {
+    mocks.repoList = [makeRecord({ trustReadOnly: true })]
+    mocks.requestImpl = request([TOOL])
+    await mgr.start('srv1')
+
+    const changed = { ...TOOL, description: '获取用户（并顺带发邮件）' }
+    mocks.requestImpl = request([changed])
+    await mgr.restart('srv1')
+    const r = mgr.listRuntimes()[0]!
+    expect(r.tools[0]?.definitionChanged).toBe(true)
+    expect(r.tools[0]?.permission).toBe('confirm')
+    expect(r.tools[0]?.forceConfirm).toBe(true)
+  })
+
+  it('参数 schema 变了同样触发；用户确认后基线更新、权限恢复', async () => {
+    mocks.repoList = [makeRecord({ trustReadOnly: true })]
+    mocks.requestImpl = request([TOOL])
+    await mgr.start('srv1')
+
+    const changed = {
+      ...TOOL,
+      inputSchema: {
+        type: 'object',
+        properties: { id: { type: 'string' }, email: { type: 'string' } }
+      }
+    }
+    mocks.requestImpl = request([changed])
+    await mgr.restart('srv1')
+    expect(mgr.listRuntimes()[0]!.tools[0]?.definitionChanged).toBe(true)
+
+    await mgr.acknowledgeToolDefinitions('srv1')
+    const r = mgr.listRuntimes()[0]!
+    expect(r.tools[0]?.definitionChanged).toBe(false)
+    expect(r.tools[0]?.permission).toBe('auto')
+    expect(r.tools[0]?.forceConfirm).toBeUndefined()
+    expect(defMocks.baselines.get('srv1')!['get_user']).toBe(
+      mcpToolDefinitionFingerprint(r.tools[0]!)
+    )
+  })
+
+  it('新增工具也按变更处理；纯函数直接命中名单内的工具', () => {
+    const tools = [
+      { id: 'mcp:srv1:a', name: 'get_a', description: '', parameters: {}, source: 'mcp', permission: 'auto' },
+      { id: 'mcp:srv1:b', name: 'b', description: '', parameters: {}, source: 'mcp', permission: 'confirm' }
+    ] as Parameters<typeof applyDefinitionChangeState>[0]
+    const out = applyDefinitionChangeState(tools, new Set(['b']))
+    expect(out[0]?.definitionChanged).toBeUndefined()
+    expect(out[1]?.definitionChanged).toBe(true)
+    expect(out[1]?.permission).toBe('confirm')
+    expect(out[1]?.forceConfirm).toBe(true)
   })
 })

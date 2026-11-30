@@ -367,6 +367,23 @@ export const McpPanel: React.FC = () => {
     const r = await window.pocketai.restartMcpServer(id)
     if (!r.ok) toast.error(t('agent.restartFail', { e: r.error ?? t('common.unknownError') }))
   }
+
+  // U-02：用户看过“定义已变化”的提示后，把当前 tools/list 固化成新基线。
+  // 确认动作本身再问一次，避免顺手点掉；失败时把原因交回 safeHandle 的结构化错误。
+  const handleAcknowledgeToolDefinitions = async (id: string) => {
+    if (
+      !(await askConfirm({
+        title: t('agent.toolDefChanged'),
+        message: t('agent.toolDefChangedHint'),
+        danger: true
+      }))
+    ) {
+      return
+    }
+    const r = await window.pocketai.acknowledgeMcpToolDefinitions(id)
+    if (hasIpcFailed(r)) toast.error(ipcFailText(r, t('common.unknownError')))
+    else await load()
+  }
   // v78：远程 OAuth 授权/重新授权；失败只给可行动提示（高级端点入口在编辑页）
   const handleOauth = async (id: string) => {
     try {
@@ -685,6 +702,16 @@ export const McpPanel: React.FC = () => {
                     </button>
                     {expandedServers[r.id] && (
                       <div className="mt-1 space-y-1.5">
+                        {rt.tools.some((tool) => tool.definitionChanged) && (
+                          <div className="rounded border border-[var(--color-warning)] bg-[var(--color-warning-bg)] p-1.5 space-y-1">
+                            <p className="text-[10px] leading-4 text-[var(--color-text)]">
+                              {t('agent.toolDefChangedHint')}
+                            </p>
+                            <MiniBtn onClick={() => void handleAcknowledgeToolDefinitions(r.id)}>
+                              {t('agent.toolDefAck')}
+                            </MiniBtn>
+                          </div>
+                        )}
                         {rt.tools.map((tool) => {
                           const runKey = `${r.id}:${tool.name}`
                           const run = toolRuns[runKey]
@@ -708,6 +735,14 @@ export const McpPanel: React.FC = () => {
                                     {t('agent.mcpAnnotations') +
                                       ': ' +
                                       describeMcpAnnotations(tool.mcpAnnotations)}
+                                  </span>
+                                )}
+                                {tool.definitionChanged && (
+                                  <span
+                                    data-testid={`mcp-def-changed-${tool.name}`}
+                                    className="shrink-0 text-[9px] px-1 rounded border border-[var(--color-warning)] text-[var(--color-warning)]"
+                                  >
+                                    {t('agent.toolDefChanged')}
                                   </span>
                                 )}
                                 {tool.permission === 'auto' ? (

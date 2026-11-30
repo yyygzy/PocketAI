@@ -81,7 +81,7 @@ import {
   skipToolProbe
 } from '../../agent/tool-capability'
 import { idSchema } from '../../../shared/schemas/providers'
-import { isPerRunToolGrantEnabled } from '../../agent/run-tool-scope'
+import { isPerRunToolGrantEnabled, setPerRunToolGrantEnabled } from '../../agent/run-tool-scope'
 
 const log = createLogger('agent')
 
@@ -397,6 +397,19 @@ export function registerAgentHandlers(): void {
       return { ok: false as const, error: '自动验证设置保存失败' }
     }
     return { ok: true as const, data: getPostEditValidationPrefs() }
+  }, argsSchema(z.boolean()))
+
+  // per-run 工具授权通道开关（默认关）：读失败按关（isPerRunToolGrantEnabled 已兜）；写失败按失败回，
+  // 不让界面误以为授权面已经放开——两边口径必须来自同一行 app-config
+  safeHandle(IPC.AGENT_GET_PER_RUN_TOOL_GRANT, () => ({
+    ok: true as const,
+    data: { enabled: isPerRunToolGrantEnabled() }
+  }))
+  safeHandle(IPC.AGENT_SET_PER_RUN_TOOL_GRANT, (_e, enabled: boolean) => {
+    if (!setPerRunToolGrantEnabled(enabled)) {
+      return { ok: false as const, error: 'per-run 工具授权开关保存失败' }
+    }
+    return { ok: true as const, data: { enabled: isPerRunToolGrantEnabled() } }
   }, argsSchema(z.boolean()))
 
   // ---------- 委派能力探针（V4-Iter-142）----------

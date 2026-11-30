@@ -37,6 +37,14 @@ vi.mock('../src/main/db/repositories/mcp-server.repo', () => ({
     get: (id: string) => (id === record.id ? record : null)
   }
 }))
+
+// U-02：这份用例不 mock 真库，也不关心指纹；替身保持“已建基线且不变”，避免拖进 SQLite
+vi.mock('../src/main/db/repositories/mcp-tool-definition.repo', () => ({
+  mcpToolDefinitionRepo: {
+    getBaseline: () => ({ hasBaseline: true, fingerprints: {} }),
+    replaceBaseline: () => {}
+  }
+}))
 vi.mock('../src/main/portable', () => ({
   MCP_EXTENSIONS_DIR: path.join(process.cwd(), 'tests', 'fixtures', 'python-lsp-workspace', '.mcp-ext')
 }))
