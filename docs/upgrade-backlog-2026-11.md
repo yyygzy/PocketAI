@@ -24,11 +24,11 @@
 
 ## 一、P0：先做
 
-### U-01 本地 MCP Server 沙箱 + 凭据进系统钥匙串（P0 / L / 进行中）
+### U-01 本地 MCP Server 沙箱 + 凭据进系统钥匙串（P0 / L / 代码侧收口）
 
-- **现状**：stdio 启动前的命令确认、每 server 独立 cwd、危险 env 键拦截与启动审计已落地；本批又把 cwd 切到 `serverDir()` 严格校验，并修正表单对 env 策略的措辞。凭据仍以字段密文落库；新增 Electron `safeStorage` 封装随机字段密钥（Windows Credential Manager / macOS Keychain / Linux Secret Service），首启向导改为 OS 钥匙串 / 主密码 / 不保护三选一，跳过按钮不再静默选择不保护。v89 已为每 server 增加 `allowed_dirs` / `allowed_hosts` / `network_mode` 策略列（默认空 + deny），McpForm 可编辑，启动确认弹窗与启动审计如实标注「尚未由 OS 强制」。OS 级目录/网络隔离仍未实现。
+- **现状**：stdio 启动前的命令确认、每 server 独立 cwd（`serverDir()` 严格校验）、危险 env 键拦截与启动审计已落地。凭据以字段密文落库；Electron `safeStorage` 封装随机字段密钥（Windows Credential Manager / macOS Keychain / Linux Secret Service），首启向导 OS 钥匙串 / 主密码 / 不保护三选一，跳过按钮不再静默选择不保护。v89 为每 server 增加 `allowed_dirs` / `allowed_hosts` / `network_mode` 策略列（默认空 + deny），McpForm 可编辑，启动确认弹窗与启动审计如实标注「尚未由 OS 强制」。
+- **收口决策（2026-11-30，用户拍板）**：接受「OS 级强制的可移植性不成立」的现实——探针实测 AC 子进程创建被本机安全软件（腾讯电脑管家系统防护）拦截返回伪造 193，且 per-domain 网络强制需要管理员权限（防火墙规则被拒）。OS 级沙箱 enforcement 不再作为本项的实现目标，转为 U-05 真机清单的评估项；第 1/2 条验收按「策略已保存 + 启动确认/审计留痕 + UI 如实标注未强制」收口，不宣称隔离。
 - **已更新决策（2026-11-30）**：新安装在 `safeStorage.isEncryptionAvailable()` 为真时默认推荐 OS 钥匙串保护，覆盖原先“保留 none 默认”的口径；老库缺省仍按 `unprotected` 兼容。钥匙串范围仅为字段密钥，不把每条凭据拆成系统凭据项，以复用现有 reveal、备份与换钥链。
-- **建议方向**：继续按每 server `allowedDirs` / `allowedHosts` 建策略模型并做 Windows 平台可行性（AppContainer / Job Object / 防火墙）；OS enforcement 未就绪前 UI 不得暗示白名单已生效。
 - **Windows 可行性探针（2026-11-30，`scripts/u01-sandbox-probe/win-sandbox-probe.ps1`）**：
   - **已实锤（Q2）**：不提权创建出站防火墙规则直接被拒（"拒绝访问"）⇒ per-domain 网络白名单的 enforcement 需要**管理员权限**（或 WFP/驱动方案）。按既定决策这需要回来重新拍板：默认断网 + 显式全放/不放，或接受安装期一次提权。
   - **已实锤（Q1，本机）**：零能力 AppContainer 档案可按当前用户创建；但带 `SECURITY_CAPABILITIES` 的 `CreateProcessW` 一律 GLE=193。已系统排除：镜像 ACL（cmd.exe 有 ALL APPLICATION PACKAGES RX）、镜像位置（放已授权目录同败）、cwd（换 C:\Windows 同败）、属性表机制（C-7 仅句柄表成功）、本会话沙箱（无沙箱复跑同败）。当前令牌为正常 Medium 完整性。本机 SecurityCenter 显示**腾讯电脑管家系统防护**活跃（Defender 已停用）——第三方安全软件进程钩子拦截 AC 子进程并返回伪造 193 是已知模式，**高度疑似元凶**。
@@ -37,10 +37,10 @@
   - 内部：`docs/security-audit-ledger.md:224`（SEC-Batch-15 明确未做 OS 级沙箱 / 网络白名单 / CPU 内存限额）；`src/main/mcp/outbound-policy.ts:18-21`（stdio 网络由 OS 直连，当前无法按域名拦截）；`src/main/crypto/os-keychain.ts`（safeStorage 字段密钥封装）；`src/renderer/src/modules/wizard/FirstRunWizard.tsx`（三选一）；`docs/perf-security-audit-2026-11.md:784-828`（SEC-16-08）。
   - 外部：OWASP MCP Security Cheat Sheet §3 Sandbox and Isolate MCP Servers、§6 Authentication / Authorization / Transport Security；https://cheatsheetseries.owasp.org/cheatsheets/MCP_Security_Cheat_Sheet.html
 - **验收标准**：
-  1. 新 server 默认只能访问显式允许目录，越界读写被拒且有可见提示。**（未做：待 Windows OS 沙箱）**
-  2. 默认无网络；开白名单后只放指定域名，异常目标进审计。**（未做：待 Windows OS 沙箱）**
-  3. 凭据不出现在配置文件、日志和模型上下文；重启后无需重填。**（本批完成：safeStorage 保护字段密钥，密文仍落库）**
-  4. 首启向导中“不设主密码”是用户显式选择且有风险说明，不再是不可见的默认路径。**（本批完成：三选一 + 风险勾选）**
+  1. 新 server 默认只能访问显式允许目录，越界读写被拒且有可见提示。**（按现状收口：`allowed_dirs` 已落库、启动确认/审计留痕；OS 级强制转 U-05 真机评估，UI 如实标注未强制）**
+  2. 默认无网络；开白名单后只放指定域名，异常目标进审计。**（按现状收口：`network_mode=deny` 默认 + `allowed_hosts` 落库留痕；per-domain OS 强制需管理员权限，转 U-05 评估）**
+  3. 凭据不出现在配置文件、日志和模型上下文；重启后无需重填。**（完成：safeStorage 保护字段密钥，密文仍落库，备份不带 config.json）**
+  4. 首启向导中“不设主密码”是用户显式选择且有风险说明，不再是不可见的默认路径。**（完成：三选一 + 风险勾选）**
 
 ### U-02 工具定义变更检测 / rug pull 防护（P0 / M / 待决策）
 
@@ -85,13 +85,15 @@
 
 - **现状**：Windows 包已按当前 HEAD 重建；Linux 资产仍停留在旧 HEAD。macOS 截图授权、跨 DPI 多屏、WPS 打开 CSV 等真机项未闭合。
 - **建议方向**：Linux 资产用当前 HEAD 重出并对齐 `latest-linux.yml`；按平台分组跑发布闸门，至少覆盖 macOS 截图授权、混合 DPI 多屏、WPS CSV；tag / Release 状态复核并回写 HANDOVER。
+- **U-01 转入的 OS 强制评估（2026-11-30）**：在多台干净真机（无第三方安全软件 / 有腾讯管家或 360 等各一台）复跑 `scripts/u01-sandbox-probe/win-sandbox-probe.ps1`，回答两问：① `SECURITY_CAPABILITIES` 子进程（文件隔离 + stdio 管道）在无安全软件机器上是否可用；② 接受管理员权限的前提下防火墙 per-domain 规则是否可稳定下发。两问均通过才重新立项 OS 强制实现；任一不通过则维持「策略保存 + 透明留痕」收口口径。
 - **证据**：
-  - 内部：`HANDOVER.md:259,326`；`docs/release-notes-1.3.0.md:10,153`；`docs/product-plan-2026-11.md:56,160`；`docs/agent-multi-role-plan.md:3`。
+  - 内部：`HANDOVER.md:259,326`；`docs/release-notes-1.3.0.md:10,153`；`docs/product-plan-2026-11.md:56,160`；`docs/agent-multi-role-plan.md:3`；`scripts/u01-sandbox-probe/win-sandbox-probe.ps1`（U-01 转入）。
 - **验收标准**：
   1. `git rev-parse HEAD` 与各平台 Release 资产批次一致。
   2. `check:update-yml` 对每个平台的 sha512/size 通过。
   3. 真机清单中 macOS 授权、跨屏 DPI、WPS CSV 均有明确通过/失败记录。
   4. HANDOVER 当前 HEAD、资产批次、未验项三项同步更新。
+  5. U-01 转入的 OS 强制评估有明确结论（可用 ⇒ 重新立项；不可用 ⇒ 维持收口口径）。
 
 ---
 
