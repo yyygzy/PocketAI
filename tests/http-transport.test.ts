@@ -254,6 +254,37 @@ describe('HttpJsonRpcClient — 站点策略与凭据保护（H3）', () => {
   })
 })
 
+describe('HttpJsonRpcClient — W3C traceparent（U-08 收尾）', () => {
+  it('钩子返回头 ⇒ 每请求现取（traceHeaders 每次调用，span 可变）；协议头仍后写优先', async () => {
+    let n = 0
+    const c = new HttpJsonRpcClient({
+      url: 'https://example.com/mcp',
+      traceHeaders: () => ({ traceparent: `00-${'a'.repeat(32)}-span${n++}-01` })
+    })
+    await c.request('tools/list')
+    await c.request('tools/call')
+    expect(fetchMock.calls).toHaveLength(2)
+    expect(fetchMock.calls[0]!.init.headers.traceparent).toBe(`00-${'a'.repeat(32)}-span0-01`)
+    expect(fetchMock.calls[1]!.init.headers.traceparent).toBe(`00-${'a'.repeat(32)}-span1-01`)
+  })
+
+  it('钩子返回 undefined（无 run 上下文）⇒ 不发 traceparent 头', async () => {
+    const c = new HttpJsonRpcClient({ url: 'https://example.com/mcp', traceHeaders: () => undefined })
+    await c.request('tools/list')
+    expect(fetchMock.calls[0]!.init.headers.traceparent).toBeUndefined()
+  })
+
+  it('用户显式配置了同名头 ⇒ 以用户为准（自定义头后写覆盖 trace 钩子）', async () => {
+    const c = new HttpJsonRpcClient({
+      url: 'https://example.com/mcp',
+      headers: { traceparent: '00-user-set-01' },
+      traceHeaders: () => ({ traceparent: `00-${'a'.repeat(32)}-${'b'.repeat(16)}-01` })
+    })
+    await c.request('tools/list')
+    expect(fetchMock.calls[0]!.init.headers.traceparent).toBe('00-user-set-01')
+  })
+})
+
 describe('HttpJsonRpcClient — notify', () => {
   it('发送 POST 不等响应', async () => {
     const c = new HttpJsonRpcClient({ url: 'https://example.com/mcp' })

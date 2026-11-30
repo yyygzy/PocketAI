@@ -53,6 +53,13 @@ export interface HttpTransportOptions {
   checkHostAllowed?: (url: string) => string | undefined | void
   /** 目标 host 未被站点策略放行时，用户配置的凭据头一律不附带 */
   credentialsAllowed?: boolean
+  /**
+   * W3C trace 头钩子（由 manager 注入，U-08 收尾）：每次请求前取当前 run 的
+   * `traceparent`（无 run 上下文返回 undefined → 不发头）。同样走注入而非 import
+   * ——trace 派生要读 run 异步上下文（agent/run-context），不把协议层测试拖进去。
+   * traceparent 不是凭据头（只有无密钥的 trace/span id），不参与凭据剥离。
+   */
+  traceHeaders?: () => Record<string, string> | undefined
 }
 
 /** 鉴权失败（401/403）：只带状态码，不带任何 token/响应体 */
@@ -196,9 +203,11 @@ export class HttpJsonRpcClient implements McpTransportClient {
     'api-key'
   ])
 
-  /** 组装请求头：自定义头在前，OAuth 动态头其次，协议头后写优先 */
+  /** 组装请求头：trace 头最前，自定义头其次，OAuth 动态头再次，协议头后写优先 */
   private buildHeaders(authHeaders?: Record<string, string>): Record<string, string> {
     const headers: Record<string, string> = {
+      // traceparent 每请求现取（span-id 每次不同）；用户显式配了同名头时以用户为准
+      ...(this.opts.traceHeaders?.() ?? {}),
       ...(this.opts.headers ?? {}),
       ...(authHeaders ?? {})
     }

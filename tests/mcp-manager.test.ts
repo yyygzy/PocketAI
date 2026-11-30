@@ -12,6 +12,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import type { McpCallEvent, McpDefinitionAlertEvent, McpServerRecord, McpServerStatusEvent } from '../src/shared/types'
 import { withRunContext } from '../src/main/agent/run-context'
+import { w3cTraceIdFromRequestId } from '../src/main/mcp/trace-context'
 
 // ---------- mock 工厂 ----------
 
@@ -988,9 +989,10 @@ describe('McpManager — 调用记录事件（onCall）', () => {
     expect(calls[0]!.ok).toBe(true)
   })
 
-  // U-08 第一步：traceId 从 run 异步上下文读回——同一次 run 的多次调用同值，
-  // 面板试运行（无 run 上下文）如实为 null，不编造归属。
-  it('run 上下文内调用 → 事件带该 run 的 traceId；同 run 多次调用同值', async () => {
+  // U-08 第一步 + 收尾：traceId 从 run 异步上下文读回，落库值为 requestId 派生的
+  // W3C trace-id（与发给 http server 的 traceparent 首段一致，server 侧日志直接对账）；
+  // 同一次 run 的多次调用同值，面板试运行（无 run 上下文）如实为 null，不编造归属。
+  it('run 上下文内调用 → 事件带该 run 的 W3C trace-id；同 run 多次调用同值', async () => {
     const calls: McpCallEvent[] = []
     mgr.onCall((e) => calls.push(e))
     await withRunContext('run-abc', async () => {
@@ -998,8 +1000,10 @@ describe('McpManager — 调用记录事件（onCall）', () => {
       await mgr.callTool('srv1', 'fetch', { a: 2 })
     })
     expect(calls).toHaveLength(2)
-    expect(calls[0]!.traceId).toBe('run-abc')
-    expect(calls[1]!.traceId).toBe('run-abc')
+    const expected = w3cTraceIdFromRequestId('run-abc')
+    expect(calls[0]!.traceId).toBe(expected)
+    expect(calls[1]!.traceId).toBe(expected)
+    expect(expected).toMatch(/^[0-9a-f]{32}$/)
   })
 
   it('无 run 上下文（面板试运行）→ traceId 为 null', async () => {

@@ -28,6 +28,7 @@ import {
 import { envValue, mergeMcpEnv } from './env-policy'
 import { isDangerousMcpEnvKey } from '../../shared/mcp-env-policy'
 import { currentRequestId } from '../agent/run-context'
+import { w3cTraceIdFromRequestId, w3cTraceparent } from './trace-context'
 import { noteMcpToolCall } from './outbound-metrics'
 import { noteMcpCallForRateAlert } from './call-rate-alert'
 import {
@@ -653,6 +654,14 @@ export class McpManager extends EventEmitter {
           assertMcpHostAllowed(url, record.name)
           return mcpAllowedPrivateOrigin(url)
         },
+        // U-08 收尾：Agent 循环调用（run 上下文在）时每请求带 W3C traceparent，
+        // 同一 run 的多次调用共享同一 trace-id（requestId 派生）、span 各自独立；
+        // 面板试运行/握手期无上下文 → undefined → 不发头。stdio 无 HTTP 头通道，
+        // trace 串联只落库（见 callTool 的 traceId）。
+        traceHeaders: () => {
+          const tp = w3cTraceparent(currentRequestId())
+          return tp ? { traceparent: tp } : undefined
+        },
         // 凭据头只在目标 host 被站点策略放行时附带，策略收紧后一律剥离
         credentialsAllowed: isMcpHostAllowed(sanitizeHost(record.url) ?? '', sitePolicy),
         url: record.url,
@@ -879,9 +888,13 @@ export class McpManager extends EventEmitter {
     source: McpCallSource = 'agent'
   ): Promise<unknown> {
     const t0 = Date.now()
-    // U-08 第一步：traceId 从 run 异步上下文读回（engine.executeWithTimeout 包裹），
+    // U-08 第一步 + 收尾：traceId 从 run 异步上下文读回（engine.executeWithTimeout 包裹），
     // 同一次 run 的多次调用同值；面板试运行/启动期调用无上下文 → null。
-    const traceId = currentRequestId()
+    // 收尾（W3C traceparent）：落库值从 requestId 升级为其 sha256 派生的 **W3C trace-id**
+    // ——与发给 http server 的 `traceparent` 首段完全一致（同一 requestId 派生），server
+    // 侧日志的 trace-id 拿回来直接对账，不用再算哈希。旧记录存的是 requestId 本体。
+    const reqId = currentRequestId()
+    const traceId = reqId ? w3cTraceIdFromRequestId(reqId) : null
     // U-08 收尾：异常频率只告警不阻断（调用在下面照常执行）；事件体无自报原文
     const rateAlert = noteMcpCallForRateAlert(id, name)
     if (rateAlert) this.emit('call-rate-alert', rateAlert)

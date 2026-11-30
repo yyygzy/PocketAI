@@ -171,7 +171,9 @@
   3. `tools/list` 顺序稳定、缓存命中可观测；工具列表变化能触发重建索引。
   4. 小上下文角色重新评估，不再“恒关”。
 
-### U-08 结构化审计 + OpenTelemetry Trace（P1 / M–L / 待决策）
+### U-08 结构化审计 + OpenTelemetry Trace（P1 / M–L / 进行中）
+
+> 2026-11-30 落地（收尾环节「W3C traceparent 跨进程串联」）：新增纯函数 `src/main/mcp/trace-context.ts`——run 的 requestId（crypto.randomUUID，36 位带连字符）不满足 W3C trace-id 语法，按 sha256 派生 32 位小写 hex trace-id（**确定性**：同 run 多次调用/落库/发线同值）；span-id 每次调用随机（同 trace 不同 span），flags=01。HTTP 传输按请求附带 `traceparent` 头（`traceHeaders` 钩子由 manager 注入，维持 transport 零依赖纪律；无 run 上下文——面板试运行/握手期——不发头；用户显式配了同名头以用户为准；traceparent 非凭据头不参与剥离）。**落库 traceId 语义升级**：`mcp_call_log.trace_id` 新行存 W3C trace-id（与 wire 首段一致，server 侧日志拿回来直接对账），更早的历史行仍存 requestId 本体（UI 只显示前 8 位，混排无碍）。**stdio 无 HTTP 头通道**：trace 串联只落库（MCP stdio 协议本身没有 trace 传播机制，如实收口）。server→下游 API 段取决于第三方 server 是否透传 traceparent，本端能保证的是 run→server 段同一 trace。测试：`mcp-trace-context.test.ts` 六条（格式/恒定/区分/span 独立/null/非全零）+ http-transport 三条（每请求现取/无上下文不发/用户头覆盖）+ manager 两条语义更新。
 
 - **现状**：已有运行时日志和调用记录；协议级 Logging 在 MCP 2026-07-28 已被弃用。
 - **建议方向**：每次工具调用记录工具名、结果、`isError`、耗时、server、协议版本、trace ID；参数只记 schema 形状/哈希/策略决定/审批人；用 W3C `traceparent` / `tracestate` / `baggage` 串起 Host、Server、下游 API；对工具定义变化、新工具突然出现、异常频率做告警。

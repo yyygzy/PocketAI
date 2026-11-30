@@ -636,7 +636,9 @@ export interface McpCallLogRecord {
   resultPreview: string | null
   /** 失败原因（成功为 null） */
   error: string | null
-  /** 发起这次调用的 Agent run（U-08 起；同一次 run 的多次调用同值。面板试运行/历史行为 null） */
+  /** 发起这次调用的 Agent run（U-08 起；同一次 run 的多次调用同值。面板试运行/历史行为 null）。
+   * U-08 收尾起值为 W3C trace-id（requestId 的 sha256 派生，32 位 hex）——与发给 http server
+   * 的 `traceparent` 首段一致，server 侧日志可直接对账；更早的历史行存的是 requestId 本体。 */
   traceId: string | null
   /** 这次调用所属连接的 MCP 协议版本（U-08 第二步；历史行为 null） */
   protocolVersion: string | null
