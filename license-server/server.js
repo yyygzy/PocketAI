@@ -1,5 +1,8 @@
-#!/usr/bin/env node
 // PocketAI 卡密激活服务器（零 npm 依赖，node:http 单文件）
+//
+// 注意：不放 shebang。vitest 的 vm CJS 加载器包源码时不剥 `#!` 行（真 Node 会剥），
+// 加了会让 tests/license-server-unbind.test.ts 在收集期直接 SyntaxError。
+// 启动方式本来就是 `node server.js`（见下），不需要 shebang。
 //
 // 职责：
 //   1. 管理卡密（generate 生成 / unbind 解置换绑 / list 台账）
