@@ -44,6 +44,12 @@
 
 ### U-02 工具定义变更检测 / rug pull 防护（P0 / M / 待决策）
 
+> 2026-11-30 实施评估（只读摸底，未动代码）：**本项主体已经落地**——迁移 v86 建了 `mcp_tool_definitions` / `mcp_tool_definition_baselines` 两张表；`mcpToolDefinitionFingerprint`（`stableJson` 覆盖 name/description/parameters/mcpAnnotations，sha256，不含本机判定结果）在 `doStart` 内 tools/list 规范化之后对账，start/restart/stdio 自动重启/HTTP 重连/开机恢复五条路径全经过同一收口；命中变更走 `applyDefinitionChangeState` 降级 `permission:'confirm' + forceConfirm:true`（trustReadOnly 词表 auto 与会话级"总是允许"全失效，无人值守直接 UNATTENDED 拒），唯一恢复路径是用户显式 `acknowledgeToolDefinitions`；UI 有 `mcp-def-changed-*` 徽标、变更横幅、全局 toast（事件只带哈希摘要不带自报原文）；`mcp-manager.test.ts` 七组用例钉住建基线/不降级/描述变更/schema 变更+确认恢复/新增工具/告警口径。**残余缺口（评估为 S 档批次，可拍板后一次做掉）**：
+> 1. **outputSchema 未纳入指纹**：`normalizeMcpTool` 不读 outputSchema，structured output 投毒指纹看不见。落点：normalize 增收（设长度上限）+ 纳入指纹 payload；旧基线随之全部失配 ⇒ 升级后首轮所有 server 触发一次重新确认（fail-safe，可接受），或指纹 payload 带算法版本择机平滑重算——二选一需拍板。
+> 2. **工具被移除不算变更**：对账只遍历当前清单键，server 删工具静默通过。落点：对账时对 baseline 键集做差集，「授权面内工具消失」也进告警/降级。
+> 3. **v86 迁移无 real-db 测试**：照 v62/v89 那批 real-db 升级测试范式补一条。
+> 4. （记录在案）WebDAV 合并/全量恢复替换 server 实体时，基线表不在 `reconcileRuntimes` 的身份清单里——是否把「基线与 server 配置一致性」纳入对账需单独拍板。
+
 - **现状**：工具名、描述、参数 schema 由 Server 自报；注解已按“只收紧不放宽”处理，但注解本身不可信。没有对完整工具定义做哈希锁定，也没有定义变化后的重新同意。
 - **建议方向**：首次授权时保存工具名 + 描述 + inputSchema/outputSchema 的规范哈希；重连时比对；变化时暂停自动授权并弹窗重新确认；UI 用“会读哪些目录 / 是否联网 / 是否删除发送支付”表达风险，保留“查看完整定义”高级入口。
 - **证据**：
@@ -70,6 +76,14 @@
   4. 签发脚本在没有私钥的环境下不能签发。
 
 ### U-04 已实现能力的用户入口（P0 / M / 待决策）
+
+> 2026-11-30 实施评估（只读摸底，未动代码）：逐条核对后的现状与落点，按改动面从小到大排列（台账旧写的 `src/main/run-tool-scope.ts` 实际在 `src/main/agent/run-tool-scope.ts`）：
+> ① **dry-run 徽标旁入口（S）**：dry-run 回放后端/IPC/preload 全通，入口已藏在轮次检查器 `AgentRunInspector.tsx` 两层折叠之后（`agent-run-dry-replay` testid），四态徽标 `TraceReplayStatus.tsx` 纯展示（注释即契约「不提供执行入口」）。落点：徽标旁为 `replayable` 态加按钮复用 `replayTraceDryRun`；i18n `agent.traceReplay.*` 键已齐，需补四语 + 改 `renderer-trace-replay-status-437.test.tsx` 断言。真机验收仍要跑一轮。
+> ② **内置助手一键复制（S）**：复制链路全有（`ASSISTANT_DUPLICATE` IPC + `assistantRepo.duplicate` 会复制 toolPermissions + 助手市场/能力中心两处 UI）；落点：`CapabilityCenter.tsx` 授权区内置助手行 disabled 按钮改可点、复制后直接进编辑器（沿用 `AssistantMarket.handleDuplicate` 口径）；免费版满额失败口径照抄，`assistant-repo.test.ts` 钉 duplicate 语义不动。
+> ③ **子会话消息卡展开（S）**：子会话唯一入口在轮次检查器「打开子代理过程」。落点：`AgentMessageCard.tsx` 委派卡加展开按钮挂既有 `onOpenSubSession` 链（返回锚点已实现）；**不做侧栏展示**——`conversation-list-agent-visibility-440.test.ts` 钉死子会话不进侧栏，不动这条口径成本最低。
+> ④ **per-run 授权助手级开关（S–M）**：全局开关已有（设置页 `settings-per-run-grant`，缺省关），缺的是助手级。落点：`AssistantRecord` 加字段 + `engine.ts` `resolveRunToolScope` 调用处加「全局 AND 助手」一层判断 + `AssistantEditor` 工具权限区 UI；注意 `checkRunToolScopeForResume` 续跑复核不能因开关关闭误判旧 run 的落库 scope。
+> ⑤ **低配档自动收起入口（M–L，建议单独拍板）**：现状全是「常驻入口 + 触发后提示」，`ZeroToolCallNotice.tsx:49` 注释明写「只提示、不阻断」是既有契约；要收起需把 `local-capacity` 档位与 `tool-capability` tier 经 policy 快照下发渲染端（渲染层不参与判断的纪律），处理 unknown 档不得误收，改动面横跨 ChatView/PopupApp/Composer 且多处断言要重写——这改的是「提示 vs 收起」的产品口径，不只是补入口。
+> **建议排期**：①②③ 合成一个 S 档批次先做（同一主题「能力够得着」，风险低、断言改动少）；④ 随后单独一批；⑤ 拿着这条评估单独拍板。
 
 - **现状**：dry-run 回放已落地但无 UI 入口、真机未验；`perRunToolGrant` 默认关闭；内置助手不能直接改工具授权，必须先“复制为我的助手”；子会话仍不进侧栏。能力投资已经发生，但用户够不着。
 - **建议方向**：把 dry-run 挂到回放四态徽标旁；per-run 授权做成助手级显式开关；内置助手在 MCP 授权页给“一键复制为我的助手”；低配档能力检测从“只提示”升级为自动收起不可用工具入口；子会话至少在消息卡片里可展开。
