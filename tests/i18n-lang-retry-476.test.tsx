@@ -6,6 +6,8 @@
 // 不用 waitFor（避免动 tests/waitfor-gate-364 的 AWAIT_CAP）。
 // @vitest-environment jsdom
 import React from 'react'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { act, cleanup, render, screen } from '@testing-library/react'
 
@@ -74,6 +76,12 @@ afterEach(() => {
 })
 
 describe('语言 chunk 失败后的重试', () => {
+  it('渲染入口不 await 语言预载（首帧不被 150ms 上限卡住）', () => {
+    const src = readFileSync(path.resolve(__dirname, '../src/renderer/src/main.tsx'), 'utf8')
+    expect(src).toContain('void preloadInitialLang()')
+    expect(src).not.toMatch(/await\s+preloadInitialLang/)
+  })
+
   it('第一次失败后，下一次 ensureLang 换新 URL 重新加载（同 URL 会被 module map 钉死）', async () => {
     state.breakOnce = true
     const mod = await freshI18n()

@@ -97,27 +97,27 @@ describe('射程（约定：只有那两个目录名）', () => {
 })
 
 describe('新鲜度闸门（约定：看活动，不看存在）', () => {
-  it('八天没被写过的才进目标；今天的与不存在的都不进', () => {
+  it('八天没被写过的才进目标；今天的与不存在的都不进', async () => {
     const stale = scratch('session/Cache')
     const live = scratch('session/Code Cache')
     makeCache(stale, [['index', 100], ['f1', 200]])
     makeCache(live, [['index', 100]])
     backdate(stale, 8)
     touchDir(live)
-    const picked = pickStaleTargets([stale, live, scratch('elsewhere/Cache')], Date.now(), LIVE)
+    const picked = await pickStaleTargets([stale, live, scratch('elsewhere/Cache')], Date.now(), LIVE)
     expect(picked).toEqual([stale])
   })
 
-  it('反向对照：目录自己旧、直接子目录今天被写过 ⇒ 判为活的（这条挡的是档案根哪天翻回 sessionData）', () => {
+  it('反向对照：目录自己旧、直接子目录今天被写过 ⇒ 判为活的（这条挡的是档案根哪天翻回 sessionData）', async () => {
     const dir = scratch('session/Code Cache')
     makeCache(dir, [['sub/data_0', 300]])
     backdate(dir, 8)
     touchDir(path.join(dir, 'sub'))
-    expect(pickStaleTargets([dir], Date.now(), LIVE)).toEqual([])
+    expect(await pickStaleTargets([dir], Date.now(), LIVE)).toEqual([])
     expect(fs.existsSync(dir)).toBe(true)
   })
 
-  it('符号链接不当作可删目标（不跟随，不删到 DATA_DIR 外面去）', () => {
+  it('符号链接不当作可删目标（不跟随，不删到 DATA_DIR 外面去）', async () => {
     const real = scratch('elsewhere/Cache')
     fs.mkdirSync(path.dirname(real), { recursive: true })
     makeCache(real, [['index', 50]])
@@ -131,7 +131,7 @@ describe('新鲜度闸门（约定：看活动，不看存在）', () => {
       return
     }
     backdate(real, 8)
-    expect(pickStaleTargets([link], Date.now(), LIVE)).toEqual([])
+    expect(await pickStaleTargets([link], Date.now(), LIVE)).toEqual([])
     expect(fs.existsSync(real)).toBe(true)
   })
 })
@@ -200,24 +200,24 @@ describe('活根闸门与计数（V4-Iter-194：193 的两条缺陷）', () => {
     expect(liveProfileRoot()).toBe(LIVE)
   })
 
-  it('活根之下那棵即使八天没被写过也不删——闲置不等于遗留', () => {
+  it('活根之下那棵即使八天没被写过也不删——闲置不等于遗留', async () => {
     const underLive = path.join(LIVE, 'Code Cache')
     makeCache(underLive, [['js/index', 2048]])
     backdate(underLive, 8)
     const legacy = scratch('session/Cache')
     makeCache(legacy, [['Cache_Data/data_0', 512]])
     backdate(legacy, 8)
-    expect(pickStaleTargets([underLive, legacy], Date.now(), LIVE)).toEqual([legacy])
+    expect(await pickStaleTargets([underLive, legacy], Date.now(), LIVE)).toEqual([legacy])
     expect(fs.existsSync(underLive)).toBe(true)
   })
 
-  it('活根下没有标记缓存 ⇒ 档案根不是我们以为的那个，一个都不删', () => {
+  it('活根下没有标记缓存 ⇒ 档案根不是我们以为的那个，一个都不删', async () => {
     const legacy = scratch('session/Code Cache')
     makeCache(legacy, [['js/index', 256]])
     backdate(legacy, 8)
     const emptyRoot = scratch('unknown-root')
     fs.mkdirSync(emptyRoot, { recursive: true })
-    expect(pickStaleTargets([legacy], Date.now(), emptyRoot)).toEqual([])
+    expect(await pickStaleTargets([legacy], Date.now(), emptyRoot)).toEqual([])
     expect(fs.existsSync(legacy)).toBe(true)
   })
 
@@ -252,7 +252,7 @@ describe('活根闸门与计数（V4-Iter-194：193 的两条缺陷）', () => {
     const staged = scratch('session/Cache.sweep-stale')
     fs.rmSync(scratch('session'), { recursive: true, force: true })
     makeCache(staged, [['Cache_Data/data_0', 700]])
-    expect(findStagingLeftovers()).toContain(staged)
+    expect(await findStagingLeftovers()).toContain(staged)
     const r = await sweepStaleProfileCaches()
     expect(r.freedBytes).toBe(700)
     expect(fs.existsSync(staged)).toBe(false)

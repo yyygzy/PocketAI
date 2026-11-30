@@ -96,8 +96,9 @@ function renderApp(): void {
  * 任何失败都不阻断启动：读不到就按普通启动落到对话页。
  */
 async function boot(): Promise<void> {
-  // A-3：首帧无闪烁——非 zh 时先把当前语言字典预载到位（上限 150ms，超时按旧行为兜底）
-  await preloadInitialLang()
+  // 启动提速：字典预载不再挡首帧，提前发起后由 I18nProvider 加载完成时补一次渲染。
+  // 非 zh 用户可能看到一帧 zh 兜底，但最多省掉原来 150ms 的等待上限。
+  void preloadInitialLang()
   if (!bridgeMissing && !isPopup && !isDetached) {
     // A-3 回填：KV 无值时把当前生效主题写一次，让下次启动建窗就用对底色（失败只记日志）
     void backfillThemeIfUnset()

@@ -69,13 +69,13 @@ export function cacheDirCandidates(): string[] {
 }
 
 /** 目录自身与其直接子目录的最大 mtime；读不到就返回 0（当作不可用，跳过删除） */
-function freshnessMs(dir: string): number {
+async function freshnessMs(dir: string): Promise<number> {
   try {
-    let max = fs.statSync(dir).mtimeMs
-    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    let max = (await fs.promises.stat(dir)).mtimeMs
+    for (const e of await fs.promises.readdir(dir, { withFileTypes: true })) {
       if (!e.isDirectory()) continue
       try {
-        max = Math.max(max, fs.statSync(path.join(dir, e.name)).mtimeMs)
+        max = Math.max(max, (await fs.promises.stat(path.join(dir, e.name))).mtimeMs)
       } catch { /* 单个子目录读不到不影响判定 */ }
     }
     return max
@@ -105,9 +105,9 @@ function isUnder(child: string, parent: string): boolean {
  *     不是我们以为的那一个（档案根历史上就翻转过一次），这种不确定状态下宁可一个都不删。
  *  3) 存在、是**真目录**（不是符号链接）、且目录与其直接子目录 7 天内都没被写过。
  */
-export function pickStaleTargets(candidates: string[], nowMs: number, liveRoot: string = liveProfileRoot()): string[] {
+export async function pickStaleTargets(candidates: string[], nowMs: number, liveRoot: string = liveProfileRoot()): Promise<string[]> {
   try {
-    if (!fs.existsSync(path.join(liveRoot, LIVE_ROOT_MARKER))) return []
+    await fs.promises.stat(path.join(liveRoot, LIVE_ROOT_MARKER))
   } catch {
     return []
   }
@@ -116,7 +116,7 @@ export function pickStaleTargets(candidates: string[], nowMs: number, liveRoot: 
     if (isUnder(dir, liveRoot)) continue
     let st: fs.Stats
     try {
-      st = fs.lstatSync(dir)
+      st = await fs.promises.lstat(dir)
     } catch {
       continue
     }
@@ -124,7 +124,7 @@ export function pickStaleTargets(candidates: string[], nowMs: number, liveRoot: 
       log.warn(`跳过非目录或符号链接的缓存路径：${dir}`)
       continue
     }
-    const fresh = freshnessMs(dir)
+    const fresh = await freshnessMs(dir)
     if (fresh === 0 || nowMs - fresh < STALE_AFTER_MS) continue
     stale.push(dir)
   }
@@ -132,13 +132,13 @@ export function pickStaleTargets(candidates: string[], nowMs: number, liveRoot: 
 }
 
 /** 上一轮被中断留下的暂存目录（改名后没删完的那棵） */
-export function findStagingLeftovers(): string[] {
+export async function findStagingLeftovers(): Promise<string[]> {
   const out: string[] = []
   for (const tree of BROWSER_PROFILE_DIR_NAMES) {
     const base = path.join(DATA_DIR, tree)
     let names: string[]
     try {
-      names = fs.readdirSync(base)
+      names = await fs.promises.readdir(base)
     } catch {
       continue
     }
@@ -286,8 +286,9 @@ export async function sweepGivenTargets(targets: string[]): Promise<SweepResult>
  * 只在主进程启动路径上被调用一次，参数全部来自常量（不接受外部输入）。
  */
 export async function sweepStaleProfileCaches(): Promise<SweepResult> {
-  const leftovers = findStagingLeftovers()
-  const targets = [...leftovers, ...pickStaleTargets(cacheDirCandidates(), Date.now())]
+  const leftovers = await findStagingLeftovers()
+  const stale = await pickStaleTargets(cacheDirCandidates(), Date.now())
+  const targets = [...leftovers, ...stale]
   if (!targets.length) {
     return { freedBytes: 0, freedFiles: 0, busyFiles: 0, targets: [], ms: 0 }
   }
