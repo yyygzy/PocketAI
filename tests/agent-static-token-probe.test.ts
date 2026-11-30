@@ -41,7 +41,7 @@ vi.mock('../src/main/mcp/manager', () => ({
 }))
 
 import { toolRegistry } from '../src/main/tools/registry'
-import { selectToolSurface } from '../../src/shared/tool-groups'
+import { selectToolSurface } from '../src/shared/tool-groups'
 import { buildAvailableToolsHint } from '../src/main/agent/tool-prompt-hint'
 import { estimateTokens } from '../src/main/agent/token-estimate'
 import { DEFAULT_AGENT_PROMPT } from '../src/main/agent/default-agent-prompt'

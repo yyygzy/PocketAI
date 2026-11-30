@@ -11,6 +11,7 @@
 // - stableTimer 用 vi.useFakeTimers 推进 STABLE_RUNNING_MS 验证 autoRestarts 复位
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import type { McpCallEvent, McpServerRecord, McpServerStatusEvent } from '../src/shared/types'
+import { withRunContext } from '../src/main/agent/run-context'
 
 // ---------- mock 工厂 ----------
 
@@ -946,6 +947,28 @@ describe('McpManager — 调用记录事件（onCall）', () => {
     expect(calls).toHaveLength(1)
     expect(calls[0]!.source).toBe('manual')
     expect(calls[0]!.ok).toBe(true)
+  })
+
+  // U-08 第一步：traceId 从 run 异步上下文读回——同一次 run 的多次调用同值，
+  // 面板试运行（无 run 上下文）如实为 null，不编造归属。
+  it('run 上下文内调用 → 事件带该 run 的 traceId；同 run 多次调用同值', async () => {
+    const calls: McpCallEvent[] = []
+    mgr.onCall((e) => calls.push(e))
+    await withRunContext('run-abc', async () => {
+      await mgr.callTool('srv1', 'fetch', { a: 1 })
+      await mgr.callTool('srv1', 'fetch', { a: 2 })
+    })
+    expect(calls).toHaveLength(2)
+    expect(calls[0]!.traceId).toBe('run-abc')
+    expect(calls[1]!.traceId).toBe('run-abc')
+  })
+
+  it('无 run 上下文（面板试运行）→ traceId 为 null', async () => {
+    const calls: McpCallEvent[] = []
+    mgr.onCall((e) => calls.push(e))
+    await mgr.callTool('srv1', 'fetch', {})
+    expect(calls).toHaveLength(1)
+    expect(calls[0]!.traceId).toBeNull()
   })
 
   it('server 正常响应但带 isError → 记为失败，结果照旧返回给调用方', async () => {

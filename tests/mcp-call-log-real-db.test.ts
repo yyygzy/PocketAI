@@ -161,3 +161,49 @@ describe('MCP 调用记录真库往返（B32 / B33）', () => {
     expect(mcpCallLogRepo.list('srv-b', 100)).toEqual([])
   })
 })
+
+// U-08 第一步：trace_id 列贯通——同一次 Agent run 的多次调用同值，跨重启仍可读；
+// 试运行与 v86 前的历史行如实为 NULL（面板不显示，不编造归属）。
+describe('MCP 调用记录 trace_id 真库往返（U-08）', () => {
+  it('带 traceId 写入 → 读回同值；不带 → null；关库重开后仍在', () => {
+    dbService.open()
+    dbService.runMigrations()
+
+    mcpCallLogRepo.append({
+      serverId: 'srv-trace-1',
+      tool: 't_with_trace',
+      source: 'agent',
+      ok: true,
+      durationMs: 5,
+      argsPreview: null,
+      resultPreview: null,
+      error: null,
+      traceId: 'run-trace-abc'
+    })
+    mcpCallLogRepo.append({
+      serverId: 'srv-trace-1',
+      tool: 't_without_trace',
+      source: 'manual',
+      ok: true,
+      durationMs: 3,
+      argsPreview: null,
+      resultPreview: null,
+      error: null
+    })
+
+    const rows = mcpCallLogRepo.list('srv-trace-1', 10)
+    expect(rows).toHaveLength(2)
+    const withTrace = rows.find((r) => r.tool === 't_with_trace')
+    const withoutTrace = rows.find((r) => r.tool === 't_without_trace')
+    expect(withTrace?.traceId).toBe('run-trace-abc')
+    expect(withoutTrace?.traceId).toBeNull()
+
+    // 跨重启（等价于应用重启）后同值
+    dbService.close()
+    dbService.open()
+    dbService.runMigrations()
+    const again = mcpCallLogRepo.list('srv-trace-1', 10)
+    expect(again.find((r) => r.tool === 't_with_trace')?.traceId).toBe('run-trace-abc')
+    mcpCallLogRepo.clear('srv-trace-1')
+  })
+})

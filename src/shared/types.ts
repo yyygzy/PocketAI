@@ -629,6 +629,8 @@ export interface McpCallLogRecord {
   resultPreview: string | null
   /** 失败原因（成功为 null） */
   error: string | null
+  /** 发起这次调用的 Agent run（U-08 起；同一次 run 的多次调用同值。面板试运行/历史行为 null） */
+  traceId: string | null
   createdAt: number
 }
 
@@ -643,6 +645,8 @@ export interface McpCallEvent {
   argsPreview: string | null
   resultPreview: string | null
   error: string | null
+  /** 发起 run 的 requestId（run 异步上下文自动携带；无上下文=null，事件构造方不必关心） */
+  traceId?: string | null
 }
 /** RAG 检索命中的知识库 chunk 引用来源；联网搜索/网页抓取来源复用同一结构 */
 export interface MessageSource {

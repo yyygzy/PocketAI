@@ -63,6 +63,7 @@ import { errMsg, isAbortError } from '../error'
 import { createLogger } from '../logger'
 import { createApproval, toolArgsFingerprint } from './tool-approval'
 import { isPerRunToolGrantEnabled, resolveRunToolScope } from './run-tool-scope'
+import { withRunContext } from './run-context'
 import { markRunStarted, markRunFinished, markRunCheckpoint, markRunAnchor } from '../chat/runtime-registry'
 import { recordApprovalDecision } from './approval-audit'
 import { pickSafeParams } from './safe-params'
@@ -2751,7 +2752,7 @@ class AgentEngine {
             const audit = isChangeAuditedTool(tc.function.name)
               ? beginWorkspaceChangeAudit(workspaceRoot)
               : null
-            results[i] = await this.executeWithTimeout(tc, allowedToolIds, master.signal, kbIds, skillIds, agentCtx)
+            results[i] = await this.executeWithTimeout(tc, allowedToolIds, master.signal, kbIds, skillIds, agentCtx, requestId)
             if (audit) stepAudits.push(finishWorkspaceChangeAudit(audit))
           }
         }
@@ -2760,7 +2761,7 @@ class AgentEngine {
         // 自动放行：不扫（代价），只记"这一类调用存在"，本步据此如实写"未记录"
         if (workspaceRoot && isChangeAuditedTool(tc.function.name)) hadAutoAllowedAuditableCall = true
         allowTasks.push(
-          this.executeWithTimeout(tc, allowedToolIds, master.signal, kbIds, skillIds, agentCtx).then((r) => {
+          this.executeWithTimeout(tc, allowedToolIds, master.signal, kbIds, skillIds, agentCtx, requestId).then((r) => {
             results[idx] = r
           })
         )
@@ -3379,7 +3380,8 @@ class AgentEngine {
     signal: AbortSignal,
     kbIds?: string[],
     skillIds?: string[],
-    agent?: ToolAgentContext
+    agent?: ToolAgentContext,
+    requestId?: string
   ): Promise<ToolResult> {
     // 执行前参数校验（v78 第 4 批）：把"缺必填/类型不对/JSON 非法"变成模型看得懂的
     // 结构化错误（作为工具结果回注），模型可自行修正后重试；重复调用另有签名去重兜底。
@@ -3400,15 +3402,31 @@ class AgentEngine {
     const subController = new AbortController()
     if (signal.aborted) subController.abort()
 
-    const toolPromise = toolRegistry.execute(
-      tc.function.name,
-      tc.function.arguments,
-      allowedToolIds,
-      subController.signal,
-      kbIds,
-      skillIds,
-      agent
-    )
+    // U-08 第一步：工具执行段带 run 上下文——MCP 调用记录据此把同一次 run 的
+    // 多次调用串到同一个 traceId（mcpManager.callTool 从异步上下文读回）。
+    // requestId 缺省（历史调用点/理论路径）时不开上下文，调用记录按无 trace 落库。
+    const toolPromise =
+      requestId != null
+        ? withRunContext(requestId, () =>
+            toolRegistry.execute(
+              tc.function.name,
+              tc.function.arguments,
+              allowedToolIds,
+              subController.signal,
+              kbIds,
+              skillIds,
+              agent
+            )
+          )
+        : toolRegistry.execute(
+            tc.function.name,
+            tc.function.arguments,
+            allowedToolIds,
+            subController.signal,
+            kbIds,
+            skillIds,
+            agent
+          )
     // 按工具 schema 配置的 timeoutMs 决定超时；未配置时使用默认 30s。
     // 不同工具需求不同（如 shell_exec 可长，calculator 应短）。
     const timeoutMs = toolSchema?.timeoutMs ?? TOOL_TIMEOUT_MS

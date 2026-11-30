@@ -28,6 +28,7 @@ import {
 } from './outbound-policy'
 import { envValue, mergeMcpEnv } from './env-policy'
 import { isDangerousMcpEnvKey } from '../../shared/mcp-env-policy'
+import { currentRequestId } from '../agent/run-context'
 import { noteMcpToolCall } from './outbound-metrics'
 import {
   MCP_CALL_ERROR_CHARS,
@@ -740,6 +741,9 @@ export class McpManager extends EventEmitter {
     source: McpCallSource = 'agent'
   ): Promise<unknown> {
     const t0 = Date.now()
+    // U-08 第一步：traceId 从 run 异步上下文读回（engine.executeWithTimeout 包裹），
+    // 同一次 run 的多次调用同值；面板试运行/启动期调用无上下文 → null。
+    const traceId = currentRequestId()
     if (this.listenerCount('call') === 0) return this.invokeTool(id, name, args)
     try {
       const raw = await this.invokeTool(id, name, args)
@@ -753,7 +757,8 @@ export class McpManager extends EventEmitter {
         durationMs: Date.now() - t0,
         argsPreview: summarizeMcpArgs(args),
         resultPreview: summarizeMcpResult(raw),
-        error: bizError ? 'server 返回 isError=true' : null
+        error: bizError ? 'server 返回 isError=true' : null,
+        traceId
       } satisfies McpCallEvent)
       return raw
     } catch (e) {
@@ -765,7 +770,8 @@ export class McpManager extends EventEmitter {
         durationMs: Date.now() - t0,
         argsPreview: summarizeMcpArgs(args),
         resultPreview: null,
-        error: summarizeMcpError(e)
+        error: summarizeMcpError(e),
+        traceId
       } satisfies McpCallEvent)
       throw e
     }

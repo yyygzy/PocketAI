@@ -220,6 +220,10 @@ describe('B58①：`*` 助手逐条勾上的 MCP 工具真的进了可用清单�
     // ③ 真的跑过子进程：调用记录落库，且带着 server 返回的暗号
     const logs = mcpCallLogRepo.list(mcpServerId, 20)
     expect(logs.some((l) => l.tool === PROBE_TOOL && l.ok)).toBe(true)
+    // ⑤ U-08 第一步：这条调用记录带本次 run 的 traceId（run 异步上下文贯通到 callTool）
+    const traced = logs.find((l) => l.tool === PROBE_TOOL && l.ok)
+    expect(traced?.traceId).toBeTruthy()
+    expect(typeof traced?.traceId).toBe('string')
     // ④ 暗号是从子进程回来的，不是模型编的
     expect(done!.usedTools).toBe(true)
     expect(done!.fullContent).toContain(SECRET)

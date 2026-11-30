@@ -901,6 +901,13 @@ export const McpPanel: React.FC = () => {
                           </span>{' '}
                         </>
                       )}
+                      {/* U-08 第一步：同一次 Agent run 的多次调用共用同一 trace 短码（前 8 位）；
+                          试运行与 v86 前的历史行为 null，不显示（不编造归属） */}
+                      {l.traceId && (
+                        <span className="text-[var(--color-text-muted)]" title={l.traceId}>
+                          #{l.traceId.slice(0, 8)}{' '}
+                        </span>
+                      )}
                       <span className="text-[var(--color-text-muted)]">
                         {l.ok ? `${l.durationMs}ms` : (l.error ?? t('common.unknownError'))}
                       </span>

@@ -26,6 +26,7 @@ interface McpCallLogRow {
   args_preview: string | null
   result_preview: string | null
   error: string | null
+  trace_id: string | null
   created_at: number
 }
 
@@ -45,6 +46,7 @@ function rowToRecord(row: McpCallLogRow): McpCallLogRecord {
     argsPreview: row.args_preview ?? null,
     resultPreview: row.result_preview ?? null,
     error: row.error ?? null,
+    traceId: row.trace_id ?? null,
     createdAt: row.created_at
   }
 }
@@ -58,8 +60,8 @@ export const mcpCallLogRepo = {
     const tx = db.transaction(() => {
       db.prepare(
         `INSERT INTO mcp_call_log
-         (server_id, tool, source, ok, duration_ms, args_preview, result_preview, error, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         (server_id, tool, source, ok, duration_ms, args_preview, result_preview, error, trace_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(
         serverId,
         evt.tool.slice(0, 128),
@@ -69,6 +71,7 @@ export const mcpCallLogRepo = {
         evt.argsPreview,
         evt.resultPreview,
         evt.error,
+        evt.traceId ?? null,
         created_at
       )
       db.prepare(

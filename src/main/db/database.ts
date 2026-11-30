@@ -1721,6 +1721,19 @@ const MIGRATIONS: Migration[] = [
         FOREIGN KEY (server_id) REFERENCES mcp_servers(id) ON DELETE CASCADE
       );
     `
+  },
+  {
+    // v87: MCP 调用记录补 trace_id（U-08 第一步）。
+    //
+    // 同一次 Agent run 的多次工具调用共用同一个 requestId（run 异步上下文自动携带，
+    // 见 agent/run-context.ts）；把"这个 server 昨晚被调了什么"升级成"这次 run 里
+    // 按什么顺序调了什么"。面板试运行与 v86 及之前的历史行为 NULL（如实显示，不编造）。
+    // ALTER TABLE 加可空列是加法迁移，旧行不动。
+    version: 87,
+    name: 'mcp_call_log_trace_id',
+    up: `
+      ALTER TABLE mcp_call_log ADD COLUMN trace_id TEXT;
+    `
   }
 ]
 
