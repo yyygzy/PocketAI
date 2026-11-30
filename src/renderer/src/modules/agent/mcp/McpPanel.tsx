@@ -13,7 +13,7 @@ import { useI18n } from '../../../i18n'
 import { describeMcpAnnotations } from '../../../../../shared/mcp-annotations'
 import { useToast } from '../../../components/ToastProvider'
 import { useConfirm } from '../../../components/ConfirmDialog'
-import { formatMcpLaunch, mcpSecretKeyHint } from './mcp-launch'
+import { formatMcpLaunch, mcpPolicyHint, mcpSecretKeyHint } from './mcp-launch'
 import { logLineTone, logToneClass } from './log-tone'
 import { StatusDot, MiniBtn } from '../ui'
 import { usePipSource } from './usePipSource'
@@ -402,9 +402,16 @@ export const McpPanel: React.FC = () => {
     const rec = records.find((r) => r.id === id) ?? runtimes.find((r) => r.id === id) ?? null
     const launch = formatMcpLaunch(rec)
     const secretKeys = mcpSecretKeyHint(rec)
-    const message = secretKeys
-      ? `${t('agent.startConfirm', { cmd: launch })}\n\n${t('agent.startConfirmSecrets', { keys: secretKeys })}`
-      : t('agent.startConfirm', { cmd: launch })
+    // U-01 v89：策略一起摊进确认弹窗（含默认档），与启动审计说同一件事
+    const policy = mcpPolicyHint(rec)
+    const message = [
+      secretKeys
+        ? `${t('agent.startConfirm', { cmd: launch })}\n\n${t('agent.startConfirmSecrets', { keys: secretKeys })}`
+        : t('agent.startConfirm', { cmd: launch }),
+      policy ? t('agent.startConfirmPolicy', { policy }) : ''
+    ]
+      .filter(Boolean)
+      .join('\n\n')
     if (!(await askConfirm({ title: t('common.start'), message, danger: true }))) return
     const r = await window.pocketai.startMcpServer(id)
     if (!r.ok) toast.error(t('agent.startFail', { e: r.error ?? t('common.unknownError') }))

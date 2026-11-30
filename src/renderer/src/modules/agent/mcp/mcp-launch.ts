@@ -14,6 +14,10 @@ interface LaunchShape {
   url?: string | null
   env?: Record<string, string>
   headers?: Record<string, string>
+  /** U-01 v89：每 server 文件/网络策略（确认弹窗里如实呈现，附「尚未由 OS 强制」口径） */
+  allowedDirs?: string[]
+  allowedHosts?: string[]
+  networkMode?: 'deny' | 'allow'
 }
 
 /** stdio 拼成命令行（含参数）；http 显示目标 URL */
@@ -35,4 +39,19 @@ export function mcpSecretKeyHint(rec: LaunchShape | null | undefined): string {
     ...Object.keys(rec?.headers ?? {}).map((k) => `header:${k}`)
   ]
   return keys.join(', ')
+}
+
+/** U-01 v89：策略一行摘要。写的是「用户声明了什么」，不宣称已强制——强制口径由表单的
+ *  policyNotEnforced 文案负责；默认档（仅 cwd / 默认拒绝 / deny）也照实写，让确认弹窗
+ *  与审计留痕说同一件事。 */
+export function mcpPolicyHint(rec: LaunchShape | null | undefined): string {
+  if (!rec) return ''
+  const dirs = rec.allowedDirs ?? []
+  const hosts = rec.allowedHosts ?? []
+  const parts = [
+    `dirs: ${dirs.length > 0 ? dirs.join(', ') : 'cwd'}`,
+    `hosts: ${hosts.length > 0 ? hosts.join(', ') : 'deny'}`
+  ]
+  if (rec.transport === 'stdio') parts.push(`net: ${rec.networkMode ?? 'deny'}`)
+  return parts.join(' | ')
 }

@@ -42,6 +42,10 @@ export const McpForm: React.FC<Props> = ({ initial, onCancel, onSaved }) => {
   const [trustReadOnly, setTrustReadOnly] = useState(initial.trustReadOnly ?? false)
   // v77：应用启动时自动恢复连接（默认关闭；显式停止会取消）
   const [autoConnect, setAutoConnect] = useState(initial.autoConnect ?? false)
+  // U-01 v89：每 server 文件/网络策略（默认空 + deny；OS 强制未落地，见 policyNotEnforced 文案）
+  const [allowedDirsText, setAllowedDirsText] = useState((initial.allowedDirs ?? []).join('\n'))
+  const [allowedHostsText, setAllowedHostsText] = useState((initial.allowedHosts ?? []).join('\n'))
+  const [networkMode, setNetworkMode] = useState<'deny' | 'allow'>(initial.networkMode ?? 'deny')
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   // env/headers 由主进程以掩码视图下发（••••+末 4 位）；点「显示密钥」才取回明文
@@ -179,6 +183,7 @@ export const McpForm: React.FC<Props> = ({ initial, onCancel, onSaved }) => {
 
     setSaving(true)
     try {
+      const linesOf = (s: string): string[] => s.split('\n').map((x) => x.trim()).filter(Boolean)
       const saved = await window.pocketai.saveMcpServer({
         ...(initial.id ? { id: initial.id } : {}),
         name: name.trim(),
@@ -194,7 +199,11 @@ export const McpForm: React.FC<Props> = ({ initial, onCancel, onSaved }) => {
           transport === 'stdio' && runtime === 'python' ? packageLines : [],
         trustReadOnly,
         autoConnect,
-        authMode
+        authMode,
+        // U-01 v89：allowedDirs 仅 stdio 保留（repo 对 http 恒归一化为 []）
+        allowedDirs: transport === 'stdio' ? linesOf(allowedDirsText) : [],
+        allowedHosts: linesOf(allowedHostsText),
+        networkMode
       })
       // 主进程闸门（如未设主密码时拒绝新密钥）以 { ok:false, error } 返回，
       // 不是异常：必须就地展示并保持表单打开，否则用户会以为已保存
@@ -217,6 +226,57 @@ export const McpForm: React.FC<Props> = ({ initial, onCancel, onSaved }) => {
   }
 
   const { envState, envEvents, installing, envLogRef } = pyEnv
+
+  // U-01 v89：策略编辑块。stdio 显示目录+域名+出网档位；http 只显示域名白名单。
+  // 「尚未由 OS 强制」这句必须跟着策略走——不能让白名单的存在被误读成已有隔离。
+  const policyBlock = (showDirs: boolean) => (
+    <div
+      data-testid="mcp-policy"
+      className="rounded-md border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-3 space-y-2"
+    >
+      <p className="text-xs font-medium">{t('agent.f.policyTitle')}</p>
+      {showDirs && (
+        <div>
+          <label className="block text-xs text-[var(--color-text-muted)] mb-1">{t('agent.f.allowedDirs')}</label>
+          <textarea
+            className="input font-mono text-xs min-h-[48px]"
+            value={allowedDirsText}
+            onChange={(e) => setAllowedDirsText(e.target.value)}
+            placeholder={t('agent.f.allowedDirsPh')}
+            spellCheck={false}
+          />
+          <p className="text-[11px] text-[var(--color-text-muted)] mt-1">{t('agent.f.allowedDirsHint')}</p>
+        </div>
+      )}
+      <div>
+        <label className="block text-xs text-[var(--color-text-muted)] mb-1">{t('agent.f.allowedHosts')}</label>
+        <textarea
+          className="input font-mono text-xs min-h-[48px]"
+          value={allowedHostsText}
+          onChange={(e) => setAllowedHostsText(e.target.value)}
+          placeholder={t('agent.f.allowedHostsPh')}
+          spellCheck={false}
+        />
+        <p className="text-[11px] text-[var(--color-text-muted)] mt-1">{t('agent.f.allowedHostsHint')}</p>
+      </div>
+      {showDirs && (
+        <div>
+          <label className="block text-xs text-[var(--color-text-muted)] mb-1">{t('agent.f.networkMode')}</label>
+          <select
+            className="select-mini w-full"
+            value={networkMode}
+            onChange={(e) => setNetworkMode(e.target.value as 'deny' | 'allow')}
+          >
+            <option value="deny">{t('agent.f.networkDeny')}</option>
+            <option value="allow">{t('agent.f.networkAllow')}</option>
+          </select>
+        </div>
+      )}
+      <p className="text-[11px] text-[var(--color-warning)] leading-relaxed" data-testid="mcp-policy-not-enforced">
+        {t('agent.f.policyNotEnforced')}
+      </p>
+    </div>
+  )
 
   // 密钥为掩码视图时的提示与揭示入口（stdio 的 env 与 http 的 headers 共用）
   const revealRow =
@@ -474,6 +534,7 @@ export const McpForm: React.FC<Props> = ({ initial, onCancel, onSaved }) => {
               {t('agent.f.sandboxHint')}
             </p>
           </div>
+          {policyBlock(true)}
         </>
       ) : (
         <>
@@ -502,6 +563,7 @@ export const McpForm: React.FC<Props> = ({ initial, onCancel, onSaved }) => {
             </p>
           </div>
           {authMode === 'oauth' && <McpOauthSection serverId={initial.id} />}
+          {policyBlock(false)}
           {authMode !== 'none' && (
             <div>
               <label className="block text-xs text-[var(--color-text-muted)] mb-1">

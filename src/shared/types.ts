@@ -1123,6 +1123,12 @@ export interface McpServerRecord {
   catalogId?: string | null
   /** runtime=python 时的 pip 依赖描述列表（每行一个，如 mcp-server-fetch==0.1.0）；其他 runtime 恒为 [] */
   pythonPackages: string[]
+  /** U-01 v89：允许的工作目录（默认 [] = 仅 cwd）；OS 强制未落地，当前只保存 + 启动确认/审计留痕 */
+  allowedDirs?: string[]
+  /** U-01 v89：允许的网络目标域名（默认 [] = 默认拒绝）；OS 强制未落地，同上只留痕不宣称拦截 */
+  allowedHosts?: string[]
+  /** U-01 v89：stdio 出网档位 deny（默认）| allow；http 传输不适用 */
+  networkMode?: 'deny' | 'allow'
 }
 
 /**

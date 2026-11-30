@@ -333,7 +333,9 @@ describe('G 手抄 field-encrypt 桩的那几份测试必须带上 hasUndecrypta
       'backup-restore-cleanup-323.test.ts',
       'backup-service.test.ts',
       'backup-webdav-mask.test.ts',
-      'merge-crypto.test.ts'
+      'merge-crypto.test.ts',
+      // U-01 v89：u01-mcp-policy 手抄 field-encrypt 桩（密钥层直通，这批发测策略三列）
+      'u01-mcp-policy.test.ts'
     ])
   })
 

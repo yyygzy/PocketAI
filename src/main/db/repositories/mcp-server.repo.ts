@@ -32,6 +32,23 @@ interface McpServerRow {
   auto_connect?: number | null // 0/1（v77 起；旧库按不自动连接处理）
   catalog_id?: string | null // 连接器目录 id（v77 起）
   auth_mode?: string | null // none|headers|oauth（v78 起；旧库按 headers/none 处理）
+  allowed_dirs?: string | null // JSON 字符串数组（v89 起；U-01 每 server 文件策略，默认 []）
+  allowed_hosts?: string | null // JSON 字符串数组（v89 起；U-01 每 server 域名策略，默认 []）
+  network_mode?: string | null // deny|allow（v89 起；U-01 stdio 出网档位，默认 deny）
+}
+
+/** v89：字符串数组列的兜底解析——库内容被外部篡改/损坏时按「未配置」处理（默认拒绝语义不受影响） */
+function parseStringList(raw: string | null | undefined): string[] {
+  if (!raw) return []
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed
+      .map((x) => String(x).trim())
+      .filter(Boolean)
+  } catch {
+    return []
+  }
 }
 
 function rowToRecord(row: McpServerRow): McpServerRecord {
@@ -61,6 +78,10 @@ function rowToRecord(row: McpServerRow): McpServerRecord {
   if (row.transport !== 'stdio' || runtime !== 'python') pythonPackages = []
   // headers 仅在 http 传输下有意义，stdio 恒为 {}
   if (row.transport !== 'http') headers = {}
+  // v89：文件/网络策略。列表解析兜底为空数组（默认拒绝），档位只认 deny/allow
+  const allowedDirs = parseStringList(row.allowed_dirs)
+  const allowedHosts = parseStringList(row.allowed_hosts)
+  const networkMode = row.network_mode === 'allow' ? 'allow' : 'deny'
   return {
     id: row.id,
     name: row.name,
@@ -84,7 +105,11 @@ function rowToRecord(row: McpServerRow): McpServerRecord {
         : row.transport === 'http'
           ? 'headers'
           : 'none',
-    pythonPackages
+    pythonPackages,
+    // U-01 v89：默认空 + deny；allowedDirs 仅 stdio 有意义（http 没有 cwd），恒归一化为 []
+    allowedDirs: row.transport === 'stdio' ? allowedDirs : [],
+    allowedHosts,
+    networkMode
   }
 }
 
@@ -99,6 +124,9 @@ function normalizeInput(
   pythonPackages: string[]
   headers: Record<string, string>
   authMode: 'none' | 'headers' | 'oauth'
+  allowedDirs: string[]
+  allowedHosts: string[]
+  networkMode: 'deny' | 'allow'
 } {
   const transport = input.transport ?? existing?.transport ?? 'stdio'
   const runtime = input.runtime ?? existing?.runtime ?? 'binary'
@@ -121,7 +149,16 @@ function normalizeInput(
     transport === 'http'
       ? input.authMode ?? existing?.authMode ?? 'headers'
       : 'none'
-  return { transport, runtime, pythonPackages, headers, authMode }
+  // U-01 v89：allowedDirs 仅 stdio 有意义；allowedHosts 双传输保留；networkMode 只认 deny/allow
+  const rawDirs = input.allowedDirs ?? existing?.allowedDirs ?? []
+  const allowedDirs =
+    transport === 'stdio'
+      ? rawDirs.map((d) => String(d).trim()).filter(Boolean)
+      : []
+  const rawHosts = input.allowedHosts ?? existing?.allowedHosts ?? []
+  const allowedHosts = rawHosts.map((h) => String(h).trim()).filter(Boolean)
+  const networkMode = (input.networkMode ?? existing?.networkMode) === 'allow' ? 'allow' : 'deny'
+  return { transport, runtime, pythonPackages, headers, authMode, allowedDirs, allowedHosts, networkMode }
 }
 
 export const mcpServerRepo = {
@@ -157,7 +194,10 @@ export const mcpServerRepo = {
       runtime,
       pythonPackages,
       headers: normalizedHeaders,
-      authMode
+      authMode,
+      allowedDirs,
+      allowedHosts,
+      networkMode
     } = normalizeInput({ ...input, env, headers }, existing)
     // B2：明文模式下新密钥一律拒绝（掩码回填/改键名/删键都不触发），错误经 safeHandle 回 UI
     const block = noneModeSecretBlock([
@@ -180,7 +220,7 @@ export const mcpServerRepo = {
     if (existing) {
       db.prepare(
         `UPDATE mcp_servers SET
-           name=?, transport=?, runtime=?, command=?, args=?, env=?, url=?, python_packages=?, headers=?, trust_read_only=?, auto_connect=?, catalog_id=?, auth_mode=?
+           name=?, transport=?, runtime=?, command=?, args=?, env=?, url=?, python_packages=?, headers=?, trust_read_only=?, auto_connect=?, catalog_id=?, auth_mode=?, allowed_dirs=?, allowed_hosts=?, network_mode=?
          WHERE id=?`
       ).run(
         input.name ?? existing.name,
@@ -196,14 +236,17 @@ export const mcpServerRepo = {
         autoConnect,
         catalogId,
         authMode,
+        JSON.stringify(allowedDirs),
+        JSON.stringify(allowedHosts),
+        networkMode,
         id
       )
     } else {
       const now = Date.now()
       db.prepare(
         `INSERT INTO mcp_servers
-           (id, name, transport, runtime, command, args, env, url, created_at, python_packages, headers, trust_read_only, auto_connect, catalog_id, auth_mode)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           (id, name, transport, runtime, command, args, env, url, created_at, python_packages, headers, trust_read_only, auto_connect, catalog_id, auth_mode, allowed_dirs, allowed_hosts, network_mode)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(
         id,
         input.name,
@@ -219,7 +262,10 @@ export const mcpServerRepo = {
         trustReadOnly,
         autoConnect,
         catalogId,
-        authMode
+        authMode,
+        JSON.stringify(allowedDirs),
+        JSON.stringify(allowedHosts),
+        networkMode
       )
     }
     return mustGet(() => this.get(id), 'MCP Server')

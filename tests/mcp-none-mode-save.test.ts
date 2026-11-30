@@ -63,7 +63,10 @@ const DDL = `
     trust_read_only INTEGER DEFAULT 0,
     auto_connect INTEGER NOT NULL DEFAULT 0,
     catalog_id TEXT,
-    auth_mode TEXT NOT NULL DEFAULT 'headers'
+    auth_mode TEXT NOT NULL DEFAULT 'headers',
+    allowed_dirs TEXT NOT NULL DEFAULT '[]',
+    allowed_hosts TEXT NOT NULL DEFAULT '[]',
+    network_mode TEXT NOT NULL DEFAULT 'deny'
   )`
 
 function rowCount(): number {

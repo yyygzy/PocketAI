@@ -1743,6 +1743,20 @@ const MIGRATIONS: Migration[] = [
     up: `
       ALTER TABLE mcp_call_log ADD COLUMN protocol_version TEXT;
     `
+  },
+  {
+    // v89: MCP Server 文件/网络策略（U-01 批次 4 第一步）。
+    //
+    // 每 server 独立声明允许目录 / 允许域名 / 出网档位，默认空 + deny（默认拒绝）。
+    // OS 级强制（Windows 沙箱适配器）尚未落地：这三列当前只做保存、启动确认展示与启动审计，
+    // UI 明确写「已保存但尚未由操作系统强制」，不宣称已隔离。默认值不改变任何现有行为。
+    version: 89,
+    name: 'mcp_server_policy',
+    up: `
+      ALTER TABLE mcp_servers ADD COLUMN allowed_dirs TEXT NOT NULL DEFAULT '[]';
+      ALTER TABLE mcp_servers ADD COLUMN allowed_hosts TEXT NOT NULL DEFAULT '[]';
+      ALTER TABLE mcp_servers ADD COLUMN network_mode TEXT NOT NULL DEFAULT 'deny';
+    `
   }
 ]
 

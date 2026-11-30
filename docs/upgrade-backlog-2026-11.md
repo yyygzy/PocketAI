@@ -26,7 +26,7 @@
 
 ### U-01 本地 MCP Server 沙箱 + 凭据进系统钥匙串（P0 / L / 进行中）
 
-- **现状**：stdio 启动前的命令确认、每 server 独立 cwd、危险 env 键拦截与启动审计已落地；本批又把 cwd 切到 `serverDir()` 严格校验，并修正表单对 env 策略的措辞。凭据仍以字段密文落库；新增 Electron `safeStorage` 封装随机字段密钥（Windows Credential Manager / macOS Keychain / Linux Secret Service），首启向导改为 OS 钥匙串 / 主密码 / 不保护三选一，跳过按钮不再静默选择不保护。OS 级目录/网络隔离仍未实现。
+- **现状**：stdio 启动前的命令确认、每 server 独立 cwd、危险 env 键拦截与启动审计已落地；本批又把 cwd 切到 `serverDir()` 严格校验，并修正表单对 env 策略的措辞。凭据仍以字段密文落库；新增 Electron `safeStorage` 封装随机字段密钥（Windows Credential Manager / macOS Keychain / Linux Secret Service），首启向导改为 OS 钥匙串 / 主密码 / 不保护三选一，跳过按钮不再静默选择不保护。v89 已为每 server 增加 `allowed_dirs` / `allowed_hosts` / `network_mode` 策略列（默认空 + deny），McpForm 可编辑，启动确认弹窗与启动审计如实标注「尚未由 OS 强制」。OS 级目录/网络隔离仍未实现。
 - **已更新决策（2026-11-30）**：新安装在 `safeStorage.isEncryptionAvailable()` 为真时默认推荐 OS 钥匙串保护，覆盖原先“保留 none 默认”的口径；老库缺省仍按 `unprotected` 兼容。钥匙串范围仅为字段密钥，不把每条凭据拆成系统凭据项，以复用现有 reveal、备份与换钥链。
 - **建议方向**：继续按每 server `allowedDirs` / `allowedHosts` 建策略模型并做 Windows 平台可行性（AppContainer / Job Object / 防火墙）；OS enforcement 未就绪前 UI 不得暗示白名单已生效。
 - **证据**：

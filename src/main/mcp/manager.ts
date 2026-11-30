@@ -616,10 +616,17 @@ export class McpManager extends EventEmitter {
       fs.mkdirSync(serverCwd, { recursive: true })
     }
     const droppedEnvKeys = Object.keys(record.env ?? {}).filter((k) => isDangerousMcpEnvKey(k))
+    // U-01 v89：把用户声明的文件/网络策略一起留痕。这些策略当前未经 OS 强制（如实记录），
+    // 留痕的意义是：将来 enforcement 落地后，"当时声明了什么"有据可查；越界目标出现时能对账。
+    const policyDirs = record.allowedDirs ?? []
+    const policyHosts = record.allowedHosts ?? []
+    const policyMode = record.networkMode ?? 'deny'
     log.info(
       `stdio 沙箱边界: server=${record.id} cwd=${serverCwd} 危险 env 键已拒收=${
         droppedEnvKeys.length > 0 ? droppedEnvKeys.join(',') : '无'
-      }`
+      } 策略(未由OS强制): dirs=${policyDirs.length > 0 ? policyDirs.join('|') : '仅cwd'} hosts=${
+        policyHosts.length > 0 ? policyHosts.join('|') : '默认拒绝'
+      } network=${policyMode}`
     )
 
     // 根据运行时类型准备 command / args / env
