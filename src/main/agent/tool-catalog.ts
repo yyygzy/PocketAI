@@ -16,20 +16,20 @@ import { PRUNABLE_GROUPS, TOOL_GROUP_OF, type ToolGroupId } from '../../shared/t
 export const TOOLS_LOAD_TOOL_ID = 'tools.load'
 export const TOOLS_LOAD_TOOL_NAME = 'tools_load'
 
-/** 给 LLM 看的元工具 schema；真实装载动作在 engine 分发循环里完成 */
+/** 给 LLM 看的元工具 schema；真实装载动作在 engine 分发循环里完成。
+ *  U-07 尾巴：描述收紧——schema 每步重发，长说明在这里是纯开销（语义由目录段补齐） */
 export function buildToolsLoadSchema(prunableGroups: readonly ToolGroupId[] = PRUNABLE_GROUPS): ToolSchema {
   return {
     id: TOOLS_LOAD_TOOL_ID,
     name: TOOLS_LOAD_TOOL_NAME,
     description:
-      '装载工具组。当且仅当你需要的工具不在当前可用列表、却出现在下方「可装载目录」里时调用。' +
-      '装载后该组工具在本轮对话内一直可用，无需重复装载。不要装载用不到的组。',
+      '装载工具组。仅当所需工具不在可用列表、却出现在「可装载目录」里时调用；装载后本对话内持续可用。',
     parameters: {
       type: 'object',
       properties: {
         groups: {
           type: 'array',
-          description: '要装载的组名，来自目录里标注的 [组] 标签',
+          description: '要装载的组名，见目录行末尾的 [组] 标签',
           items: { type: 'string', enum: [...prunableGroups] }
         }
       },
@@ -40,10 +40,10 @@ export function buildToolsLoadSchema(prunableGroups: readonly ToolGroupId[] = PR
   }
 }
 
-/** 目录一行：`- 工具名：一句话描述 [组]`。描述取首句并截断，控制目录体积 */
+/** 目录一行：`- 工具名：短描述 [组]`。描述取首句并截短，控制目录体积（U-07 尾巴：60→14） */
 function catalogLine(tool: ToolSchema): string {
   const firstSentence = tool.description.split(/[。；;\n]/, 1)[0] ?? tool.description
-  const desc = firstSentence.length > 60 ? `${firstSentence.slice(0, 60)}…` : firstSentence
+  const desc = firstSentence.length > 14 ? `${firstSentence.slice(0, 14)}…` : firstSentence
   return `- ${tool.name}：${desc}`
 }
 
@@ -54,11 +54,11 @@ function catalogLine(tool: ToolSchema): string {
 export function buildToolCatalog(heldBack: readonly ToolSchema[]): string {
   const builtinOnly = heldBack.filter((t) => t.source === 'builtin')
   if (builtinOnly.length === 0) return ''
-  const lines = builtinOnly.map((t) => `${catalogLine(t)} [组: ${TOOL_GROUP_OF[t.id] ?? '?'}]`)
+  const lines = builtinOnly.map((t) => `${catalogLine(t)} [${TOOL_GROUP_OF[t.id] ?? '?'}]`)
   return [
     '## 可装载目录',
     '',
-    '以下工具已安装但**尚未装载**，当前不可直接调用。需要时先调用 tools_load 装载所在工具组，装载成功后即可直接使用；装载不了的在回答里如实说明，不要凭记忆编造工具结果。',
+    '以下工具未装载、不可直接调用；需要时先调 tools_load 装载所在组。不要编造其结果。',
     '',
     ...lines
   ].join('\n')

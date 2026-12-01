@@ -135,15 +135,19 @@ export const COMPACT_AGENT_PROMPT = `你是一个智能工作助手（Work Agent
 {{memory}}`
 
 /**
- * 选系统提示词的唯一入口（纯函数，便于 CI 钉住"默认不变 + 只有两条件同时成立才精简"）。
+ * 选系统提示词的唯一入口（纯函数，便于 CI 钉住"默认不变 + 满足条件才精简"）。
  * 助手自定义模板永远优先——精简版只替代平台自带的 DEFAULT_AGENT_PROMPT。
+ * U-07 尾巴：目录模式（本身就是小模型省上下文档）在 grouped 面自动使用精简版，
+ * 不再要求用户另开精简开关；compact 开关的独立语义不变。
  */
 export function resolveSystemPrompt(input: {
   assistantPrompt: string | null | undefined
   grouped: boolean
   compactEnabled: boolean
+  /** U-07 尾巴：工具目录模式开启 ⇒ grouped 面自动用精简版 */
+  catalogMode?: boolean
 }): string {
   if (input.assistantPrompt?.trim()) return input.assistantPrompt
-  if (input.grouped && input.compactEnabled) return COMPACT_AGENT_PROMPT
+  if (input.grouped && (input.compactEnabled || input.catalogMode === true)) return COMPACT_AGENT_PROMPT
   return DEFAULT_AGENT_PROMPT
 }

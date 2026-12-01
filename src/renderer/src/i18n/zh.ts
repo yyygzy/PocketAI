@@ -686,7 +686,7 @@ export const zh = {
   'agent.compactPromptFullHint': '当前是全量工具面，精简提示词不会生效；切回按需装载后再开启。',
   'agent.compactPromptSaveFailed': '精简提示词开关没能保存：{msg}',
   'agent.toolCatalogName': '工具目录模式（默认关）',
-  'agent.toolCatalogHint': '仅在按需装载工具面下生效：常驻工具 schema 换成一份「可装载目录」，模型按需调 tools_load 装载，纯聊天时静态开销显著下降；即时工具（当前时间/计算器）不受影响。',
+  'agent.toolCatalogHint': '仅在按需装载工具面下生效：常驻工具 schema 换成一份「可装载目录」，模型按需调 tools_load 装载，纯聊天时静态开销显著下降；即时工具（当前时间/计算器）不受影响。开启后 grouped 面自动使用精简提示词。',
   'agent.toolCatalogFullHint': '当前是全量工具面，目录模式不会生效；切回按需装载后再开启。',
   'agent.toolCatalogSaveFailed': '目录模式开关没能保存：{msg}',
   'agent.mcpAnnotations': '注解',

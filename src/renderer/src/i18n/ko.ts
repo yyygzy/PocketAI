@@ -658,7 +658,7 @@ export const ko = {
   'agent.compactPromptFullHint': '현재 전체 도구 로드 방식이므로 간결 프롬프트는 적용되지 않습니다. 온디맨드로 전환한 뒤 켜세요.',
   'agent.compactPromptSaveFailed': '간결 프롬프트 설정을 저장하지 못했습니다: {msg}',
   'agent.toolCatalogName': '도구 카탈로그 모드(기본값은 꺼짐)',
-  'agent.toolCatalogHint': '도구 온디맨드 로드에서만 적용됩니다: 상주 도구 스키마를 "로드 가능 카탈로그"로 바꾸고 모델이 필요할 때 tools_load 로 가져옵니다. 일반 대화의 고정 비용이 크게 줄어듭니다. 즉시 도구(현재 시간/계산기)에는 영향이 없습니다.',
+  'agent.toolCatalogHint': '도구 온디맨드 로드에서만 적용됩니다: 상주 도구 스키마를 "로드 가능 카탈로그"로 바꾸고 모델이 필요할 때 tools_load 로 가져옵니다. 일반 대화의 고정 비용이 크게 줄어듭니다. 즉시 도구(현재 시간/계산기)에는 영향이 없습니다. 이 옵션을 켜면 grouped 면은 자동으로 간소화된 시스템 프롬프트를 사용합니다.',
   'agent.toolCatalogFullHint': '현재 전체 도구 로드 방식이므로 카탈로그 모드는 적용되지 않습니다. 온디맨드로 전환한 뒤 켜세요.',
   'agent.toolCatalogSaveFailed': '카탈로그 모드 설정을 저장하지 못했습니다: {msg}',
   'agent.mcpAnnotations': '단서',

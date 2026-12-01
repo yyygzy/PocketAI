@@ -1465,23 +1465,25 @@ class AgentEngine {
         target.model
       )
       /**
-       * U-07 第二步：精简提示词只在两条件同时成立时替代平台默认版——
-       * 分组裁剪面 + 用户显式开启；助手自定义模板与 full 面一字不动。
-       * 放在这里（toolsText/检索触发判定之后）是安全的：两版都含 {{knowledge}}、
-       * 都不含 {{tools}}，渲染用的是同一个 effectivePrompt 变量。
+       * U-07 第三步：目录模式开关（默认关）。grouped 面 + 用户显式开启才生效；
+       * 文本协议（协议段自带完整 schema）与空集兜底（整面换全量，目录会说反话）都不叠加。
+       * 先算 catalogRequested：U-07 尾巴——目录模式在 grouped 面自动用精简提示词。
+       */
+      const catalogRequested = surfacePlan.mode === 'grouped' && isToolCatalogEnabled()
+      /**
+       * U-07 第二步：精简提示词在「分组裁剪面 + 用户显式开启」时替代平台默认版；
+       * U-07 尾巴：目录模式开启时自动并入（目录模式本身就是小模型省上下文档）。
+       * 助手自定义模板与 full 面一字不动。放在这里（toolsText/检索触发判定之后）
+       * 是安全的：两版都含 {{knowledge}}、都不含 {{tools}}，渲染用同一个 effectivePrompt。
        */
       if (effectivePrompt === DEFAULT_AGENT_PROMPT) {
         effectivePrompt = resolveSystemPrompt({
           assistantPrompt: null,
           grouped: surfacePlan.mode === 'grouped',
-          compactEnabled: isCompactAgentPromptEnabled()
+          compactEnabled: isCompactAgentPromptEnabled(),
+          catalogMode: catalogRequested
         })
       }
-      /**
-       * U-07 第三步：目录模式开关（默认关）。grouped 面 + 用户显式开启才生效；
-       * 文本协议（协议段自带完整 schema）与空集兜底（整面换全量，目录会说反话）都不叠加。
-       */
-      const catalogRequested = surfacePlan.mode === 'grouped' && isToolCatalogEnabled()
       /** 本 run 的模型自取装载集：tools_load 成功后写入，下一个 LLM 步据此扩 tools */
       const runLoadedGroups = new Set<ToolGroupId>()
       const surfaceSelection = selectToolSurface({

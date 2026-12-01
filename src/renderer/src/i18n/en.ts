@@ -685,7 +685,7 @@ export const en = {
   'agent.compactPromptFullHint': 'The full tool surface is active, so the compact prompt has no effect; switch back to on-demand loading first.',
   'agent.compactPromptSaveFailed': 'The compact prompt setting could not be saved: {msg}',
   'agent.toolCatalogName': 'Tool catalog mode (off by default)',
-  'agent.toolCatalogHint': 'Applies only with on-demand tool loading: resident tool schemas become a "loadable catalog" and the model fetches tools on demand via tools_load, sharply cutting static overhead for plain chats; instant tools (current time/calculator) are unaffected.',
+  'agent.toolCatalogHint': 'Applies only with on-demand tool loading: resident tool schemas become a "loadable catalog" and the model fetches tools on demand via tools_load, sharply cutting static overhead for plain chats; instant tools (current time/calculator) are unaffected. When enabled, the grouped surface automatically uses the compact system prompt.',
   'agent.toolCatalogFullHint': 'The full tool surface is active, so catalog mode has no effect; switch back to on-demand loading first.',
   'agent.toolCatalogSaveFailed': 'The catalog mode setting could not be saved: {msg}',
   'agent.mcpAnnotations': 'Hints',

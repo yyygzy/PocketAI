@@ -53,4 +53,11 @@ describe('resolveSystemPrompt 选择口径', () => {
     expect(resolveSystemPrompt({ assistantPrompt: null, grouped: false, compactEnabled: true })).toBe(DEFAULT_AGENT_PROMPT)
     expect(resolveSystemPrompt({ assistantPrompt: null, grouped: true, compactEnabled: false })).toBe(DEFAULT_AGENT_PROMPT)
   })
+
+  it('目录模式联动：catalogMode=true 时 grouped 面也用精简版（U-07 尾巴），grouped=false 仍默认版', () => {
+    expect(resolveSystemPrompt({ assistantPrompt: null, grouped: true, compactEnabled: false, catalogMode: true })).toBe(COMPACT_AGENT_PROMPT)
+    expect(resolveSystemPrompt({ assistantPrompt: null, grouped: true, compactEnabled: true, catalogMode: true })).toBe(COMPACT_AGENT_PROMPT)
+    expect(resolveSystemPrompt({ assistantPrompt: null, grouped: true, compactEnabled: false, catalogMode: false })).toBe(DEFAULT_AGENT_PROMPT)
+    expect(resolveSystemPrompt({ assistantPrompt: null, grouped: false, compactEnabled: false, catalogMode: true })).toBe(DEFAULT_AGENT_PROMPT)
+  })
 })

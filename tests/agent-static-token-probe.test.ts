@@ -102,18 +102,20 @@ const mCompact = account(
   compactPromptTokens
 )
 
-/** 目录模式账目：schema/hint 同口径，目录行是第三块固定开销（随装载收缩） */
+/** 目录模式账目：schema/hint 同口径，目录行是第三块固定开销（随装载收缩）。
+ * promptTokensForCase：目录模式下 grouped 面自动用精简提示词（U-07 尾巴联动）。 */
 function accountCatalog(
   label: string,
   tools: ReturnType<typeof toolRegistry.listAll>,
-  heldBack: readonly ToolSchemaLike[]
+  heldBack: readonly ToolSchemaLike[],
+  promptTokensForCase: number = compactPromptTokens
 ): { schema: number; hint: number; catalog: number; total: number } {
   const schema = estimateTokens(JSON.stringify(tools))
   const hint = estimateTokens(buildAvailableToolsHint(tools))
   const catalog = estimateTokens(buildToolCatalog(heldBack))
-  const total = promptTokens + schema + hint + catalog
+  const total = promptTokensForCase + schema + hint + catalog
   console.log(
-    `[token-probe] ${label}: tools=${tools.length} heldBack=${heldBack.length} prompt=${promptTokens} schema=${schema} hint=${hint} catalog=${catalog} 静态合计=${total}`
+    `[token-probe] ${label}: tools=${tools.length} heldBack=${heldBack.length} prompt=${promptTokensForCase} schema=${schema} hint=${hint} catalog=${catalog} 静态合计=${total}`
   )
   return { schema, hint, catalog, total }
 }
@@ -121,7 +123,7 @@ function accountCatalog(
 type ToolSchemaLike = Parameters<typeof buildToolCatalog>[0][number]
 
 const mCatalogBare = accountCatalog(
-  '目录模式 裸配（即时工具+tools_load+目录）',
+  '目录模式 裸配（即时工具+tools_load+目录+精简提示词联动）',
   [...catalogBare.tools, metaSchema],
   catalogBare.heldBackList
 )
@@ -133,8 +135,12 @@ const mCatalogMax = accountCatalog(
 
 // 目录模式防回涨上限：基线 = 2026-11-30 本提交实测值（估算口径，见台账 U-07 回写）。
 // 上限 = 基线四舍五入到百位再 +50 的松量；目录行文案/工具增删必须同时动这里。
+// 注意：联动精简提示词后实测值会显著低于旧上限，旧值仅作上界保留（见台账回写）。
 const CATALOG_BARE_CEILING = 3850
 const CATALOG_MAX_CEILING = 7150
+// U-07 尾巴验收线：目录模式裸配（精简提示词联动后）≤2048（estimateTokens 代理口径，
+// 真机复测另说，见文件头口径声明）。
+const CATALOG_COMPACT_BARE_CEILING = 2048
 
 describe('U-07 静态开销探针（estimateTokens 代理口径，防回涨闸门）', () => {
   it('注册表与分组表自洽：全量面非空、裸配面确实比全量小、满命中面介于两者之间', () => {
@@ -182,6 +188,10 @@ describe('U-07 静态开销探针（estimateTokens 代理口径，防回涨闸�
     // 基线与上限口径同上（四舍五入到百位 +50 松量）。目录行文案改动必须动这里。
     expect(mCatalogBare.total).toBeLessThanOrEqual(CATALOG_BARE_CEILING)
     expect(mCatalogMax.total).toBeLessThanOrEqual(CATALOG_MAX_CEILING)
+  })
+
+  it('U-07 尾巴验收闸：目录模式裸配（精简提示词联动后）≤2048（代理口径，真机复测另说）', () => {
+    expect(mCatalogBare.total).toBeLessThanOrEqual(CATALOG_COMPACT_BARE_CEILING)
   })
 
   it('目录模式的固定开销（schema+hint+catalog）显著小于普通裸配的工具面——这是目录模式存在的理由', () => {

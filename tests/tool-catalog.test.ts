@@ -77,12 +77,18 @@ describe('parseToolsLoadArgs — 实参校验', () => {
 })
 
 describe('buildToolCatalog — 目录只列当前不可用的内置工具', () => {
-  it('每个目录行带 [组] 标签，描述取首句', () => {
+  it('每个目录行带 [组] 标签，描述取首句并截短（U-07 尾巴：cap 14）', () => {
     const catalog = buildToolCatalog([builtin('web.search'), builtin('fs.read')])
     expect(catalog).toContain('## 可装载目录')
-    expect(catalog).toContain('- web_search：web.search 的描述 [组: net]')
-    expect(catalog).toContain('[组: file]')
+    expect(catalog).toContain('- web_search：web.search 的描述 [net]')
+    expect(catalog).toContain('[file]')
     expect(catalog).not.toContain('第二句不该出现')
+    // U-07 尾巴：长首句截到 14 字符 + 省略号
+    const longOne = builtin('long.tool')
+    longOne.description = '这是一个非常长的首句描述绝对超过十四个字的限制。第二句'
+    const c2 = buildToolCatalog([longOne])
+    expect(c2).toContain('这是一个非常长的首句描述绝对…')
+    expect(c2).not.toContain('超过十四个字')
   })
 
   it('MCP 工具不进目录（它们只能逐条授权，不参与分组装载）', () => {
