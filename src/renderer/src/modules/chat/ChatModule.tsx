@@ -2005,40 +2005,6 @@ export const ChatModule: React.FC = () => {
       .catch((e) => onChatSendFailed(requestId, currentConvId, errText(e)))
   }, [targets, currentConvId, currentAssistantId, isStreaming, beginStream, focusNewBranch, failStream])
 
-  /** 消息分支：从指定消息分叉出新会话并立即跳转 */
-  const handleForkConversation = useCallback(async (messageId: string) => {
-    if (!currentConvId) return
-    const r = await window.pocketai.forkConversation(currentConvId, messageId)
-    if (!r.ok || !r.conversation) {
-      toast.error(r.error ?? t('chatview.forkFailed'))
-      return
-    }
-    await reloadConversations()
-    userEditedTargetsRef.current = false
-    setCurrentConvId(r.conversation.id)
-    await loadMessages(r.conversation.id)
-    restoreLastModel(r.conversation)
-  }, [currentConvId, reloadConversations, loadMessages, restoreLastModel, toast, t])
-
-  // 另存为笔记：取消息内容创建笔记，然后跳到笔记模块并选中
-  const handleSaveAsNote = useCallback(async (messageId: string) => {
-    const msg = messages.find((m) => m.id === messageId)
-    if (!msg) return
-    try {
-      const note = await window.pocketai.createNoteFromMessage({ content: msg.content ?? '' })
-      // 不判就切到笔记模块并拿 undefined 的 id 去开笔记 ⇒ 哪儿也没开，还零提示
-      if (hasIpcFailed(note)) {
-        toast.error(t('chatview.saveNoteFailed', { msg: ipcFailText(note, t('common.unknownError')) }))
-        return
-      }
-      window.dispatchEvent(new CustomEvent('pocketai:switch-module', { detail: { moduleId: 'notes' } }))
-      window.dispatchEvent(new CustomEvent('pocketai:open-note', { detail: { id: note.id } }))
-    } catch (e) {
-      // 主进程版本过旧/未重启时 IPC 无 handler，需给出明确提示而非静默无反应
-      toast.error(t('chatview.saveNoteFailed', { msg: errText(e) }))
-    }
-  }, [messages, toast, t])
-
   // 助手配置导入导出：主进程负责文件对话框与落盘，此处只做结果提示与列表刷新
   const handleExportAssistants = useCallback(async () => {
     const r = await window.pocketai.exportAssistants()
@@ -2302,8 +2268,6 @@ export const ChatModule: React.FC = () => {
         onResume={handleResume}
         onDeleteMessage={handleDeleteMessage}
         onDeleteMessages={handleDeleteMessages}
-        onForkConversation={handleForkConversation}
-        onSaveAsNote={handleSaveAsNote}
         focusBranch={focusBranch}
         focusMessageId={focusMessageId}
         focusRunRequestId={focusRunRequestId}

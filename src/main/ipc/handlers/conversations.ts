@@ -603,9 +603,5 @@ export function registerConversationHandlers(): void {
     },
     argsSchema(conversationImportExternalArgsSchema)
   )
-  safeHandle(IPC.CONVERSATION_FORK, (_e, conversationId: string, messageId: string) => ({
-    ok: true as const,
-    conversation: conversationRepo.fork(conversationId, messageId)
-  }), argsSchema(idSchema, idSchema))
 }
 

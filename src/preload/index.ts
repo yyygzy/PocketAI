@@ -453,8 +453,6 @@ const api = {
     assistantId?: string | null
   ): Promise<ConversationExternalImportResult> =>
     ipcRenderer.invoke(IPC.CONVERSATION_IMPORT_EXTERNAL, { files, assistantId: assistantId ?? null }),
-  forkConversation: (conversationId: string, messageId: string): Promise<{ ok: boolean; conversation?: ConversationRecord; error?: string }> =>
-    ipcRenderer.invoke(IPC.CONVERSATION_FORK, conversationId, messageId),
   getSmartTitleEnabled: (): Promise<boolean> =>
     ipcRenderer.invoke(IPC.CONVERSATION_SMART_TITLE_GET),
   setSmartTitleEnabled: (enabled: boolean): Promise<{ ok: boolean }> =>
@@ -1021,11 +1019,6 @@ const api = {
     keyword: string
   ): Promise<Note[] | { ok: false; error: string; ipcCode?: string; ipcArgs?: string }> =>
     ipcRenderer.invoke(IPC.NOTES_SEARCH, keyword),
-  createNoteFromMessage: (input: {
-    title?: string
-    content: string
-  }): Promise<Note | { ok: false; error: string; ipcCode?: string; ipcArgs?: string }> =>
-    ipcRenderer.invoke(IPC.NOTES_CREATE_FROM_MESSAGE, input),
 
   // ---------- 提示词片段 ----------
   listPromptSnippets: (): Promise<PromptSnippetRecord[]> => ipcRenderer.invoke(IPC.SNIPPETS_LIST),

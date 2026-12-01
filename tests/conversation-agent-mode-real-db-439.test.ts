@@ -93,17 +93,6 @@ describe('② 写入后读回（真 repo）', () => {
   it('会话不存在时返回 false（不静默成功，否则"记住了"是假的）', () => {
     expect(conversationRepo.setAgentMode('no-such-conversation', true)).toBe(false)
   })
-
-  it('分支（fork）跟着源会话的 Agent 模式走，不静默退回普通问答', () => {
-    const src = conversationRepo.create({ title: '分支源' })
-    conversationRepo.setAgentMode(src.id, true)
-    const db = dbService.getHandle()
-    db.prepare(
-      `INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES ('fork-msg-1', ?, 'user', 'hi', ?)`
-    ).run(src.id, Date.now())
-    const forked = conversationRepo.fork(src.id, 'fork-msg-1')
-    expect(forked.agentMode).toBe(true)
-  })
 })
 
 describe('③ 切会话各自恢复（记录 + 渲染层取值口径）', () => {

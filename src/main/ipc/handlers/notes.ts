@@ -5,8 +5,7 @@ import { noteRepo } from '../../db/repositories/note.repo'
 import { safeHandle, argsSchema, z } from '../safe-handle'
 import {
   notesCreateSchema,
-  notesUpdatePatchSchema,
-  notesCreateFromMessageSchema
+  notesUpdatePatchSchema
 } from '../../../shared/schemas/notes'
 import { idSchema } from '../../../shared/schemas/providers'
 
@@ -34,9 +33,4 @@ export function registerNoteHandlers(): void {
     return { ok: true }
   }, argsSchema(idSchema))
   safeHandle(IPC.NOTES_SEARCH, (_e, keyword: string) => noteRepo.search(keyword ?? ''), argsSchema(z.string()))
-  safeHandle(
-    IPC.NOTES_CREATE_FROM_MESSAGE,
-    (_e, input: { title?: string; content: string }) => noteRepo.createFromMessage(input),
-    argsSchema(notesCreateFromMessageSchema)
-  )
 }

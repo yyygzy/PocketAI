@@ -18,12 +18,11 @@ describe('形状闸门：逐点核对「判失败」排在「写成功态」之�
     ['../src/renderer/src/modules/chat/ChatModule.tsx', 'deleteConversations(ids)', "toast.success(t('chat.batchDeleteDone'"],
     ['../src/renderer/src/modules/chat/ChatModule.tsx', 'createConversationGroup(currentAssistantId, name)', 'setGroups('],
     ['../src/renderer/src/modules/chat/ChatModule.tsx', 'forwardMessage({', "toast.success(t('chat.forwarded'"],
-    ['../src/renderer/src/modules/chat/ChatModule.tsx', 'createNoteFromMessage({', "'pocketai:switch-module'"],
     ['../src/renderer/src/modules/agent/mcp/McpForm.tsx', 'downloadPortablePython()', 'setPyRuntimes(']
   ]
 
-  it('正好 5 个点位（少一处就是闸门在空转）', () => {
-    expect(SITES.length).toBe(5)
+  it('正好 4 个点位（少一处就是闸门在空转）', () => {
+    expect(SITES.length).toBe(4)
   })
 
   for (const [rel, from, until] of SITES) {

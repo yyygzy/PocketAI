@@ -49,8 +49,6 @@ interface Props {
   onDelete?: (id: string) => void
   onRegenerate?: (id: string) => void
   onResend?: (id: string, newContent?: string) => void
-  onFork?: (id: string) => void
-  onSaveAsNote?: (id: string) => void
   /** 本条消息引用的被引用消息（用于顶部引用条） */
   replyTo?: MessageRecord | null
   /** 点击引用条跳转到被引用消息 */
@@ -98,8 +96,6 @@ const MessageBubbleImpl: React.FC<Props> = ({
   onDelete,
   onRegenerate,
   onResend,
-  onFork,
-  onSaveAsNote,
   replyTo,
   onJumpToReply,
   onReply,
@@ -203,11 +199,8 @@ const MessageBubbleImpl: React.FC<Props> = ({
     if (onForward) ctxItems.push({ key: 'forward', label: t('chat.forward'), onClick: () => onForward(messageId) })
     if (isUser && onResend) {
       ctxItems.push({ key: 'edit', label: t('chatview.editResend'), onClick: () => { setEditText(content); setEditing(true) } })
-      ctxItems.push({ key: 'rerun', label: t('chatview.rerun'), onClick: () => onResend(messageId) })
     }
     if (!isUser && onRegenerate) ctxItems.push({ key: 'regen', label: t('chatview.regenerate'), onClick: () => onRegenerate(messageId) })
-    if (onFork) ctxItems.push({ key: 'fork', label: t('chatview.fork'), onClick: () => onFork(messageId) })
-    if (onSaveAsNote) ctxItems.push({ key: 'note', label: t('chatview.saveNote'), onClick: () => onSaveAsNote(messageId) })
     if (onRemind)
       ctxItems.push({
         key: 'remind',
@@ -508,22 +501,13 @@ const MessageBubbleImpl: React.FC<Props> = ({
               </button>
             )}
             {isUser && onResend && (
-              <>
-                <button
-                  onClick={() => { setEditText(content); setEditing(true) }}
-                  title={t('chatview.editResendTitle')}
-                  className="chip chip-accent"
-                >
-                  {t('chatview.editResend')}
-                </button>
-                <button
-                  onClick={() => onResend(messageId)}
-                  title={t('chatview.resendModelTitle')}
-                  className="chip chip-accent"
-                >
-                  {t('chatview.rerun')}
-                </button>
-              </>
+              <button
+                onClick={() => { setEditText(content); setEditing(true) }}
+                title={t('chatview.editResendTitle')}
+                className="chip chip-accent"
+              >
+                {t('chatview.editResend')}
+              </button>
             )}
             {!isUser && onRegenerate && (
               <button
@@ -532,24 +516,6 @@ const MessageBubbleImpl: React.FC<Props> = ({
                 className="text-[11px] px-1.5 py-0.5 rounded text-[var(--color-text-muted)] hover:bg-[var(--color-hover-overlay)] hover:text-[var(--color-accent)] transition-colors"
               >
                 {t('chatview.regenerate')}
-              </button>
-            )}
-            {onFork && (
-              <button
-                onClick={() => onFork(messageId)}
-                title={t('chatview.forkTitle')}
-                className="text-[11px] px-1.5 py-0.5 rounded text-[var(--color-text-muted)] hover:bg-[var(--color-hover-overlay)] hover:text-[var(--color-accent)] transition-colors"
-              >
-                {t('chatview.fork')}
-              </button>
-            )}
-            {onSaveAsNote && (
-              <button
-                onClick={() => onSaveAsNote(messageId)}
-                title={t('chatview.saveNoteTitle')}
-                className="text-[11px] px-1.5 py-0.5 rounded text-[var(--color-text-muted)] hover:bg-[var(--color-hover-overlay)] hover:text-[var(--color-accent)] transition-colors"
-              >
-                {t('chatview.saveNote')}
               </button>
             )}
             {canSpeak && !speaking && (

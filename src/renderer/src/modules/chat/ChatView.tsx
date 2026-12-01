@@ -258,8 +258,6 @@ interface Props {
   onResume?: () => void
   onDeleteMessage: (id: string) => void
   onDeleteMessages: (ids: string[]) => void
-  onForkConversation?: (messageId: string) => void
-  onSaveAsNote?: (messageId: string) => void
   /** 分支聚焦信号：生成完成后把指定轮次切到新分支 */
   focusBranch?: FocusBranch | null
   /** 搜索跳转定位：加载会话后滚动到匹配消息并临时高亮 */
@@ -368,8 +366,6 @@ export const ChatView: React.FC<Props> = ({
   onResume,
   onDeleteMessage,
   onDeleteMessages,
-  onForkConversation,
-  onSaveAsNote,
   focusBranch,
   focusMessageId,
   focusRunRequestId,
@@ -1426,8 +1422,6 @@ export const ChatView: React.FC<Props> = ({
                         onToggleSelect={toggleSelect}
                         onDelete={handleDeleteOne}
                         onResend={onResend}
-                        onFork={onForkConversation}
-                        onSaveAsNote={onSaveAsNote}
                         onReply={handleReply}
                         onForward={handleForward}
                         starred={turn.user.starred}
@@ -1488,8 +1482,6 @@ export const ChatView: React.FC<Props> = ({
                         onToggleSelect={toggleSelect}
                         onDelete={handleDeleteOne}
                         onRegenerate={onRegenerate}
-                        onFork={onForkConversation}
-                        onSaveAsNote={onSaveAsNote}
                         onReply={handleReply}
                         onForward={handleForward}
                         starred={msg.starred}

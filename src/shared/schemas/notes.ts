@@ -23,9 +23,3 @@ export const notesUpdatePatchSchema = z.object({
   pinned: z.boolean().optional(),
   tags: noteTags.optional()
 })
-
-/** NOTES_CREATE_FROM_MESSAGE 入参 */
-export const notesCreateFromMessageSchema = z.object({
-  title: z.string().max(NOTE_MAX_TITLE_CHARS).optional(),
-  content: z.string().max(NOTE_MAX_CONTENT_CHARS)
-})

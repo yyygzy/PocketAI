@@ -3330,7 +3330,6 @@ export const IPC = {
   CONVERSATION_IMPORT: 'conversation:import',
   /** 外部平台记录导入（ChatGPT conversations.json / Claude JSONL；渲染端读好文本传入） */
   CONVERSATION_IMPORT_EXTERNAL: 'conversation:import-external',
-  CONVERSATION_FORK: 'conversation:fork',
   CONVERSATION_SMART_TITLE_GET: 'conversation:smart-title-get',
   CONVERSATION_SMART_TITLE_SET: 'conversation:smart-title-set',
   CONVERSATION_DRAFT_GET: 'conversation:draft-get', // 读取会话未发送草稿
@@ -3519,7 +3518,6 @@ export const IPC = {
   NOTES_UPDATE: 'notes:update',
   NOTES_DELETE: 'notes:delete',
   NOTES_SEARCH: 'notes:search',
-  NOTES_CREATE_FROM_MESSAGE: 'notes:create-from-message',
 
   // ---------- 提示词片段 ----------
   SNIPPETS_LIST: 'snippets:list',

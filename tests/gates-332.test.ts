@@ -290,7 +290,7 @@ describe('§332 G4 会话导出默认名：两处都走 messagesExportName（长
 
 // ---------- G5：七条笔记通道的返回类型带失败分支 ----------
 const PRELOAD_FILE = 'src/preload/index.ts'
-const NOTE_CHANNELS = ['listNotes', 'getNote', 'createNote', 'updateNote', 'deleteNote', 'searchNotes', 'createNoteFromMessage']
+const NOTE_CHANNELS = ['listNotes', 'getNote', 'createNote', 'updateNote', 'deleteNote', 'searchNotes']
 
 interface ChannelType {
   text: string
@@ -314,7 +314,7 @@ function noteChannelTypes(sf: ts.SourceFile): Map<string, ChannelType> {
   return out
 }
 
-describe('§332 G5 preload 笔记七条：返回类型必须带 ok:false 分支', () => {
+describe('§332 G5 preload 笔记六条：返回类型必须带 ok:false 分支', () => {
   const { sf, text } = read(PRELOAD_FILE)
   const types = noteChannelTypes(sf)
 

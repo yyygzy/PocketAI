@@ -74,14 +74,6 @@ export const noteRepo = {
     return mustGet(() => this.get(id), '笔记')
   },
 
-  /** 从消息另存为笔记：标题取内容前 30 字 */
-  createFromMessage(input: { title?: string; content: string }): Note {
-    const title = input.title && input.title.trim()
-      ? input.title
-      : input.content.slice(0, 30).replace(/\s+/g, ' ').trim() || '未命名笔记'
-    return this.create({ title, content: input.content })
-  },
-
   update(
     id: string,
     patch: Partial<Pick<Note, 'title' | 'content' | 'pinned'>> & { tags?: string[] }
