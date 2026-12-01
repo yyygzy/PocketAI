@@ -5,6 +5,8 @@
 //   1) stdio 表单显示沙箱边界说明；
 //   2) http 表单没有这块（http 无子进程沙箱概念，URL 另有出网策略）；
 //   3) 文案如实声明"无 OS 级文件/网络隔离"，不许写成"已隔离"。
+// v91 遗留：迁移后的 portable 记录 command 可能还是旧绝对路径；下拉回显必须由
+// interpreterRef 派生，而不是拿这条 stale command 去匹配 option。
 import { describe, it, expect, beforeEach } from 'vitest'
 import { screen } from '@testing-library/react'
 import { mountWithProviders, stubPocketai } from './helpers/renderer'
@@ -31,5 +33,29 @@ describe('McpForm 沙箱边界提示', () => {
   it('http 表单不显示沙箱边界块', () => {
     mountWithProviders(<McpForm initial={{ name: 'demo', transport: 'http' }} onCancel={() => {}} onSaved={() => {}} />)
     expect(screen.queryByTestId('mcp-sandbox-notice')).toBeNull()
+  })
+})
+
+describe('McpForm 便携解释器回显', () => {
+  it('portable + 旧绝对路径 command：下拉仍回显便携项，而不是空白或旧路径', async () => {
+    stubPocketai({
+      listPythonRuntimes: () => [],
+      getPythonAutoProvision: () => false
+    })
+    mountWithProviders(
+      <McpForm
+        initial={{
+          name: 'migrated',
+          transport: 'stdio',
+          runtime: 'python',
+          interpreterRef: 'portable',
+          command: '/old/mount/runtime/python-win32-x64/python/python.exe'
+        }}
+        onCancel={() => {}}
+        onSaved={() => {}}
+      />
+    )
+    const select = (await screen.findByTestId('mcp-python-interpreter')) as HTMLSelectElement
+    expect(select.value).toBe('portable')
   })
 })

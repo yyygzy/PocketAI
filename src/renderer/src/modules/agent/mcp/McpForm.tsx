@@ -37,6 +37,9 @@ export const McpForm: React.FC<Props> = ({ initial, onCancel, onSaved }) => {
     initial.interpreterRef === 'portable' ? 'portable' : 'custom'
   )
   const PORTABLE_COMMAND = 'portable'
+  // 迁移记录可能仍带着 custom 时代的旧绝对路径 command；便携绑定只认 interpreterRef，
+  // 下拉回显也必须由它派生，否则 select 找不到 option 会显示空白或看起来选了别的解释器。
+  const selectedCommand = interpreterRef === 'portable' ? PORTABLE_COMMAND : command
   const [argsText, setArgsText] = useState(JSON.stringify(initial.args ?? [], null, 2))
   const [envText, setEnvText] = useState(JSON.stringify(initial.env ?? {}, null, 2))
   const [url, setUrl] = useState(initial.url ?? '')
@@ -294,7 +297,10 @@ export const McpForm: React.FC<Props> = ({ initial, onCancel, onSaved }) => {
         name: name.trim(),
         transport,
         runtime: transport === 'stdio' ? runtime : 'binary',
-        command: transport === 'stdio' ? command.trim() : null,
+        command:
+          transport === 'stdio' && runtime === 'python' && interpreterRef === 'portable'
+            ? PORTABLE_COMMAND
+            : transport === 'stdio' ? command.trim() : null,
         args: transport === 'stdio' ? args : [],
         env: transport === 'stdio' ? env : {},
         url: transport === 'http' ? url.trim() || null : null,
@@ -492,7 +498,8 @@ export const McpForm: React.FC<Props> = ({ initial, onCancel, onSaved }) => {
               {!pyRuntimesUnread && (
                 <select
                   className="select-mini w-full"
-                  value={command}
+                  data-testid="mcp-python-interpreter"
+                  value={selectedCommand}
                   onChange={(e) => {
                     if (e.target.value === PORTABLE_COMMAND) {
                       setInterpreterRef('portable')
