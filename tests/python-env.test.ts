@@ -19,12 +19,14 @@ const h = vi.hoisted(() => {
   let spawnImpl: ((cmd: string, args: string[]) => unknown) | null = null
   return {
     basePython: '',
+    resolveCalls: 0,
     versions: new Map<string, string>(),
     getSpawn: () => spawnImpl,
     setSpawn: (fn: typeof spawnImpl) => { spawnImpl = fn },
     reset: () => {
       spawnImpl = null
       h.basePython = ''
+      h.resolveCalls = 0
       h.versions.clear()
     }
   }
@@ -40,7 +42,12 @@ vi.mock('node:child_process', () => ({
     return impl(cmd, args)
   }
 }))
-vi.mock('../src/main/mcp/interpreter', () => ({ resolveInterpreter: () => h.basePython }))
+vi.mock('../src/main/mcp/interpreter', () => ({
+  resolveInterpreter: () => {
+    h.resolveCalls++
+    return h.basePython
+  }
+}))
 vi.mock('../src/main/python-runtime', () => ({ currentPlatformKey: () => 'win32-x64' }))
 vi.mock('../src/main/logger', () => ({
   createLogger: () => ({ info: () => {}, warn: () => {}, debug: () => {}, error: () => {} })
@@ -259,11 +266,58 @@ describe('getEnvState — portable Python 代际比对', () => {
     expect((await pythonEnvService.getEnvState(record())).status).toBe('ready')
   })
 
+  it('无依赖 portable → 先返回 none，不做解释器解析副作用', async () => {
+    const state = await pythonEnvService.getEnvState({ ...record(), pythonPackages: [] })
+    expect(state.status).toBe('none')
+    expect(state.basePython).toBeNull()
+    expect(h.resolveCalls).toBe(0)
+  })
+
   it('同平台便携运行时升级 → stale，不再复用旧 venv', async () => {
     writeMarker('3.12.13')
     // venv 是 --copies，旧二进制仍自报旧版本；当前 base 已是新版本
     h.versions.set(h.basePython, '3.12.14')
     h.versions.set(venvExe(), '3.12.13')
     expect((await pythonEnvService.getEnvState(record())).status).toBe('stale')
+  })
+})
+
+describe('installForServer — portable 空 command 可达性', () => {
+  const id = 'srv-null-command'
+  function record(patch: Partial<McpServerRecord> = {}): McpServerRecord {
+    return {
+      id,
+      name: 'py-portable',
+      transport: 'stdio',
+      runtime: 'python',
+      command: null,
+      args: [],
+      env: {},
+      url: null,
+      headers: {},
+      createdAt: 0,
+      trustReadOnly: false,
+      pythonPackages: ['mcp-server-fetch'],
+      interpreterRef: 'portable',
+      ...patch
+    }
+  }
+
+  beforeAll(() => {
+    fs.mkdirSync(TEST_ROOT, { recursive: true })
+  })
+
+  it('portable + null command：不再被 schema 拦住，走「便携解释器未就位」业务分支', async () => {
+    h.basePython = path.join(TEST_ROOT, '__missing_null_command_portable__.exe')
+    await expect(pythonEnvService.installForServer(record())).rejects.toThrow(
+      '当前平台尚未就位便携 Python'
+    )
+  })
+
+  it('custom + null command：仍给「请先选择解释器」业务提示', async () => {
+    h.basePython = path.join(TEST_ROOT, '__missing_null_command_custom__.exe')
+    await expect(
+      pythonEnvService.installForServer(record({ interpreterRef: 'custom' }))
+    ).rejects.toThrow('请先选择 Python 解释器')
   })
 })

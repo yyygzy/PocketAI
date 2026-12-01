@@ -89,7 +89,9 @@ const installRecordSchema = z.object({
   id: z.string().min(1),
   transport: z.literal('stdio'),
   runtime: z.literal('python'),
-  command: z.string().min(1),
+  // portable ref 的 command 可以是空/null（主进程按 interpreterRef 解析）；
+  // custom 缺 command 的业务错误由下方分支给出，不在这里先被 zod 拦成结构错误。
+  command: z.string().min(1).nullable().optional(),
   pythonPackages: z.array(z.string()).default([])
 }).passthrough()
 
@@ -477,6 +479,20 @@ class PythonEnvService extends EventEmitter {
   async getEnvState(record: McpServerRecord): Promise<PythonEnvState> {
     const id = record.id
     const packages = record.transport === 'stdio' && record.runtime === 'python' ? record.pythonPackages ?? [] : []
+
+    // 无依赖的脚本模式不使用 venv：必须在 resolveInterpreter 之前早退。
+    // portable 解析会做可执行位修复，必要时还会复制整目录；状态轮询不该付这笔 IO。
+    if (packages.length === 0) {
+      return {
+        serverId: id,
+        status: 'none',
+        packages,
+        pythonVersion: null,
+        basePython: null,
+        installedPackages: []
+      }
+    }
+
     const portable =
       record.transport === 'stdio' && record.runtime === 'python' && record.interpreterRef === 'portable'
     // 单一解析点：portable ref 按当前平台解析便携解释器（随盘走）；custom ref 走旧绝对路径。
@@ -492,7 +508,6 @@ class PythonEnvService extends EventEmitter {
       installedPackages
     })
 
-    if (packages.length === 0) return state('none')
     if (this.installing.has(id)) return state('installing')
 
     // base 解释器不存在：环境必然不可用（portable = 当前平台未就位便携解释器）
