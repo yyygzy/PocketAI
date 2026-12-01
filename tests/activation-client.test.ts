@@ -7,7 +7,7 @@ vi.mock('../src/main/license/license', () => ({
   licenseService: { loadFromString: vi.fn() }
 }))
 
-import { activateOnline } from '../src/main/license/activation-client'
+import { activateOnline, unbindOnline } from '../src/main/license/activation-client'
 import { licenseService } from '../src/main/license/license'
 import type { ActivationErrorCode, LicenseStatus } from '../src/shared/types'
 
@@ -27,7 +27,7 @@ function jsonRes(status: number, body?: unknown, jsonImpl?: () => Promise<unknow
   } as unknown as Response
 }
 
-function expectFail(result: Awaited<ReturnType<typeof activateOnline>>, code: ActivationErrorCode) {
+function expectFail(result: { ok: boolean; code?: string }, code: ActivationErrorCode) {
   expect(result.ok).toBe(false)
   if (!result.ok) expect(result.code).toBe(code)
 }
@@ -177,5 +177,62 @@ describe('activateOnline — 本地验签与成功路径', () => {
       expect(r.license).toBe('LIC-JSON')
       expect(r.status).toBe(status)
     }
+  })
+})
+
+describe('unbindOnline — 自助解绑（U-11）', () => {
+  beforeEach(() => {
+    fetchMock.mockReset()
+    loadMock.mockReset()
+  })
+
+  it('空卡密 / 无指纹 → 本地前置检查，不发请求', async () => {
+    expectFail(await unbindOnline('', FP), 'EMPTY_CODE')
+    expectFail(await unbindOnline('PA-AAAA-BBBB-CCCC', null), 'FINGERPRINT_UNAVAILABLE')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('POST /v1/unbind，请求体带 trimmed 卡密与指纹', async () => {
+    fetchMock.mockResolvedValueOnce(jsonRes(200, { ok: true, changed: true }))
+    await unbindOnline('  PA-AAAA-BBBB-CCCC  ', FP)
+    const call = fetchMock.mock.calls[0]
+    if (!call) throw new Error('fetch 未被调用')
+    const [url, init] = call
+    expect(String(url).endsWith('/v1/unbind')).toBe(true)
+    expect(init.method).toBe('POST')
+    expect(JSON.parse(init.body)).toEqual({ code: 'PA-AAAA-BBBB-CCCC', fingerprint: FP })
+  })
+
+  it('成功 changed=true / changed=false（服务端本就未绑定）', async () => {
+    fetchMock.mockResolvedValueOnce(jsonRes(200, { ok: true, changed: true }))
+    const r1 = await unbindOnline('PA-AAAA-BBBB-CCCC', FP)
+    expect(r1.ok).toBe(true)
+    if (r1.ok) expect(r1.changed).toBe(true)
+    fetchMock.mockResolvedValueOnce(jsonRes(200, { ok: true, changed: false }))
+    const r2 = await unbindOnline('PA-AAAA-BBBB-CCCC', FP)
+    expect(r2.ok).toBe(true)
+    if (r2.ok) expect(r2.changed).toBe(false)
+  })
+
+  it('指纹不匹配 → FINGERPRINT_MISMATCH', async () => {
+    fetchMock.mockResolvedValueOnce(jsonRes(403, { ok: false, code: 'FINGERPRINT_MISMATCH' }))
+    expectFail(await unbindOnline('PA-AAAA-BBBB-CCCC', FP), 'FINGERPRINT_MISMATCH')
+  })
+
+  it('服务端错误码映射与网络层失败与激活同一套', async () => {
+    const cases: Array<[number, { ok: boolean; code: string }, ActivationErrorCode]> = [
+      [404, { ok: false, code: 'CODE_NOT_FOUND' }, 'CODE_NOT_FOUND'],
+      [400, { ok: false, code: 'FINGERPRINT_INVALID' }, 'FINGERPRINT_INVALID'],
+      [429, { ok: false, code: 'RATE_LIMITED' }, 'RATE_LIMITED'],
+      [500, { ok: false, code: 'SERVER_ERROR' }, 'SERVER_ERROR']
+    ]
+    for (const [status, body, expected] of cases) {
+      fetchMock.mockResolvedValueOnce(jsonRes(status, body))
+      expectFail(await unbindOnline('PA-AAAA-BBBB-CCCC', FP), expected)
+    }
+    fetchMock.mockRejectedValueOnce(Object.assign(new Error('aborted'), { name: 'AbortError' }))
+    expectFail(await unbindOnline('PA-AAAA-BBBB-CCCC', FP), 'NETWORK_TIMEOUT')
+    fetchMock.mockRejectedValueOnce(new TypeError('fetch failed'))
+    expectFail(await unbindOnline('PA-AAAA-BBBB-CCCC', FP), 'NETWORK_UNREACHABLE')
   })
 })

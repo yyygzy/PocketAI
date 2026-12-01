@@ -1930,6 +1930,9 @@ export const LicensePanel: React.FC<{ lic: LicenseStatus | null; err: string | n
   const { copied: fpCopied, copy: copyFingerprint } = useCopyFeedback(2000)
   // 离线激活折叠区
   const [offlineOpen, setOfflineOpen] = useState(false)
+  // U-11 卡密自助解绑：卡密 + 本机指纹双因子，服务端解除绑定后本地授权同步清除
+  const [unbindOpen, setUnbindOpen] = useState(false)
+  const [unbindCodeText, setUnbindCodeText] = useState('')
 
   useEffect(() => {
     window.pocketai.getLicenseFingerprint().then((v) => {
@@ -2033,6 +2036,25 @@ export const LicensePanel: React.FC<{ lic: LicenseStatus | null; err: string | n
     if (fingerprint) void copyFingerprint(fingerprint)
   }
 
+  const handleOnlineUnbind = async () => {
+    if (!unbindCodeText.trim()) return
+    if (!(await confirm({ message: t('lic.unbindConfirm'), danger: true }))) return
+    setBusy(true); setNotice(null)
+    try {
+      const r = await window.pocketai.onlineUnbindLicense(unbindCodeText)
+      if (!r.ok) {
+        setNotice({ ok: false, text: t(`lic.err.${r.code}`) })
+        return
+      }
+      // changed=false：服务端本就无绑定关系，本地授权不动（避免误伤有效授权）
+      setNotice({ ok: true, text: r.changed ? t('lic.unbound') : t('lic.unboundNoChange') })
+      setUnbindOpen(false); setUnbindCodeText('')
+      onChange()
+    } catch {
+      setNotice({ ok: false, text: t('lic.unbindFail') })
+    } finally { setBusy(false) }
+  }
+
   const payload = lic.payload
 
   return (
@@ -2090,8 +2112,34 @@ export const LicensePanel: React.FC<{ lic: LicenseStatus | null; err: string | n
       )}
 
       {lic.valid && (
-        <div className="flex gap-2 pt-1">
-          <button className="btn-ghost text-[var(--color-danger)]" onClick={handleClear}>{t('lic.clear')}</button>
+        <div className="space-y-1.5 pt-1">
+          <div className="flex gap-2">
+            <button className="btn-ghost text-[var(--color-danger)]" onClick={handleClear}>{t('lic.clear')}</button>
+            <button className="btn-ghost" disabled={busy} onClick={() => setUnbindOpen((v) => !v)}>
+              {unbindOpen ? '▾' : '▸'} {t('lic.unbind')}
+            </button>
+          </div>
+          {unbindOpen && (
+            <div className="space-y-1.5">
+              <p className="text-[11px] text-[var(--color-text-muted)] leading-relaxed">{t('lic.unbindHint')}</p>
+              <div className="flex gap-2">
+                <input
+                  className="input font-mono flex-1"
+                  value={unbindCodeText}
+                  onChange={(e) => setUnbindCodeText(e.target.value)}
+                  placeholder={t('lic.codePlaceholder')}
+                  disabled={busy}
+                />
+                <button
+                  className="btn-ghost text-[var(--color-danger)] shrink-0"
+                  disabled={busy || !unbindCodeText.trim()}
+                  onClick={handleOnlineUnbind}
+                >
+                  {busy ? t('common.processing') : t('lic.unbind')}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

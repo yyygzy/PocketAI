@@ -100,6 +100,7 @@ import type {
   ToolPolicySnapshot,
   LicenseStatus,
   ActivationResult,
+  UnbindOnlineResult,
   UpdateInfo,
   UpdateEvent,
   WebDAVConfig,
@@ -1312,6 +1313,9 @@ const api = {
   /** 卡密在线激活：客户端自动附带本机硬盘指纹请求激活服务器；失败返回 { ok:false, code } */
   onlineActivateLicense: (code: string): Promise<ActivationResult> =>
     ipcRenderer.invoke(IPC.LICENSE_ONLINE_ACTIVATE, code),
+  /** 卡密自助解绑（U-11）：卡密 + 本机指纹双因子；成功 changed=true 时主进程已同步清除本地授权 */
+  onlineUnbindLicense: (code: string): Promise<UnbindOnlineResult> =>
+    ipcRenderer.invoke(IPC.LICENSE_ONLINE_UNBIND, code),
 
   // ---------- 独立窗口 ----------
   openDetachedWindow: (moduleId: string): Promise<{ ok: boolean; error?: string }> =>

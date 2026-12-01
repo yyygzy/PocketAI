@@ -20,6 +20,11 @@ const SERVER = requireScript('../license-server/server.js') as {
     ip: string,
     deps: Record<string, unknown>
   ) => Promise<{ status: number; body: Record<string, unknown> }>
+  handleSelfUnbind: (
+    req: unknown,
+    ip: string,
+    deps: Record<string, unknown>
+  ) => Promise<{ status: number; body: Record<string, unknown> }>
   isAdminToken: (req: { headers: ReqHeaders }, configured: string) => boolean
   maskCode: (code: string) => string
 }
@@ -166,5 +171,80 @@ describe('handleAdminUnbind HTTP 核心', () => {
     expect(SERVER.isAdminToken(reqFor('admin-secret'), 'admin-secret')).toBe(true)
     expect(SERVER.isAdminToken(reqFor('admin-secret'), 'admin-secret-longer')).toBe(false)
     expect(SERVER.isAdminToken(reqFor(''), 'admin-secret')).toBe(false)
+  })
+})
+
+describe('handleSelfUnbind 用户自助解绑（U-11）', () => {
+  function deps(overrides: Record<string, unknown> = {}) {
+    const saveData = vi.fn(async () => {})
+    return {
+      rateLimit: () => true,
+      readBody: async () => JSON.stringify({ code: CODE, fingerprint: FP }),
+      loadData: () => ledger(),
+      saveData,
+      ...overrides
+    }
+  }
+  const req = (): unknown => ({ headers: {} })
+
+  it('卡密 + 匹配指纹 → 200 解绑落盘，响应掩码卡密', async () => {
+    const d = deps()
+    const r = await SERVER.handleSelfUnbind(req(), '127.0.0.1', d)
+    expect(r.status).toBe(200)
+    expect(r.body).toEqual({ ok: true, code: SERVER.maskCode(CODE), changed: true })
+    expect(d.saveData).toHaveBeenCalledTimes(1)
+    const saved = (d.saveData.mock.calls as unknown as Array<[Record<string, unknown>]>)[0]?.[0]
+    const savedCodes = saved?.codes as Record<string, unknown> | undefined
+    expect((savedCodes?.[CODE] as Record<string, unknown>).status).toBe('unused')
+    expect((savedCodes?.[CODE] as Record<string, unknown>).fingerprint).toBeUndefined()
+  })
+
+  it('指纹不匹配 → 403 FINGERPRINT_MISMATCH，不落盘（防越权解绑核心闸门）', async () => {
+    const d = deps({
+      readBody: async () => JSON.stringify({ code: CODE, fingerprint: 'ffffeeeeddddcccc' })
+    })
+    const r = await SERVER.handleSelfUnbind(req(), '1.2.3.4', d)
+    expect(r.status).toBe(403)
+    expect(r.body.code).toBe('FINGERPRINT_MISMATCH')
+    expect(d.saveData).not.toHaveBeenCalled()
+  })
+
+  it('未绑定卡密 → 200 changed=false 幂等，不泄露绑定信息也不落盘', async () => {
+    const d = deps({
+      readBody: async () => JSON.stringify({ code: CODE, fingerprint: 'ffffeeeeddddcccc' }),
+      loadData: () => ({ codes: { [CODE]: { status: 'unused', owner: '李四' } } })
+    })
+    const r = await SERVER.handleSelfUnbind(req(), '127.0.0.1', d)
+    expect(r.status).toBe(200)
+    expect(r.body.changed).toBe(false)
+    expect(d.saveData).not.toHaveBeenCalled()
+  })
+
+  it('卡密不存在 → 404；格式/指纹非法 → 400；body 异常 → 400/413', async () => {
+    const cases: Array<[string, Record<string, unknown>, number, string]> = [
+      ['not-found', { readBody: async () => JSON.stringify({ code: OTHER, fingerprint: FP }) }, 404, 'CODE_NOT_FOUND'],
+      ['bad-code', { readBody: async () => JSON.stringify({ code: 'bad', fingerprint: FP }) }, 400, 'CODE_FORMAT_INVALID'],
+      [
+        'bad-fp',
+        { readBody: async () => JSON.stringify({ code: CODE, fingerprint: 'nothex' }) },
+        400,
+        'FINGERPRINT_INVALID'
+      ],
+      ['bad-json', { readBody: async () => '{' }, 400, 'BAD_REQUEST'],
+      ['body-too-large', { readBody: async () => { throw new Error('too large') } }, 413, 'BAD_REQUEST']
+    ]
+    for (const [, over, status, code] of cases) {
+      const r = await SERVER.handleSelfUnbind(req(), '127.0.0.1', deps(over))
+      expect(r.status).toBe(status)
+      expect(r.body.code).toBe(code)
+    }
+  })
+
+  it('IP 限速命中 → 429，不读 body 不落盘', async () => {
+    const d = deps({ rateLimit: () => false })
+    const r = await SERVER.handleSelfUnbind(req(), '127.0.0.1', d)
+    expect(r.status).toBe(429)
+    expect(r.body.code).toBe('RATE_LIMITED')
+    expect(d.saveData).not.toHaveBeenCalled()
   })
 })

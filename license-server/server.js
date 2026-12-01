@@ -26,6 +26,7 @@
 //   - 内存限速：单 IP 每分钟 10 次；单卡密失败 5 次锁定 10 分钟（重启清零，够用）
 //   - HTTPS 交给部署层（nginx/caddy 终结 TLS）；license 本身 RSA 签名，中间人只能阻断激活
 //   - 管理员解绑：POST /v1/admin/unbind，x-admin-token 必须匹配 LICENSE_ADMIN_TOKEN；未配置则通道关闭
+//   - 用户自助解绑：POST /v1/unbind，卡密 + 当前绑定指纹双因子（指纹不符计入卡密失败次数）
 
 'use strict'
 
@@ -284,6 +285,79 @@ async function handleAdminUnbind(req, ip, deps = {}) {
   }
 }
 
+/**
+ * 用户自助解绑核心（U-11）：{ status, body }，不需要真起 HTTP 服务也能测试。
+ * 与 handleAdminUnbind 的区别：无 admin token，改用「卡密 + 当前绑定指纹」双因子——
+ * 只有持有卡密原文且运行在被绑定硬盘上的客户端才能解绑，防止拿到卡密截图的人远程解绑他人授权。
+ * 失败路径全部 noteCodeFail（5 次锁 10 分钟），与 activate 同一套爆破防护。
+ */
+async function handleSelfUnbind(req, ip, deps = {}) {
+  const limit = deps.rateLimit ?? rateLimitByIp
+  if (!limit(ip)) {
+    return { status: 429, body: { ok: false, code: 'RATE_LIMITED', error: '请求过于频繁，请稍后再试' } }
+  }
+
+  let raw
+  try {
+    raw = await (deps.readBody ?? readBody)(req, 8 * 1024)
+  } catch {
+    return { status: 413, body: { ok: false, code: 'BAD_REQUEST', error: '请求体过大' } }
+  }
+  let body
+  try {
+    body = JSON.parse(raw)
+  } catch {
+    return { status: 400, body: { ok: false, code: 'BAD_REQUEST', error: '请求格式错误' } }
+  }
+
+  const code = String(body?.code ?? '').trim().toUpperCase()
+  const fingerprint = String(body?.fingerprint ?? '').trim().toLowerCase()
+  if (!CODE_RE.test(code)) {
+    noteCodeFail(code || '(empty)')
+    return { status: 400, body: { ok: false, code: 'CODE_FORMAT_INVALID', error: '卡密格式无效' } }
+  }
+  if (!FP_RE.test(fingerprint)) {
+    return { status: 400, body: { ok: false, code: 'FINGERPRINT_INVALID', error: '硬盘指纹无效，请升级客户端后重试' } }
+  }
+  if (isCodeLocked(code)) {
+    return { status: 429, body: { ok: false, code: 'CODE_LOCKED', error: '该卡密失败次数过多，已临时锁定，请稍后再试' } }
+  }
+
+  const data = (deps.loadData ?? loadData)()
+  const rec = data.codes[code]
+  if (!rec) {
+    noteCodeFail(code)
+    console.log(`[self-unbind] ${ip} 卡密不存在 ${maskCode(code)}`)
+    return { status: 404, body: { ok: false, code: 'CODE_NOT_FOUND', error: '卡密不存在，请核对后重试' } }
+  }
+
+  // 未绑定：无可解绑的绑定关系，幂等返回成功（不泄露任何绑定信息）
+  if (rec.status !== 'bound') {
+    console.log(`[self-unbind] ${ip} 未绑定，无需解绑 ${maskCode(code)}`)
+    return { status: 200, body: { ok: true, code: maskCode(code), changed: false } }
+  }
+
+  // 关键闸门：指纹必须与当前绑定一致，否则拒绝并计入卡密失败次数
+  if (rec.fingerprint !== fingerprint) {
+    noteCodeFail(code)
+    console.log(`[self-unbind] ${ip} 指纹不匹配 ${maskCode(code)}`)
+    return {
+      status: 403,
+      body: { ok: false, code: 'FINGERPRINT_MISMATCH', error: '当前硬盘与该卡密的绑定不一致，无法自助解绑（换机换盘请联系卖家）' }
+    }
+  }
+
+  const result = unbindCode(data, code)
+  if (!result.ok || !result.changed) {
+    // 理论不可达（上方已确认 status==='bound' 且指纹一致）；防御性返回
+    return { status: 500, body: { ok: false, code: 'SERVER_ERROR', error: '服务器内部错误' } }
+  }
+  await (deps.saveData ?? saveData)(result.data)
+
+  console.log(`[self-unbind] ${ip} 已解绑 ${maskCode(code)}（原绑定 ${rec.fingerprint}）`)
+  return { status: 200, body: { ok: true, code: maskCode(result.code), changed: true } }
+}
+
 /** 卡密激活核心：返回 { status, body } */
 async function handleActivate(req, res, ip) {
   if (!rateLimitByIp(ip)) {
@@ -380,6 +454,11 @@ function startServer() {
         json(res, status, body)
         return
       }
+      if (req.method === 'POST' && req.url === '/v1/unbind') {
+        const { status, body } = await handleSelfUnbind(req, ip)
+        json(res, status, body)
+        return
+      }
       if (req.method === 'GET' && req.url === '/health') {
         json(res, 200, { ok: true })
         return
@@ -394,6 +473,7 @@ function startServer() {
   server.listen(PORT, HOST, () => {
     console.log(`✓ 激活服务器已启动: http://${HOST}:${PORT}`)
     console.log('  接口: POST /v1/activate  {code, fingerprint}')
+    console.log('  自助: POST /v1/unbind  {code, fingerprint}（卡密 + 当前绑定指纹双因子）')
     if (process.env[ADMIN_TOKEN_ENV]) console.log('  管理: POST /v1/admin/unbind  {code}  (x-admin-token)')
     else console.log('  管理: POST /v1/admin/unbind  未启用（未配置 LICENSE_ADMIN_TOKEN）')
     console.log(`  台账: ${DATA_FILE}`)
@@ -406,6 +486,7 @@ module.exports = {
   CODE_RE,
   unbindCode,
   handleAdminUnbind,
+  handleSelfUnbind,
   isAdminToken,
   maskCode
 }

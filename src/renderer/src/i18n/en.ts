@@ -3078,6 +3078,15 @@ export const en = {
   'lic.err.ISSUE_FAILED': 'The activation server failed to issue your license. Please contact the seller.',
   'lic.err.SERVER_ERROR': 'The activation service is temporarily unavailable. Please try again later, or use offline activation.',
   'lic.err.INVALID_LICENSE': 'The license returned by the server failed local security verification and may have been tampered with. Please contact the seller.',
+  'lic.err.FINGERPRINT_MISMATCH': 'This drive does not match the binding of this card key. Self-service unbind is unavailable (contact the seller to transfer).',
+
+  // ── Settings: License self-service unbind (U-11) ──
+  'lic.unbind': 'Self-service unbind',
+  'lic.unbindHint': 'Enter the current card key to verify this machine\u2019s binding and release it on the server. On success, the local license is removed immediately and the card key can be activated on a new drive.',
+  'lic.unbindConfirm': 'On success, the local license is removed immediately and the card key can be activated on a new drive. Unbind now?',
+  'lic.unbound': 'Unbound: the local license has been removed; the card key can now be activated on a new drive',
+  'lic.unboundNoChange': 'This card key has no binding on the server; the local license is left unchanged',
+  'lic.unbindFail': 'Unbind failed',
 
   // ── Settings: auto update ──
   'upd.currentVersion': 'Current version',

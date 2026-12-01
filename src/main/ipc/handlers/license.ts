@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import { BrowserWindow, dialog } from 'electron'
 import { IPC } from '../../../shared/types'
 import { licenseService } from '../../license/license'
-import { activateOnline } from '../../license/activation-client'
+import { activateOnline, unbindOnline } from '../../license/activation-client'
 import { getDiskFingerprintAsync } from '../../steward/hardware'
 import { appConfigRepo } from '../../db/repositories/app-config.repo'
 import { DATA_DIR } from '../../portable'
@@ -39,6 +39,31 @@ function persistLicense(status: { valid?: boolean }, rawContent: string): void {
 /** 已存在的 license.lic 文件内容（导入文件场景复用原文） */
 function readLicenseFile(filePath: string): string {
   return fs.readFileSync(filePath, 'utf8')
+}
+
+/**
+ * 清除本地授权：内存态 + license.lic 文件 + 记录路径。
+ * LICENSE_CLEAR 与自助解绑成功后共用（L3 的路径围栏不得绕过）。
+ */
+function clearLocalLicense(): void {
+  licenseService.clear()
+  // 同步删除落盘的 license.lic 并清空记录路径，防止重启后授权「复活」
+  try {
+    // L3：只允许删应用数据目录内的授权文件；DB 里的路径被篡改时不得变成任意文件删除原语
+    const dataDir = path.resolve(DATA_DIR)
+    const defaultPath = path.join(dataDir, 'license.lic')
+    const stored = appConfigRepo.getLicensePath()
+    const licPath = stored ? path.resolve(stored) : defaultPath
+    const inside = licPath === defaultPath || licPath.startsWith(dataDir + path.sep)
+    if (!inside) {
+      log.warn('清除本地授权：记录的路径不在应用数据目录内，已拒绝删除')
+    } else if (fs.existsSync(licPath)) {
+      fs.unlinkSync(licPath)
+    }
+  } catch (e) {
+    log.warn('删除 license.lic 失败:', errMsg(e))
+  }
+  appConfigRepo.setLicensePath('')
 }
 
 export function registerLicenseHandlers(): void {
@@ -87,24 +112,7 @@ export function registerLicenseHandlers(): void {
     return status
   }, argsSchema(licenseCodeSchema))
   safeHandle(IPC.LICENSE_CLEAR, () => {
-    licenseService.clear()
-    // 同步删除落盘的 license.lic 并清空记录路径，防止重启后授权「复活」
-    try {
-      // L3：只允许删应用数据目录内的授权文件；DB 里的路径被篡改时不得变成任意文件删除原语
-      const dataDir = path.resolve(DATA_DIR)
-      const defaultPath = path.join(dataDir, 'license.lic')
-      const stored = appConfigRepo.getLicensePath()
-      const licPath = stored ? path.resolve(stored) : defaultPath
-      const inside = licPath === defaultPath || licPath.startsWith(dataDir + path.sep)
-      if (!inside) {
-        log.warn('LICENSE_CLEAR：记录的路径不在应用数据目录内，已拒绝删除')
-      } else if (fs.existsSync(licPath)) {
-        fs.unlinkSync(licPath)
-      }
-    } catch (e) {
-      log.warn('删除 license.lic 失败:', errMsg(e))
-    }
-    appConfigRepo.setLicensePath('')
+    clearLocalLicense()
     return { ok: true }
   })
   safeHandle(IPC.LICENSE_HAS_FEATURE, async (_e, feature: string) => {
@@ -123,6 +131,17 @@ export function registerLicenseHandlers(): void {
       await getDiskFingerprintAsync()
     )
     if (result.ok) persistLicense(result.status, result.license)
+    return result
+  }, argsSchema(licenseCodeSchema))
+  // 卡密自助解绑（U-11）：卡密 + 本机指纹双因子请求服务端解除绑定。
+  // 仅在服务端确有绑定被解除（changed=true）时清除本地授权——changed=false 表示服务端
+  // 本就无绑定，本地仍有效的 license 不动，避免误伤有效授权。
+  safeHandle(IPC.LICENSE_ONLINE_UNBIND, async (_e, code: unknown) => {
+    const result = await unbindOnline(
+      typeof code === 'string' ? code : '',
+      await getDiskFingerprintAsync()
+    )
+    if (result.ok && result.changed) clearLocalLicense()
     return result
   }, argsSchema(licenseCodeSchema))
 }

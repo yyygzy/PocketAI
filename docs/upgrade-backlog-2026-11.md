@@ -277,6 +277,15 @@
 
 ### U-11 席位 / 宽限期 / 自助解绑 / v1→v2 兼容（P2 / L / 待决策）
 
+> **自助解绑落地（2026-12-01，U-11 第一档）**：
+> - 服务端：`POST /v1/unbind {code, fingerprint}`（handleSelfUnbind，server.js）——卡密 + 当前绑定指纹双因子，指纹不符 403 FINGERPRINT_MISMATCH 并计卡密失败次数（5 次锁 10 分钟，与 activate 同套爆破防护）；复用 unbindCode/限速/IP 限流；未绑定幂等 changed=false 不落盘。**关键闸门：无指纹匹配校验即越权解绑接口**。
+> - 客户端：`unbindOnline`（activation-client.ts，同构 activateOnline 的 15s 超时/256KB 上限/redirect error/错误码白名单，ActivationErrorCode 新增 FINGERPRINT_MISMATCH）；IPC `LICENSE_ONLINE_UNBIND`（LICENSE_CLEAR 的本地清除逻辑抽为 clearLocalLicense 共用，L3 路径围栏不绕过）；**仅在 changed=true 时清本地授权**（changed=false 服务端本就无绑定，本地仍有效 license 不动，避免误伤）。preload `onlineUnbindLicense`。
+> - UI：LicensePanel 有效授权区新增「自助解绑」折叠（输入卡密 → danger 确认弹窗 → 结果提示），i18n 四语（zh/en/ja/ko）+ `lic.err.FINGERPRINT_MISMATCH`。
+> - 产品决策（已按选项确认）：卡密原文不落盘，自助解绑时用户重输卡密。
+> - 测试：server 端 handleSelfUnbind 6 例 + activation-client unbindOnline 5 例 + LicensePanel 解绑 UI 4 例；i18n-parity 四语齐平通过。
+> - 剩余：席位/宽限期（L–XL，需签名字段集 v3 + 在线复核，与离线模型冲突）；v1→v2 矩阵收口（S，纯运维/签发切换决策）。
+
+
 > 2026-12-01 实施评估（只读摸底 + Explore 代理全链路核查，未动代码；供拍板）：
 >
 > **链路事实**：客户端 license 全在 `src/main/license/`（验签 license.ts / 在线激活 activation-client.ts / 更新高水位 updates-watermark.ts / 设备绑定=APP_ROOT 所在硬盘序列号 SHA-256 前 16 位 hardware.ts）；存储为 `DATA_DIR/license.lic` + `app_config.license_path` 单键，**无 license DB 表、无 seats/grace 任何字段**（全仓 grep 证实）；无任何在线复核/心跳（授权验签通过后纯离线判定到 expires_at）。服务端 `license-server/server.js` 仅 `/v1/activate`、`/v1/admin/unbind`（x-admin-token）、`/health` 三接口 + CLI；`unbindCode`（server.js:141）是**只住在服务端**的纯函数，解绑语义=卡密打回 unused，**已签发 license.lic 本地仍有效到 expires_at**（无吊销机制）。

@@ -2346,12 +2346,18 @@ export type ActivationErrorCode =
   | 'CODE_NOT_FOUND' // 卡密不存在
   | 'ALREADY_BOUND_OTHER' // 卡密已绑定其他硬盘
   | 'FINGERPRINT_INVALID' // 服务端认为指纹格式非法（客户端过旧）
+  | 'FINGERPRINT_MISMATCH' // 自助解绑：当前硬盘与卡密绑定不一致（服务端拒绝）
   | 'ISSUE_FAILED' // 服务端签发 license 失败
   | 'SERVER_ERROR' // 其他 5xx / 未知服务端错误
   | 'INVALID_LICENSE' // 下发的 license 未通过本地验签/指纹比对
 
 export type ActivationResult =
   | { ok: true; status: LicenseStatus; /** license 原文，供 IPC 层落盘 */ license: string }
+  | { ok: false; code: ActivationErrorCode; detail?: string }
+
+/** 自助解绑结果（U-11）：changed=false = 服务端本就无绑定关系（幂等成功，本地授权不动） */
+export type UnbindOnlineResult =
+  | { ok: true; changed: boolean }
   | { ok: false; code: ActivationErrorCode; detail?: string }
 
 // ---------- 自动更新 ----------
@@ -3719,6 +3725,7 @@ export const IPC = {
   LICENSE_HAS_FEATURE: 'license:has-feature',
   LICENSE_GET_FINGERPRINT: 'license:get-fingerprint', // 本机硬盘指纹（16 位 hex，可能 null）
   LICENSE_ONLINE_ACTIVATE: 'license:online-activate', // 卡密在线激活（附带本机指纹请求激活服务器）
+  LICENSE_ONLINE_UNBIND: 'license:online-unbind', // 卡密自助解绑（卡密 + 当前绑定指纹双因子，U-11）
 
   // ---------- 自动更新 ----------
   UPDATE_GET_INFO: 'update:get-info', // 返回当前版本 + build 类型

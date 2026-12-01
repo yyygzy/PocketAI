@@ -3077,6 +3077,15 @@ export const zh = {
   'lic.err.ISSUE_FAILED': '激活服务器签发授权失败，请联系卖家处理',
   'lic.err.SERVER_ERROR': '激活服务暂时不可用，请稍后重试；着急使用可改用离线激活',
   'lic.err.INVALID_LICENSE': '服务器返回的授权未通过本机安全校验，可能已被篡改，请联系卖家',
+  'lic.err.FINGERPRINT_MISMATCH': '当前硬盘与该卡密的绑定不一致，无法自助解绑（换机换盘请联系卖家）',
+
+  // ── 设置：License 自助解绑（U-11）──
+  'lic.unbind': '自助解绑',
+  'lic.unbindHint': '输入当前卡密，验证本机绑定后将服务器绑定关系解除；解绑成功后本机授权立即清除，卡密可在新硬盘上重新激活。',
+  'lic.unbindConfirm': '解绑成功后本机授权立即清除、该卡密可在新硬盘激活。确定解绑？',
+  'lic.unbound': '已解绑：本机授权已清除，该卡密可在新硬盘上激活',
+  'lic.unboundNoChange': '该卡密在服务器上没有绑定关系，本机授权保持不变',
+  'lic.unbindFail': '解绑失败',
 
   // ── 设置：自动更新 ──
   'upd.currentVersion': '当前版本',

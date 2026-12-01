@@ -9,7 +9,7 @@
 //   - 安全问题：INVALID_LICENSE（下发 license 未通过本地验签/指纹比对）
 import { ACTIVATION_BASE_URL } from './server-config'
 import { licenseService } from './license'
-import type { ActivationErrorCode, ActivationResult } from '../../shared/types'
+import type { ActivationErrorCode, ActivationResult, UnbindOnlineResult } from '../../shared/types'
 import { isAbortError } from '../error'
 import { readTextLimited } from '../net/bounded-read'
 
@@ -24,17 +24,22 @@ const SERVER_CODE_MAP: Record<string, ActivationErrorCode> = {
   CODE_NOT_FOUND: 'CODE_NOT_FOUND',
   ALREADY_BOUND_OTHER: 'ALREADY_BOUND_OTHER',
   FINGERPRINT_INVALID: 'FINGERPRINT_INVALID',
+  FINGERPRINT_MISMATCH: 'FINGERPRINT_MISMATCH',
   ISSUE_FAILED: 'ISSUE_FAILED'
 }
 
 interface ServerErrorBody {
   ok?: boolean
   license?: string
+  changed?: boolean
   code?: string
   error?: string
 }
 
-function fail(code: ActivationErrorCode, detail?: string): ActivationResult {
+function fail(
+  code: ActivationErrorCode,
+  detail?: string
+): { ok: false; code: ActivationErrorCode; detail?: string } {
   return detail ? { ok: false, code, detail } : { ok: false, code }
 }
 
@@ -98,4 +103,58 @@ export async function activateOnline(
     return fail('INVALID_LICENSE', status.error ?? undefined)
   }
   return { ok: true, status, license: data.license }
+}
+
+/**
+ * 卡密自助解绑（U-11）：卡密 + 本机指纹双因子请求服务端解除绑定。
+ * 成功（changed=true）后由 IPC 层负责清除本地授权；changed=false 表示服务端本就无绑定。
+ * 失败分类与 activateOnline 同一套稳定错误码（含 FINGERPRINT_MISMATCH）。
+ * @param codeInput 用户输入的卡密
+ * @param fingerprint 本机硬盘指纹（IPC 层通过 getDiskFingerprint 取得并注入，便于测试）
+ */
+export async function unbindOnline(
+  codeInput: string,
+  fingerprint: string | null
+): Promise<UnbindOnlineResult> {
+  const code = codeInput.trim()
+  if (!code) return fail('EMPTY_CODE')
+  if (!fingerprint) return fail('FINGERPRINT_UNAVAILABLE')
+
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS)
+  let res: Response
+  try {
+    res = await fetch(`${ACTIVATION_BASE_URL}/v1/unbind`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code, fingerprint }),
+      signal: ctrl.signal,
+      redirect: 'error'
+    })
+  } catch (e) {
+    if (isAbortError(e)) return fail('NETWORK_TIMEOUT')
+    return fail('NETWORK_UNREACHABLE')
+  } finally {
+    clearTimeout(timer)
+  }
+
+  let data: ServerErrorBody | null
+  try {
+    const text = await readTextLimited(res, MAX_RESPONSE_BYTES, '解绑响应')
+    data = JSON.parse(text || 'null') as ServerErrorBody | null
+  } catch {
+    data = null
+  }
+
+  if (!res.ok || !data?.ok) {
+    const mapped = data?.code ? SERVER_CODE_MAP[data.code] : undefined
+    if (mapped) return fail(mapped)
+    if (res.status === 429) return fail('RATE_LIMITED')
+    if (res.status >= 500) return fail('SERVER_ERROR')
+    return fail(
+      'SERVER_ERROR',
+      data?.error ? String(data.error).slice(0, 200) : `HTTP ${res.status}`
+    )
+  }
+  return { ok: true, changed: data.changed === true }
 }
