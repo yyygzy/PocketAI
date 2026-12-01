@@ -26,6 +26,8 @@ import {
   sanitizeHost
 } from './outbound-policy'
 import { envValue, mergeMcpEnv } from './env-policy'
+import { isBuiltinNodeEnabled } from './builtin-node-switch'
+import { portableNodeBinDir } from '../node-runtime'
 import { isDangerousMcpEnvKey } from '../../shared/mcp-env-policy'
 import { currentRequestId } from '../agent/run-context'
 import { w3cTraceIdFromRequestId, w3cTraceparent } from './trace-context'
@@ -697,7 +699,11 @@ export class McpManager extends EventEmitter {
 
     // 根据运行时类型准备 command / args / env
     // - binary：record.command 即可执行文件，原样启动
-    // - node：record.command 通常为 node 可执行路径，args 为脚本，原样启动
+    // - node：record.command 通常为 node 可执行路径或裸 node/npx，args 为脚本。
+    //   U-06 批次②：全局开关打开且便携 Node 已下载时，把便携 Node 可执行目录
+    //   前置到子进程 PATH —— 裸 node/npx（含 .mcpb node 包的 npm 启动链）命中内置
+    //   运行时；win-shim 的 findCommandInPath 按同一 PATH 探测 .cmd/.exe，行为一致。
+    //   开关默认关：关闭时与旧版完全一致（只走系统 PATH）。
     // - python（声明了依赖）：必须先在编辑页把依赖装进独立 venv；启动改用 venv 解释器，
     //   注入 VIRTUAL_ENV 并把 venv 可执行目录前置到 PATH（console-script 子进程也走 venv）
     // - python（未声明依赖，脚本/自备环境模式）：直接用 record.command，兼容旧用法
@@ -707,6 +713,13 @@ export class McpManager extends EventEmitter {
     // M8：用户 env 先写、应用 process.env 覆盖、应用侧安全值最后写；
     // 危险键（LD_PRELOAD / NODE_OPTIONS / PATH 等）在合并时一律丢弃。
     const safetyOverrides: Record<string, string> = {}
+    if (runtime === 'node' && isBuiltinNodeEnabled()) {
+      const nodeBinDir = portableNodeBinDir()
+      if (nodeBinDir) {
+        const appPath = envValue(process.env, 'PATH') ?? ''
+        safetyOverrides.PATH = `${nodeBinDir}${path.delimiter}${appPath}`
+      }
+    }
     if (runtime === 'python') {
       const packages = record.pythonPackages ?? []
       if (packages.length > 0) {

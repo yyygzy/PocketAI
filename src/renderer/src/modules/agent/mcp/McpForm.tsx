@@ -3,7 +3,8 @@ import React, { useCallback, useEffect, useState } from 'react'
 import type {
   McpServerRecord,
   McpRuntime,
-  PythonRuntime
+  PythonRuntime,
+  NodeRuntime
 } from '../../../../../shared/types'
 import { useI18n } from '../../../i18n'
 import { errText } from '../../../utils/error'
@@ -144,6 +145,69 @@ export const McpForm: React.FC<Props> = ({ initial, onCancel, onSaved }) => {
   useEffect(() => {
     if (runtime === 'python') void loadPyRuntimes()
   }, [runtime, loadPyRuntimes])
+
+  // Node 运行时（U-06 批次②）：列表/下载便携版 + 内置解析开关（全局 app_config，立即生效不落 server 记录）
+  const [nodeRuntimes, setNodeRuntimes] = useState<NodeRuntime[]>([])
+  const [nodeLoading, setNodeLoading] = useState(false)
+  const [nodeUnread, setNodeUnread] = useState<{ error?: string } | null>(null)
+  const [nodeDownloading, setNodeDownloading] = useState(false)
+  const [builtinNode, setBuiltinNode] = useState(false)
+
+  const loadNodeRuntimes = useCallback(async () => {
+    setNodeLoading(true)
+    try {
+      const rts = await window.pocketai.listNodeRuntimes()
+      if (hasIpcFailed(rts)) {
+        setNodeUnread({ error: rts.error })
+        setNodeRuntimes([])
+        return
+      }
+      setNodeUnread(null)
+      setNodeRuntimes(rts)
+    } catch (e) {
+      logIpcError('mcp.listNodeRuntimes', e)
+      setNodeUnread({ error: errText(e) })
+      setNodeRuntimes([])
+    } finally {
+      setNodeLoading(false)
+    }
+  }, [])
+
+  const loadBuiltinNodeSwitch = useCallback(async () => {
+    try {
+      const on = await window.pocketai.getBuiltinNodeSwitch()
+      // 闸门 §250 口径：读失败不许静默降级成「保持默认关」，显式报给用户
+      if (hasIpcFailed(on)) {
+        setError(ipcFailText(on, t('common.unknownError')))
+        return
+      }
+      setBuiltinNode(on === true)
+    } catch (e) {
+      logIpcError('mcp.getBuiltinNodeSwitch', e)
+      setError(errText(e))
+    }
+  }, [])
+
+  useEffect(() => {
+    if (runtime === 'node') {
+      void loadNodeRuntimes()
+      void loadBuiltinNodeSwitch()
+    }
+  }, [runtime, loadNodeRuntimes, loadBuiltinNodeSwitch])
+
+  const handleToggleBuiltinNode = async () => {
+    const next = !builtinNode
+    try {
+      const r = await window.pocketai.setBuiltinNodeSwitch(next)
+      if (hasIpcFailed(r)) {
+        setError(r.error)
+        return
+      }
+      setBuiltinNode(next)
+    } catch (e) {
+      setError(errText(e))
+    }
+  }
 
   const handleSave = async () => {
     if (!name.trim()) {
@@ -495,6 +559,77 @@ export const McpForm: React.FC<Props> = ({ initial, onCancel, onSaved }) => {
                   </div>
                 </div>
               )}
+            </div>
+          )}
+
+          {runtime === 'node' && (
+            <div className="rounded-md border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium">{t('agent.f.nodeRuntimes')}</span>
+                <div className="flex gap-1">
+                  <button className="btn-ghost text-[11px] py-0.5 px-2" onClick={() => void loadNodeRuntimes()} disabled={nodeLoading}>
+                    {nodeLoading ? t('common.loading') : t('agent.f.nodeDetect')}
+                  </button>
+                  <button
+                    className="btn-ghost text-[11px] py-0.5 px-2"
+                    onClick={async () => {
+                      setNodeDownloading(true)
+                      try {
+                        const rt = await window.pocketai.downloadPortableNode()
+                        // 失败对象照 §215 同款处理：不判就会往下拉里插一条全 undefined 的假选项
+                        if (hasIpcFailed(rt)) {
+                          setError(ipcFailText(rt, t('common.unknownError')))
+                          return
+                        }
+                        setNodeRuntimes((prev) => [rt, ...prev])
+                        setCommand(rt.path)
+                      } catch (e) {
+                        setError(t('agent.f.nodeDownloadFail', { e: errText(e) }))
+                      } finally {
+                        setNodeDownloading(false)
+                      }
+                    }}
+                    disabled={nodeDownloading}
+                  >
+                    {nodeDownloading ? t('agent.f.nodeDownloading') : t('agent.f.nodeDownload')}
+                  </button>
+                </div>
+              </div>
+              {nodeUnread && (
+                <LoadFailNotice
+                  what={t('agent.f.nodeRuntimes')}
+                  msg={ipcFailText(nodeUnread, t('common.unknownError'))}
+                />
+              )}
+              {!nodeUnread && nodeRuntimes.length === 0 ? (
+                <p className="text-[11px] text-[var(--color-text-muted)]">{t('agent.f.nodeEmpty')}</p>
+              ) : null}
+              {!nodeUnread && nodeRuntimes.length > 0 && (
+                <select
+                  className="select-mini w-full"
+                  value={command}
+                  onChange={(e) => setCommand(e.target.value)}
+                >
+                  <option value="">{t('agent.f.nodeSelect')}</option>
+                  {nodeRuntimes.map((r) => (
+                    <option key={r.path} value={r.path}>
+                      {r.name} — {r.path}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <label className="flex items-start gap-2 text-[11px] cursor-pointer">
+                <input
+                  type="checkbox"
+                  className="mt-0.5"
+                  checked={builtinNode}
+                  onChange={() => void handleToggleBuiltinNode()}
+                />
+                <span>
+                  {t('agent.f.builtinNodeToggle')}
+                  <span className="block text-[var(--color-text-muted)]">{t('agent.f.builtinNodeHint')}</span>
+                </span>
+              </label>
             </div>
           )}
 

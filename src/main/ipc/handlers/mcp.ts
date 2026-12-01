@@ -11,6 +11,8 @@ import { mcpManager } from '../../mcp/manager'
 import { getMcpSitePolicy, saveMcpSitePolicy } from '../../mcp/outbound-policy'
 import { pythonEnvService, getPipSource, setPipSource } from '../../mcp/python-env'
 import { listPythonRuntimes, downloadPortablePython } from '../../python-runtime'
+import { listNodeRuntimes, downloadPortableNode } from '../../node-runtime'
+import { isBuiltinNodeEnabled, setBuiltinNodeEnabled } from '../../mcp/builtin-node-switch'
 import { broadcast } from '../broadcast'
 import { safeHandle, errMsg, argsSchema, z } from '../safe-handle'
 import { mcpOauthManualConfigSchema, type McpOauthManualConfig } from '../../../shared/mcp-oauth'
@@ -433,6 +435,19 @@ export function registerMcpHandlers(): void {
   // Python 运行时
   safeHandle(IPC.PYTHON_RUNTIME_LIST, () => listPythonRuntimes())
   safeHandle(IPC.PYTHON_RUNTIME_DOWNLOAD, async () => downloadPortablePython())
+
+  // Node 运行时（U-06 批次②）：列表/下载便携版 + 内置解析全局开关（app_config，默认关）
+  safeHandle(IPC.NODE_RUNTIME_LIST, () => listNodeRuntimes())
+  safeHandle(IPC.NODE_RUNTIME_DOWNLOAD, async () => downloadPortableNode())
+  safeHandle(IPC.NODE_BUILTIN_SWITCH_GET, () => isBuiltinNodeEnabled())
+  safeHandle(
+    IPC.NODE_BUILTIN_SWITCH_SET,
+    (_e, on: boolean) => {
+      setBuiltinNodeEnabled(on)
+      return { ok: true as const, enabled: on }
+    },
+    argsSchema(z.boolean())
+  )
 
   // 工具调用记录落库：写失败（锁屏关库等）只 warn，绝不影响调用本身
   mcpManager.onCall((evt) => {

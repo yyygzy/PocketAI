@@ -10,6 +10,7 @@
 // - status 事件用 onStatus 数组捕获断言触发顺序与字段
 // - stableTimer 用 vi.useFakeTimers 推进 STABLE_RUNNING_MS 验证 autoRestarts 复位
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import path from 'node:path'
 import type { McpCallEvent, McpDefinitionAlertEvent, McpServerRecord, McpServerStatusEvent } from '../src/shared/types'
 import { withRunContext } from '../src/main/agent/run-context'
 import { w3cTraceIdFromRequestId } from '../src/main/mcp/trace-context'
@@ -37,6 +38,9 @@ const mocks = vi.hoisted(() => ({
   requestImpl: (async () => ({})) as (...args: unknown[]) => Promise<unknown>,
   logInfo: [] as string[],
   serverDirCalls: [] as string[],
+  // U-06 批次②：内置 Node 开关与便携 Node 目录（默认关、无便携目录）
+  builtinNodeEnabled: false,
+  nodeBinDir: null as string | null,
   reset() {
     this.clients = []
     this.repoList = []
@@ -45,6 +49,8 @@ const mocks = vi.hoisted(() => ({
     this.requestImpl = async () => ({})
     this.logInfo = []
     this.serverDirCalls = []
+    this.builtinNodeEnabled = false
+    this.nodeBinDir = null
   }
 }))
 
@@ -162,6 +168,17 @@ vi.mock('../src/main/mcp/python-env', () => ({
 
 vi.mock('../src/main/portable', () => ({
   MCP_EXTENSIONS_DIR: '/ext/mcp'
+}))
+
+// U-06 批次②：内置 Node 开关（独立模块隔离 DB 链）+ 便携 Node 目录探测
+vi.mock('../src/main/mcp/builtin-node-switch', () => ({
+  isBuiltinNodeEnabled: () => mocks.builtinNodeEnabled,
+  setBuiltinNodeEnabled: (on: boolean) => {
+    mocks.builtinNodeEnabled = on
+  }
+}))
+vi.mock('../src/main/node-runtime', () => ({
+  portableNodeBinDir: () => mocks.nodeBinDir
 }))
 
 // 站点策略默认已收紧；本文件测的是 manager 生命周期，显式放开避免测试 host 被策略挡住
@@ -396,6 +413,64 @@ describe('McpManager — start python 运行时', () => {
     const env = fakeNP.opts.env as Record<string, string>
     expect(env.PYTHONIOENCODING).toBe('utf-8')
     expect(fakeNP.opts.command).toBe('/usr/bin/python3')
+  })
+})
+
+describe('McpManager — start node 运行时（U-06 批次②内置 Node PATH 前置）', () => {
+  const nodeRecord = (over: Partial<McpServerRecord> = {}) => makeRecord({
+    id: 'nodesrv',
+    runtime: 'node',
+    command: 'node',
+    args: ['server.js'],
+    ...over
+  })
+
+  beforeEach(() => {
+    mocks.requestImpl = async () => ({ tools: [] })
+  })
+
+  it('开关关 → 不前置便携目录（PATH 不含内置 node 目录）', async () => {
+    mocks.repoList = [nodeRecord()]
+    mocks.builtinNodeEnabled = false
+    mocks.nodeBinDir = '/runtime/node-win32-x64/node-v22.23.5-win-x64'
+    await mgr.start('nodesrv')
+    expect(mocks.clients).toHaveLength(1)
+    const env = mocks.clients[0]!.opts.env as Record<string, string>
+    expect(env.PATH).not.toContain('/runtime/node-win32-x64')
+  })
+
+  it('开关开但便携 Node 不存在 → 不前置便携目录', async () => {
+    mocks.repoList = [nodeRecord()]
+    mocks.builtinNodeEnabled = true
+    mocks.nodeBinDir = null
+    await mgr.start('nodesrv')
+    expect(mocks.clients).toHaveLength(1)
+    const env = mocks.clients[0]!.opts.env as Record<string, string>
+    expect(env.PATH).not.toContain('/runtime/node-win32-x64')
+  })
+
+  it('开关开 + 便携 Node 存在 → PATH 前置便携目录且在系统 PATH 之前', async () => {
+    mocks.repoList = [nodeRecord()]
+    mocks.builtinNodeEnabled = true
+    mocks.nodeBinDir = '/runtime/node-win32-x64/node-v22.23.5-win-x64'
+    await mgr.start('nodesrv')
+    expect(mocks.clients).toHaveLength(1)
+    const env = mocks.clients[0]!.opts.env as Record<string, string>
+    expect(env.PATH).toBeDefined()
+    const parts = (env.PATH as string).split(path.delimiter)
+    expect(parts[0]).toBe('/runtime/node-win32-x64/node-v22.23.5-win-x64')
+    // 前置后仍保留系统 PATH（裸命令探测链不塌）
+    expect(parts.length).toBeGreaterThan(1)
+  })
+
+  it('binary 运行时不受内置 Node 开关影响', async () => {
+    mocks.repoList = [makeRecord()]
+    mocks.builtinNodeEnabled = true
+    mocks.nodeBinDir = '/runtime/node-win32-x64/node-v22.23.5-win-x64'
+    await mgr.start('srv1')
+    expect(mocks.clients).toHaveLength(1)
+    const env = mocks.clients[0]!.opts.env as Record<string, string>
+    expect(env.PATH).not.toContain('/runtime/node-win32-x64')
   })
 })
 

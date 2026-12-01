@@ -133,6 +133,7 @@ import type {
   Note,
   PromptSnippetRecord,
   PythonRuntime,
+  NodeRuntime,
   HardwareInfo,
   HardwareProbeState,
   TranslateRequestPayload,
@@ -1044,6 +1045,14 @@ const api = {
   // ---------- Python 运行时 ----------
   listPythonRuntimes: (): Promise<PythonRuntime[]> => ipcRenderer.invoke(IPC.PYTHON_RUNTIME_LIST),
   downloadPortablePython: (): Promise<PythonRuntime> => ipcRenderer.invoke(IPC.PYTHON_RUNTIME_DOWNLOAD),
+
+  // ---------- Node 运行时（U-06 批次②） ----------
+  listNodeRuntimes: (): Promise<NodeRuntime[]> => ipcRenderer.invoke(IPC.NODE_RUNTIME_LIST),
+  downloadPortableNode: (): Promise<NodeRuntime> => ipcRenderer.invoke(IPC.NODE_RUNTIME_DOWNLOAD),
+  getBuiltinNodeSwitch: (): Promise<boolean | { ok: false; error: string }> =>
+    ipcRenderer.invoke(IPC.NODE_BUILTIN_SWITCH_GET),
+  setBuiltinNodeSwitch: (on: boolean): Promise<{ ok: true; enabled: boolean } | { ok: false; error: string }> =>
+    ipcRenderer.invoke(IPC.NODE_BUILTIN_SWITCH_SET, on),
 
   // ---------- 翻译 ----------
   translate: (

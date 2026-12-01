@@ -2651,6 +2651,14 @@ export interface PythonRuntime {
   source: 'system' | 'portable'
 }
 
+/** Node 运行时信息（系统安装或便携版，U-06 批次②） */
+export interface NodeRuntime {
+  name: string
+  version: string
+  path: string
+  source: 'system' | 'portable'
+}
+
 // ---------- Ollama 便携运行时 ----------
 /** 当前 11434 服务由谁提供：portable=本平台下载的便携版；system=系统已装 Ollama */
 export type OllamaSource = 'portable' | 'system'
@@ -3512,6 +3520,12 @@ export const IPC = {
   // Python 运行时
   PYTHON_RUNTIME_LIST: 'python:runtime-list',
   PYTHON_RUNTIME_DOWNLOAD: 'python:runtime-download',
+
+  // Node 运行时（U-06 批次②：便携 Node + 内置解析开关）
+  NODE_RUNTIME_LIST: 'node:runtime-list',
+  NODE_RUNTIME_DOWNLOAD: 'node:runtime-download',
+  NODE_BUILTIN_SWITCH_GET: 'node:builtin-switch-get',
+  NODE_BUILTIN_SWITCH_SET: 'node:builtin-switch-set',
 
   // Ollama 便携运行时（下载/解压/启动本地模型引擎）
   OLLAMA_GET_STATUS: 'ollama:get-status',

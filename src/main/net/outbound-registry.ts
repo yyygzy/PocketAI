@@ -64,6 +64,7 @@ const OLLAMA_RECOMMEND_LOOPBACK = 'http://localhost:11434'
 const OLLAMA_OFFICIAL = 'https://github.com/ollama/ollama'
 const OLLAMA_REGISTRY = 'https://registry.ollama.ai'
 const PYTHON_STANDALONE = 'https://github.com/astral-sh/python-build-standalone'
+const NODE_DIST = 'https://nodejs.org/dist/v22.23.5/'
 const GH_RELEASES = 'https://github.com/yyygzy/PocketAI'
 const GH_RELEASE_CDN_OBJECTS = 'https://objects.githubusercontent.com'
 const GH_RELEASE_CDN_ASSETS = 'https://release-assets.githubusercontent.com'
@@ -503,6 +504,16 @@ export const OUTBOUND_ENTRIES: OutboundEntry[] = [
     endpoints: [PYTHON_STANDALONE],
     transport: 'safeFetch',
     files: ['python-runtime.ts']
+  },
+  {
+    id: 'node-portable',
+    labelKey: 'outbound.entry.nodePortable',
+    purposeKey: 'outbound.purpose.nodePortable',
+    kind: 'fixed',
+    configSource: '无（固定 nodejs.org dist，版本钉死在 NODE_VERSION）',
+    endpoints: [NODE_DIST],
+    transport: 'safeFetch',
+    files: ['node-runtime.ts']
   },
   {
     id: 'app-update',
