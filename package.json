@@ -106,6 +106,7 @@
       "!**/node_modules/*.d.ts",
       "!**/node_modules/.cache",
       "!**/node_modules/@types",
+      "!**/node_modules/onnxruntime-web/**",
       "!**/node_modules/{better-sqlite3-multiple-ciphers}/prebuilds/{darwin,linux,linuxmusl}-*.node"
     ],
     "extraResources": [

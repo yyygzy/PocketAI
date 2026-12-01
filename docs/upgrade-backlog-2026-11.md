@@ -237,6 +237,20 @@
 
 ### U-09 MCP 2026-07-28 协议双栈适配（P2 / XL / 待决策）
 
+> 2026-12-01 实施评估（只读摸底 + Explore 代理全链路核查，未动代码；供拍板）：
+>
+> **决定性事实**：① 全仓**无 MCP SDK**（无 @modelcontextprotocol/sdk），客户端为纯自研最小子集（json-rpc.ts 444 行 / http-transport.ts 445 行）；② 协议版本硬编码 `2024-11-05` 且**重复两处**（manager.ts:58 与 http-transport.ts:23），`readServerProtocolVersion` 只记录不行动；③ `server/discover`/`resultType`/`listChanged` 全仓零命中。
+>
+> **关键架构事实（利好）**：全应用 initialize 只有一个发起点——`manager.ts doStart()`（:505），手动启动/restart/stdio 自动重启（handleExit:1204）/开机恢复（restoreAutoConnect）/HTTP 重试重连（invokeTool:997）五条入口全部汇入 `start()→doStart()` 单点，**dual-era 探测只需插一处**（spawn 后、initialize 前）。超时三档、错误三分类（transport/business/auth）、startingPromises 并发去重、指纹对账与审计链路（protocolVersion 已落库）全部可复用。
+>
+> **差距清单**：无版本协商矩阵与不匹配错误路径（验收 2 完全缺失）；capabilities 空对象、clientInfo 硬编码 0.1.0；有状态 session 只捕获不回收（对无状态 server 天然兼容）；resultType/MRTR 零处理且 tools/call 结果原样透传（与"外部输入全收窄"纪律不一致）；`onNotification` 建而不用（tools/list_changed 类变化只能等重连）；旧 `type:'sse'` 导入映射为 Streamable HTTP POST，无 GET SSE/endpoint 事件；错误人话化靠文本正则（error-hints.ts:18），新失败形态会落兜底文案。
+>
+> **落点**：探测点 manager.ts doStart（单点）；era 状态进 RuntimeEntry.protocolVersion 旁 + 审计 + mcp_call_log；常量收口一处；http-transport buildHeaders 按 era 取版本头（session 头已条件式）；json-rpc.ts 基本不动；error-hints 增探测失败/版本不匹配分支；链路外决策点 oauth/discovery.ts:133 有独立 initialize。
+>
+> **主要风险**：stdio 的业务错误是纯文本 Error 而 http 才是结构化 McpBusinessError——回退判据需兼容两种形状；部分 stdio server 对未知方法直接退出进程，会与 handleExit「启动即退出」路径竞争；探测使 http 握手 1→2 次往返，与 INIT_TIMEOUT=15s 及重试入口叠加放大超时面；通知通道零订阅，`listChanged` 接入即隐性范围膨胀。
+>
+> **工作量**：探测+回退核心本身接近 **M**（单点落位、接口已抽象、桩件可复用）；但叠加验收全量面（版本协商矩阵、resultType/MRTR、sse 拒绝路径语义变更、UI 兼容标注、发布说明兼容矩阵）与台账 **XL** 标定一致。测试面：探测优先/回退/版本不匹配文案/无状态 session 反向用例/resultType 收窄/sse 拒绝/三入口回归/era 落库，约 8 组。
+
 - **现状**：产品支持 stdio/http；导入时把 SSE 映射为 HTTP。当前实现属于旧协议时代；2026-07-28 规范已是无状态模型。
 - **建议方向**：做 dual-era adapter：先 `server/discover`，失败回退 `initialize` 探测；请求带协议版本与能力；兼容旧 `resultType` 缺失；UI 标注兼容风险。不要直接放弃旧 server。
 - **证据**：
@@ -263,6 +277,18 @@
 
 ### U-11 席位 / 宽限期 / 自助解绑 / v1→v2 兼容（P2 / L / 待决策）
 
+> 2026-12-01 实施评估（只读摸底 + Explore 代理全链路核查，未动代码；供拍板）：
+>
+> **链路事实**：客户端 license 全在 `src/main/license/`（验签 license.ts / 在线激活 activation-client.ts / 更新高水位 updates-watermark.ts / 设备绑定=APP_ROOT 所在硬盘序列号 SHA-256 前 16 位 hardware.ts）；存储为 `DATA_DIR/license.lic` + `app_config.license_path` 单键，**无 license DB 表、无 seats/grace 任何字段**（全仓 grep 证实）；无任何在线复核/心跳（授权验签通过后纯离线判定到 expires_at）。服务端 `license-server/server.js` 仅 `/v1/activate`、`/v1/admin/unbind`（x-admin-token）、`/health` 三接口 + CLI；`unbindCode`（server.js:141）是**只住在服务端**的纯函数，解绑语义=卡密打回 unused，**已签发 license.lic 本地仍有效到 expires_at**（无吊销机制）。
+>
+> **v1→v2 兼容矩阵现状**：v1/v2 由 payload 是否带 `updates_until` 决定 8/9 字段签名串（license.ts:91-116 与 issue-license.js:26-31 双侧镜像）；「新客户端×旧证」「新客户端×v2」两格已有测试覆盖，v2 证在 ≤1.2.8 客户端失败是结构性缺口（旧客户端 8 字段集），靠签发侧默认只签 v1 规避；`ED25519_PUBLIC_KEY_B64` 仍为空串=当前线上新证事实阻断点（运维项，U-03 范畴）。
+>
+> **自助解绑落点（S–M）**：服务端加用户通道 `POST /v1/unbind {code, fingerprint}`（复用 unbindCode，但**必须加 fingerprint 匹配校验**，否则是任何人可解绑他人卡密的越权接口；复用现有限速/失败锁/测试骨架）；客户端 `unbindOnline` 同构 activateOnline（types.ts:2338 ActivationErrorCode 增码）、`LICENSE_ONLINE_UNBIND` IPC、preload、LicensePanel 第五动作（license-copy 代次守卫），成功后抄 LICENSE_CLEAR 分支清本地。**注意**：断网时解绑必失败；「本地清除」（已有）≠「服务端解绑」（完全没有）；卡密原文激活后不落盘，自助解绑 UI 需用户重输卡密（产品决策点）。
+>
+> **席位/宽限期（L–XL）**：字段必须进签名 payload ⇒ SIGN_FIELDS_V1/V2 → 实为签出 v3 字段集，再次触发新旧客户端矩阵问题；服务端台账+签发增参；判定落 applyVerified/getStatus/hasFeature + LicenseStatus 接口 + UI。核心冲突：席位上限需要服务端在线复核或重签发，与现有「一次激活、离线有效」模型相悖，非纯客户端可闭环。
+>
+> **工作量分解**：自助解绑 **S–M**；v1→v2 矩阵收口 **S**（代码双侧已镜像、测试已钉三格，剩余是运维/签发切换时机决策）；席位/宽限期 **L–XL**。风险：签名字段集改动必须 license.ts ↔ issue-license.js 双侧同步漏一即全挂；v3 切换默认签发前需铺存量客户端策略。
+
 - **现状**：席位、宽限期无代码字段；客户端无自助解绑入口；服务端只有 `POST /v1/admin/unbind`。v2 许可证在 1.2.8 及更早客户端验签失败。
 - **建议方向**：先做客户端自助解绑（复用 `unbindCode` 纯函数）和 v1→v2 兼容矩阵，再加席位/宽限期字段；默认签发切换前给旧客户端明确降级路径。
 - **证据**：
@@ -274,6 +300,20 @@
   4. 解绑、续期、过期三条路径有真机或可回源测试记录。
 
 ### U-12 体积与启动成本（P2 / M–L / 待决策）
+
+> 2026-12-01 实施评估（只读摸底 + Explore 代理全链路核查，未动代码；供拍板）：
+>
+> **体积构成（与 dist 实物核对一致）**：win-unpacked 共 1.2GB → NSIS 304MB。大头：Electron 本体 235MB + locales 49MB + Chromium 固定 ~67MB（这三项不可压）；app.asar 443MB + asarUnpacked 375MB + 内置模型 resources/models 24MB。**asar 内最大死重候选**：`onnxruntime-web` 138.5MB（transformers.js 的 WASM 后端，全仓唯一 transformers import 在主进程 local-embedding.ts 走 onnxruntime-node，渲染层从不引用 ⇒ 纯死重）；`mermaid` 79.5MB（懒加载 chunk，删不得）；`onnxruntime-node` 288MB unpacked 是内置 embedding 引擎刚需。~~`typescript` 19MB 候选~~——**复查否决：typescript 是运行时依赖**（`src/main/tools/symbol-tools.ts:13` 主进程用完整 TS LanguageService；`f2e528d` 曾为此专门从排除清单捞回，`tests/packaging-typescript.test.ts` 看门），必须保留。
+>
+> **死重清理落地（2026-12-01，U-12①）**：package.json build.files 与 electron-builder.linux.yml 双侧排除 `!**/node_modules/onnxruntime-web/**`；实施前实证——临时隐藏该包后按 app 同款配置（bge-small-zh-v1.5 q8 + cls + normalize）真实推理出 512 维归一化向量，Node 入口（transformers.node.cjs/mjs）对其引用仅为注释与 CDN wasm 路径模板。重出包验证：**app.asar 464,501,252 → 319,129,191 B（−145MB）**、win-unpacked 1209 → 1070MB（−139MB），asar 头确认 onnxruntime-web 0 条目、onnxruntime-node/typescript/transformers/mermaid 完好；看门测试 `tests/packaging-onnxruntime-web.test.ts` 防回滚。构建环境注记：electron-builder 下载/解包 Electron 发行包可能被代理 502 或沙箱 safe-delete 钩子（genie-trash spawn ETIMEDOUT）阻断，后者可用其官方开关 `CODEBUDDY_SAFE_DELETE_ENABLED=0` 规避。
+>
+> **内置模型按需下载（M；含完整降级/重试/离线 UX 靠 L）**：模型=bge-small-zh-v1.5 quantized 23MB+tokenizer，`local-embedding.ts` 懒加载且 `allowRemoteModels=false` 强制离线。可复用基建全齐：safeFetch 已支持 `sink.file + onProgress` 逐 MB 进度；python/node-runtime 钉版下载先例；`scripts/fetch-embedding-model.mjs` 本身已是 hf-mirror 优先双镜像+最小字节校验+原子改名，可整体平移为运行时版本；出网清单 outbound-registry 登记 + outbound-coverage 强制闸门。**代价**：直接冲击「便携离线开箱即用」卖点（HANDOVER 2.2）；下载失败时内置 KB 全链路不可用且无降级；保持模型 ID/文件不变则不触发 KB 重嵌。
+>
+> **迁移后台化（L–XL）**：`runMigrations()`（database.ts:1919）单事务逐条同步执行，发生在 createMainWindow **之前**（加密库路径在解锁后、开窗前），无进度上报。最重三条全是 `INSERT...SELECT` 整表 FTS 回填：v18/v79、**v84 最重**（注释自证 1 万 chunk 删除 82s，删两表重灌双遍）；SQLite 单事务无天然分块点，后台化须改写 JS 逐批循环+断点状态表+IPC 进度+中断恢复语义。另有数据目录搬迁 `migrateInstalledDataDir`（boot 最前同步复制全部数据含附件，fail-closed app.quit，有 sentinel/幂等基础，后台化 M–L，需「迁移中可看窗」UI 分支）。进度基建可复用 python/node 下载的 (percent, stage) 模式与 boot-perf/perf-probe。
+>
+> **启动路径剩余重活**：已优化（硬件探测推后至 show 后 1.5s、i18n 预载非阻塞、缓存扫描异步）；仍在「ready→主窗」路径上的：数据目录搬迁、DB 打开+runMigrations、解锁 scrypt、keychain 解封；createMainWindow 后的凭据迁移四连/助手技能同步已与渲染并行。冷启动测量：boot-perf `[perf]` 打点已全（10+ 处），缺 ready-to-show/show 显式打点与渲染端 mark，补齐为 **S**；无自动化采集，前后对照靠日志人工汇总。
+>
+> **建议的分解拍板项**（可单独做）：① asar 死重清理（S，收益 ~157MB 头内体积，需验证）；② 内置模型按需下载（M–L，与离线卖点冲突需拍板取舍或做成「可选安装」）；③ 数据目录搬迁后台化（M–L）；④ 迁移分块后台化（L–XL，收益最直接但工程最重）；⑤ 冷启动打点补齐（S，任何对照数据的前提）。
 
 - **现状**：Windows NSIS 约 304 MB、Portable 约 303 MB、AppImage 约 346 MB；内置 embedding 模型约 24 MB；大库/大附件升级迁移明显变慢。
 - **建议方向**：内置 embedding 模型改按需下载/可选安装；迁移改为后台分块 + 可恢复进度；硬件探测等重活继续推到窗口 `show` 之后；对目标机做冷启动专项复测，量化最近的非阻塞 i18n 预载和异步缓存扫描收益。

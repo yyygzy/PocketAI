@@ -27,6 +27,13 @@ files:
   - '!**/node_modules/*.d.ts'
   - '!**/node_modules/.cache'
   - '!**/node_modules/@types'
+  # onnxruntime-web（138MB，transformers.js 的 WASM/浏览器后端）是纯死重：
+  # 全仓唯一 @huggingface/transformers import 在主进程 local-embedding.ts，
+  # Node 入口（transformers.node.cjs/mjs）只 require onnxruntime-common/onnxruntime-node，
+  # 对 onnxruntime-web 的引用仅为注释与 CDN wasm 路径模板。
+  # 实证：临时隐藏该包后按 app 同款配置（q8+cls+normalize）真实推理出 512 维归一化向量。
+  # 注意：本排除规则字符串不得含 "typescript"（见 tests/packaging-typescript.test.ts 看门断言）。
+  - '!**/node_modules/onnxruntime-web/**'
   # Linux 版：排除 macOS/Windows 的 sqlite prebuilds，保留 linux(-musl) 运行时
   - '!**/node_modules/{better-sqlite3-multiple-ciphers,better-sqlite3}/prebuilds/{darwin,win32}-*.node'
 linux:
