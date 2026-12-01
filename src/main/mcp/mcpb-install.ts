@@ -265,6 +265,7 @@ export async function installMcpbFile(
       url: null,
       headers: {},
       pythonPackages: [],
+      interpreterRef: draft.interpreterRef,
       // 与 JSON 导入同口径：只读免确认必须由用户显式打开，包声明不能带过来
       trustReadOnly: false
     })

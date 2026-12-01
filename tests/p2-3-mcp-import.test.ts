@@ -89,6 +89,24 @@ describe('importMcpPackageText：落库口径', () => {
     expect(h.rows).toHaveLength(1)
   })
 
+  it('便携扩展键透传到落库，不再把 portable 绑定丢成 binary', () => {
+    const r = importMcpPackageText(pkg({
+      py: {
+        command: 'python',
+        'x-pocketai-interpreter-ref': 'portable',
+        'x-pocketai-python-packages': ['mcp-server-fetch']
+      }
+    }))
+    expect(r.ok).toBe(true)
+    expect(h.rows).toHaveLength(1)
+    expect(h.rows[0]).toMatchObject({
+      runtime: 'python',
+      command: 'python',
+      interpreterRef: 'portable',
+      pythonPackages: ['mcp-server-fetch']
+    })
+  })
+
   it('篡改包 → CHECKSUM_MISMATCH 且一条都不落库', () => {
     const payload = JSON.parse(pkg({ fs: { command: 'npx', args: [] } })) as {
       mcpServers: { fs: { command: string } }

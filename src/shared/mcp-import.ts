@@ -5,7 +5,13 @@
 //          { "type": "http"|"sse", "url": "...", "headers": {...} }（sse 按 http 处理并告警）
 // 单条失败不阻断其他条目；落库仍由 IPC 层 mcpServerSaveSchema 兜底校验。
 import type { McpRuntime } from './types'
-import { isSecretEntry, REDACTED_PLACEHOLDER } from './mcp-export'
+import {
+  INTERPRETER_REF_KEY,
+  PYTHON_PACKAGES_KEY,
+  PORTABLE_EXPORT_COMMAND,
+  isSecretEntry,
+  REDACTED_PLACEHOLDER
+} from './mcp-export'
 
 export interface McpImportDraft {
   name: string
@@ -62,7 +68,11 @@ function parseEntry(key: string, raw: unknown): McpImportItem {
   const obj = raw as Record<string, unknown>
   const type = typeof obj.type === 'string' ? obj.type.toLowerCase() : ''
   const url = typeof obj.url === 'string' ? obj.url.trim() : ''
-  const command = typeof obj.command === 'string' ? obj.command.trim() : ''
+  const rawCommand = typeof obj.command === 'string' ? obj.command.trim() : ''
+  // 兼容修复前导出的配置文件：UI/DB 哨兵 'portable' 曾被原样写出。
+  // 它是 PocketAI 自有哨兵，不是可执行文件名，导入时还原为标准 python + portable 绑定。
+  const legacyPortableSentinel = rawCommand === 'portable'
+  const command = legacyPortableSentinel ? PORTABLE_EXPORT_COMMAND : rawCommand
 
   // type 显式声明 http/sse 优先；否则有 command 走 stdio，仅有 url 走 http
   const isHttp = type === 'http' || type === 'sse' || (!command && !!url)
@@ -123,27 +133,47 @@ function parseEntry(key: string, raw: unknown): McpImportItem {
   // PocketAI 扩展键：python 运行时 pip 包列表（自身导出 round-trip；标准客户端忽略此键）
   let pythonPackages: string[] = []
   let warning: string | undefined
-  const rawPkgs = (obj as Record<string, unknown>)['x-pocketai-python-packages']
+  const rawPkgs = obj[PYTHON_PACKAGES_KEY]
   if (rawPkgs !== undefined) {
     if (Array.isArray(rawPkgs)) {
       pythonPackages = rawPkgs.map(String)
     } else {
-      warning = `${'x-pocketai-python-packages'} 必须是数组，已忽略`
+      warning = `${PYTHON_PACKAGES_KEY} 必须是数组，已忽略`
     }
   }
+
+  // PocketAI 扩展键：便携解释器引用。runtime 仍按 command 推断，扩展键只决定解释器绑定。
+  const runtime = inferMcpRuntime(command)
+  let interpreterRef: 'portable' | 'custom' | undefined
+  const rawRef = obj[INTERPRETER_REF_KEY]
+  if (rawRef === 'portable' || rawRef === 'custom') {
+    interpreterRef = rawRef
+  } else if (rawRef !== undefined) {
+    warning = `${INTERPRETER_REF_KEY} 只接受 portable/custom，已忽略`
+  }
+  if (legacyPortableSentinel) {
+    interpreterRef = 'portable'
+    warning ??= '旧版 command "portable" 已按便携解释器导入'
+  }
+  if (interpreterRef && runtime !== 'python') {
+    warning = `${INTERPRETER_REF_KEY} 仅对 python 运行时生效，已忽略`
+    interpreterRef = undefined
+  }
+
   return {
     key,
     warning,
     draft: {
       name: key,
       transport: 'stdio',
-      runtime: inferMcpRuntime(command),
+      runtime,
       command,
       args,
       env,
       url: null,
       headers: {},
-      pythonPackages
+      pythonPackages,
+      interpreterRef
     }
   }
 }

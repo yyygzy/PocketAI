@@ -391,10 +391,37 @@ export async function extractTarGz(tarPath: string, destDir: string): Promise<vo
   }
 }
 
-/** 下载并解压便携 Python 到 runtime 目录 */
-export async function downloadPortablePython(
-  onProgress?: (percent: number, stage: 'download' | 'extract' | 'done') => void
-): Promise<PythonRuntime> {
+type PortableDownloadProgress = (percent: number, stage: 'download' | 'extract' | 'done') => void
+
+/**
+ * 下载 single-flight：自动配置（多 server 冷启动）与手动 IPC 下载共用同一把进程内锁。
+ * 锁必须在这里——之前只在 auto-provision 模块内去重，手动下载并发进来仍会
+ * `rmSync(runtimeDir)` + 异步解压互相踩踏，损坏刚校验过的发行包。
+ */
+let ongoingDownload: Promise<PythonRuntime> | null = null
+const progressListeners = new Set<PortableDownloadProgress>()
+
+/** 下载并解压便携 Python 到 runtime 目录（并发调用共享同一次真实下载） */
+export function downloadPortablePython(onProgress?: PortableDownloadProgress): Promise<PythonRuntime> {
+  if (onProgress) progressListeners.add(onProgress)
+  if (!ongoingDownload) {
+    ongoingDownload = doDownloadPortablePython((percent, stage) => {
+      for (const cb of progressListeners) {
+        try {
+          cb(percent, stage)
+        } catch {
+          // 单个 UI 回调失败不该中断下载或其他监听者
+        }
+      }
+    }).finally(() => {
+      ongoingDownload = null
+      progressListeners.clear()
+    })
+  }
+  return ongoingDownload
+}
+
+async function doDownloadPortablePython(onProgress?: PortableDownloadProgress): Promise<PythonRuntime> {
   const url = portableDownloadUrl()
   if (!url) throw new Error(`不支持的平台：${platformKey()}`)
 

@@ -3,7 +3,8 @@
 // 覆盖 src/main/mcp/python-auto-provision.ts：
 // - 默认关：启动路径不隐式联网（manager 调用 autoProvision 也不产生任何副作用）
 // - 开启 + portable + 有依赖：解释器缺失自动下载一次 → stale 自动安装 → 复用操作锁
-// - ready / installing 不重复安装；custom ref / 无依赖 / 非 python 一律 no-op
+// - 开启 + portable + 无依赖：只确保解释器就位，不查 venv / 不安装
+// - ready / installing 不重复安装；custom ref / 非 python 一律 no-op
 // - 并发冷启动下载去重（同一进程只下载一次）
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import type { McpServerRecord } from '../src/shared/types'
@@ -14,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   downloads: 0,
   manualDownload: false,
   downloadResolve: null as (() => void) | null,
+  downloadPromise: null as Promise<void> | null,
   envStatus: 'stale' as string,
   installs: [] as string[],
   withServerOpCalls: [] as string[],
@@ -29,13 +31,19 @@ vi.mock('../src/main/db/repositories/app-config.repo', () => ({
 
 vi.mock('../src/main/python-runtime', () => ({
   getPortablePythonInfo: () => ({ path: 'X:/runtime/python.exe', exists: mocks.portableExists }),
+  // 模拟下沉后的 runtime 层 single-flight：自动配置不再自己持有去重状态
   downloadPortablePython: () => {
-    mocks.downloads++
-    mocks.portableExists = true
-    return new Promise<void>((resolve) => {
-      if (!mocks.manualDownload) resolve()
-      else mocks.downloadResolve = resolve
-    })
+    if (!mocks.downloadPromise) {
+      mocks.downloads++
+      mocks.portableExists = true
+      mocks.downloadPromise = new Promise<void>((resolve) => {
+        if (!mocks.manualDownload) resolve()
+        else mocks.downloadResolve = resolve
+      }).finally(() => {
+        mocks.downloadPromise = null
+      })
+    }
+    return mocks.downloadPromise
   }
 }))
 
@@ -87,6 +95,7 @@ beforeEach(() => {
   mocks.downloads = 0
   mocks.manualDownload = false
   mocks.downloadResolve = null
+  mocks.downloadPromise = null
   mocks.envStatus = 'stale'
   mocks.installs = []
   mocks.withServerOpCalls = []
@@ -142,14 +151,21 @@ describe('autoProvision 分支', () => {
     expect(mocks.installs).toEqual([])
   })
 
-  it('custom ref / 无依赖 / 非 python transport：开关开启也一律 no-op', async () => {
+  it('custom ref / 非 python transport：开关开启也不下载', async () => {
     setAutoProvisionEnabled(true)
     await autoProvision(record({ interpreterRef: 'custom' }))
-    await autoProvision(record({ pythonPackages: [] }))
     await autoProvision(record({ transport: 'http' }))
     await autoProvision(record({ runtime: 'node' }))
     expect(mocks.portableExists).toBe(false)
     expect(mocks.downloads).toBe(0)
+    expect(mocks.getEnvCalls).toBe(0)
+    expect(mocks.installs).toEqual([])
+  })
+
+  it('无依赖 portable：只确保解释器就位，不查 venv / 不安装', async () => {
+    setAutoProvisionEnabled(true)
+    await autoProvision(record({ pythonPackages: [] }))
+    expect(mocks.downloads).toBe(1)
     expect(mocks.getEnvCalls).toBe(0)
     expect(mocks.installs).toEqual([])
   })

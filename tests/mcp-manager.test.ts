@@ -41,6 +41,10 @@ const mocks = vi.hoisted(() => ({
   // U-06 批次②：内置 Node 开关与便携 Node 目录（默认关、无便携目录）
   builtinNodeEnabled: false,
   nodeBinDir: null as string | null,
+  // v91 便携 Python：记录启动前 autoProvision / resolveInterpreter 的先后顺序与解析结果
+  events: [] as string[],
+  portableCommand: process.execPath as string | null,
+  fileExists: true,
   reset() {
     this.clients = []
     this.repoList = []
@@ -51,6 +55,9 @@ const mocks = vi.hoisted(() => ({
     this.serverDirCalls = []
     this.builtinNodeEnabled = false
     this.nodeBinDir = null
+    this.events = []
+    this.portableCommand = process.execPath
+    this.fileExists = true
   }
 }))
 
@@ -181,6 +188,19 @@ vi.mock('../src/main/node-runtime', () => ({
   portableNodeBinDir: () => mocks.nodeBinDir
 }))
 
+// v91 便携 Python：管理器必须在解析解释器之前先跑自动配置；解析结果可由用例注入。
+vi.mock('../src/main/mcp/interpreter', () => ({
+  resolveInterpreter: (record: McpServerRecord) => {
+    mocks.events.push('resolve')
+    return record.interpreterRef === 'portable' ? mocks.portableCommand : record.command
+  }
+}))
+vi.mock('../src/main/mcp/python-auto-provision', () => ({
+  autoProvision: async () => {
+    mocks.events.push('auto')
+  }
+}))
+
 // 站点策略默认已收紧；本文件测的是 manager 生命周期，显式放开避免测试 host 被策略挡住
 vi.mock('../src/main/mcp/outbound-policy', () => ({
   assertMcpHostAllowed: () => {},
@@ -192,7 +212,7 @@ vi.mock('../src/main/mcp/outbound-policy', () => ({
 
 vi.mock('node:fs', () => {
   const fs = {
-    existsSync: () => true,
+    existsSync: () => mocks.fileExists,
     mkdirSync: () => {}
   }
   return { ...fs, default: fs }
@@ -413,6 +433,26 @@ describe('McpManager — start python 运行时', () => {
     const env = fakeNP.opts.env as Record<string, string>
     expect(env.PYTHONIOENCODING).toBe('utf-8')
     expect(fakeNP.opts.command).toBe('/usr/bin/python3')
+  })
+
+  it('无依赖 portable：先 autoProvision 再解析解释器，随后直接启动', async () => {
+    mocks.repoList = [pyRecord({ pythonPackages: [], interpreterRef: 'portable', command: 'portable' })]
+    mocks.portableCommand = process.execPath
+    await mgr.start('pysrv')
+    expect(mocks.events.indexOf('auto')).toBeLessThan(mocks.events.indexOf('resolve'))
+    expect(mocks.clients).toHaveLength(1)
+    expect(mocks.clients[0]!.opts.command).toBe(process.execPath)
+    const { pythonEnvService } = await import('../src/main/mcp/python-env')
+    expect(pythonEnvService.getEnvState).not.toHaveBeenCalled()
+  })
+
+  it('无依赖 portable 且解释器未就位 → 可操作提示，不给原始 ENOENT', async () => {
+    mocks.repoList = [pyRecord({ pythonPackages: [], interpreterRef: 'portable', command: 'portable' })]
+    mocks.portableCommand = path.join(process.cwd(), '__missing_portable_python__.exe')
+    mocks.fileExists = false
+    await expect(mgr.start('pysrv')).rejects.toThrow('便携 Python 尚未就位')
+    expect(mocks.clients).toHaveLength(0)
+    expect(mocks.events.indexOf('auto')).toBeLessThan(mocks.events.indexOf('resolve'))
   })
 })
 

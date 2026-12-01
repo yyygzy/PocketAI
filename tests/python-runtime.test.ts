@@ -8,7 +8,7 @@
 // - detectSystemPython：候选探测与去重（posix / Windows / 全失败 / 无版本号）
 // - listPythonRuntimes：便携优先 + 系统补充
 // - getPortablePythonInfo：便携版存在性
-// - downloadPortablePython：不支持平台快速失败
+// - downloadPortablePython：不支持平台快速失败 + 并发 single-flight 共享同一 Promise
 //
 // 策略：vi.hoisted 集中 spawn/safeFetch impl；纯函数直接 import；
 //      平台切换 Object.defineProperty + finally 还原；tar.gz 用 zlib 实时构造；
@@ -501,5 +501,18 @@ describe('downloadPortablePython 不支持平台快速失败', () => {
   it('平台无 triple：抛「不支持的平台」', async () => {
     Object.defineProperty(process, 'platform', { value: 'mythical', configurable: true })
     await expect(downloadPortablePython()).rejects.toThrow('不支持的平台')
+  })
+
+  it('并发调用共享同一次下载 Promise（手动 IPC 与自动配置不会互相删目录）', async () => {
+    Object.defineProperty(process, 'platform', { value: 'mythical', configurable: true })
+    const p1 = downloadPortablePython()
+    const p2 = downloadPortablePython()
+    expect(p2).toBe(p1)
+    await expect(p1).rejects.toThrow('不支持的平台')
+    await expect(p2).rejects.toThrow('不支持的平台')
+    // 失败后锁已释放，下一次调用拿到新 Promise，不会永久卡住
+    const p3 = downloadPortablePython()
+    expect(p3).not.toBe(p1)
+    await expect(p3).rejects.toThrow('不支持的平台')
   })
 })

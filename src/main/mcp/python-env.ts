@@ -96,7 +96,7 @@ const installRecordSchema = z.object({
 interface EnvMarker {
   /** 规范化依赖列表的 sha256，用于包列表变更检测 */
   requirementsHash: string
-  /** 安装时使用的 base 解释器绝对路径（custom ref 用于比对；portable ref 仅展示用途） */
+  /** 安装时使用的 base 解释器绝对路径（custom ref 比对路径；portable ref 改由 pythonVersion 比对代际） */
   basePython: string
   /** v91：安装时的平台标识（platformKey）。venv/二进制依赖按平台绑定，换 OS 必 stale */
   platform: string
@@ -320,6 +320,14 @@ function readMarker(id: string): EnvMarker | null {
 }
 
 /**
+ * 纯文本替换：用回调拼 home，避免 expectedHome 中的 $&/$'/`/$n 被当成替换元字符
+ * （macOS 卷名/Windows 路径都可能含 $）。
+ */
+export function rewriteVenvHomeText(text: string, expectedHome: string): string {
+  return text.replace(/^(\s*home\s*=\s*).*$/im, (_, prefix: string) => prefix + expectedHome)
+}
+
+/**
  * 便携 ref 专用：把 pyvenv.cfg 的 home 改写为当前 base 解释器目录。
  * 适用场景：同一平台内盘符/挂载点变化（E: → F:、/Volumes/x → /Volumes/y）。
  * venv 的 python.exe 运行时读取 pyvenv.cfg 定位基础解释器，home 过期会导致
@@ -330,7 +338,7 @@ function repairVenvHome(id: string, expectedHome: string): boolean {
   try {
     const cfgPath = path.join(venvDir(id), 'pyvenv.cfg')
     const text = fs.readFileSync(cfgPath, 'utf8')
-    const rewritten = text.replace(/^(\s*home\s*=\s*).*$/im, `$1${expectedHome}`)
+    const rewritten = rewriteVenvHomeText(text, expectedHome)
     if (rewritten === text) return false
     fs.writeFileSync(cfgPath, rewritten, 'utf8')
     log.info(`pyvenv.cfg home 已随盘符/挂载点变化自动修复: ${id} → ${expectedHome}`)
@@ -502,6 +510,19 @@ class PythonEnvService extends EventEmitter {
     // v91：平台一致性。venv 与二进制 wheel 按平台绑定，换 OS 一律 stale（引导重装一次）。
     // 旧版 marker 无 platform 字段 → 视为不匹配 → stale 重建一次，写入 platform 后不再触发。
     if (!marker.platform || marker.platform !== currentPlatformKey()) return state('stale', [], version)
+
+    // v91：portable 同平台升级后路径不变，只比 platform 会把旧 venv 误判 ready。
+    // 用当前 base 解释器版本与 marker 记录的代际对比（venv 为 --copies，旧二进制不会自报新版本）。
+    if (portable) {
+      const baseVersion = await probeVersion(basePython)
+      if (
+        !baseVersion ||
+        (marker.pythonVersion &&
+          (marker.pythonVersion !== baseVersion || marker.pythonVersion !== version))
+      ) {
+        return state('stale', [], version)
+      }
+    }
 
     if (
       !portable &&

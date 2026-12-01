@@ -710,7 +710,7 @@ export class McpManager extends EventEmitter {
     // - python（未声明依赖，脚本/自备环境模式）：走单一解析点——portable ref 按当前平台
     //   解析便携解释器（随盘走），custom ref 用 record.command（兼容旧用法）
     const runtime = record.runtime ?? 'binary'
-    let spawnCommand = resolveInterpreter(record) ?? record.command
+    let spawnCommand: string | null = null
     const spawnArgs = record.args ?? []
     // M8：用户 env 先写、应用 process.env 覆盖、应用侧安全值最后写；
     // 危险键（LD_PRELOAD / NODE_OPTIONS / PATH 等）在合并时一律丢弃。
@@ -724,12 +724,13 @@ export class McpManager extends EventEmitter {
     }
     if (runtime === 'python') {
       const packages = record.pythonPackages ?? []
-      if (packages.length > 0) {
-        // P2 自动配置（开关默认关）：portable ref 冷启动前自动下载便携解释器/安装依赖。
-        // 非 portable / 开关关闭时模块内部直接 no-op，旧行为不变。
-        // 懒加载：该模块牵连 DB/electron 依赖链，只测 manager 纯逻辑的用例不该被迫加载它
+      // P2 自动配置必须在 resolveInterpreter 之前：无依赖的便携脚本模式同样需要解释器就位。
+      // 懒加载：该模块牵连 DB/electron 依赖链，custom ref 与纯逻辑测试不必加载它。
+      if (record.interpreterRef === 'portable') {
         const { autoProvision } = await import('./python-auto-provision')
         await autoProvision(record)
+      }
+      if (packages.length > 0) {
         const envState = await pythonEnvService.getEnvState(record)
         if (envState.status === 'installing') {
           throw new Error('Python 依赖正在安装中，请等待安装完成后再启动')
@@ -750,12 +751,22 @@ export class McpManager extends EventEmitter {
           VIRTUAL_ENV: venvDir(id),
           PATH: `${venvBinDir(id)}${path.delimiter}${appPath}`
         })
+      } else {
+        spawnCommand = resolveInterpreter(record) ?? record.command
+        // 便携解释器未就位时不再把原始 ENOENT 抛给界面：开关关闭也要给可操作步骤。
+        if (record.interpreterRef === 'portable' && (!spawnCommand || !fs.existsSync(spawnCommand))) {
+          throw new Error(
+            '便携 Python 尚未就位：请在编辑页下载便携运行时，或打开「便携 Python 自动配置」开关后重试'
+          )
+        }
       }
       Object.assign(safetyOverrides, {
         PYTHONIOENCODING: 'utf-8',
         PYTHONUTF8: '1',
         PYTHONUNBUFFERED: '1'
       })
+    } else {
+      spawnCommand = resolveInterpreter(record) ?? record.command
     }
     const baseEnv = mergeMcpEnv(record.env, safetyOverrides)
 

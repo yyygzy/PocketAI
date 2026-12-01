@@ -112,6 +112,7 @@ export function importMcpPackageText(
         url: d.url,
         headers: stripped.headers,
         pythonPackages: d.pythonPackages,
+        interpreterRef: d.interpreterRef,
         // 导入不能让配置跳过 SEC-5 的默认：只读工具免确认必须由用户在该 Server 上显式打开
         trustReadOnly: false
       })

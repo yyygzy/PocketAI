@@ -4,7 +4,9 @@
 // 与值的形态（sk-/ghp_/Bearer/高熵串），因为键名由用户或模板自填，`KEY_1`/`X-Auth` 会躲过键名匹配。
 // 便携场景配置文件可能随 U 盘丢失，换机导入后按 x-pocketai-redacted-keys 清单手动补密钥即可。
 // 不导出 id/createdAt（旧 enabled 列已在迁移 v58 删除）；runtime 不导出（导入端按 command basename 推断）；
-// python 包名走 PocketAI 扩展键 x-pocketai-python-packages（标准客户端忽略未知键）。
+// python 包名走 PocketAI 扩展键 x-pocketai-python-packages（标准客户端忽略未知键）；
+// 便携解释器引用走 x-pocketai-interpreter-ref——command 写标准 'python' 让其他客户端可读，
+// PocketAI 导入时凭扩展键恢复 portable 绑定，不再把 UI 哨兵 'portable' 导出成 binary。
 import type { McpServerRecord } from './types'
 
 /** 脱敏占位值：导入后为非空字符串（结构校验通过）但连接必然失败，强制用户手填 */
@@ -37,6 +39,12 @@ export function looksLikeSecret(value: string): boolean {
 /** PocketAI 扩展键：python 运行时的 pip 包列表（标准 mcpServers 格式无此字段） */
 export const PYTHON_PACKAGES_KEY = 'x-pocketai-python-packages'
 
+/** PocketAI 扩展键：便携解释器引用；仅 'portable' 需要显式写出，custom 是缺省语义 */
+export const INTERPRETER_REF_KEY = 'x-pocketai-interpreter-ref'
+
+/** 导出便携 Python Server 时写入 command 的标准值（UI/DB 哨兵 'portable' 不外泄） */
+export const PORTABLE_EXPORT_COMMAND = 'python'
+
 export interface McpExportEntry {
   // stdio
   command?: string
@@ -48,6 +56,7 @@ export interface McpExportEntry {
   headers?: Record<string, string>
   // 扩展
   [PYTHON_PACKAGES_KEY]?: string[]
+  [INTERPRETER_REF_KEY]?: 'portable'
 }
 
 export interface McpExportPayload {
@@ -120,10 +129,13 @@ export function buildMcpExportPayload(
       continue
     }
 
+    const portable =
+      r.transport === 'stdio' && r.runtime === 'python' && r.interpreterRef === 'portable'
     const entry: McpExportEntry = {
-      command: r.command ?? '',
+      command: portable ? PORTABLE_EXPORT_COMMAND : r.command ?? '',
       args: r.args
     }
+    if (portable) entry[INTERPRETER_REF_KEY] = 'portable'
     if (Object.keys(r.env).length > 0) {
       const [env, hits] = redactRecord(r.env, redact)
       entry.env = env

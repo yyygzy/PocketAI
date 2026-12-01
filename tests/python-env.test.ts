@@ -1,15 +1,57 @@
-// python-env sanitizeRequirements pip 依赖校验测试
+// python-env 测试
 //
-// 覆盖 src/main/mcp/python-env.ts 的 sanitizeRequirements：
-// pip 依赖白名单校验——去空行/注释、超长抛错、拒绝 pip 选项行、
-// 拒绝 URL/路径字符、必须字母数字开头、拒绝尾随 --选项、数量上限。
+// 覆盖 src/main/mcp/python-env.ts：
+// - sanitizeRequirements：pip 依赖白名单与长度/数量闸；
+// - rewriteVenvHomeText：随盘修复 home 时不把 $ 当替换元字符；
+// - getEnvState：portable 同平台升级后按 Python 版本判 stale。
 //
-// 策略：mock ../portable 避免 electron 初始化，直接测试纯函数。
-import { describe, it, expect, vi } from 'vitest'
+// 策略：mock ../portable 避开 electron，临时目录里造 venv + marker，spawn 用假的 --version 输出。
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
+import { EventEmitter } from 'node:events'
+import { createHash } from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import type { McpServerRecord } from '../src/shared/types'
 
-vi.mock('../src/main/portable', () => ({ MCP_EXTENSIONS_DIR: '/mock/ext/mcp' }))
+const TEST_ROOT = `${process.cwd()}/.tmp-python-env-${process.pid}`
 
-import { sanitizeRequirements } from '../src/main/mcp/python-env'
+const h = vi.hoisted(() => {
+  let spawnImpl: ((cmd: string, args: string[]) => unknown) | null = null
+  return {
+    basePython: '',
+    versions: new Map<string, string>(),
+    getSpawn: () => spawnImpl,
+    setSpawn: (fn: typeof spawnImpl) => { spawnImpl = fn },
+    reset: () => {
+      spawnImpl = null
+      h.basePython = ''
+      h.versions.clear()
+    }
+  }
+})
+
+vi.mock('../src/main/portable', () => ({
+  MCP_EXTENSIONS_DIR: `${process.cwd()}/.tmp-python-env-${process.pid}`
+}))
+vi.mock('node:child_process', () => ({
+  spawn: (cmd: string, args: string[]) => {
+    const impl = h.getSpawn()
+    if (!impl) throw new Error('spawn impl 未设置')
+    return impl(cmd, args)
+  }
+}))
+vi.mock('../src/main/mcp/interpreter', () => ({ resolveInterpreter: () => h.basePython }))
+vi.mock('../src/main/python-runtime', () => ({ currentPlatformKey: () => 'win32-x64' }))
+vi.mock('../src/main/logger', () => ({
+  createLogger: () => ({ info: () => {}, warn: () => {}, debug: () => {}, error: () => {} })
+}))
+
+import {
+  rewriteVenvHomeText,
+  sanitizeRequirements,
+  pythonEnvService,
+  venvDir
+} from '../src/main/mcp/python-env'
 
 describe('sanitizeRequirements — pip 依赖校验', () => {
   // ── 正常通过 ──────────────────────────────────────────
@@ -118,5 +160,110 @@ describe('sanitizeRequirements — pip 依赖校验', () => {
   it('恰好 50 个依赖 → 通过', () => {
     const ok = Array.from({ length: 50 }, (_, i) => `pkg${i}`)
     expect(sanitizeRequirements(ok)).toHaveLength(50)
+  })
+})
+
+describe('rewriteVenvHomeText — 随盘修复 home 路径', () => {
+  it('普通路径：只替换 home 行，保留其余配置', () => {
+    const text = 'home = /old/python/bin\ninclude-system-site-packages = false\nversion = 3.12.14\n'
+    expect(rewriteVenvHomeText(text, '/new/python/bin')).toBe(
+      'home = /new/python/bin\ninclude-system-site-packages = false\nversion = 3.12.14\n'
+    )
+  })
+
+  it('路径含 $& / $1 等替换元字符时原样写入', () => {
+    const text = 'home = /old/python/bin\nversion = 3.12.14\n'
+    const expected = '/Volumes/My$&Drive/$1/python/bin'
+    expect(rewriteVenvHomeText(text, expected)).toBe(
+      `home = ${expected}\nversion = 3.12.14\n`
+    )
+  })
+})
+
+describe('getEnvState — portable Python 代际比对', () => {
+  const id = 'srv-upgrade'
+  const packages = ['mcp-server-fetch']
+  const requirementsHash = createHash('sha256').update(packages.join('\n')).digest('hex')
+  const venvExe = () =>
+    process.platform === 'win32'
+      ? path.join(venvDir(id), 'Scripts', 'python.exe')
+      : path.join(venvDir(id), 'bin', 'python3')
+
+  function record(): McpServerRecord {
+    return {
+      id,
+      name: 'py-portable',
+      transport: 'stdio',
+      runtime: 'python',
+      command: 'portable',
+      args: [],
+      env: {},
+      url: null,
+      headers: {},
+      createdAt: 0,
+      trustReadOnly: false,
+      pythonPackages: packages,
+      interpreterRef: 'portable'
+    }
+  }
+
+  function writeMarker(pythonVersion: string): void {
+    fs.writeFileSync(
+      path.join(venvDir(id), 'pai-marker.json'),
+      JSON.stringify({
+        requirementsHash,
+        basePython: h.basePython,
+        platform: 'win32-x64',
+        pythonVersion,
+        indexUrl: 'https://pypi.org/simple',
+        installedAt: Date.now()
+      })
+    )
+  }
+
+  beforeAll(() => {
+    fs.mkdirSync(TEST_ROOT, { recursive: true })
+  })
+
+  afterAll(() => {
+    fs.rmSync(TEST_ROOT, { recursive: true, force: true })
+  })
+
+  beforeEach(() => {
+    h.reset()
+    h.basePython = path.join(TEST_ROOT, 'base', 'python.exe')
+    fs.mkdirSync(path.dirname(h.basePython), { recursive: true })
+    fs.writeFileSync(h.basePython, '')
+    const exe = venvExe()
+    fs.mkdirSync(path.dirname(exe), { recursive: true })
+    fs.writeFileSync(exe, '')
+    fs.writeFileSync(path.join(venvDir(id), 'pyvenv.cfg'), `home = ${path.dirname(h.basePython)}\n`)
+    h.setSpawn((cmd) => {
+      const proc = new EventEmitter()
+      const stdout = new EventEmitter()
+      const stderr = new EventEmitter()
+      Object.assign(proc, { stdout, stderr })
+      const version = h.versions.get(cmd) ?? '3.12.14'
+      process.nextTick(() => {
+        stdout.emit('data', Buffer.from(`Python ${version}\n`))
+        proc.emit('close', 0)
+      })
+      return proc
+    })
+  })
+
+  it('版本一致 → ready', async () => {
+    writeMarker('3.12.14')
+    h.versions.set(h.basePython, '3.12.14')
+    h.versions.set(venvExe(), '3.12.14')
+    expect((await pythonEnvService.getEnvState(record())).status).toBe('ready')
+  })
+
+  it('同平台便携运行时升级 → stale，不再复用旧 venv', async () => {
+    writeMarker('3.12.13')
+    // venv 是 --copies，旧二进制仍自报旧版本；当前 base 已是新版本
+    h.versions.set(h.basePython, '3.12.14')
+    h.versions.set(venvExe(), '3.12.13')
+    expect((await pythonEnvService.getEnvState(record())).status).toBe('stale')
   })
 })

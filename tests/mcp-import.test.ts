@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { parseMcpServersJson, inferMcpRuntime } from '../src/shared/mcp-import'
+import { INTERPRETER_REF_KEY, PORTABLE_EXPORT_COMMAND } from '../src/shared/mcp-export'
 
 describe('mcp-import', () => {
   describe('inferMcpRuntime', () => {
@@ -140,6 +141,38 @@ describe('mcp-import', () => {
       }))
       expect(r.items[0]!.draft?.pythonPackages).toEqual([])
       expect(r.items[0]!.warning).toContain('x-pocketai-python-packages')
+    })
+
+    it('x-pocketai-interpreter-ref=portable 还原便携绑定', () => {
+      const r = parseMcpServersJson(JSON.stringify({
+        mcpServers: { py: { command: PORTABLE_EXPORT_COMMAND, [INTERPRETER_REF_KEY]: 'portable' } }
+      }))
+      expect(r.items[0]!.draft).toMatchObject({
+        runtime: 'python',
+        command: PORTABLE_EXPORT_COMMAND,
+        interpreterRef: 'portable'
+      })
+    })
+
+    it('旧版 command="portable" 哨兵兼容为标准 python + portable', () => {
+      const r = parseMcpServersJson(JSON.stringify({
+        mcpServers: { py: { command: 'portable', args: ['-m', 'srv'] } }
+      }))
+      expect(r.items[0]!.draft).toMatchObject({
+        runtime: 'python',
+        command: PORTABLE_EXPORT_COMMAND,
+        args: ['-m', 'srv'],
+        interpreterRef: 'portable'
+      })
+      expect(r.items[0]!.warning).toContain('旧版')
+    })
+
+    it('x-pocketai-interpreter-ref 对非 python 运行时忽略并告警', () => {
+      const r = parseMcpServersJson(JSON.stringify({
+        mcpServers: { fs: { command: 'npx', [INTERPRETER_REF_KEY]: 'portable' } }
+      }))
+      expect(r.items[0]!.draft?.interpreterRef).toBeUndefined()
+      expect(r.items[0]!.warning).toContain(INTERPRETER_REF_KEY)
     })
   })
 })

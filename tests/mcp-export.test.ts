@@ -3,7 +3,9 @@ import type { McpServerRecord } from '../src/shared/types'
 import {
   buildMcpExportPayload,
   REDACTED_PLACEHOLDER,
-  PYTHON_PACKAGES_KEY
+  PYTHON_PACKAGES_KEY,
+  INTERPRETER_REF_KEY,
+  PORTABLE_EXPORT_COMMAND
 } from '../src/shared/mcp-export'
 import { parseMcpServersJson } from '../src/shared/mcp-import'
 
@@ -215,6 +217,35 @@ describe('mcp-export', () => {
       transport: 'http',
       url: 'https://example.com/mcp',
       headers: { 'X-Trace': 't' }
+    })
+  })
+
+  it('便携 Python：导出标准 python + 扩展键，导入还原 portable 绑定', () => {
+    const records = [
+      rec({
+        name: 'py-portable',
+        transport: 'stdio',
+        runtime: 'python',
+        command: 'portable',
+        interpreterRef: 'portable',
+        pythonPackages: ['mcp-server-fetch']
+      })
+    ]
+    const payload = buildMcpExportPayload(records, { redactSecrets: false })
+    expect(payload.mcpServers['py-portable']).toMatchObject({
+      command: PORTABLE_EXPORT_COMMAND,
+      [INTERPRETER_REF_KEY]: 'portable',
+      [PYTHON_PACKAGES_KEY]: ['mcp-server-fetch']
+    })
+
+    const parsed = parseMcpServersJson(JSON.stringify(payload.mcpServers))
+    expect(parsed.error).toBeUndefined()
+    expect(parsed.items[0]!.draft).toMatchObject({
+      transport: 'stdio',
+      runtime: 'python',
+      command: PORTABLE_EXPORT_COMMAND,
+      interpreterRef: 'portable',
+      pythonPackages: ['mcp-server-fetch']
     })
   })
 })
