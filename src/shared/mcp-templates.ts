@@ -4,6 +4,8 @@
 //  2. node 类模板用官方 @modelcontextprotocol 包（npx 免装）；python 类模板用
 //     python -m <module> + pythonPackages，主进程会先装进 venv 再用 venv 解释器启动，
 //     不依赖用户预装 uv；
+//     v91 起 python 类模板绑定便携运行时（interpreterRef='portable'，随盘走：
+//     主进程按当前平台解析 RUNTIME_DIR 下的解释器，command 不参与解析）；
 //  3. desc/label 存 i18n key，由渲染端翻译；本文件保持纯数据 + 纯函数。
 import type { McpImportDraft } from './mcp-import'
 
@@ -36,12 +38,13 @@ const TEMPLATES: McpTemplate[] = [
       name: 'fetch',
       transport: 'stdio',
       runtime: 'python',
-      command: 'python',
+      command: 'portable',
       args: ['-m', 'mcp_server_fetch'],
       env: {},
       url: null,
       headers: {},
-      pythonPackages: ['mcp-server-fetch']
+      pythonPackages: ['mcp-server-fetch'],
+      interpreterRef: 'portable'
     }
   },
   {
@@ -87,12 +90,13 @@ const TEMPLATES: McpTemplate[] = [
       name: 'git',
       transport: 'stdio',
       runtime: 'python',
-      command: 'python',
+      command: 'portable',
       args: ['-m', 'mcp_server_git', '{{repo}}'],
       env: {},
       url: null,
       headers: {},
-      pythonPackages: ['mcp-server-git']
+      pythonPackages: ['mcp-server-git'],
+      interpreterRef: 'portable'
     },
     placeholders: [{ key: 'repo', label: 'agent.tplPhRepo' }]
   },
@@ -104,12 +108,13 @@ const TEMPLATES: McpTemplate[] = [
       name: 'sqlite',
       transport: 'stdio',
       runtime: 'python',
-      command: 'python',
+      command: 'portable',
       args: ['-m', 'mcp_server_sqlite', '--db-path', '{{db}}'],
       env: {},
       url: null,
       headers: {},
-      pythonPackages: ['mcp-server-sqlite']
+      pythonPackages: ['mcp-server-sqlite'],
+      interpreterRef: 'portable'
     },
     placeholders: [{ key: 'db', label: 'agent.tplPhDb' }]
   },
@@ -172,12 +177,13 @@ const TEMPLATES: McpTemplate[] = [
       name: 'time',
       transport: 'stdio',
       runtime: 'python',
-      command: 'python',
+      command: 'portable',
       args: ['-m', 'mcp_server_time'],
       env: {},
       url: null,
       headers: {},
-      pythonPackages: ['mcp-server-time']
+      pythonPackages: ['mcp-server-time'],
+      interpreterRef: 'portable'
     }
   }
 ]

@@ -9,6 +9,16 @@
 // 需 mock 掉避免重依赖链初始化。
 import { describe, it, expect, vi } from 'vitest'
 
+// registry.ts 顶层 import shell-config（PolicyUnavailableError）→ app-config.repo →
+// database → portable 会读 electron.app.isPackaged；纯逻辑测试不需要真实 electron
+vi.mock('electron', () => ({
+  app: {
+    isPackaged: false,
+    getPath: () => '/fake/appData',
+    getAppPath: () => '/fake/app'
+  }
+}))
+
 vi.mock('../src/main/tools/builtin', () => ({
   BUILTIN_TOOLS: [],
   ToolDecision: {}

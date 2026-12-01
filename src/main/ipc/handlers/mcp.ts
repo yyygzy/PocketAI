@@ -13,6 +13,10 @@ import { pythonEnvService, getPipSource, setPipSource } from '../../mcp/python-e
 import { listPythonRuntimes, downloadPortablePython } from '../../python-runtime'
 import { listNodeRuntimes, downloadPortableNode } from '../../node-runtime'
 import { isBuiltinNodeEnabled, setBuiltinNodeEnabled } from '../../mcp/builtin-node-switch'
+import {
+  isAutoProvisionEnabled,
+  setAutoProvisionEnabled
+} from '../../mcp/python-auto-provision'
 import { broadcast } from '../broadcast'
 import { safeHandle, errMsg, argsSchema, z } from '../safe-handle'
 import { mcpOauthManualConfigSchema, type McpOauthManualConfig } from '../../../shared/mcp-oauth'
@@ -347,6 +351,16 @@ export function registerMcpHandlers(): void {
     setPipSource(source)
     return { ok: true as const, source: getPipSource() }
   }, argsSchema(pythonPipSourceSchema))
+  // v91 P2：便携 Python 自动配置开关（与内置 Node 开关同口径：结构化失败由 UI 展示）
+  safeHandle(IPC.PYTHON_AUTO_PROVISION_GET, () => isAutoProvisionEnabled())
+  safeHandle(
+    IPC.PYTHON_AUTO_PROVISION_SET,
+    (_e, on: boolean) => {
+      setAutoProvisionEnabled(on)
+      return { ok: true as const, enabled: on }
+    },
+    argsSchema(z.boolean())
+  )
 
   // 调用记录查询/清空（跨重启可查；serverId 省略或 null = 全部）
   safeHandle(

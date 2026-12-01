@@ -792,7 +792,9 @@ export const CapabilityCenter: React.FC<Props> = ({ onClose, onChanged, onTrialR
           env: inst.draft.env,
           url: inst.draft.url,
           headers: inst.draft.headers,
-          pythonPackages: inst.draft.pythonPackages
+          pythonPackages: inst.draft.pythonPackages,
+          // v91 便携 MCP：模板自带 interpreterRef（python 模板 = portable，随盘走）
+          interpreterRef: inst.draft.interpreterRef
         })
         if ('ok' in saved) {
           setTplError({ templateId: template.id, msg: t('cap.tpl.createFail', { msg: saved.error }) })

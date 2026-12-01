@@ -15,6 +15,7 @@ import zlib from 'node:zlib'
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { RUNTIME_DIR } from './portable'
 import { safeFetch } from './net/safe-fetch'
+import { ensureLocalPortablePython } from './mcp/portable-python-fallback'
 import type { PythonRuntime } from '../shared/types'
 import { errMsg } from './error'
 
@@ -48,11 +49,17 @@ function platformKey(): string {
   return `${process.platform}-${process.arch}`
 }
 
+/** 当前平台标识（供 python-env 的 venv marker 比对；与 platformKey 同口径的公开出口） */
+export function currentPlatformKey(): string {
+  return platformKey()
+}
+
 function portableDir(): string {
   return path.join(RUNTIME_DIR, `python-${process.platform}-${process.arch}`)
 }
 
-function portablePythonExe(): string {
+/** venv 内解释器首选路径（文件可能不存在；供 mcp/interpreter 解析 portable ref 使用） */
+export function portablePythonExe(): string {
   const dir = portableDir()
   if (process.platform === 'win32') return path.join(dir, 'python', 'python.exe')
   return path.join(dir, 'python', 'bin', 'python3')
@@ -439,4 +446,74 @@ export async function downloadPortablePython(
 export function getPortablePythonInfo(): { path: string; exists: boolean } {
   const exe = portablePythonExe()
   return { path: exe, exists: fs.existsSync(exe) }
+}
+
+// ---------- 跨文件系统可执行位修复（v91 便携 MCP） ----------
+
+/**
+ * 确保便携 Python 在当前平台可执行（非 Windows 幂等修复）。
+ *
+ * 背景：移动硬盘通常为 exFAT/NTFS，不保存 POSIX 权限位——Windows 上下载解压的
+ * 便携 Python 拷到 mac/Linux 后 `bin/python3` 可能没有 +x，spawn 直接 EACCES。
+ * 只修 `python/bin/`（启动仅需这几个文件；stdlib 数千文件只要求可读，全量 chmod 既慢又无意义），
+ * symlink（bin/python3 → python3.12）跟随到真实文件。
+ *
+ * 幂等：已 0755 的文件跳过写；任何失败（含 exFAT 上 chmod 不生效/不支持）只记日志不抛，
+ * 由调用方的 probe 结果决定最终可用性。
+ */
+export function ensurePortableExecutable(): void {
+  if (process.platform === 'win32') return
+  const binDir = path.join(portableDir(), 'python', 'bin')
+  if (!fs.existsSync(binDir)) return
+  const walk = (dir: string): void => {
+    let entries: fs.Dirent[]
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true })
+    } catch (e) {
+      log('warn', `便携 Python 目录不可读，跳过权限修复: ${dir}: ${errMsg(e)}`)
+      return
+    }
+    for (const ent of entries) {
+      const full = path.join(dir, ent.name)
+      // symlink 跟随到目标（python-build-standalone 的 bin/python3 → python3.12）
+      let target = full
+      try {
+        target = fs.realpathSync(full)
+      } catch {
+        /* 悬空链接：保留原路径让 statSync 报错并被下方 try 吃掉 */
+      }
+      try {
+        const st = fs.lstatSync(target)
+        if (!st.isFile()) continue
+        if ((st.mode & 0o111) === 0o111) continue // 已可执行：幂等跳过
+        fs.chmodSync(target, 0o755)
+        chmodFixed++
+      } catch (e) {
+        // exFAT 等文件系统 chmod 可能不生效或不支持：不抛，交给启动探测给出「检查磁盘格式」指引
+        log('warn', `chmod 失败（文件系统可能不保留权限位）: ${target}: ${errMsg(e)}`)
+      }
+    }
+  }
+  let chmodFixed = 0
+  walk(binDir)
+  if (chmodFixed > 0) log('info', `便携 Python 可执行位修复完成：${chmodFixed} 个文件`)
+}
+
+/** 模块内轻量日志（避免引入 logger 依赖链——本文件被多个纯函数测试直接加载） */
+function log(level: 'info' | 'warn', message: string): void {
+  // eslint-disable-next-line no-console -- 与本文件既有的错误处理风格一致：不依赖 electron
+  console[level](`[python-runtime] ${message}`)
+}
+
+/**
+ * 解析可执行的便携解释器（供 mcp/interpreter 的 portable ref 使用）。
+ * 先尝试原地 chmod；exFAT 上权限位不保留时由 portable-python-fallback
+ * 复制到本机缓存并在本地文件系统上 chmod，每台机器首次使用自动完成一次。
+ */
+export function resolvePortablePythonExe(): string {
+  const exe = portablePythonExe()
+  ensurePortableExecutable()
+  const resolved = ensureLocalPortablePython(portableDir(), exe, platformKey())
+  if (resolved !== exe) log('info', `便携 Python 已就位本机可执行缓存: ${resolved}`)
+  return resolved
 }

@@ -1105,6 +1105,13 @@ export interface ToolResult {
 // ---------- MCP Server ----------
 export type McpTransport = 'stdio' | 'http'
 export type McpRuntime = 'node' | 'python' | 'binary'
+/**
+ * 解释器引用方式（v91 便携 MCP）：
+ * - 'portable'：绑定「便携运行时」逻辑身份，启动/安装时按当前平台解析到
+ *   RUNTIME_DIR/python-{platform}-{arch}（随盘走，换盘符/换机无需改配置）；command 字段不参与解析；
+ * - 'custom'：command 存绝对路径，行为与旧版一致（缺省值，旧行为不受影响）。
+ */
+export type McpInterpreterRef = 'portable' | 'custom'
 export type McpServerStatus = 'stopped' | 'starting' | 'running' | 'error'
 
 /** 远程 MCP 的鉴权方式（v78）：无 / 静态 Headers / OAuth。stdio 恒为 none。 */
@@ -1138,6 +1145,11 @@ export interface McpServerRecord {
   catalogId?: string | null
   /** runtime=python 时的 pip 依赖描述列表（每行一个，如 mcp-server-fetch==0.1.0）；其他 runtime 恒为 [] */
   pythonPackages: string[]
+  /**
+   * v91 便携 MCP：解释器引用方式（见 McpInterpreterRef）。
+   * 仅 stdio+python 有意义；缺省/其他 runtime 归一化为 'custom'。
+   */
+  interpreterRef?: McpInterpreterRef
   /** U-01 v89：允许的工作目录（默认 [] = 仅 cwd）；OS 强制未落地，当前只保存 + 启动确认/审计留痕 */
   allowedDirs?: string[]
   /** U-01 v89：允许的网络目标域名（默认 [] = 默认拒绝）；OS 强制未落地，同上只留痕不宣称拦截 */
@@ -3553,6 +3565,9 @@ export const IPC = {
   PYTHON_ENV_EVENT: 'python-env:event',
   PYTHON_PIP_SOURCE_GET: 'python-env:pip-source-get',
   PYTHON_PIP_SOURCE_SET: 'python-env:pip-source-set',
+  /** v91 P2：便携 Python 自动配置开关（默认关；开=启动前自动下载/装依赖） */
+  PYTHON_AUTO_PROVISION_GET: 'python:auto-provision-get',
+  PYTHON_AUTO_PROVISION_SET: 'python:auto-provision-set',
 
   // 翻译
   TRANSLATE_RUN: 'translate:run',

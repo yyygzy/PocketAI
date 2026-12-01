@@ -17,6 +17,8 @@ export interface McpImportDraft {
   url: string | null
   headers: Record<string, string>
   pythonPackages: string[]
+  /** v91 便携 MCP：解释器引用方式（仅 stdio+python 有意义；缺省 custom）。模板/JSON 导入均可携带 */
+  interpreterRef?: 'portable' | 'custom'
 }
 
 export interface McpImportItem {

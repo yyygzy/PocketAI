@@ -53,6 +53,15 @@ vi.mock('../src/main/tools/builtin', () => ({
     }
   ]
 }))
+// registry.ts → shell-config → app-config.repo → database → portable 会读 electron.app
+vi.mock('electron', () => ({
+  app: {
+    isPackaged: false,
+    getPath: () => '/fake/appData',
+    getAppPath: () => '/fake/app'
+  }
+}))
+
 vi.mock('../src/main/tools/fs-tools', () => ({ getFsTools: () => [] }))
 vi.mock('../src/main/tools/patch-tools', () => ({ getPatchTools: () => [] }))
 vi.mock('../src/main/tools/symbol-tools', () => ({ getSymbolTools: () => [] }))

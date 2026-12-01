@@ -15,6 +15,7 @@ import { mcpServerRepo } from '../db/repositories/mcp-server.repo'
 import { mcpToolDefinitionRepo } from '../db/repositories/mcp-tool-definition.repo'
 import { errMsg } from '../error'
 import { pythonEnvService, serverDir, venvPython, venvDir, venvBinDir } from './python-env'
+import { resolveInterpreter } from './interpreter'
 import { createLogger } from '../logger'
 import { humanizeMcpStartError } from './error-hints'
 import { assertMcpConnectAllowed } from '../agent/dry-run-scope'
@@ -706,9 +707,10 @@ export class McpManager extends EventEmitter {
     //   开关默认关：关闭时与旧版完全一致（只走系统 PATH）。
     // - python（声明了依赖）：必须先在编辑页把依赖装进独立 venv；启动改用 venv 解释器，
     //   注入 VIRTUAL_ENV 并把 venv 可执行目录前置到 PATH（console-script 子进程也走 venv）
-    // - python（未声明依赖，脚本/自备环境模式）：直接用 record.command，兼容旧用法
+    // - python（未声明依赖，脚本/自备环境模式）：走单一解析点——portable ref 按当前平台
+    //   解析便携解释器（随盘走），custom ref 用 record.command（兼容旧用法）
     const runtime = record.runtime ?? 'binary'
-    let spawnCommand = record.command
+    let spawnCommand = resolveInterpreter(record) ?? record.command
     const spawnArgs = record.args ?? []
     // M8：用户 env 先写、应用 process.env 覆盖、应用侧安全值最后写；
     // 危险键（LD_PRELOAD / NODE_OPTIONS / PATH 等）在合并时一律丢弃。
@@ -723,13 +725,22 @@ export class McpManager extends EventEmitter {
     if (runtime === 'python') {
       const packages = record.pythonPackages ?? []
       if (packages.length > 0) {
+        // P2 自动配置（开关默认关）：portable ref 冷启动前自动下载便携解释器/安装依赖。
+        // 非 portable / 开关关闭时模块内部直接 no-op，旧行为不变。
+        // 懒加载：该模块牵连 DB/electron 依赖链，只测 manager 纯逻辑的用例不该被迫加载它
+        const { autoProvision } = await import('./python-auto-provision')
+        await autoProvision(record)
         const envState = await pythonEnvService.getEnvState(record)
         if (envState.status === 'installing') {
           throw new Error('Python 依赖正在安装中，请等待安装完成后再启动')
         }
         if (envState.status !== 'ready') {
           if (envState.status === 'stale') {
-            throw new Error('Python 虚拟环境已失效（可能更换了盘符或解释器），请在编辑页重新安装依赖后再启动')
+            throw new Error(
+              record.interpreterRef === 'portable'
+                ? '便携环境需在本系统重新配置一次（换系统后首次使用）：请确认已下载便携 Python，再在编辑页点击「安装依赖」'
+                : 'Python 虚拟环境已失效（可能更换了盘符或解释器），请在编辑页重新安装依赖后再启动'
+            )
           }
           throw new Error('Python 依赖尚未安装，请先在编辑页点击「安装依赖」，完成后再启动')
         }

@@ -52,7 +52,8 @@ const DDL = `
     catalog_id TEXT, auth_mode TEXT,
     allowed_dirs TEXT NOT NULL DEFAULT '[]',
     allowed_hosts TEXT NOT NULL DEFAULT '[]',
-    network_mode TEXT NOT NULL DEFAULT 'deny'
+    network_mode TEXT NOT NULL DEFAULT 'deny',
+    interpreter_ref TEXT NOT NULL DEFAULT 'custom'
   )
 `
 

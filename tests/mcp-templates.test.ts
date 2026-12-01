@@ -99,7 +99,9 @@ describe('instantiateMcpTemplate', () => {
     const fetch = templates.find((t) => t.id === 'fetch')!
     const inst = instantiateMcpTemplate(fetch, {})
     expect(inst.error).toBeUndefined()
-    expect(inst.draft?.command).toBe('python')
+    // v91：python 模板默认绑定便携运行时（随盘走），command 为哨兵值，不参与解析
+    expect(inst.draft?.command).toBe('portable')
+    expect(inst.draft?.interpreterRef).toBe('portable')
     expect(inst.draft?.pythonPackages).toContain('mcp-server-fetch')
   })
 

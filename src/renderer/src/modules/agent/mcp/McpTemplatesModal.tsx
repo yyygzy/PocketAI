@@ -53,7 +53,9 @@ export const McpTemplatesModal: React.FC<Props> = ({ onClose, onCreated }) => {
         env: inst.draft.env,
         url: inst.draft.url,
         headers: inst.draft.headers,
-        pythonPackages: inst.draft.pythonPackages
+        pythonPackages: inst.draft.pythonPackages,
+        // v91 便携 MCP：模板自带 interpreterRef（python 模板 = portable，随盘走）
+        interpreterRef: inst.draft.interpreterRef
       })
       // 闸门拒绝走结构化失败，不是异常
       if ('ok' in saved) {

@@ -1047,6 +1047,11 @@ const api = {
   // ---------- Python 运行时 ----------
   listPythonRuntimes: (): Promise<PythonRuntime[]> => ipcRenderer.invoke(IPC.PYTHON_RUNTIME_LIST),
   downloadPortablePython: (): Promise<PythonRuntime> => ipcRenderer.invoke(IPC.PYTHON_RUNTIME_DOWNLOAD),
+  // v91 P2：便携 Python 自动配置开关（全局）
+  getPythonAutoProvision: (): Promise<boolean | { ok: false; error: string }> =>
+    ipcRenderer.invoke(IPC.PYTHON_AUTO_PROVISION_GET),
+  setPythonAutoProvision: (on: boolean): Promise<{ ok: true; enabled: boolean } | { ok: false; error: string }> =>
+    ipcRenderer.invoke(IPC.PYTHON_AUTO_PROVISION_SET, on),
 
   // ---------- Node 运行时（U-06 批次②） ----------
   listNodeRuntimes: (): Promise<NodeRuntime[]> => ipcRenderer.invoke(IPC.NODE_RUNTIME_LIST),

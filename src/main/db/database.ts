@@ -1769,6 +1769,29 @@ const MIGRATIONS: Migration[] = [
     up: `
       ALTER TABLE assistants ADD COLUMN per_run_tool_grant INTEGER;
     `
+  },
+  {
+    // v91: MCP Server 解释器引用方式（便携 MCP 第一期）。
+    //
+    // 'portable' = 绑定便携运行时逻辑身份（RUNTIME_DIR/python-{platform}-{arch}，随盘走，
+    // 启动/安装时按当前平台解析）；'custom' = 旧语义，command 存绝对路径。
+    // 默认 'custom' 不改变任何现有行为。回填尽力而为：存量 stdio+python 记录的 command
+    // 若指向便携运行时目录特征（…/runtime/python-{platform}-{arch}/python/…，兼容两种分隔符），
+    // 改写为 portable——这些记录在换盘符/换机场景下本就必 stale，改绑逻辑身份只赚不赔；
+    // 判不准的一律保持 custom，绝不猜。
+    version: 91,
+    name: 'mcp_server_interpreter_ref',
+    up: `
+      ALTER TABLE mcp_servers ADD COLUMN interpreter_ref TEXT NOT NULL DEFAULT 'custom';
+      UPDATE mcp_servers SET interpreter_ref='portable'
+        WHERE transport='stdio' AND runtime='python' AND command IS NOT NULL
+          AND (
+            command LIKE '%/runtime/python-%-%/python/%'
+            OR command LIKE '%\\runtime\\python-%-%\\python\\%'
+            OR command LIKE '%\\runtime/python-%-%\\python/%'
+            OR command LIKE '%/runtime\\python-%-%/python\\%'
+          );
+    `
   }
 ]
 

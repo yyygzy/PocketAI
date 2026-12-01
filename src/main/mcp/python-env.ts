@@ -12,6 +12,9 @@
 //
 // 便携性：Windows 下 pyvenv.cfg 的 home 为绝对路径，U盘换盘符/移动 runtime 后据此检出 stale，
 // 用户一键重装即重建（不在启动路径上做任何隐式联网）。
+// v91 便携 MCP：interpreterRef='portable' 的 Server 绑定便携运行时逻辑身份——
+// base 解释器按当前平台运行时解析（随盘走），venv marker 记录 platform 标识；
+// 同平台内盘符/挂载点变化通过改写 pyvenv.cfg home 自修复，换 OS 判 stale 引导重装一次。
 import { EventEmitter } from 'node:events'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
@@ -19,10 +22,12 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { z } from 'zod'
 import { MCP_EXTENSIONS_DIR } from '../portable'
+import { currentPlatformKey } from '../python-runtime'
 import { appConfigRepo } from '../db/repositories/app-config.repo'
 import { errMsg } from '../error'
 import { createLogger } from '../logger'
 import { pythonPipSourceSchema, isAllowedPipSourceUrl } from '../../shared/schemas/mcp'
+import { resolveInterpreter } from './interpreter'
 import type {
   McpServerRecord,
   PythonEnvInstallEvent,
@@ -43,6 +48,10 @@ const MAX_REQ_COUNT = 50
 const EVENT_BUFFER_SIZE = 200
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+/** 路径一致性（Windows 盘符大小写不敏感） */
+const samePath = (a: string, b: string) =>
+  process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b
 
 /**
  * 递归删除 + Windows 退避重试。
@@ -87,8 +96,10 @@ const installRecordSchema = z.object({
 interface EnvMarker {
   /** 规范化依赖列表的 sha256，用于包列表变更检测 */
   requirementsHash: string
-  /** 安装时使用的 base 解释器绝对路径 */
+  /** 安装时使用的 base 解释器绝对路径（custom ref 用于比对；portable ref 仅展示用途） */
   basePython: string
+  /** v91：安装时的平台标识（platformKey）。venv/二进制依赖按平台绑定，换 OS 必 stale */
+  platform: string
   pythonVersion: string
   indexUrl: string
   installedAt: number
@@ -308,6 +319,28 @@ function readMarker(id: string): EnvMarker | null {
   }
 }
 
+/**
+ * 便携 ref 专用：把 pyvenv.cfg 的 home 改写为当前 base 解释器目录。
+ * 适用场景：同一平台内盘符/挂载点变化（E: → F:、/Volumes/x → /Volumes/y）。
+ * venv 的 python.exe 运行时读取 pyvenv.cfg 定位基础解释器，home 过期会导致
+ * venv 解释器起不来；只改这一行即可修复，幂等且不触碰 site-packages。
+ * 仅 portable ref 允许调用（custom ref 维持旧行为：home 不一致即 stale）。
+ */
+function repairVenvHome(id: string, expectedHome: string): boolean {
+  try {
+    const cfgPath = path.join(venvDir(id), 'pyvenv.cfg')
+    const text = fs.readFileSync(cfgPath, 'utf8')
+    const rewritten = text.replace(/^(\s*home\s*=\s*).*$/im, `$1${expectedHome}`)
+    if (rewritten === text) return false
+    fs.writeFileSync(cfgPath, rewritten, 'utf8')
+    log.info(`pyvenv.cfg home 已随盘符/挂载点变化自动修复: ${id} → ${expectedHome}`)
+    return true
+  } catch (e) {
+    log.warn(`pyvenv.cfg home 修复失败（按 stale 处理）: ${id}: ${errMsg(e)}`)
+    return false
+  }
+}
+
 // ---------- pip 源（app_config 持久化） ----------
 
 /**
@@ -436,7 +469,12 @@ class PythonEnvService extends EventEmitter {
   async getEnvState(record: McpServerRecord): Promise<PythonEnvState> {
     const id = record.id
     const packages = record.transport === 'stdio' && record.runtime === 'python' ? record.pythonPackages ?? [] : []
-    const basePython = record.command ? path.resolve(record.command) : null
+    const portable =
+      record.transport === 'stdio' && record.runtime === 'python' && record.interpreterRef === 'portable'
+    // 单一解析点：portable ref 按当前平台解析便携解释器（随盘走）；custom ref 走旧绝对路径。
+    // custom 的裸命令（'python'）在此按 cwd resolve（与旧版 getEnvState 行为一致），供存在性检查
+    const rawBase = resolveInterpreter(record)
+    const basePython = rawBase ? path.resolve(rawBase) : null
     const state = (status: PythonEnvState['status'], installedPackages: string[] = [], pythonVersion: string | null = null): PythonEnvState => ({
       serverId: id,
       status,
@@ -449,7 +487,7 @@ class PythonEnvService extends EventEmitter {
     if (packages.length === 0) return state('none')
     if (this.installing.has(id)) return state('installing')
 
-    // base 解释器不存在：环境必然不可用
+    // base 解释器不存在：环境必然不可用（portable = 当前平台未就位便携解释器）
     if (!basePython || !fs.existsSync(basePython)) return state('stale')
 
     const exe = venvPythonCandidates(id).find((p) => fs.existsSync(p))
@@ -458,23 +496,32 @@ class PythonEnvService extends EventEmitter {
     const version = await probeVersion(exe)
     if (!version) return state('stale', [], null)
 
-    // pyvenv.cfg home 必须与当前 base 解释器目录一致（盘符/路径变化检测）
-    const cfgHome = readVenvHome(id)
-    const expectedHome = path.dirname(basePython)
-    const samePath = (a: string, b: string) =>
-      process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b
-    if (!cfgHome || !samePath(path.resolve(cfgHome), expectedHome)) {
+    const marker = readMarker(id)
+    if (!marker) return state('stale', [], version)
+
+    // v91：平台一致性。venv 与二进制 wheel 按平台绑定，换 OS 一律 stale（引导重装一次）。
+    // 旧版 marker 无 platform 字段 → 视为不匹配 → stale 重建一次，写入 platform 后不再触发。
+    if (!marker.platform || marker.platform !== currentPlatformKey()) return state('stale', [], version)
+
+    if (
+      !portable &&
+      (!marker.basePython || !samePath(path.resolve(marker.basePython), basePython))
+    ) {
+      return state('stale', [], version)
+    }
+    if (marker.requirementsHash !== hashRequirements(sanitizeRequirements(packages))) {
       return state('stale', [], version)
     }
 
-    const marker = readMarker(id)
-    if (!marker) return state('stale', [], version)
-    if (
-      !marker.basePython ||
-      !samePath(path.resolve(marker.basePython), basePython) ||
-      marker.requirementsHash !== hashRequirements(sanitizeRequirements(packages))
-    ) {
-      return state('stale', [], version)
+    // pyvenv.cfg home 必须与当前 base 解释器目录一致（盘符/路径变化检测）；
+    // portable ref 下同平台的盘符/挂载点变化可自修复，custom ref 维持旧行为判 stale
+    const cfgHome = readVenvHome(id)
+    const expectedHome = path.dirname(basePython)
+    if (!cfgHome) return state('stale', [], version)
+    if (!samePath(path.resolve(cfgHome), expectedHome)) {
+      if (!portable || !repairVenvHome(id, expectedHome)) {
+        return state('stale', [], version)
+      }
     }
     return state('ready', packages, marker.pythonVersion ?? version)
   }
@@ -492,12 +539,20 @@ class PythonEnvService extends EventEmitter {
     if (r.transport !== 'stdio' || r.runtime !== 'python') {
       throw new Error('仅 Python 运行时的 MCP Server 支持安装依赖')
     }
-    if (!r.command) {
+    if (!r.command && r.interpreterRef !== 'portable') {
       throw new Error('请先选择 Python 解释器，再安装依赖')
     }
-    const basePython = path.resolve(r.command)
-    if (!fs.existsSync(basePython)) {
-      throw new Error(`选择的 Python 解释器不存在：${basePython}`)
+    // 单一解析点：portable ref 解析到当前平台便携解释器；custom ref 走旧路径
+    // （裸命令按 cwd resolve，与旧版 installForServer 行为一致）
+    const portable = r.interpreterRef === 'portable'
+    const rawBase = resolveInterpreter(record)
+    const basePython = rawBase ? path.resolve(rawBase) : null
+    if (!basePython || !fs.existsSync(basePython)) {
+      throw new Error(
+        portable
+          ? '当前平台尚未就位便携 Python，请先在编辑页下载便携运行时'
+          : `选择的 Python 解释器不存在：${basePython}`
+      )
     }
     const requirements = sanitizeRequirements(r.pythonPackages ?? [])
     if (requirements.length === 0) {
@@ -519,30 +574,42 @@ class PythonEnvService extends EventEmitter {
       const dir = serverDir(id)
       fs.mkdirSync(dir, { recursive: true })
 
-      // 决定是否需要（重）建 venv：物理可用 + marker 的 base 解释器与依赖 hash 均一致才复用，
-      // 否则（含改包列表）一律重建，避免旧包残留造成环境漂移
+      // 决定是否需要（重）建 venv：物理可用 + marker 平台一致（v91）+ base 解释器与依赖 hash
+      // 均一致才复用，否则（含改包列表/换 OS/旧版 marker 无 platform）一律重建，
+      // 避免旧包残留造成环境漂移。portable ref 的 basePython 不参与比对（随盘解析）。
       const exe = venvPythonCandidates(id).find((p) => fs.existsSync(p))
       const exeVersion = exe ? await probeVersion(exe) : null
       const cfgHome = exe ? readVenvHome(id) : null
       const prevMarker = exe ? readMarker(id) : null
       const expectedHome = path.dirname(basePython)
-      const samePath = (a: string, b: string) =>
-        process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b
+      const platformOk = prevMarker !== null && prevMarker.platform === currentPlatformKey()
+      const baseOk =
+        prevMarker !== null &&
+        Boolean(prevMarker.basePython) &&
+        (portable || samePath(path.resolve(prevMarker.basePython), basePython))
+      const cfgUsable =
+        cfgHome !== null &&
+        (samePath(path.resolve(cfgHome), expectedHome) || (portable && repairVenvHome(id, expectedHome)))
       const venvUsable =
         exe !== undefined &&
         exeVersion !== null &&
-        cfgHome !== null &&
-        samePath(path.resolve(cfgHome), expectedHome) &&
+        platformOk &&
+        baseOk &&
+        cfgUsable &&
         prevMarker !== null &&
-        Boolean(prevMarker.basePython) &&
-        samePath(path.resolve(prevMarker.basePython), basePython) &&
         prevMarker.requirementsHash === hashRequirements(requirements)
 
       if (!venvUsable) {
         emit('venv', { message: '正在创建独立虚拟环境…' })
         // 旧 venv 可能仍被刚退出的进程锁住（Windows），rmrfRetry 内含退避重试
         await rmrfRetry(venvDir(id))
-        await runProcess(basePython, ['-m', 'venv', venvDir(id)], {
+        // 非 Windows 加 --copies：venv 默认用 symlink 指向基础解释器，
+        // exFAT 等移动盘文件系统不支持 symlink 会导致创建直接失败；复制语义无此依赖
+        const venvArgs =
+          process.platform === 'win32'
+            ? ['-m', 'venv', venvDir(id)]
+            : ['-m', 'venv', '--copies', venvDir(id)]
+        await runProcess(basePython, venvArgs, {
           cwd: dir,
           timeoutMs: PIP_INSTALL_TIMEOUT,
           onLine: (line) => emit('venv', { line })
@@ -589,6 +656,7 @@ class PythonEnvService extends EventEmitter {
       const marker: EnvMarker = {
         requirementsHash: hashRequirements(requirements),
         basePython,
+        platform: currentPlatformKey(),
         pythonVersion,
         indexUrl,
         installedAt: Date.now()

@@ -35,6 +35,7 @@ interface McpServerRow {
   allowed_dirs?: string | null // JSON 字符串数组（v89 起；U-01 每 server 文件策略，默认 []）
   allowed_hosts?: string | null // JSON 字符串数组（v89 起；U-01 每 server 域名策略，默认 []）
   network_mode?: string | null // deny|allow（v89 起；U-01 stdio 出网档位，默认 deny）
+  interpreter_ref?: string | null // portable|custom（v91 起；旧库按 custom 处理）
 }
 
 /** v89：字符串数组列的兜底解析——库内容被外部篡改/损坏时按「未配置」处理（默认拒绝语义不受影响） */
@@ -76,6 +77,11 @@ function rowToRecord(row: McpServerRow): McpServerRecord {
   // pythonPackages 仅在 stdio + python 运行时下有意义，其余恒为 []
   const runtime = row.runtime ?? 'binary'
   if (row.transport !== 'stdio' || runtime !== 'python') pythonPackages = []
+  // v91 便携 MCP：interpreterRef 仅 stdio+python 有意义；旧库无此列/值非法一律回退 custom（旧行为）
+  const interpreterRef =
+    row.transport === 'stdio' && runtime === 'python' && row.interpreter_ref === 'portable'
+      ? 'portable'
+      : 'custom'
   // headers 仅在 http 传输下有意义，stdio 恒为 {}
   if (row.transport !== 'http') headers = {}
   // v89：文件/网络策略。列表解析兜底为空数组（默认拒绝），档位只认 deny/allow
@@ -109,7 +115,9 @@ function rowToRecord(row: McpServerRow): McpServerRecord {
     // U-01 v89：默认空 + deny；allowedDirs 仅 stdio 有意义（http 没有 cwd），恒归一化为 []
     allowedDirs: row.transport === 'stdio' ? allowedDirs : [],
     allowedHosts,
-    networkMode
+    networkMode,
+    // v91 便携 MCP
+    interpreterRef
   }
 }
 
@@ -127,6 +135,7 @@ function normalizeInput(
   allowedDirs: string[]
   allowedHosts: string[]
   networkMode: 'deny' | 'allow'
+  interpreterRef: 'portable' | 'custom'
 } {
   const transport = input.transport ?? existing?.transport ?? 'stdio'
   const runtime = input.runtime ?? existing?.runtime ?? 'binary'
@@ -158,7 +167,12 @@ function normalizeInput(
   const rawHosts = input.allowedHosts ?? existing?.allowedHosts ?? []
   const allowedHosts = rawHosts.map((h) => String(h).trim()).filter(Boolean)
   const networkMode = (input.networkMode ?? existing?.networkMode) === 'allow' ? 'allow' : 'deny'
-  return { transport, runtime, pythonPackages, headers, authMode, allowedDirs, allowedHosts, networkMode }
+  // v91 便携 MCP：仅 stdio+python 保留用户选择；其余恒为 custom（portable 只对 python 解释器有定义）
+  const interpreterRef =
+    transport === 'stdio' && runtime === 'python' && input.interpreterRef === 'portable'
+      ? 'portable'
+      : 'custom'
+  return { transport, runtime, pythonPackages, headers, authMode, allowedDirs, allowedHosts, networkMode, interpreterRef }
 }
 
 export const mcpServerRepo = {
@@ -197,7 +211,8 @@ export const mcpServerRepo = {
       authMode,
       allowedDirs,
       allowedHosts,
-      networkMode
+      networkMode,
+      interpreterRef
     } = normalizeInput({ ...input, env, headers }, existing)
     // B2：明文模式下新密钥一律拒绝（掩码回填/改键名/删键都不触发），错误经 safeHandle 回 UI
     const block = noneModeSecretBlock([
@@ -220,7 +235,7 @@ export const mcpServerRepo = {
     if (existing) {
       db.prepare(
         `UPDATE mcp_servers SET
-           name=?, transport=?, runtime=?, command=?, args=?, env=?, url=?, python_packages=?, headers=?, trust_read_only=?, auto_connect=?, catalog_id=?, auth_mode=?, allowed_dirs=?, allowed_hosts=?, network_mode=?
+           name=?, transport=?, runtime=?, command=?, args=?, env=?, url=?, python_packages=?, headers=?, trust_read_only=?, auto_connect=?, catalog_id=?, auth_mode=?, allowed_dirs=?, allowed_hosts=?, network_mode=?, interpreter_ref=?
          WHERE id=?`
       ).run(
         input.name ?? existing.name,
@@ -239,14 +254,15 @@ export const mcpServerRepo = {
         JSON.stringify(allowedDirs),
         JSON.stringify(allowedHosts),
         networkMode,
+        interpreterRef,
         id
       )
     } else {
       const now = Date.now()
       db.prepare(
         `INSERT INTO mcp_servers
-           (id, name, transport, runtime, command, args, env, url, created_at, python_packages, headers, trust_read_only, auto_connect, catalog_id, auth_mode, allowed_dirs, allowed_hosts, network_mode)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           (id, name, transport, runtime, command, args, env, url, created_at, python_packages, headers, trust_read_only, auto_connect, catalog_id, auth_mode, allowed_dirs, allowed_hosts, network_mode, interpreter_ref)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(
         id,
         input.name,
@@ -265,7 +281,8 @@ export const mcpServerRepo = {
         authMode,
         JSON.stringify(allowedDirs),
         JSON.stringify(allowedHosts),
-        networkMode
+        networkMode,
+        interpreterRef
       )
     }
     return mustGet(() => this.get(id), 'MCP Server')

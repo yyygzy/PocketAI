@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useState } from 'react'
 import type {
   McpServerRecord,
   McpRuntime,
+  McpInterpreterRef,
   PythonRuntime,
   NodeRuntime
 } from '../../../../../shared/types'
@@ -30,6 +31,12 @@ export const McpForm: React.FC<Props> = ({ initial, onCancel, onSaved }) => {
   const [transport, setTransport] = useState<'stdio' | 'http'>(initial.transport ?? 'stdio')
   const [runtime, setRuntime] = useState<McpRuntime>(initial.runtime ?? 'binary')
   const [command, setCommand] = useState(initial.command ?? 'node')
+  // v91 便携 MCP：解释器引用方式。'portable' 绑定便携运行时逻辑身份（随盘走，随当前平台解析）；
+  // command 为哨兵值 'portable'，仅作下拉回显，主进程按 interpreterRef 解析，不读它
+  const [interpreterRef, setInterpreterRef] = useState<McpInterpreterRef>(
+    initial.interpreterRef === 'portable' ? 'portable' : 'custom'
+  )
+  const PORTABLE_COMMAND = 'portable'
   const [argsText, setArgsText] = useState(JSON.stringify(initial.args ?? [], null, 2))
   const [envText, setEnvText] = useState(JSON.stringify(initial.env ?? {}, null, 2))
   const [url, setUrl] = useState(initial.url ?? '')
@@ -99,6 +106,40 @@ export const McpForm: React.FC<Props> = ({ initial, onCancel, onSaved }) => {
   // §333：Python 列表那一读失败时，空下拉不许装作「没有环境」⇒ 单独点名
   const [pyRuntimesUnread, setPyRuntimesUnread] = useState<{ error?: string } | null>(null)
   const [pyDownloading, setPyDownloading] = useState(false)
+  // v91 P2：便携 Python 自动配置全局开关（默认关；打开=启动前自动下载/装依赖）
+  const [autoProvision, setAutoProvision] = useState(false)
+
+  const loadAutoProvision = useCallback(async () => {
+    try {
+      const on = await window.pocketai.getPythonAutoProvision()
+      if (hasIpcFailed(on)) {
+        setError(ipcFailText(on, t('common.unknownError')))
+        return
+      }
+      setAutoProvision(on === true)
+    } catch (e) {
+      logIpcError('mcp.getPythonAutoProvision', e)
+      setError(errText(e))
+    }
+  }, [t])
+
+  useEffect(() => {
+    if (runtime === 'python') void loadAutoProvision()
+  }, [runtime, loadAutoProvision])
+
+  const handleToggleAutoProvision = async () => {
+    const next = !autoProvision
+    try {
+      const r = await window.pocketai.setPythonAutoProvision(next)
+      if (hasIpcFailed(r)) {
+        setError(r.error)
+        return
+      }
+      setAutoProvision(next)
+    } catch (e) {
+      setError(errText(e))
+    }
+  }
 
   // Python 依赖（venv 安装向导）
   const [packagesText, setPackagesText] = useState((initial.pythonPackages ?? []).join('\n'))
@@ -261,6 +302,8 @@ export const McpForm: React.FC<Props> = ({ initial, onCancel, onSaved }) => {
         // 仅 stdio+python 保留依赖列表；repo 层也会兜底归一化
         pythonPackages:
           transport === 'stdio' && runtime === 'python' ? packageLines : [],
+        // v91 便携 MCP：解释器引用方式（repo 层对非 stdio/python 兜底归一化为 custom）
+        interpreterRef: transport === 'stdio' && runtime === 'python' ? interpreterRef : 'custom',
         trustReadOnly,
         autoConnect,
         authMode,
@@ -387,6 +430,13 @@ export const McpForm: React.FC<Props> = ({ initial, onCancel, onSaved }) => {
                 // 切换运行时给一个合理的默认 command
                 if (r === 'node') setCommand('node')
                 else if (r === 'binary' && !command) setCommand('')
+                else if (r === 'python') {
+                  // v91：python 默认绑定便携运行时（随盘走）；编辑 custom 记录时保留原选择
+                  if (initial.interpreterRef !== 'custom') {
+                    setInterpreterRef('portable')
+                    setCommand(PORTABLE_COMMAND)
+                  }
+                }
               }}
             >
               <option value="binary">{t('agent.f.runtimeBinary')}</option>
@@ -415,8 +465,12 @@ export const McpForm: React.FC<Props> = ({ initial, onCancel, onSaved }) => {
                           setError(ipcFailText(rt, t('common.unknownError')))
                           return
                         }
+                        // §215：先判失败，再写成功态——失败对象不许混进运行时下拉
                         setPyRuntimes((prev) => [rt, ...prev])
-                        setCommand(rt.path)
+                        // v91：下载完成即绑定便携运行时逻辑身份（interpreterRef='portable'），
+                        // 不再写死 rt.path——那正是「换盘符/换机即失效」的旧病根
+                        setInterpreterRef('portable')
+                        setCommand(PORTABLE_COMMAND)
                       } catch (e) {
                         setError(t('agent.f.pythonDownloadFail', { e: errText(e) }))
                       } finally {
@@ -435,22 +489,53 @@ export const McpForm: React.FC<Props> = ({ initial, onCancel, onSaved }) => {
                   msg={ipcFailText(pyRuntimesUnread, t('common.unknownError'))}
                 />
               )}
-              {!pyRuntimesUnread && pyRuntimes.length === 0 ? (
-                <p className="text-[11px] text-[var(--color-text-muted)]">{t('agent.f.pythonEmpty')}</p>
-              ) : null}
-              {!pyRuntimesUnread && pyRuntimes.length > 0 && (
+              {!pyRuntimesUnread && (
                 <select
                   className="select-mini w-full"
                   value={command}
-                  onChange={(e) => setCommand(e.target.value)}
+                  onChange={(e) => {
+                    if (e.target.value === PORTABLE_COMMAND) {
+                      setInterpreterRef('portable')
+                      setCommand(PORTABLE_COMMAND)
+                    } else {
+                      setInterpreterRef('custom')
+                      setCommand(e.target.value)
+                    }
+                  }}
                 >
+                  {/* v91：固定首项 = 便携运行时逻辑身份（推荐·随盘走）；具体路径由主进程按当前平台解析 */}
+                  <option value="portable">{t('agent.f.pythonPortable')}</option>
                   <option value="">{t('agent.f.pythonSelect')}</option>
-                  {pyRuntimes.map((r) => (
-                    <option key={r.path} value={r.path}>
-                      {r.name} — {r.path}
-                    </option>
-                  ))}
+                  {/* 便携版已由上面的固定首项代表，列表只列系统解释器，避免同一环境出现两个选项 */}
+                  {pyRuntimes
+                    .filter((r) => r.source !== 'portable')
+                    .map((r) => (
+                      <option key={r.path} value={r.path}>
+                        {r.name} — {r.path}
+                      </option>
+                    ))}
                 </select>
+              )}
+              {!pyRuntimesUnread && interpreterRef === 'portable' && (
+                <>
+                  <p className="text-[11px] text-[var(--color-text-muted)] mt-1">
+                    {t('agent.f.pythonPortableHint')}
+                  </p>
+                  <label className="flex items-start gap-2 text-[11px] cursor-pointer" data-testid="mcp-python-auto-provision">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5"
+                      checked={autoProvision}
+                      onChange={() => void handleToggleAutoProvision()}
+                    />
+                    <span>
+                      {t('agent.f.pythonAutoProvision')}
+                      <span className="block text-[var(--color-text-muted)]">
+                        {t('agent.f.pythonAutoProvisionHint')}
+                      </span>
+                    </span>
+                  </label>
+                </>
               )}
             </div>
           )}
@@ -484,7 +569,13 @@ export const McpForm: React.FC<Props> = ({ initial, onCancel, onSaved }) => {
                       }),
                       cls: 'text-[var(--color-success)]'
                     },
-                    stale: { text: t('agent.f.pythonEnvStale'), cls: 'text-[var(--color-danger)]' }
+                    stale: {
+                      text:
+                        interpreterRef === 'portable'
+                          ? t('agent.f.pythonEnvStalePortable')
+                          : t('agent.f.pythonEnvStale'),
+                      cls: 'text-[var(--color-danger)]'
+                    }
                   } as const
                   const cur = (st ?? 'none') as keyof typeof map
                   return <span className={`font-medium ${map[cur].cls}`}>● {map[cur].text}</span>

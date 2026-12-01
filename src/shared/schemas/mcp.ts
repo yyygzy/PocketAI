@@ -102,6 +102,8 @@ const mcpServerRecordFull = z.object({
   pythonPackages: z
     .array(z.string().max(MCP_MAX_PACKAGE_CHARS))
     .max(MCP_MAX_PACKAGES),
+  /** v91 便携 MCP：解释器引用方式；缺省 'custom'（旧行为）。仅 stdio+python 生效，repo 层兜底归一化 */
+  interpreterRef: z.enum(['portable', 'custom']).optional(),
   /** v78：远程 MCP 鉴权方式；stdio 不接受 oauth */
   authMode: z.enum(['none', 'headers', 'oauth']).optional(),
   /** v77：应用启动时自动恢复连接；缺省 false（旧记录不会被静默拉起） */
