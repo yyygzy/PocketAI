@@ -6,7 +6,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import { createHash } from 'node:crypto'
 import { isBrowserProfilePath } from '../shared/data-dirs'
-import type { AppPaths } from '../shared/types'
+import type { AppPaths, DataMigrationProgress } from '../shared/types'
 import { createLogger } from './logger'
 import { errMsg } from './error'
 
@@ -242,6 +242,37 @@ export interface DataMigrationResult {
   removedLegacy: boolean
 }
 
+/** U-12③：迁移进度回调（copy/verify/done 三阶段，文件数为粒度） */
+export type DataMigrationProgressCb = (p: DataMigrationProgress) => void
+
+/**
+ * U-12③：便宜探测「这轮启动会不会发生数据迁移」——只做 stat，不复制。
+ * boot 据此决定是否先开迁移进度窗再迁移。判据与 migrateInstalledDataDir /
+ * migrateInstalledDataToSharedDir 的早退分支逐条镜像，避免两处口径漂移。
+ */
+export function needsInstalledDataDirMigration(): boolean {
+  if (DATA_DIR === LEGACY_DATA_DIR) return false
+  if (!fs.existsSync(LEGACY_DATA_DIR)) return false
+  if (fs.existsSync(path.join(DATA_DIR, MIGRATING_SENTINEL)) && hasLegacyUserData()) return true
+  if (fs.existsSync(path.join(DATA_DIR, 'app.db'))) return false
+  if (fs.existsSync(path.join(DATA_DIR, MIGRATION_MARKER))) return false
+  return hasLegacyUserData()
+}
+
+export function needsSharedDataRootMigration(): boolean {
+  if (!process.env.POCKETAI_DATA_DIR && !discoverSharedDataRoot(APP_ROOT)) return false
+  let installed = ''
+  try {
+    installed = path.join(app.getPath('appData'), 'Moxia', 'data')
+  } catch {
+    return false
+  }
+  if (installed === DATA_DIR || !hasUserDataAt(installed)) return false
+  if (fs.existsSync(path.join(DATA_DIR, 'app.db'))) return false
+  if (fs.existsSync(path.join(DATA_DIR, MIGRATION_MARKER))) return false
+  return true
+}
+
 /**
  * 迁移时必须跳过的顶层项。userData/sessionData 在本模块加载时就已被 Electron 建好，
  * 里面是正在写入且可能被独占的 Chromium 缓存；旧目录里的 .lock / 迁移标记同样是进程状态，
@@ -267,11 +298,21 @@ function listFiles(root: string, skipRuntime: boolean): Map<string, number> {
   return out
 }
 
-/** 逐顶层项复制，记录真正由本次迁移创建的路径，失败时只回滚这些路径。 */
-function copyMigrationEntries(src: string, dst: string): string[] {
+/**
+ * 逐顶层项复制，记录真正由本次迁移创建的路径，失败时只回滚这些路径。
+ * U-12③：改为异步——每个顶层项之间让出事件循环（进度窗得以重绘，主进程不
+ * 被长拷贝整段钉死）；每个顶层项复制完回调一次（调用方按预清点换算文件数）。
+ */
+async function copyMigrationEntries(
+  src: string,
+  dst: string,
+  onEntryDone?: (entryName: string) => void
+): Promise<string[]> {
   const created: string[] = []
   fs.mkdirSync(dst, { recursive: true })
-  for (const name of fs.readdirSync(src)) {
+  const names = fs.readdirSync(src)
+  for (let i = 0; i < names.length; i++) {
+    const name = names[i]!
     if (isMigrationRuntimeEntry(name)) continue
     const from = path.join(src, name)
     const to = path.join(dst, name)
@@ -280,8 +321,12 @@ function copyMigrationEntries(src: string, dst: string): string[] {
       log.warn(`目标已存在同名项，迁移跳过覆盖: ${to}`)
       continue
     }
+    // 让出事件循环再复制下一项：单顶层级目录仍是一次 cpSync（回滚粒度不变），
+    // 但顶层项之间的间隙足够进度窗完成重绘
+    if (i > 0) await new Promise<void>((resolve) => setImmediate(resolve))
     fs.cpSync(from, to, { recursive: true })
     created.push(to)
+    onEntryDone?.(name)
   }
   return created
 }
@@ -330,7 +375,9 @@ function hasLegacyUserData(): boolean {
  *    弹窗告知并退出——不能带着空库继续启动，把「丢数据」演成「全新安装」；
  *  - 成功写 migrated-from.json 作为幂等标记；旧目录删不掉只告警（数据已在新位置）。
  */
-export function migrateInstalledDataDir(): DataMigrationResult | null {
+export async function migrateInstalledDataDir(
+  onProgress?: DataMigrationProgressCb
+): Promise<DataMigrationResult | null> {
   if (DATA_DIR === LEGACY_DATA_DIR) return null
   if (!fs.existsSync(LEGACY_DATA_DIR)) return null
 
@@ -352,6 +399,17 @@ export function migrateInstalledDataDir(): DataMigrationResult | null {
   }
   if (!hasLegacyUserData()) return null
 
+  // U-12③：预先清点待迁移文件（浏览器档案树不参与），作为进度分母与逐顶层项进度换算
+  const preList = listFiles(LEGACY_DATA_DIR, true)
+  const totalFiles = preList.size
+  const filesPerEntry = new Map<string, number>()
+  for (const rel of preList.keys()) {
+    const top = rel.replaceAll('\\', '/').split('/')[0] ?? ''
+    filesPerEntry.set(top, (filesPerEntry.get(top) ?? 0) + 1)
+  }
+  let doneFiles = 0
+  onProgress?.({ stage: 'copy', doneFiles: 0, totalFiles })
+
   const startedAt = Date.now()
   const dataDirExisted = fs.existsSync(DATA_DIR)
   let created: string[] = []
@@ -360,10 +418,16 @@ export function migrateInstalledDataDir(): DataMigrationResult | null {
     const sentinel = path.join(DATA_DIR, MIGRATING_SENTINEL)
     fs.writeFileSync(sentinel, JSON.stringify({ at: new Date().toISOString() }), 'utf8')
     created.push(sentinel)
-    created.push(...copyMigrationEntries(LEGACY_DATA_DIR, DATA_DIR))
+    created.push(
+      ...(await copyMigrationEntries(LEGACY_DATA_DIR, DATA_DIR, (entryName) => {
+        doneFiles += filesPerEntry.get(entryName) ?? 0
+        onProgress?.({ stage: 'copy', doneFiles, totalFiles })
+      }))
+    )
 
     // 校验：文件集合与大小逐项一致（浏览器档案树不参与比对）
-    const src = listFiles(LEGACY_DATA_DIR, true)
+    onProgress?.({ stage: 'verify', doneFiles: totalFiles, totalFiles })
+    const src = preList
     const dst = listFiles(DATA_DIR, true)
     dst.delete(MIGRATING_SENTINEL)
     if (src.size !== dst.size) {
@@ -401,6 +465,7 @@ export function migrateInstalledDataDir(): DataMigrationResult | null {
     }
     fs.writeFileSync(path.join(DATA_DIR, MIGRATION_MARKER), JSON.stringify(marker, null, 2), 'utf8')
     fs.rmSync(path.join(DATA_DIR, MIGRATING_SENTINEL), { force: true })
+    onProgress?.({ stage: 'done', doneFiles: totalFiles, totalFiles })
 
     let removedLegacy = false
     try {
@@ -423,7 +488,9 @@ export function migrateInstalledDataDir(): DataMigrationResult | null {
  * 只在显式配置共享根（POCKETAI_DATA_DIR 或 pocketai.json）时生效；成功后保留本机副本，
  * 避免拔盘后用户在本机启动时找不到数据。
  */
-export function migrateInstalledDataToSharedDir(): DataMigrationResult | null {
+export async function migrateInstalledDataToSharedDir(
+  onProgress?: DataMigrationProgressCb
+): Promise<DataMigrationResult | null> {
   if (!process.env.POCKETAI_DATA_DIR && !discoverSharedDataRoot(APP_ROOT)) return null
   let installed = ''
   try {
@@ -439,6 +506,17 @@ export function migrateInstalledDataToSharedDir(): DataMigrationResult | null {
     clearPartialMigration(DATA_DIR)
   }
 
+  // U-12③：进度分母与逐顶层项换算（与安装版迁移同一套）
+  const preList = listFiles(installed, true)
+  const totalFiles = preList.size
+  const filesPerEntry = new Map<string, number>()
+  for (const rel of preList.keys()) {
+    const top = rel.replaceAll('\\', '/').split('/')[0] ?? ''
+    filesPerEntry.set(top, (filesPerEntry.get(top) ?? 0) + 1)
+  }
+  let doneFiles = 0
+  onProgress?.({ stage: 'copy', doneFiles: 0, totalFiles })
+
   const startedAt = Date.now()
   const dataDirExisted = fs.existsSync(DATA_DIR)
   let created: string[] = []
@@ -447,9 +525,15 @@ export function migrateInstalledDataToSharedDir(): DataMigrationResult | null {
     const sentinel = path.join(DATA_DIR, MIGRATING_SENTINEL)
     fs.writeFileSync(sentinel, JSON.stringify({ at: new Date().toISOString() }), 'utf8')
     created.push(sentinel)
-    created.push(...copyMigrationEntries(installed, DATA_DIR))
+    created.push(
+      ...(await copyMigrationEntries(installed, DATA_DIR, (entryName) => {
+        doneFiles += filesPerEntry.get(entryName) ?? 0
+        onProgress?.({ stage: 'copy', doneFiles, totalFiles })
+      }))
+    )
 
-    const src = listFiles(installed, true)
+    onProgress?.({ stage: 'verify', doneFiles: totalFiles, totalFiles })
+    const src = preList
     const dst = listFiles(DATA_DIR, true)
     dst.delete(MIGRATING_SENTINEL)
     if (src.size !== dst.size) throw new Error(`复制后文件数不一致：源 ${src.size}，目标 ${dst.size}`)
@@ -475,6 +559,7 @@ export function migrateInstalledDataToSharedDir(): DataMigrationResult | null {
     }
     fs.writeFileSync(path.join(DATA_DIR, MIGRATION_MARKER), JSON.stringify(marker, null, 2), 'utf8')
     fs.rmSync(path.join(DATA_DIR, MIGRATING_SENTINEL), { force: true })
+    onProgress?.({ stage: 'done', doneFiles: totalFiles, totalFiles })
     log.info(`本机数据已复制到共享数据根：${installed} → ${DATA_DIR}（${marker.files} 个文件）`)
     return { from: marker.from, to: marker.to, files: marker.files, bytes: marker.bytes, removedLegacy: false }
   } catch (e) {

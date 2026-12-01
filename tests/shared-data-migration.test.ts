@@ -58,7 +58,7 @@ describe('本机数据迁往共享数据根（P3）', () => {
   it('复制并校验后写迁移标记，源端保留', async () => {
     const installed = seedInstalled()
     const m = await loadPortable()
-    const result = m.migrateInstalledDataToSharedDir()
+    const result = await m.migrateInstalledDataToSharedDir()
 
     expect(result).not.toBeNull()
     expect(result?.removedLegacy).toBe(false)
@@ -70,7 +70,7 @@ describe('本机数据迁往共享数据根（P3）', () => {
     expect(fs.existsSync(path.join(m.DATA_DIR, '.migrating'))).toBe(false)
 
     // 幂等：目标已有数据时不再迁移
-    expect(m.migrateInstalledDataToSharedDir()).toBeNull()
+    expect(await m.migrateInstalledDataToSharedDir()).toBeNull()
   })
 
   it('目标已有 Electron 缓存树时跳过旧缓存，不覆盖当前进程档案', async () => {
@@ -83,7 +83,7 @@ describe('本机数据迁往共享数据根（P3）', () => {
     fs.writeFileSync(path.join(target, 'userdata', 'GPUCache', 'live-cache'), 'current-cache')
 
     const m = await loadPortable()
-    const result = m.migrateInstalledDataToSharedDir()
+    const result = await m.migrateInstalledDataToSharedDir()
 
     expect(result?.files).toBe(3)
     expect(fs.readFileSync(path.join(target, 'app.db'), 'utf8')).toBe('SQLite format 3\0shared-migrate')
@@ -99,7 +99,7 @@ describe('本机数据迁往共享数据根（P3）', () => {
     fs.writeFileSync(path.join(target, 'config.json'), 'preexisting-config')
 
     const m = await loadPortable()
-    expect(() => m.migrateInstalledDataToSharedDir()).toThrow(/共享数据根迁移失败/)
+    await expect(m.migrateInstalledDataToSharedDir()).rejects.toThrow(/共享数据根迁移失败/)
 
     expect(fs.readFileSync(path.join(target, 'config.json'), 'utf8')).toBe('preexisting-config')
     expect(fs.readFileSync(path.join(target, 'userdata', 'GPUCache', 'live-cache'), 'utf8')).toBe('current-cache')
@@ -114,6 +114,6 @@ describe('本机数据迁往共享数据根（P3）', () => {
     process.env.POCKETAI_APP_ROOT = path.join(roots.tmp, 'app')
     seedInstalled()
     const m = await loadPortable()
-    expect(m.migrateInstalledDataToSharedDir()).toBeNull()
+    expect(await m.migrateInstalledDataToSharedDir()).toBeNull()
   })
 })

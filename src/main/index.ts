@@ -32,10 +32,15 @@ import {
   migrateInstalledDataDir,
   migrateInstalledDataToSharedDir,
   migrateMcpExtensionsDir,
+  needsInstalledDataDirMigration,
+  needsSharedDataRootMigration,
   DATA_DIR,
   LEGACY_DATA_DIR,
   LOGS_DIR
 } from './portable'
+import { createMigrationProgressWindow } from './migration-window'
+import { broadcast } from './ipc/broadcast'
+import { IPC, type DataMigrationProgress } from '../shared/types'
 import { acquireDataLock } from './data-lock'
 import { dbService } from './db/database'
 import { conversationRunRepo } from './db/repositories/conversation-run.repo'
@@ -293,12 +298,21 @@ async function boot(): Promise<void> {
   // 安装版：把 ≤1.2.8 留在安装目录里的数据搬到 appData 下。必须早于 ensureDirs——
   // 先造目录就分不清「新位置已有数据」还是「刚建的空目录」，会把旧数据当不存在。
   // 失败时原数据仍在旧位置，这里只负责把话说清楚并放弃启动，绝不带着空库继续。
+  //
+  // U-12③：迁移可能耗时数十秒（大附件目录整目录复制）。先便宜探测这轮会不会迁移，
+  // 需要就先开「迁移进度窗」，让用户看得见进度而不是黑屏；迁移语义不变——
+  // 完成前不进入后续启动（锁/IPC/DB 全部原地等待），失败照旧弹窗退出。
+  const needsMigration = needsSharedDataRootMigration() || needsInstalledDataDirMigration()
+  const migrationWindow = needsMigration ? createMigrationProgressWindow() : null
+  const reportProgress = (p: DataMigrationProgress): void => {
+    broadcast(IPC.MIGRATION_PROGRESS, p)
+  }
   try {
-    const sharedMigrated = migrateInstalledDataToSharedDir()
+    const sharedMigrated = await migrateInstalledDataToSharedDir(reportProgress)
     if (sharedMigrated) {
       log.info(`本机数据已复制到共享数据根：${sharedMigrated.from} → ${sharedMigrated.to}`)
     }
-    const migrated = migrateInstalledDataDir()
+    const migrated = await migrateInstalledDataDir(reportProgress)
     if (migrated) {
       log.info(`数据目录迁移完成：${migrated.from} → ${migrated.to}（${migrated.files} 个文件 / ${migrated.bytes} 字节，旧目录已清理=${migrated.removedLegacy}）`)
     }
@@ -311,6 +325,10 @@ async function boot(): Promise<void> {
     )
     app.quit()
     return
+  } finally {
+    if (migrationWindow && !migrationWindow.isDestroyed()) {
+      migrationWindow.destroy()
+    }
   }
 
   ensureDirs()

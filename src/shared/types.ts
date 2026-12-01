@@ -2716,6 +2716,17 @@ export interface OllamaRuntimeStatus {
 
 export type OllamaInstallStage = 'download' | 'extract' | 'verify' | 'done'
 
+/** U-12③：数据目录迁移进度（portable.ts 产生，经 MIGRATION_PROGRESS 广播给迁移进度窗） */
+export type DataMigrationProgressStage = 'copy' | 'verify' | 'done'
+
+export interface DataMigrationProgress {
+  stage: DataMigrationProgressStage
+  /** copy 阶段为已完成文件数；verify/done 阶段 = totalFiles */
+  doneFiles: number
+  /** 预先清点的待迁移文件总数（浏览器档案树不参与） */
+  totalFiles: number
+}
+
 export interface OllamaInstallEvent {
   stage: OllamaInstallStage
   /** 0-100；extract 阶段无法精确计量时给出 95 下限 */
@@ -3536,6 +3547,9 @@ export const IPC = {
   // Python 运行时
   PYTHON_RUNTIME_LIST: 'python:runtime-list',
   PYTHON_RUNTIME_DOWNLOAD: 'python:runtime-download',
+
+  // 数据目录迁移（U-12③：迁移进度窗，主进程 → 窗口单向广播）
+  MIGRATION_PROGRESS: 'app:migration-progress',
 
   // Node 运行时（U-06 批次②：便携 Node + 内置解析开关）
   NODE_RUNTIME_LIST: 'node:runtime-list',

@@ -66,7 +66,7 @@ describe('安装版数据目录迁移', () => {
     const m = await loadModule()
 
     expect(m.DATA_DIR).toBe(path.join(roots.appData, 'Moxia', 'data'))
-    const result = m.migrateInstalledDataDir()
+    const result = await m.migrateInstalledDataDir()
 
     expect(result).not.toBeNull()
     expect(result?.removedLegacy).toBe(true)
@@ -88,7 +88,7 @@ describe('安装版数据目录迁移', () => {
     fs.mkdirSync(path.join(m.DATA_DIR, 'userdata', 'GPUCache'), { recursive: true })
     fs.writeFileSync(path.join(m.DATA_DIR, 'userdata', 'GPUCache', 'live-cache'), 'current-cache')
 
-    const result = m.migrateInstalledDataDir()
+    const result = await m.migrateInstalledDataDir()
 
     expect(result?.files).toBe(3)
     expect(fs.readFileSync(path.join(m.DATA_DIR, 'app.db'), 'utf8')).toBe('SQLite format 3\0fake-db-content')
@@ -102,7 +102,7 @@ describe('安装版数据目录迁移', () => {
     fs.mkdirSync(m.DATA_DIR, { recursive: true })
     fs.writeFileSync(path.join(m.DATA_DIR, 'app.db'), 'new-install-db')
 
-    expect(m.migrateInstalledDataDir()).toBeNull()
+    expect(await m.migrateInstalledDataDir()).toBeNull()
     expect(fs.readFileSync(path.join(m.DATA_DIR, 'app.db'), 'utf8')).toBe('new-install-db')
     expect(fs.existsSync(path.join(legacy, 'app.db'))).toBe(true)
   })
@@ -113,9 +113,34 @@ describe('安装版数据目录迁移', () => {
     // 让 appData 的父路径是个文件 → mkdir(DATA_DIR) 必失败
     fs.writeFileSync(roots.appData, 'not-a-dir')
 
-    expect(() => m.migrateInstalledDataDir()).toThrow(/数据迁移失败/)
+    await expect(m.migrateInstalledDataDir()).rejects.toThrow(/数据迁移失败/)
     expect(fs.readFileSync(path.join(legacy, 'app.db'), 'utf8')).toBe('SQLite format 3\0fake-db-content')
     expect(fs.existsSync(path.join(legacy, 'attachments', 'kb-doc.txt'))).toBe(true)
+  })
+
+  it('U-12③：needsInstalledDataDirMigration 判据与迁移函数早退一致；进度回调按 copy/verify/done 上报', async () => {
+    const m0 = await loadModule()
+    // 没有旧数据 → 不需要迁移
+    expect(m0.needsInstalledDataDirMigration()).toBe(false)
+
+    const legacy = seedLegacyData()
+    const m = await loadModule()
+    expect(m.needsInstalledDataDirMigration()).toBe(true)
+
+    const stages: Array<{ stage: string; doneFiles: number; totalFiles: number }> = []
+    const result = await m.migrateInstalledDataDir(
+      (p: { stage: string; doneFiles: number; totalFiles: number }) => stages.push({ ...p })
+    )
+    expect(result).not.toBeNull()
+    expect(stages[0]).toMatchObject({ stage: 'copy', doneFiles: 0, totalFiles: 3 })
+    expect(stages[stages.length - 1]).toMatchObject({ stage: 'done', doneFiles: 3, totalFiles: 3 })
+    expect(stages.some((p) => p.stage === 'verify')).toBe(true)
+    for (const p of stages) {
+      expect(p.doneFiles).toBeLessThanOrEqual(p.totalFiles)
+    }
+    // 迁移完成后不再需要迁移（旧目录已清理、标记已写）
+    expect(m.needsInstalledDataDirMigration()).toBe(false)
+    void legacy
   })
 
   it('便携形态（PORTABLE_EXECUTABLE_DIR）不迁移，数据仍落在 exe 旁', async () => {
@@ -125,7 +150,7 @@ describe('安装版数据目录迁移', () => {
     const m = await loadModule()
 
     expect(m.DATA_DIR).toBe(path.join(roots.exeDir, 'data'))
-    expect(m.migrateInstalledDataDir()).toBeNull()
+    expect(await m.migrateInstalledDataDir()).toBeNull()
     expect(fs.existsSync(path.join(roots.exeDir, 'data', 'app.db'))).toBe(true)
   })
 })

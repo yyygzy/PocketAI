@@ -116,6 +116,7 @@ import type {
   ReminderRecord,
   OllamaRuntimeStatus,
   OllamaInstallEvent,
+  DataMigrationProgress,
   OllamaPullEvent,
   SystemOneRequest,
   SystemOneResponse,
@@ -1852,6 +1853,12 @@ const api = {
     const listener = (_e: IpcRendererEvent, data: OllamaInstallEvent) => handler(data)
     ipcRenderer.on(IPC.OLLAMA_EVENT, listener)
     return () => ipcRenderer.removeListener(IPC.OLLAMA_EVENT, listener)
+  },
+  // U-12③：数据目录迁移进度（迁移进度窗消费；主窗口订阅无害）
+  onMigrationProgress: (handler: (e: DataMigrationProgress) => void): (() => void) => {
+    const listener = (_e: IpcRendererEvent, data: DataMigrationProgress) => handler(data)
+    ipcRenderer.on(IPC.MIGRATION_PROGRESS, listener)
+    return () => ipcRenderer.removeListener(IPC.MIGRATION_PROGRESS, listener)
   },
   onOllamaPullEvent: (handler: (e: OllamaPullEvent) => void): (() => void) => {
     const listener = (_e: IpcRendererEvent, data: OllamaPullEvent) => handler(data)

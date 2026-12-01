@@ -65,7 +65,7 @@ describe('共享数据根发现（P0）', () => {
     writeMarker(roots.exeDir, { version: 1, dataDir: 'data' })
     const m = await loadPortable()
     expect(m.DATA_DIR).toBe(path.join(roots.exeDir, 'data'))
-    expect(m.migrateInstalledDataDir()).toBeNull()
+    expect(await m.migrateInstalledDataDir()).toBeNull()
   })
 
   it('标记在父目录时向上查找也能命中（NSIS 装在共享根子目录）', async () => {
