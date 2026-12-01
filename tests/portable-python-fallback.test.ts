@@ -17,11 +17,22 @@ let root: string
 let sourceRoot: string
 let cacheRoot: string
 let sourceExe: string
-/** 模拟 mac/Linux 的 chmod 语义：缓存副本 chmod 后可判定为可执行 */
-const executableSources = new Set<string>()
+/** 模拟 mac/Linux 的 POSIX 执行位：只有真的“chmod”过的文件才判定为可执行 */
+const executableFiles = new Set<string>()
+const chmodCalls: string[] = []
 const fakeDeps = {
-  isExecutable: (file: string) => file.startsWith(cacheRoot) || executableSources.has(file),
-  chmodBin: () => {}
+  isExecutable: (file: string) => executableFiles.has(file),
+  chmodBin: (dir: string) => {
+    chmodCalls.push(dir)
+    const walk = (current: string): void => {
+      for (const ent of fs.readdirSync(current, { withFileTypes: true })) {
+        const full = path.join(current, ent.name)
+        if (ent.isDirectory()) walk(full)
+        else executableFiles.add(full)
+      }
+    }
+    walk(dir)
+  }
 }
 
 function setPlatform(value: NodeJS.Platform): void {
@@ -38,7 +49,8 @@ beforeEach(() => {
   sourceExe = path.join(binDir, 'python3')
   fs.writeFileSync(sourceExe, '#!/bin/fake\n')
   fs.chmodSync(sourceExe, 0o644) // exFAT：无执行位
-  executableSources.clear()
+  executableFiles.clear()
+  chmodCalls.length = 0
 })
 
 afterEach(() => {
@@ -48,19 +60,25 @@ afterEach(() => {
 })
 
 describe('ensureLocalPortablePython', () => {
-  it('源文件无执行位：复制到本机缓存并 chmod，返回缓存解释器', () => {
+  it('源文件无执行位：复制到本机缓存并 chmod，返回可执行的缓存解释器', () => {
     const result = ensureLocalPortablePython(sourceRoot, sourceExe, 'darwin-x64', cacheRoot, fakeDeps)
     expect(result).toBe(path.join(cacheRoot, 'darwin-x64', 'python', 'bin', 'python3'))
     expect(fs.existsSync(result)).toBe(true)
     expect(fs.readFileSync(result, 'utf8')).toBe('#!/bin/fake\n')
+    // 不做 blanket isExecutable：只有生产代码真的 chmod 过缓存 bin 目录，结果才可用
+    const expectedBin = path.join(cacheRoot, 'darwin-x64', 'python', 'bin')
+    expect(chmodCalls).toContain(expectedBin)
+    expect(executableFiles.has(result)).toBe(true)
   })
 
-  it('幂等：缓存有效时复用，且不覆盖用户对缓存的改动', () => {
+  it('幂等：缓存有效时复用，且不重复 chmod', () => {
     const first = ensureLocalPortablePython(sourceRoot, sourceExe, 'darwin-x64', cacheRoot, fakeDeps)
+    const callsAfterFirst = chmodCalls.length
     fs.writeFileSync(first, 'modified\n')
     const second = ensureLocalPortablePython(sourceRoot, sourceExe, 'darwin-x64', cacheRoot, fakeDeps)
     expect(second).toBe(first)
     expect(fs.readFileSync(second, 'utf8')).toBe('modified\n')
+    expect(chmodCalls.length).toBe(callsAfterFirst)
   })
 
   it('源发行版更换（mtime 变化）后重新复制', () => {
@@ -74,7 +92,7 @@ describe('ensureLocalPortablePython', () => {
   })
 
   it('源文件已有执行位：原地返回，不产生缓存目录', () => {
-    executableSources.add(sourceExe) // 模拟源文件已有 +x（Windows 主机 chmod 不产生 exec 位）
+    executableFiles.add(sourceExe) // 模拟源文件已有 +x（Windows 主机 chmod 不产生 exec 位）
     const result = ensureLocalPortablePython(sourceRoot, sourceExe, 'darwin-x64', cacheRoot, fakeDeps)
     expect(result).toBe(sourceExe)
     expect(fs.existsSync(cacheRoot)).toBe(false)
@@ -91,5 +109,59 @@ describe('ensureLocalPortablePython', () => {
     const result = ensureLocalPortablePython(sourceRoot, sourceExe, 'win32-x64', cacheRoot)
     expect(result).toBe(sourceExe)
     expect(fs.existsSync(cacheRoot)).toBe(false)
+  })
+
+  it('缓存解释器文件被删但旧 stamp 还在：不得凭旧凭据命中，必须重建', () => {
+    const first = ensureLocalPortablePython(sourceRoot, sourceExe, 'darwin-x64', cacheRoot, fakeDeps)
+    expect(fs.existsSync(first)).toBe(true)
+    // 模拟半成品缓存：解释器丢失（如复制中断），stamp 未清
+    fs.rmSync(first)
+    const stampPath = path.join(cacheRoot, 'darwin-x64', '.pai-source-stamp.json')
+    expect(fs.existsSync(stampPath)).toBe(true)
+    const callsBefore = chmodCalls.length
+    const second = ensureLocalPortablePython(sourceRoot, sourceExe, 'darwin-x64', cacheRoot, fakeDeps)
+    expect(second).toBe(first)
+    expect(fs.existsSync(second)).toBe(true)
+    expect(fs.readFileSync(second, 'utf8')).toBe('#!/bin/fake\n')
+    // 走了重建（重新 chmod），且 stamp 重新就位
+    expect(chmodCalls.length).toBeGreaterThan(callsBefore)
+    expect(fs.existsSync(stampPath)).toBe(true)
+  })
+
+  it('缓存解释器不可执行（exec 判定失败）但 stamp 匹配：重建恢复可用', () => {
+    const first = ensureLocalPortablePython(sourceRoot, sourceExe, 'darwin-x64', cacheRoot, fakeDeps)
+    // 模拟缓存解释器权限被破坏 / 内容损坏导致 exec 探测失败
+    executableFiles.delete(first)
+    fs.writeFileSync(first, 'corrupted\n')
+    const second = ensureLocalPortablePython(sourceRoot, sourceExe, 'darwin-x64', cacheRoot, fakeDeps)
+    expect(second).toBe(first)
+    // 重建后内容回到源发行版且真的可执行
+    expect(fs.readFileSync(second, 'utf8')).toBe('#!/bin/fake\n')
+    expect(executableFiles.has(second)).toBe(true)
+  })
+
+  it('重建失败（chmod 抛错）：清 stamp、返回源路径；下一次调用可重建成功', () => {
+    const failingDeps = {
+      isExecutable: fakeDeps.isExecutable,
+      chmodBin: () => {
+        throw new Error('磁盘写入失败')
+      }
+    }
+    const failed = ensureLocalPortablePython(sourceRoot, sourceExe, 'darwin-x64', cacheRoot, failingDeps)
+    expect(failed).toBe(sourceExe)
+    // 失败绝不留 stamp，否则坏缓存会被旧凭据钉死
+    expect(fs.existsSync(path.join(cacheRoot, 'darwin-x64', '.pai-source-stamp.json'))).toBe(false)
+    // 恢复后可正常重建
+    const recovered = ensureLocalPortablePython(sourceRoot, sourceExe, 'darwin-x64', cacheRoot, fakeDeps)
+    expect(recovered).toBe(path.join(cacheRoot, 'darwin-x64', 'python', 'bin', 'python3'))
+    expect(executableFiles.has(recovered)).toBe(true)
+  })
+
+  it('stamp 原子落盘：成功重建后无 .tmp 残留', () => {
+    ensureLocalPortablePython(sourceRoot, sourceExe, 'darwin-x64', cacheRoot, fakeDeps)
+    const localDir = path.join(cacheRoot, 'darwin-x64')
+    const leftovers = fs.readdirSync(localDir).filter((n) => n.includes('.tmp'))
+    expect(leftovers).toEqual([])
+    expect(fs.existsSync(path.join(localDir, '.pai-source-stamp.json'))).toBe(true)
   })
 })

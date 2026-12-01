@@ -6,6 +6,8 @@
 // - extractTarGz：tar 流式解压（文件+目录 / GNU 长名 / 符号链接绝对目标拒绝 /
 //   符号链接 ../ 越界拒绝 / Zip Slip 拒绝）
 // - detectSystemPython：候选探测与去重（posix / Windows / 全失败 / 无版本号）
+// - existingPortablePythonExe：canonical 存在 / python3 symlink 缺失回退 python3.x /
+//   全缺失 / Windows 不扫描
 // - listPythonRuntimes：便携优先 + 系统补充
 // - getPortablePythonInfo：便携版存在性
 // - downloadPortablePython：不支持平台快速失败 + 并发 single-flight 共享同一 Promise
@@ -26,6 +28,8 @@ import {
   verifyArchiveHash,
   extractTarGz,
   detectSystemPython,
+  existingPortablePythonExe,
+  portablePythonExe,
   listPythonRuntimes,
   getPortablePythonInfo,
   downloadPortablePython
@@ -438,7 +442,8 @@ describe('listPythonRuntimes 便携优先 + 系统补充', () => {
 
   it('便携版存在：置顶便携，后跟系统', async () => {
     Object.defineProperty(process, 'platform', { value: 'linux', configurable: true })
-    vi.spyOn(fs, 'existsSync').mockReturnValue(true)
+    // existingPortablePythonExe 用 statSync 判定 canonical 是普通文件
+    vi.spyOn(fs, 'statSync').mockReturnValue({ isFile: () => true } as unknown as fs.Stats)
     mocks.setSpawn((cmd, args) => {
       // probe 便携：cmd 是绝对路径
       if (path.isAbsolute(cmd as string) && args[0] === '--version') {
@@ -456,7 +461,9 @@ describe('listPythonRuntimes 便携优先 + 系统补充', () => {
 
   it('便携版缺失：仅系统 Python', async () => {
     Object.defineProperty(process, 'platform', { value: 'linux', configurable: true })
-    vi.spyOn(fs, 'existsSync').mockReturnValue(false)
+    vi.spyOn(fs, 'statSync').mockImplementation(() => {
+      throw new Error('ENOENT')
+    })
     mocks.setSpawn((cmd, args) => {
       if (cmd === 'python3' && args[0] === '--version') {
         return makeFakeProc({ stdout: 'Python 3.10.0\n' })
@@ -476,17 +483,104 @@ describe('getPortablePythonInfo 便携版存在性', () => {
   afterEach(() => vi.restoreAllMocks())
 
   it('便携版已下载：返回 exists=true', () => {
-    vi.spyOn(fs, 'existsSync').mockReturnValue(true)
+    vi.spyOn(fs, 'statSync').mockReturnValue({ isFile: () => true } as unknown as fs.Stats)
     const info = getPortablePythonInfo()
     expect(info.exists).toBe(true)
     expect(info.path).toBeTruthy()
   })
 
   it('便携版未下载：返回 exists=false', () => {
-    vi.spyOn(fs, 'existsSync').mockReturnValue(false)
+    vi.spyOn(fs, 'statSync').mockImplementation(() => {
+      throw new Error('ENOENT')
+    })
     const info = getPortablePythonInfo()
     expect(info.exists).toBe(false)
     expect(info.path).toBeTruthy()
+  })
+})
+
+// ============ existingPortablePythonExe ============
+describe('existingPortablePythonExe 缺失 symlink 兜底', () => {
+  let origPlatform: string
+  beforeEach(() => { origPlatform = process.platform })
+  afterEach(() => {
+    Object.defineProperty(process, 'platform', { value: origPlatform, configurable: true })
+    vi.restoreAllMocks()
+  })
+
+  it('POSIX：canonical（bin/python3）存在时直接返回', () => {
+    Object.defineProperty(process, 'platform', { value: 'linux', configurable: true })
+    const canonical = portablePythonExe()
+    vi.spyOn(fs, 'statSync').mockReturnValue({ isFile: () => true } as unknown as fs.Stats)
+    expect(existingPortablePythonExe()).toBe(canonical)
+  })
+
+  it('POSIX：python3 symlink 缺失时回退 bin/ 下真实的 python3.x（版本号新者优先）', () => {
+    Object.defineProperty(process, 'platform', { value: 'linux', configurable: true })
+    const canonical = portablePythonExe()
+    const binDir = path.dirname(canonical)
+    const real311 = path.join(binDir, 'python3.11')
+    const real312 = path.join(binDir, 'python3.12')
+    vi.spyOn(fs, 'statSync').mockImplementation(((p: fs.PathLike) => {
+      const s = String(p)
+      if (s === canonical) throw new Error('悬空 symlink')
+      if (s === real311 || s === real312) return { isFile: () => true }
+      throw new Error('ENOENT')
+    }) as typeof fs.statSync)
+    vi.spyOn(fs, 'readdirSync').mockImplementation(((d: fs.PathLike) => {
+      if (String(d) === binDir) {
+        return [
+          { name: 'python3.11', isFile: () => true, isDirectory: () => false },
+          { name: 'python3.12', isFile: () => true, isDirectory: () => false }
+        ] as unknown as fs.Dirent<string>[]
+      }
+      throw new Error('ENOENT')
+    }) as unknown as typeof fs.readdirSync)
+    expect(existingPortablePythonExe()).toBe(real312)
+  })
+
+  it('POSIX：候选里混入悬空 symlink / 目录名不匹配时被剔除', () => {
+    Object.defineProperty(process, 'platform', { value: 'linux', configurable: true })
+    const canonical = portablePythonExe()
+    const binDir = path.dirname(canonical)
+    const real312 = path.join(binDir, 'python3.12')
+    vi.spyOn(fs, 'statSync').mockImplementation(((p: fs.PathLike) => {
+      const s = String(p)
+      if (s === real312) return { isFile: () => true }
+      throw new Error('悬空/缺失')
+    }) as typeof fs.statSync)
+    vi.spyOn(fs, 'readdirSync').mockImplementation(((d: fs.PathLike) => {
+      if (String(d) === binDir) {
+        return [
+          { name: 'python3', isFile: () => true, isDirectory: () => false }, // 悬空 symlink
+          { name: 'python3.12', isFile: () => true, isDirectory: () => false },
+          { name: 'pyvenv.cfg', isFile: () => true, isDirectory: () => false } // 名字不匹配
+        ] as unknown as fs.Dirent<string>[]
+      }
+      throw new Error('ENOENT')
+    }) as unknown as typeof fs.readdirSync)
+    expect(existingPortablePythonExe()).toBe(real312)
+  })
+
+  it('POSIX：bin 目录缺失 / 无候选：返回 null', () => {
+    Object.defineProperty(process, 'platform', { value: 'linux', configurable: true })
+    vi.spyOn(fs, 'statSync').mockImplementation(() => {
+      throw new Error('ENOENT')
+    })
+    vi.spyOn(fs, 'readdirSync').mockImplementation(() => {
+      throw new Error('ENOENT')
+    })
+    expect(existingPortablePythonExe()).toBeNull()
+  })
+
+  it('Windows：canonical 缺失直接返回 null，不扫描 bin 目录', () => {
+    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
+    vi.spyOn(fs, 'statSync').mockImplementation(() => {
+      throw new Error('ENOENT')
+    })
+    const readdir = vi.spyOn(fs, 'readdirSync')
+    expect(existingPortablePythonExe()).toBeNull()
+    expect(readdir).not.toHaveBeenCalled()
   })
 })
 

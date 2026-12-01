@@ -65,6 +65,48 @@ export function portablePythonExe(): string {
   return path.join(dir, 'python', 'bin', 'python3')
 }
 
+/**
+ * 解析实际存在的便携解释器；不存在返回 null（无副作用，只做 stat/读取目录）。
+ *
+ * 背景：POSIX 发行包里 bin/python3 是指向 python3.x 的符号链接，exFAT 等不支持
+ * symlink 的文件系统在解压/拷贝时会把它静默跳过，而真实的 python3.x 仍在同目录。
+ * 此时若只认 canonical 路径，整个便携运行时会被误判为未安装。
+ * 回退策略：扫描 bin/ 下真实存在的 python3 / python3.x（版本号新者优先），
+ * 供下载验证、运行时列表、信息查询与解释器解析共用同一口径。
+ */
+export function existingPortablePythonExe(): string | null {
+  const canonical = portablePythonExe()
+  try {
+    if (fs.statSync(canonical).isFile()) return canonical
+  } catch {
+    /* canonical 缺失（含悬空 symlink）：走候选扫描 */
+  }
+  if (process.platform === 'win32') return null // Windows 发行包无 symlink，无此问题
+  const binDir = path.join(portableDir(), 'python', 'bin')
+  let entries: fs.Dirent[]
+  try {
+    entries = fs.readdirSync(binDir, { withFileTypes: true })
+  } catch {
+    return null
+  }
+  const candidates = entries
+    .filter((e) => /^python3(?:\.\d+)?$/.test(e.name))
+    .map((e) => path.join(binDir, e.name))
+    .filter((p) => {
+      try {
+        return fs.statSync(p).isFile()
+      } catch {
+        return false // 悬空 symlink / 非普通文件
+      }
+    })
+  candidates.sort((a, b) => {
+    const va = Number(a.match(/python3\.(\d+)/)?.[1] ?? -1)
+    const vb = Number(b.match(/python3\.(\d+)/)?.[1] ?? -1)
+    return vb - va
+  })
+  return candidates[0] ?? null
+}
+
 /** 便携 Python 发行包下载 URL */
 function portableDownloadUrl(): string | null {
   const triple = PLATFORM_TRIPLES[platformKey()]
@@ -162,8 +204,8 @@ export async function detectSystemPython(): Promise<PythonRuntime[]> {
 /** 列出所有可用 Python 运行时（系统 + 已下载便携版） */
 export async function listPythonRuntimes(): Promise<PythonRuntime[]> {
   const list: PythonRuntime[] = []
-  const portable = portablePythonExe()
-  if (fs.existsSync(portable)) {
+  const portable = existingPortablePythonExe()
+  if (portable) {
     const p = await probe(portable)
     if (p) list.push({ name: `Python ${p.version} (便携)`, version: p.version, path: p.path, source: 'portable' })
   }
@@ -460,9 +502,9 @@ async function doDownloadPortablePython(onProgress?: PortableDownloadProgress): 
     if (fs.existsSync(tmpGz)) fs.unlinkSync(tmpGz)
   }
 
-  // 验证
-  const exe = portablePythonExe()
-  const p = await probe(exe)
+  // 验证：python3 symlink 缺失（exFAT 解压跳过）时回退真实 python3.x
+  const exe = existingPortablePythonExe()
+  const p = exe ? await probe(exe) : null
   if (!p) throw new Error('便携 Python 安装验证失败：无法执行 python --version')
 
   onProgress?.(100, 'done')
@@ -471,8 +513,9 @@ async function doDownloadPortablePython(onProgress?: PortableDownloadProgress): 
 
 /** 已下载便携 Python 的版本信息（未下载返回 null） */
 export function getPortablePythonInfo(): { path: string; exists: boolean } {
-  const exe = portablePythonExe()
-  return { path: exe, exists: fs.existsSync(exe) }
+  const exe = existingPortablePythonExe()
+  if (exe) return { path: exe, exists: true }
+  return { path: portablePythonExe(), exists: false }
 }
 
 // ---------- 跨文件系统可执行位修复（v91 便携 MCP） ----------
@@ -538,8 +581,9 @@ function log(level: 'info' | 'warn', message: string): void {
  * 复制到本机缓存并在本地文件系统上 chmod，每台机器首次使用自动完成一次。
  */
 export function resolvePortablePythonExe(): string {
-  const exe = portablePythonExe()
   ensurePortableExecutable()
+  // python3 symlink 缺失时解析真实 python3.x，让 exFAT 降级复制/chmod 的是真实可执行文件
+  const exe = existingPortablePythonExe() ?? portablePythonExe()
   const resolved = ensureLocalPortablePython(portableDir(), exe, platformKey())
   if (resolved !== exe) log('info', `便携 Python 已就位本机可执行缓存: ${resolved}`)
   return resolved

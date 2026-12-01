@@ -88,6 +88,30 @@ function stampMatches(file: string, expected: Stamp): boolean {
   }
 }
 
+/** 只把真实完成、且解释器就位的缓存视为可用；避免半成品文件骗过 exec 判定 */
+function usableFile(file: string, canExec: (file: string) => boolean): boolean {
+  try {
+    return fs.statSync(file).isFile() && canExec(file)
+  } catch {
+    return false
+  }
+}
+
+/** stamp 最后一步原子落盘：中断只会留下 tmp/无 stamp，绝不会留下可命中的旧凭据 */
+function writeStampAtomic(stampPath: string, stamp: Stamp): void {
+  const tmp = `${stampPath}.${process.pid}.${Date.now()}.tmp`
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(stamp), 'utf8')
+    fs.renameSync(tmp, stampPath)
+  } finally {
+    try {
+      if (fs.existsSync(tmp)) fs.unlinkSync(tmp)
+    } catch {
+      /* 清理失败交由外层按缓存不可用处理 */
+    }
+  }
+}
+
 /**
  * 确保有一个当前平台可执行的便携 Python，返回解释器绝对路径。
  *
@@ -118,17 +142,30 @@ export function ensureLocalPortablePython(
   if (!stamp) return sourceExe // 源文件不存在：交给调用方按「未就位」处理
 
   const stampPath = path.join(localDir, '.pai-source-stamp.json')
-  if (canExec(localExe) && stampMatches(stampPath, stamp)) return localExe
+  // 命中必须同时满足：真实普通文件、可执行、源发行版一致。
+  // 旧版缓存若损坏但 stamp 未清，不能靠旧凭据继续使用。
+  if (usableFile(localExe, canExec) && stampMatches(stampPath, stamp)) return localExe
 
-  // 首次/发行版升级：整目录复制到本机缓存（fs.cpSync 保留符号链接，bin/python3 → python3.12）
+  // 首次/发行版升级/上次中断：整目录清空重建。cpSync(force) 不清旧目录里的孤儿文件，
+  // 混入旧发行版文件会让“新 stamp + 旧内容”这种半成品缓存长期存在。
   try {
+    fs.rmSync(localDir, { recursive: true, force: true })
     fs.mkdirSync(localDir, { recursive: true })
     fs.cpSync(sourceRoot, localDir, { recursive: true, force: true })
     applyChmod(path.join(localDir, 'python', 'bin'))
-    fs.writeFileSync(stampPath, JSON.stringify(stamp), 'utf8')
+    // chmod 后才算复制流程完成；关键解释器仍不可用时绝不写 stamp，
+    // 让下一次调用重建而不是把坏缓存钉死。
+    if (!usableFile(localExe, canExec)) return sourceExe
+    writeStampAtomic(stampPath, stamp)
     return localExe
-  } catch (e) {
-    // 缓存不可写（磁盘满/权限）时退回源路径：让上层 probe 给出原始错误，不吞不猜
+  } catch {
+    // 缓存不可写/复制中断/权限失败：清 stamp 后退回源路径，
+    // 让上层 probe 给出原始错误；下一次调用会重建而不是复用半成品。
+    try {
+      if (fs.existsSync(stampPath)) fs.unlinkSync(stampPath)
+    } catch {
+      /* unlink 失败时上层 probe 仍会暴露不可用；不吞真实错误 */
+    }
     return sourceExe
   }
 }
