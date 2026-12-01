@@ -1,3 +1,6 @@
+// U-12⑤ 冷启动打点：本 import 必须保持在首位——T0 早于 App 等大模块求值，
+// 第一个 mark 的差值才包含渲染 bundle 的模块求值耗时
+import { markRendererBoot } from './utils/boot-perf'
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App'
@@ -59,6 +62,9 @@ function BridgeMissingScreen(): React.JSX.Element {
 // 清掉它遗留在 localStorage 的布局键，不给后续版本留孤儿数据
 localStorage.removeItem('pocketai.tabs.v1')
 
+// U-12⑤：模块求值完成（含 App 等全部 import）。此后到 react-submitted 的差值 = boot() + React render 提交
+markRendererBoot('renderer:module-loaded')
+
 // 先应用聊天字号档位，再渲染（异步，可能有极短暂闪烁）
 loadAndApplyChatFontSize()
 loadCodeCollapseLines()
@@ -111,6 +117,9 @@ async function boot(): Promise<void> {
     }
   }
   renderApp()
+  // React 18 createRoot 的 render() 同步返回（首帧提交可能在后续帧完成），
+  // 此处差值 = boot() 的深链解析 + 组件树构造耗时；真实首帧由主进程 ready-to-show 打点
+  markRendererBoot('renderer:react-submitted')
 }
 
 void boot()

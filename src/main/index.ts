@@ -186,9 +186,13 @@ function createMainWindow(): void {
     if (!mainWindow || mainWindow.isDestroyed()) return
     shown = true
     mainWindow.show()
+    // U-12⑤：真实首帧可见时刻（含主题门控等待），相对主进程 BOOT_T0
+    bootMark('主窗口已显示（渲染层首帧可见）')
   }
   mainWindow.on('ready-to-show', () => {
     contentReady = true
+    // U-12⑤：渲染进程画出首帧的时刻（可能早于实际 show——主题门控/兜底还在等）
+    bootMark('渲染层 ready-to-show')
     revealWhenReady()
     if (!themeReady) {
       setTimeout(() => {

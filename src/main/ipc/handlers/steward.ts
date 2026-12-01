@@ -20,6 +20,7 @@ import {
 import { clearBrowserHttpCache } from '../../steward/cache-clean'
 import { computeLocalJudgements } from '../../steward/local-judgement'
 import { recordPerf } from '../../steward/perf-probe'
+import { createLogger } from '../../logger'
 import { cleanOrphans, deduplicate, reindexDocs } from '../../knowledge/kb-health'
 import { idSchema } from '../../../shared/schemas/providers'
 import { safeHandle, argsSchema } from '../safe-handle'
@@ -27,6 +28,9 @@ import { writeFileAtomicSync } from '../../files/atomic-write'
 
 /** 报告文本上限（渲染端拼装的纯文本远小于此，仅做防灌爆） */
 const REPORT_MAX_CHARS = 200_000
+
+// U-12⑤：渲染端冷启动打点的 [perf] 日志落盘（与 boot-perf 的 [boot] 作用域区分开）
+const bootPerfLog = createLogger('perf')
 
 /**
  * 审批明细屏入参（P0-2c-3）：只读查询，全部字段都收口。
@@ -206,6 +210,12 @@ export function registerStewardHandlers(): void {
     IPC.PERF_EVENT,
     (_e, payload: { label: string; ms: number }) => {
       recordPerf(payload.label, payload.ms)
+      // U-12⑤：渲染端冷启动打点（boot: 前缀）同步落 [perf] 日志流，
+      // 与主进程 bootMark 同表供 scripts/boot-perf-summary.mjs 汇总（longtask 等高频事件不落盘）。
+      // 作用域标签已是 [perf]，消息体不再重复前缀（否则解析正则会多吃一层标记）
+      if (payload.label.startsWith('boot:')) {
+        bootPerfLog.info(`${payload.label}: ${Math.round(payload.ms)}ms（渲染端相对时标）`)
+      }
     },
     argsSchema(z.object({ label: z.string().min(1).max(64), ms: z.number().finite().min(0).max(3_600_000) }))
   )
