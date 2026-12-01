@@ -18,9 +18,7 @@ import { EventEmitter } from 'node:events'
 import { errMsg, isAbortError } from '../error'
 import { safeFetch, SafeFetchError } from '../net/safe-fetch'
 import { noteMcpHttpRequest } from './outbound-metrics'
-
-/** 与 manager 的 MCP_PROTOCOL_VERSION 保持一致；HTTP 传输必须显式带上协议版本头 */
-const PROTOCOL_VERSION_HEADER_VALUE = '2024-11-05'
+import { LATEST_PROTOCOL_VERSION } from './protocol'
 import {
   McpBusinessError,
   McpTransportError,
@@ -187,6 +185,8 @@ export class HttpJsonRpcClient implements McpTransportClient {
   private nextId = 1
   private closed = false
   private sessionId: string | null = null
+  /** U-09：本次连接实际采用的协议版本（默认最新受支持版本，协商后由 manager 对齐） */
+  private protocolVersion: string = LATEST_PROTOCOL_VERSION
   private emitter = new EventEmitter()
   /** 当前正在进行的请求的 AbortController（shutdown 时统一中止） */
   private inflight = new Set<AbortController>()
@@ -219,12 +219,24 @@ export class HttpJsonRpcClient implements McpTransportClient {
     headers['Content-Type'] = 'application/json'
     headers.Accept = 'text/event-stream'
     // MCP Streamable HTTP 要求每个请求显式带协议版本（网关据此路由/计量）。
+    // U-09：默认最新受支持版本；initialize 协商完成后由 manager 通过 setProtocolVersion
+    // 对齐到本次连接实际采用的版本（旧 server 回退到旧 era 时头随之回落）。
     // 用户自定义头在前，协议头在此后写覆盖，防误配。
-    headers['MCP-Protocol-Version'] = PROTOCOL_VERSION_HEADER_VALUE
+    headers['MCP-Protocol-Version'] = this.protocolVersion
     if (this.sessionId) {
       headers['Mcp-Session-Id'] = this.sessionId
     }
     return headers
+  }
+
+  /**
+   * U-09：initialize 协商完成后，把本次连接实际采用的协议版本同步给传输层。
+   * 仅接受短 ASCII（与协议层收窄口径一致），防止任意串进请求头。
+   */
+  setProtocolVersion(version: string): void {
+    if (typeof version === 'string' && version.length > 0 && version.length <= 32 && /^[A-Za-z0-9._-]+$/.test(version)) {
+      this.protocolVersion = version
+    }
   }
 
   private async authHeaders(): Promise<Record<string, string> | undefined> {

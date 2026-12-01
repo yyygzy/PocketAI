@@ -196,6 +196,23 @@ describe('HttpJsonRpcClient — request', () => {
     await expect(c.request('tools/list')).rejects.toThrow('重定向次数超限')
   })
 
+  // U-09：协议版本头默认最新受支持版本；协商完成后 setProtocolVersion 对齐，非法值忽略
+  it('MCP-Protocol-Version 头：默认 2026-07-28，setProtocolVersion 后随协商结果变化', async () => {
+    const c = new HttpJsonRpcClient({ url: 'https://example.com/mcp' })
+    await c.request('initialize')
+    expect(fetchMock.calls[0]!.init.headers['MCP-Protocol-Version']).toBe('2026-07-28')
+
+    c.setProtocolVersion('2024-11-05')
+    await c.request('tools/list')
+    expect(fetchMock.calls[1]!.init.headers['MCP-Protocol-Version']).toBe('2024-11-05')
+
+    // 非法值（超长/带空格/非 ASCII）一律忽略，头保持上一个合法值
+    c.setProtocolVersion('2024-11-05 <script>x</script>')
+    c.setProtocolVersion('x'.repeat(64))
+    await c.request('tools/call')
+    expect(fetchMock.calls[2]!.init.headers['MCP-Protocol-Version']).toBe('2024-11-05')
+  })
+
   it('401/403 → McpAuthError，不回显响应体', async () => {
     fetchMock.impl = async () => ({
       status: 401,

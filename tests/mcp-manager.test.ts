@@ -1144,7 +1144,8 @@ describe('McpManager — 调用记录事件（onCall）', () => {
     await mgr.callTool('srv1', 'fetch', {})
     expect(calls[0]!.protocolVersion).toBe('2025-06-18')
 
-    // 再起一台 server：回包给注入串 → 审计里记请求版本而不是原文
+    // 再起一台 server：回包给注入串 → 审计里记请求版本而不是原文。
+    // U-09：请求版本已升级为最新受支持协议（2026-07-28），回退基准随之变化。
     mocks.repoList = [...mocks.repoList, makeRecord({ id: 'srv2', name: 'srv2' })]
     reqIdx = 0
     mocks.requestImpl = async () => (++reqIdx === 1 ? { protocolVersion: '2024-11-05 <script>x</script>' } : { tools: [] })
@@ -1152,7 +1153,89 @@ describe('McpManager — 调用记录事件（onCall）', () => {
     mgr.onCall((e) => calls.push(e))
     mocks.requestImpl = async () => ({ content: [{ type: 'text', text: 'ok' }] })
     await mgr.callTool('srv2', 'fetch', {})
-    expect(calls[1]!.protocolVersion).toBe('2024-11-05')
+    expect(calls[1]!.protocolVersion).toBe('2026-07-28')
+  })
+
+  // U-09 协议双栈：initialize 协商
+  it('server 支持新 era → 按最新版本发起，单次 initialize 成功并如实记录', async () => {
+    await mgr.stop('srv1')
+    const initCalls: unknown[] = []
+    mocks.requestImpl = async (...callArgs: unknown[]) => {
+    const [method, params] = callArgs as [string, unknown]
+      if (method !== 'initialize') return { tools: [] }
+      initCalls.push((params as { protocolVersion?: string }).protocolVersion)
+      return { protocolVersion: '2026-07-28', serverInfo: { name: 'new-era' } }
+    }
+    await mgr.start('srv1')
+    expect(initCalls).toEqual(['2026-07-28'])
+    const calls: McpCallEvent[] = []
+    mgr.onCall((e) => calls.push(e))
+    mocks.requestImpl = async () => ({ content: [{ type: 'text', text: 'ok' }] })
+    await mgr.callTool('srv1', 'fetch', {})
+    expect(calls[0]!.protocolVersion).toBe('2026-07-28')
+  })
+
+  it('server 回包旧 era（2024-11-05）→ 单次协商即采用，不重试', async () => {
+    await mgr.stop('srv1')
+    const initCalls: unknown[] = []
+    mocks.requestImpl = async (...callArgs: unknown[]) => {
+    const [method, params] = callArgs as [string, unknown]
+      if (method !== 'initialize') return { tools: [] }
+      initCalls.push((params as { protocolVersion?: string }).protocolVersion)
+      return { protocolVersion: '2024-11-05' }
+    }
+    await mgr.start('srv1')
+    expect(initCalls).toEqual(['2026-07-28'])
+    const calls: McpCallEvent[] = []
+    mgr.onCall((e) => calls.push(e))
+    mocks.requestImpl = async () => ({ content: [{ type: 'text', text: 'ok' }] })
+    await mgr.callTool('srv1', 'fetch', {})
+    expect(calls[0]!.protocolVersion).toBe('2024-11-05')
+  })
+
+  it('server 拒绝新 era initialize（JSON-RPC error）→ 回退 2024-11-05 重试一次并成功', async () => {
+    await mgr.stop('srv1')
+    const initCalls: unknown[] = []
+    mocks.requestImpl = async (...callArgs: unknown[]) => {
+    const [method, params] = callArgs as [string, unknown]
+      if (method !== 'initialize') return { tools: [] }
+      const v = (params as { protocolVersion?: string }).protocolVersion
+      initCalls.push(v)
+      if (v === '2026-07-28') {
+        throw new Error('Method not found (code=-32601)')
+      }
+      return { protocolVersion: '2024-11-05' }
+    }
+    await mgr.start('srv1')
+    expect(initCalls).toEqual(['2026-07-28', '2024-11-05'])
+    const calls: McpCallEvent[] = []
+    mgr.onCall((e) => calls.push(e))
+    mocks.requestImpl = async () => ({ content: [{ type: 'text', text: 'ok' }] })
+    await mgr.callTool('srv1', 'fetch', {})
+    expect(calls[0]!.protocolVersion).toBe('2024-11-05')
+  })
+
+  it('transport 类失败（无 code 特征）→ 不回退重试，直接走既有错误路径', async () => {
+    await mgr.stop('srv1')
+    let initAttempts = 0
+    mocks.requestImpl = async (...callArgs: unknown[]) => {
+    const [method] = callArgs as [string]
+      if (method !== 'initialize') return { tools: [] }
+      initAttempts += 1
+      throw new Error('connect ECONNREFUSED 127.0.0.1:9')
+    }
+    await expect(mgr.start('srv1')).rejects.toThrow(/网络连接失败|ECONNREFUSED|启动失败/)
+    expect(initAttempts).toBe(1)
+  })
+
+  it('回包宣告形状合法但两 era 都不兼容的版本 → 启动失败且文案可行动', async () => {
+    await mgr.stop('srv1')
+    mocks.requestImpl = async (...callArgs: unknown[]) => {
+    const [method] = callArgs as [string]
+      if (method !== 'initialize') return { tools: [] }
+      return { protocolVersion: 'v9.9.9-unknown' }
+    }
+    await expect(mgr.start('srv1')).rejects.toThrow(/协议版本不匹配/)
   })
 
   it('server 正常响应但带 isError → 记为失败，结果照旧返回给调用方', async () => {

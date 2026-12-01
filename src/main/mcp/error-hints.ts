@@ -27,6 +27,8 @@ export function humanizeMcpStartError(raw: string, record?: ErrorRecord): string
   if (/Python 依赖尚未安装/.test(text)) return text
   if (/Python 虚拟环境已失效/.test(text)) return text
   if (/站点级出网限制|不在允许清单|不允许连接/.test(text)) return text
+  // U-09：协议双栈协商最终不匹配（protocol.ts 抛出，文案本身已含两端的版本与可行动建议）
+  if (/连接器协议版本不匹配/.test(text)) return text
 
   // 先判「包不存在」：npm 的报错里同时含 not found，不能误判成 ENOENT 命令缺失
   if (/E404|404|not found.*package|package.*not found|npm error 404/i.test(text)) {

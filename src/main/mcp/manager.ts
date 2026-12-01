@@ -34,6 +34,7 @@ import { currentRequestId } from '../agent/run-context'
 import { w3cTraceIdFromRequestId, w3cTraceparent } from './trace-context'
 import { noteMcpToolCall } from './outbound-metrics'
 import { noteMcpCallForRateAlert } from './call-rate-alert'
+import { negotiateProtocolVersion } from './protocol'
 import {
   MCP_CALL_ERROR_CHARS,
   redactStrings,
@@ -55,26 +56,6 @@ import type {
   ToolSchema
 } from '../../shared/types'
 
-const MCP_PROTOCOL_VERSION = '2024-11-05'
-
-/**
- * U-08 第二步：从 initialize 回包里取 server 声明的协议版本。
- * 这是外部输入：只接受短的可打印 ASCII（日期式版本号 / 语义版本），其余一律
- * 回退到我们请求的版本常量——不让 server 把任意字符串塞进审计库或面板 tooltip。
- */
-function readServerProtocolVersion(result: unknown): string {
-  if (!result || typeof result !== 'object') return MCP_PROTOCOL_VERSION
-  const raw = (result as { protocolVersion?: unknown }).protocolVersion
-  if (
-    typeof raw === 'string' &&
-    raw.length > 0 &&
-    raw.length <= 32 &&
-    /^[A-Za-z0-9._-]+$/.test(raw)
-  ) {
-    return raw
-  }
-  return MCP_PROTOCOL_VERSION
-}
 
 /**
  * 收窄 Server 自报的 annotations：五个已知布尔 + 一个 title，其余（类型不对、未知键、嵌套）一律丢掉。
@@ -501,20 +482,27 @@ export class McpManager extends EventEmitter {
       await client.spawn()
       entry.client = client
 
-      // initialize 握手
-      const initResult = await client.request<unknown>(
-        'initialize',
-        {
-          protocolVersion: MCP_PROTOCOL_VERSION,
-          capabilities: {},
-          clientInfo: { name: 'PocketAI', version: '0.1.0' }
-        },
-        handshakeTimeout
+      // initialize 握手（U-09 双栈协商：新 era 优先，被拒回退旧 era；中间年代如实放行）。
+      // 协商出的版本留在这次连接的 entry 上随调用进审计；http 传输的协议版本头同步对齐，
+      // 网关据此路由/计量。回包缺失/形状不对时按请求版本记（那是这条连接真正使用的版本）。
+      const negotiation = await negotiateProtocolVersion(
+        (version) =>
+          client.request<unknown>(
+            'initialize',
+            {
+              protocolVersion: version,
+              capabilities: {},
+              clientInfo: { name: 'PocketAI', version: '0.1.0' }
+            },
+            handshakeTimeout
+          ),
+        (msg) => log.info(`MCP Server ${id} ${msg}`)
       )
-      // 兼容 server 返回的 protocolVersion（v1 不强制校验版本一致性）。
-      // U-08 第二步：把 server 实际声明的版本留在这次连接的 entry 上，随调用进审计；
-      // 回包缺失/形状不对时按我们请求的版本记（那是这条连接真正使用的版本）。
-      entry.protocolVersion = readServerProtocolVersion(initResult)
+      entry.protocolVersion = negotiation.version
+      // http 传输：握手后的每个请求带协商出的协议版本头（stdio 无此概念，结构判据跳过）
+      ;(client as { setProtocolVersion?: (v: string) => void }).setProtocolVersion?.(
+        negotiation.version
+      )
 
       // initialized 通知
       client.notify('notifications/initialized')
