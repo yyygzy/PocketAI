@@ -26,6 +26,157 @@ export type Migration = {
   name: string
   /** 纯结构迁移用 SQL；需要逐行读改写（如 v56 的内置助手技能并集）时用函数形式 */
   up: string | ((db: Database.Database) => void)
+  /**
+   * U-12④ 分块迁移标记：为 true 时 runMigrations 不把整段迁移包进单事务
+   * （大表回填一个事务独占写锁可达数十秒，中断即全部重来），由 up 函数自己
+   * 按批提交（每批 = 回填 + 断点更新，同一事务）并在完成时自写版本行；
+   * 中途失败不回滚已完成批次，下次启动从 app_config 断点续跑。
+   */
+  chunked?: true
+}
+
+/** U-12④：FTS 回填每批处理的 kb_chunks 行数（一批一个短事务，批间留断点） */
+const CHUNK_BATCH_SIZE = 500
+
+/** 断点在 app_config 的键名（app_config 自 v2 建表，所有分块迁移版本号都晚于它） */
+function resumeKey(version: number): string {
+  return `migration_resume:${version}`
+}
+
+function getResumeRowid(db: Database.Database, version: number): number {
+  const row = db.prepare('SELECT value FROM app_config WHERE key = ?').get(resumeKey(version)) as
+    | { value: string | null }
+    | undefined
+  const v = row?.value
+  if (v === null || v === undefined) return 0
+  const n = Number(v)
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0
+}
+
+/** 必须与回填插入同一事务调用：崩溃时要么「批次+断点」都在，要么都不在（无重叠窗口） */
+function setResumeRowid(db: Database.Database, version: number, rowid: number): void {
+  db.prepare('INSERT OR REPLACE INTO app_config (key, value, updated_at) VALUES (?, ?, ?)').run(
+    resumeKey(version),
+    String(rowid),
+    Date.now()
+  )
+}
+
+function clearResumeRowid(db: Database.Database, version: number): void {
+  db.prepare('DELETE FROM app_config WHERE key = ?').run(resumeKey(version))
+}
+
+/** 分块迁移完成时由 up 函数自行写版本行（不经过 runMigrations 的整段事务） */
+function markMigrationApplied(db: Database.Database, version: number, name: string): void {
+  db.prepare('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)').run(
+    version,
+    name,
+    Date.now()
+  )
+}
+
+/** 一个 FTS 回填目标：插入语句 + 内容变换（raw 原文 / cjk_spaced 短中文展开） */
+interface FtsBackfillTarget {
+  /** 仅用于日志 */
+  table: string
+  /** v18/v79 用 FTS 自动 rowid（4 个 ?）；v84 显式绑定源 rowid（5 个 ?） */
+  insertSql: string
+  transform: 'raw' | 'cjk_spaced'
+}
+
+/**
+ * U-12④：kb_chunks → FTS 分块回填核心。
+ *
+ * 断点语义：
+ *  - 断点存 app_config（resumeKey(version)），值为「已完成的源 rowid」；
+ *  - resume === 0 → 视为从头开始，先执行 reset()（清目标表，清掉上次崩溃可能留下的
+ *    未断点残留），再逐批回填；resume > 0 → 续跑（rowid > resume），绝不 reset；
+ *  - 每批 = INSERT 批 + setResumeRowid，同一事务：批与断点原子生效，重跑无重复行；
+ *  - 完成清断点。调用方随后自写版本行（markMigrationApplied）。
+ */
+function backfillKbChunksFts(
+  db: Database.Database,
+  opts: {
+    version: number
+    label: string
+    targets: FtsBackfillTarget[]
+    /** 显式绑定源 rowid（v84 整表重灌语义）；缺省 = FTS 自动 rowid（v18/v79） */
+    bindSourceRowid?: boolean
+    /** 从头开始时执行（清目标表残留）；只在 resume === 0 时调用 */
+    reset: () => void
+  }
+): void {
+  const resume = getResumeRowid(db, opts.version)
+  if (resume === 0) {
+    opts.reset()
+  }
+  const stats = db.prepare('SELECT COUNT(*) AS n FROM kb_chunks').get() as { n: number }
+  const total = stats.n
+  logger.info(
+    `[migration] v${opts.version}（${opts.label}）${resume === 0 ? '从头开始' : `从断点续跑 rowid>${resume}`}，待回填 ${total} 条`
+  )
+  if (total === 0) {
+    // 空表：reset（若从头开始）已清目标表；有断点则清掉，版本行交给调用方写
+    if (resume > 0) clearResumeRowid(db, opts.version)
+    return
+  }
+
+  const targets = opts.targets.map((t) => ({
+    table: t.table,
+    insert: db.prepare(t.insertSql),
+    transform: t.transform
+  }))
+  const selectBatch = db.prepare(`
+    SELECT rowid AS srcRowid, content, doc_id, kb_id, id
+    FROM kb_chunks WHERE rowid > ? ORDER BY rowid LIMIT ?
+  `)
+  // 两目标的变换各自独立（raw / cjk_spaced），在绑定阶段逐目标计算
+  const bind = (t: { transform: string; insert: Database.Statement }, row: {
+    srcRowid: number
+    content: string
+    doc_id: string | null
+    kb_id: string | null
+    id: string
+  }): void => {
+    const c = t.transform === 'cjk_spaced' ? cjkSpacedText(row.content) : row.content
+    if (opts.bindSourceRowid) t.insert.run(row.srcRowid, c, row.doc_id, row.kb_id, row.id)
+    else t.insert.run(c, row.doc_id, row.kb_id, row.id)
+  }
+
+  const countUpTo = db.prepare('SELECT COUNT(*) AS n FROM kb_chunks WHERE rowid <= ?')
+  let lastRowid = resume
+  let batches = 0
+  const startedAt = Date.now()
+  while (true) {
+    const batch = selectBatch.all(lastRowid, CHUNK_BATCH_SIZE) as Array<{
+      srcRowid: number
+      content: string
+      doc_id: string | null
+      kb_id: string | null
+      id: string
+    }>
+    if (batch.length === 0) break
+    const txLast = batch[batch.length - 1]!.srcRowid
+    // 批内事务：回填 + 断点原子生效
+    db.transaction(() => {
+      for (const row of batch) {
+        for (const t of targets) bind(t, row)
+      }
+      setResumeRowid(db, opts.version, txLast)
+    })()
+    lastRowid = txLast
+    batches += 1
+    // 每 10 批或最后一批打一次进度（百分比按源表 rowid 前缀计数，批间 O(log n)）
+    if (batches % 10 === 0 || batch.length < CHUNK_BATCH_SIZE) {
+      const done = (countUpTo.get(lastRowid) as { n: number }).n
+      const pct = Math.min(100, Math.round((done / total) * 100))
+      logger.info(`[migration] v${opts.version}（${opts.label}）回填进度 ${done}/${total}（${pct}%）`)
+    }
+  }
+  clearResumeRowid(db, opts.version)
+  logger.info(
+    `[migration] v${opts.version}（${opts.label}）回填完成：${total} 条 / ${batches} 批 / ${Date.now() - startedAt}ms`
+  )
 }
 
 const MIGRATIONS: Migration[] = [
@@ -417,39 +568,58 @@ const MIGRATIONS: Migration[] = [
   },
   {
     // v18: 知识库检索增强——kb_chunks FTS5 全文索引，支持 BM25 混合检索
+    // U-12④：回填改分块（原 INSERT...SELECT 整表一个事务，大库会独占写锁数十秒）。
+    // 结构（建表+触发器）仍先行；回填走 backfillKbChunksFts（断点续跑，每批原子提交）。
     version: 18,
     name: 'kb_chunks_fts',
-    up: `
-      CREATE VIRTUAL TABLE IF NOT EXISTS kb_chunks_fts USING fts5(
-        content,
-        doc_id UNINDEXED,
-        kb_id UNINDEXED,
-        chunk_id UNINDEXED,
-        tokenize='trigram'
-      );
+    chunked: true,
+    up: (db) => {
+      db.exec(`
+        CREATE VIRTUAL TABLE IF NOT EXISTS kb_chunks_fts USING fts5(
+          content,
+          doc_id UNINDEXED,
+          kb_id UNINDEXED,
+          chunk_id UNINDEXED,
+          tokenize='trigram'
+        );
 
-      -- 初始填充现有 chunk
-      INSERT INTO kb_chunks_fts(content, doc_id, kb_id, chunk_id)
-        SELECT content, doc_id, kb_id, id FROM kb_chunks;
+        -- 插入触发器：chunk 插入时同步 FTS
+        CREATE TRIGGER IF NOT EXISTS kb_chunks_ai AFTER INSERT ON kb_chunks BEGIN
+          INSERT INTO kb_chunks_fts(content, doc_id, kb_id, chunk_id)
+            VALUES (new.content, new.doc_id, new.kb_id, new.id);
+        END;
 
-      -- 插入触发器：chunk 插入时同步 FTS
-      CREATE TRIGGER IF NOT EXISTS kb_chunks_ai AFTER INSERT ON kb_chunks BEGIN
-        INSERT INTO kb_chunks_fts(content, doc_id, kb_id, chunk_id)
-          VALUES (new.content, new.doc_id, new.kb_id, new.id);
-      END;
+        -- 删除触发器：chunk 删除时同步 FTS
+        CREATE TRIGGER IF NOT EXISTS kb_chunks_ad AFTER DELETE ON kb_chunks BEGIN
+          DELETE FROM kb_chunks_fts WHERE chunk_id = old.id;
+        END;
 
-      -- 删除触发器：chunk 删除时同步 FTS
-      CREATE TRIGGER IF NOT EXISTS kb_chunks_ad AFTER DELETE ON kb_chunks BEGIN
-        DELETE FROM kb_chunks_fts WHERE chunk_id = old.id;
-      END;
+        -- 更新触发器：chunk 内容更新时同步 FTS
+        CREATE TRIGGER IF NOT EXISTS kb_chunks_au AFTER UPDATE OF content ON kb_chunks BEGIN
+          DELETE FROM kb_chunks_fts WHERE chunk_id = old.id;
+          INSERT INTO kb_chunks_fts(content, doc_id, kb_id, chunk_id)
+            VALUES (new.content, new.doc_id, new.kb_id, new.id);
+        END;
+      `)
 
-      -- 更新触发器：chunk 内容更新时同步 FTS
-      CREATE TRIGGER IF NOT EXISTS kb_chunks_au AFTER UPDATE OF content ON kb_chunks BEGIN
-        DELETE FROM kb_chunks_fts WHERE chunk_id = old.id;
-        INSERT INTO kb_chunks_fts(content, doc_id, kb_id, chunk_id)
-          VALUES (new.content, new.doc_id, new.kb_id, new.id);
-      END;
-    `
+      backfillKbChunksFts(db, {
+        version: 18,
+        label: 'kb_chunks_fts(trigram)',
+        targets: [
+          {
+            table: 'kb_chunks_fts',
+            insertSql:
+              'INSERT INTO kb_chunks_fts(content, doc_id, kb_id, chunk_id) VALUES (?, ?, ?, ?)',
+            transform: 'raw'
+          }
+        ],
+        // 从头开始时清残留：表是 IF NOT EXISTS——上次崩溃可能已建表并写入部分批次
+        reset: () => {
+          db.exec('DELETE FROM kb_chunks_fts')
+        }
+      })
+      markMigrationApplied(db, 18, 'kb_chunks_fts')
+    }
   },
   {
     // v19: 知识库引用溯源——messages 表增加 sources JSON 列，存储 RAG 检索命中的 chunk 元信息
@@ -1497,36 +1667,53 @@ const MIGRATIONS: Migration[] = [
     // trigram 表（v18）对 <3 字符的 CJK 恒空，向量路是语义相似而非字面命中；
     // 新增 unicode61 表写入 cjk_spaced() 单字展开文本，配合查询侧相邻短语 MATCH 精确命中短词。
     // 触发器与 v18 同构：chunk 插入/删除/内容更新自动同步，不改 kb-chunk.repo 的写入链路。
+    // U-12④：回填改分块断点续跑（同 v18）。
     version: 79,
     name: 'kb_chunks_fts_short',
-    up: `
-      CREATE VIRTUAL TABLE IF NOT EXISTS kb_chunks_fts_short USING fts5(
-        content,
-        doc_id UNINDEXED,
-        kb_id UNINDEXED,
-        chunk_id UNINDEXED,
-        tokenize='unicode61'
-      );
+    chunked: true,
+    up: (db) => {
+      db.exec(`
+        CREATE VIRTUAL TABLE IF NOT EXISTS kb_chunks_fts_short USING fts5(
+          content,
+          doc_id UNINDEXED,
+          kb_id UNINDEXED,
+          chunk_id UNINDEXED,
+          tokenize='unicode61'
+        );
 
-      -- 回填存量 chunk（新库为空表，等价无操作）
-      INSERT INTO kb_chunks_fts_short(content, doc_id, kb_id, chunk_id)
-        SELECT cjk_spaced(content), doc_id, kb_id, id FROM kb_chunks;
+        CREATE TRIGGER IF NOT EXISTS kb_chunks_short_ai AFTER INSERT ON kb_chunks BEGIN
+          INSERT INTO kb_chunks_fts_short(content, doc_id, kb_id, chunk_id)
+            VALUES (cjk_spaced(new.content), new.doc_id, new.kb_id, new.id);
+        END;
 
-      CREATE TRIGGER IF NOT EXISTS kb_chunks_short_ai AFTER INSERT ON kb_chunks BEGIN
-        INSERT INTO kb_chunks_fts_short(content, doc_id, kb_id, chunk_id)
-          VALUES (cjk_spaced(new.content), new.doc_id, new.kb_id, new.id);
-      END;
+        CREATE TRIGGER IF NOT EXISTS kb_chunks_short_ad AFTER DELETE ON kb_chunks BEGIN
+          DELETE FROM kb_chunks_fts_short WHERE chunk_id = old.id;
+        END;
 
-      CREATE TRIGGER IF NOT EXISTS kb_chunks_short_ad AFTER DELETE ON kb_chunks BEGIN
-        DELETE FROM kb_chunks_fts_short WHERE chunk_id = old.id;
-      END;
+        CREATE TRIGGER IF NOT EXISTS kb_chunks_short_au AFTER UPDATE OF content ON kb_chunks BEGIN
+          DELETE FROM kb_chunks_fts_short WHERE chunk_id = old.id;
+          INSERT INTO kb_chunks_fts_short(content, doc_id, kb_id, chunk_id)
+            VALUES (cjk_spaced(new.content), new.doc_id, new.kb_id, new.id);
+        END;
+      `)
 
-      CREATE TRIGGER IF NOT EXISTS kb_chunks_short_au AFTER UPDATE OF content ON kb_chunks BEGIN
-        DELETE FROM kb_chunks_fts_short WHERE chunk_id = old.id;
-        INSERT INTO kb_chunks_fts_short(content, doc_id, kb_id, chunk_id)
-          VALUES (cjk_spaced(new.content), new.doc_id, new.kb_id, new.id);
-      END;
-    `
+      backfillKbChunksFts(db, {
+        version: 79,
+        label: 'kb_chunks_fts_short(unicode61)',
+        targets: [
+          {
+            table: 'kb_chunks_fts_short',
+            insertSql:
+              'INSERT INTO kb_chunks_fts_short(content, doc_id, kb_id, chunk_id) VALUES (?, ?, ?, ?)',
+            transform: 'cjk_spaced'
+          }
+        ],
+        reset: () => {
+          db.exec('DELETE FROM kb_chunks_fts_short')
+        }
+      })
+      markMigrationApplied(db, 79, 'kb_chunks_fts_short')
+    }
   },
   {
     // 技能升级阶段 1：版本/来源/内容哈希 + 历史版本表。
@@ -1645,49 +1832,74 @@ const MIGRATIONS: Migration[] = [
     // 迁移会在启动时显式报错而不是静默丢同步。
     version: 84,
     name: 'kb_chunks_fts_rowid_triggers',
-    up: `
-      DROP TRIGGER IF EXISTS kb_chunks_ai;
-      DROP TRIGGER IF EXISTS kb_chunks_ad;
-      DROP TRIGGER IF EXISTS kb_chunks_au;
-      DROP TRIGGER IF EXISTS kb_chunks_short_ai;
-      DROP TRIGGER IF EXISTS kb_chunks_short_ad;
-      DROP TRIGGER IF EXISTS kb_chunks_short_au;
+    // U-12④：整表重灌改分块断点续跑（注释自证的 1 万 chunk 82s 双遍重灌，原来是一个事务）。
+    chunked: true,
+    up: (db) => {
+      // 旧触发器先拆（幂等）：重灌期间绝不能让 rowid 语义的触发器插进来
+      db.exec(`
+        DROP TRIGGER IF EXISTS kb_chunks_ai;
+        DROP TRIGGER IF EXISTS kb_chunks_ad;
+        DROP TRIGGER IF EXISTS kb_chunks_au;
+        DROP TRIGGER IF EXISTS kb_chunks_short_ai;
+        DROP TRIGGER IF EXISTS kb_chunks_short_ad;
+        DROP TRIGGER IF EXISTS kb_chunks_short_au;
+      `)
 
-      -- 存量 FTS 行的 rowid 与源表无对应，整表重灌（trigram 原文；unicode61 走 cjk_spaced 展开）
-      DELETE FROM kb_chunks_fts;
-      INSERT INTO kb_chunks_fts(rowid, content, doc_id, kb_id, chunk_id)
-        SELECT rowid, content, doc_id, kb_id, id FROM kb_chunks;
+      // 存量 FTS 行的 rowid 与源表无对应，整表重灌（trigram 原文；unicode61 走 cjk_spaced 展开），
+      // 显式绑定源 rowid。从头开始（断点为 0）先清两表；续跑绝不 reset（会抹掉已完成批次）。
+      backfillKbChunksFts(db, {
+        version: 84,
+        label: 'kb_chunks_fts rowid 重灌',
+        bindSourceRowid: true,
+        targets: [
+          {
+            table: 'kb_chunks_fts',
+            insertSql:
+              'INSERT INTO kb_chunks_fts(rowid, content, doc_id, kb_id, chunk_id) VALUES (?, ?, ?, ?, ?)',
+            transform: 'raw'
+          },
+          {
+            table: 'kb_chunks_fts_short',
+            insertSql:
+              'INSERT INTO kb_chunks_fts_short(rowid, content, doc_id, kb_id, chunk_id) VALUES (?, ?, ?, ?, ?)',
+            transform: 'cjk_spaced'
+          }
+        ],
+        reset: () => {
+          db.exec('DELETE FROM kb_chunks_fts')
+          db.exec('DELETE FROM kb_chunks_fts_short')
+        }
+      })
 
-      DELETE FROM kb_chunks_fts_short;
-      INSERT INTO kb_chunks_fts_short(rowid, content, doc_id, kb_id, chunk_id)
-        SELECT rowid, cjk_spaced(content), doc_id, kb_id, id FROM kb_chunks;
+      db.exec(`
+        CREATE TRIGGER kb_chunks_ai AFTER INSERT ON kb_chunks BEGIN
+          INSERT INTO kb_chunks_fts(rowid, content, doc_id, kb_id, chunk_id)
+            VALUES (new.rowid, new.content, new.doc_id, new.kb_id, new.id);
+        END;
+        CREATE TRIGGER kb_chunks_ad AFTER DELETE ON kb_chunks BEGIN
+          DELETE FROM kb_chunks_fts WHERE rowid = old.rowid;
+        END;
+        CREATE TRIGGER kb_chunks_au AFTER UPDATE OF content ON kb_chunks BEGIN
+          DELETE FROM kb_chunks_fts WHERE rowid = old.rowid;
+          INSERT INTO kb_chunks_fts(rowid, content, doc_id, kb_id, chunk_id)
+            VALUES (new.rowid, new.content, new.doc_id, new.kb_id, new.id);
+        END;
 
-      CREATE TRIGGER kb_chunks_ai AFTER INSERT ON kb_chunks BEGIN
-        INSERT INTO kb_chunks_fts(rowid, content, doc_id, kb_id, chunk_id)
-          VALUES (new.rowid, new.content, new.doc_id, new.kb_id, new.id);
-      END;
-      CREATE TRIGGER kb_chunks_ad AFTER DELETE ON kb_chunks BEGIN
-        DELETE FROM kb_chunks_fts WHERE rowid = old.rowid;
-      END;
-      CREATE TRIGGER kb_chunks_au AFTER UPDATE OF content ON kb_chunks BEGIN
-        DELETE FROM kb_chunks_fts WHERE rowid = old.rowid;
-        INSERT INTO kb_chunks_fts(rowid, content, doc_id, kb_id, chunk_id)
-          VALUES (new.rowid, new.content, new.doc_id, new.kb_id, new.id);
-      END;
-
-      CREATE TRIGGER kb_chunks_short_ai AFTER INSERT ON kb_chunks BEGIN
-        INSERT INTO kb_chunks_fts_short(rowid, content, doc_id, kb_id, chunk_id)
-          VALUES (new.rowid, cjk_spaced(new.content), new.doc_id, new.kb_id, new.id);
-      END;
-      CREATE TRIGGER kb_chunks_short_ad AFTER DELETE ON kb_chunks BEGIN
-        DELETE FROM kb_chunks_fts_short WHERE rowid = old.rowid;
-      END;
-      CREATE TRIGGER kb_chunks_short_au AFTER UPDATE OF content ON kb_chunks BEGIN
-        DELETE FROM kb_chunks_fts_short WHERE rowid = old.rowid;
-        INSERT INTO kb_chunks_fts_short(rowid, content, doc_id, kb_id, chunk_id)
-          VALUES (new.rowid, cjk_spaced(new.content), new.doc_id, new.kb_id, new.id);
-      END;
-    `
+        CREATE TRIGGER kb_chunks_short_ai AFTER INSERT ON kb_chunks BEGIN
+          INSERT INTO kb_chunks_fts_short(rowid, content, doc_id, kb_id, chunk_id)
+            VALUES (new.rowid, cjk_spaced(new.content), new.doc_id, new.kb_id, new.id);
+        END;
+        CREATE TRIGGER kb_chunks_short_ad AFTER DELETE ON kb_chunks BEGIN
+          DELETE FROM kb_chunks_fts_short WHERE rowid = old.rowid;
+        END;
+        CREATE TRIGGER kb_chunks_short_au AFTER UPDATE OF content ON kb_chunks BEGIN
+          DELETE FROM kb_chunks_fts_short WHERE rowid = old.rowid;
+          INSERT INTO kb_chunks_fts_short(rowid, content, doc_id, kb_id, chunk_id)
+            VALUES (new.rowid, cjk_spaced(new.content), new.doc_id, new.kb_id, new.id);
+        END;
+      `)
+      markMigrationApplied(db, 84, 'kb_chunks_fts_rowid_triggers')
+    }
   },
   {
     version: 85,
@@ -1937,6 +2149,12 @@ export class DatabaseService {
     const now = Date.now()
     for (const m of MIGRATIONS) {
       if (applied.has(m.version)) continue
+      if (m.chunked && typeof m.up === 'function') {
+        // U-12④：分块迁移不走整段事务——大表回填每批独立提交（批+断点原子），
+        // up 自己在完成时写版本行；中途失败不回滚已完成批次，下次启动从断点续跑。
+        m.up(db)
+        continue
+      }
       const tx = db.transaction(() => {
         if (typeof m.up === 'function') m.up(db)
         else db.exec(m.up)

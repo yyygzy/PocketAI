@@ -251,6 +251,13 @@
 >
 > **工作量**：探测+回退核心本身接近 **M**（单点落位、接口已抽象、桩件可复用）；但叠加验收全量面（版本协商矩阵、resultType/MRTR、sse 拒绝路径语义变更、UI 兼容标注、发布说明兼容矩阵）与台账 **XL** 标定一致。测试面：探测优先/回退/版本不匹配文案/无状态 session 反向用例/resultType 收窄/sse 拒绝/三入口回归/era 落库，约 8 组。
 
+> **协议双栈核心落地（2026-12-02，U-09 第一档）**：
+> - 新增 `src/main/mcp/protocol.ts`（零内部依赖）：协议版本唯一事实源 `SUPPORTED_PROTOCOL_VERSIONS = ['2026-07-28', '2024-11-05']`；原 manager.ts:58 / http-transport.ts:23 两处硬编码收口至此。协商器 `negotiateProtocolVersion`：新 era 优先，server 以 JSON-RPC error 明确拒绝（http 结构化 McpBusinessError / stdio 文本 `(code=-N)` 结尾，结构判据识别）→ 回退旧 era 重试一次；transport/timeout/auth 不重试。
+> - 回包宣告版本四分支：受支持版本采用；中间年代官方日期版本（2025-*）按「最小子集兼容」如实采用并落审计（拒绝会把本来能用的 server 挡在门外）；形状不对/纯乱串（不含数字）按请求版本记（兼容 v1 行为）；形似版本号但两 era 都不兼容 → `McpProtocolVersionMismatchError`，error-hints 原样放行（文案含两端版本与可行动建议）。
+> - http 传输新增 `setProtocolVersion`（短 ASCII 收窄），协商后每请求 `MCP-Protocol-Version` 头对齐实际采用版本（默认头=最新 era）；stdio 经结构判据自然跳过。
+> - 五入口（手动/restart/stdio 自动重启/开机恢复/HTTP 重连）全部汇入 doStart 单点，零改动即生效。验收②④（resultType/MRTR/发布说明兼容矩阵）留待后续档。
+> - 测试：新增 tests/mcp-protocol.test.ts 15 例（协商矩阵/收窄/错误判据）+ manager 双栈 5 例 + http 头对齐 1 例；mcp-manager/http-transport 既有 129 例全过（含既有 2025-06-18 放行用例不变）。
+
 - **现状**：产品支持 stdio/http；导入时把 SSE 映射为 HTTP。当前实现属于旧协议时代；2026-07-28 规范已是无状态模型。
 - **建议方向**：做 dual-era adapter：先 `server/discover`，失败回退 `initialize` 探测；请求带协议版本与能力；兼容旧 `resultType` 缺失；UI 标注兼容风险。不要直接放弃旧 server。
 - **证据**：
@@ -325,6 +332,20 @@
 > **⑤ 冷启动打点补齐落地（2026-12-01）**：主进程补 `渲染层 ready-to-show` 与 `主窗口已显示（渲染层首帧可见）` 两处 bootMark（含主题门控真实首帧）；渲染端新增 `utils/boot-perf.ts`（T0=模块求值时刻，main.tsx import 首位），打 `renderer:module-loaded` / `renderer:react-submitted` 两点，经既有 `reportPerf` IPC 上报，`PERF_EVENT` handler 对 `boot:` 前缀事件落 `[perf]` 日志流（高频 longtask 不落盘）；新增 `scripts/boot-perf-summary.mjs` 按会话（以「目录/日志初始化」为界）汇总 main.log/main.old.log 的 [perf] 链，配套解析看门测试。后续任何启动优化（②③④）前后对照均以 `node scripts/boot-perf-summary.mjs` 输出为准。
 >
 > **建议的分解拍板项**（可单独做）：① asar 死重清理（S，收益 ~157MB 头内体积，需验证）；② 内置模型按需下载（M–L，与离线卖点冲突需拍板取舍或做成「可选安装」）；③ 数据目录搬迁后台化（M–L）；④ 迁移分块后台化（L–XL，收益最直接但工程最重）；⑤ 冷启动打点补齐（S，任何对照数据的前提）。
+
+> **③数据目录搬迁后台化落地（2026-12-02）**：
+> - 迁移语义不变（完成前不进入后续启动、失败 fail-closed 弹窗退出、哨兵/幂等/校验全保留），变的是「看得见」：boot 先做便宜探测 `needsSharedDataRootMigration()` / `needsInstalledDataDirMigration()`（与两迁移函数早退分支逐条镜像），需要迁移就先开「迁移进度窗」（`src/main/migration-window.ts`，内联 data: URL 页 + 复用主 preload，sandbox/contextIsolation 与主窗一致）再异步迁移。
+> - 两条迁移函数改 async：逐顶层项复制，项间 `setImmediate` 让出事件循环（进度窗可重绘）；进度按文件数上报（预清点作分母，copy/verify/done 三阶段），经 `broadcast('app:migration-progress')` 推给进度窗，preload 新增 `onMigrationProgress`（PocketAPI 类型自动推导）。
+> - 回滚粒度不变（只回滚本次创建的顶层项）；校验（逐文件字节数 + app.db/config.json SHA-256 + 新库可读探测）保持同步执行。
+> - 测试：tests/installed-data-dir-migration.test.ts 增进度回调与 needs 判据用例（6 例）；shared-data / portable-shared 既有 9 例改 async 后全过。
+
+> **④迁移分块后台化落地（2026-12-02）**：
+> - v18 / v79 / v84 三条大回填从「INSERT...SELECT 整表单事务」改为 JS 逐批循环：新增 `Migration.chunked` 标记，runMigrations 对分块迁移不再包整段事务，由 up 自管批次并在完成时自写版本行（`markMigrationApplied`）。
+> - 断点存 app_config（键 `migration_resume:<version>`，值=已完成源 rowid）：每批 = `INSERT 批 + setResumeRowid` 同一事务——批与断点原子生效，崩溃重跑零重叠零重复；resume>0 续跑（绝不 reset），resume=0 先 reset 清目标表残留；完成清断点。
+> - v84 双表重灌保留源 rowid 绑定语义（触发器按 rowid 删除依赖此映射）；v18/v79 走 FTS 自动 rowid；cjk_spaced 展开移到 JS 侧（`cjkSpacedText` 直调，不再依赖 SQL 函数做回填）。
+> - 进度以 `[migration]` 日志流可见（每 10 批或末批打 done/total/百分比），每批 500 行；中断恢复语义：重启自动从断点继续，不重复不丢失。
+> - 范围注记：分块+断点+日志进度已落地；「进度窗/IPC 进度」对 DB 迁移未接（DB 迁移发生在开窗前，接窗需 boot 重排，属后续档）；批间未让出事件循环（better-sqlite3 同步 API，yield 需异步化 runMigrations 全链路）。
+> - 测试：新增 tests/fts-chunked-migration.test.ts 5 例（真库：全量回填/rowid 对齐/断点续跑零重复/断点为 0 reset 清残留/触发器同步保持）；迁移/真库回归 87 文件 313 例 + 知识库/FTS 44 文件 420 例全过。
 
 - **现状**：Windows NSIS 约 304 MB、Portable 约 303 MB、AppImage 约 346 MB；内置 embedding 模型约 24 MB；大库/大附件升级迁移明显变慢。
 - **建议方向**：内置 embedding 模型改按需下载/可选安装；迁移改为后台分块 + 可恢复进度；硬件探测等重活继续推到窗口 `show` 之后；对目标机做冷启动专项复测，量化最近的非阻塞 i18n 预载和异步缓存扫描收益。
