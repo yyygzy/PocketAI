@@ -871,6 +871,8 @@ const api = {
         platformSupported: boolean
         previewLaunch: string
         warnings: string[]
+        /** U-06 批次③：包级签名验签结论（invalid 在主进程 inspect 阶段就 fail-closed 拒绝） */
+        signature: import('../main/mcp/mcpb-signature').McpbSignatureResult
       }
     | { ok: false; error: string }
   > => ipcRenderer.invoke(IPC.MCP_MCPB_INSPECT),

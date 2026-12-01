@@ -152,6 +152,17 @@
 > - IPC `NODE_RUNTIME_LIST`/`NODE_RUNTIME_DOWNLOAD`/`NODE_BUILTIN_SWITCH_GET`/`NODE_BUILTIN_SWITCH_SET`（types.ts `'node:runtime-*'`/`'node:builtin-switch-*'` + handlers/mcp.ts safeHandle + preload 4 方法）；渲染层 McpForm `runtime==='node'` 块：运行时列表（便携/系统）、检测/下载便携 Node 按钮、内置解析开关（勾选即写 app_config 立即生效）；开关读失败显式报错不静默（§250 闸门口径）；i18n `agent.f.node*`/`builtinNode*` + `outbound.entry/purpose.nodePortable` 四语齐。
 > - 出网清单：`outbound-registry.ts` 新增 `node-portable` 条目（`NODE_DIST = https://nodejs.org/dist/v22.23.5/`，transport safeFetch，files=['node-runtime.ts']），outbound-coverage 闸门通过。
 > - 测试：`node-runtime.test.ts` 20 例（钉版表完整性/URL 形态/校验匹配与不匹配/zip-slip 拒绝/便携存在性与 binDir 形态/下载链路：不支持平台、坏 zip 解压失败、非 2xx 重试 3 次、哈希不过不解压重试 3 次）+ `mcp-manager.test.ts` 新增 4 例（开关关不前置/便携不存在不前置/开关开 PATH 首位命中便携目录且保留系统 PATH/binary 运行时不受影响）。typecheck 通过；全量回归 **8154 通过 / 10 失败**（失败全为既有环境性基线：float32×3、DST×3、ECONNREFUSED、error-boundary、attachment isPackaged 收集期、shell-tools 心跳，无新增失败）。**真机验收未做**（下载→开关→裸 node server 启动一轮，随批次③一起验）。
+>
+> **批次③落地（2026-12-01，B 档包级签名信封 + 信任等级展示）**：
+> - **信封形态**：包内伴随文件 `pocketai-signature.json`（`pocketai-mcpb-signature/1`），单文件拖入的安装体验不变、签名随包走。签名覆盖 = manifest 规范 JSON + **全部包内文件的 SHA-256 清单**（不只是 manifest——防"签名 manifest、换 payload 文件"）；Ed25519 + base64url 86 字符签名，规范 JSON（递归键排序）与目录信封同一套规则（`shared/mcp-catalog-trust.ts` canonicalJson）。
+> - `src/shared/mcpb-signature.ts`（纯函数/数据，双端可用）：信封 schema（payload.manifest 保持 unknown，验签通过前一律不可信）、`mcpbSignatureSigningInput`、`safeZipEntryRelPath`（zip-slip/绝对路径/盘符/`..` 归一守卫，原 mcpb-install/node-runtime 的两份私有实现收口到这里）；`src/main/mcp/zip-entry.ts`：`readEntryBounded` 流式读取（超限销毁流）三处共用。
+> - `src/main/mcp/mcpb-signature.ts`：`verifyMcpbSignature(fileBytes)` 四态——`unsigned`（无信封，批次①行为不变）/ `invalid`（信封损坏、manifest 与信封不一致、包内文件与签名清单不一致、签名不符 ⇒ **fail-closed 拒装**）/ `untrusted`（信封自洽但 keyId 不在本地信任库 ⇒ 按未验证来源处理）/ `verified`（信任库命中 + Ed25519 验签通过）。信任库复用 catalog-trust（`findTrustedKeyPem` 新导出：库内公钥损坏视同不在信任库）。
+> - `mcpb-install.ts` 接入（两段式口径不变）：inspect 阶段验签，invalid 直接 `{ok:false}` 拒绝预览；install **不信任 inspect**——重跑验签，invalid 抛错拒装，untrusted 降级安装但在 warnings 明示「按未验证来源安装」；解包循环对带签名清单的包逐 entry 复核 SHA-256（写盘前最后一道），签名信封自身不落盘到解包目录。
+> - **发布侧签名工具** `scripts/sign-mcpb.mjs`：`node scripts/sign-mcpb.mjs <pkg.mcpb> <keyId> <ed25519私钥.pem>`——读包 → 文件清单 + manifest 规范 JSON → Ed25519 签名 → 包内写入信封重打包（store 模式）覆盖原文件。私钥只在发布机用（check-no-private-key 继续扫仓库）。冒烟通过（真实包签名 → 信封入包 → 结构复查）。
+> - **目录条目 publisher 字段**：`catalogEntrySchema`/`McpCatalogEntry` 加 `publisher?`（签名目录条目可声明，纯展示不参与安全判定），目录卡片显示「发布者：X」。
+> - **安装页信任等级三态展示**（McpMcpbModal）：verified 绿条（keyId + 公钥指纹前 16 位，注明 manifest 与全部文件已核对）/ untrusted 黄条（keyId + 提示可在设置导入公钥）/ unsigned 保持原「未知来源」警告。inspect IPC 返回值带 `signature` 结论（preload 类型同步）。
+> - i18n `agent.mcpbSigVerified`/`agent.mcpbSigUntrusted`/`agent.catalogPublisher` 四语齐。
+> - 测试：`tests/helpers/minizip.ts`（store 模式 zip 写入器 + `signEntries` 自签 helper + Ed25519 密钥对生成，mcpb-install.test 的内联写入器收口到此）；`mcpb-signature.test.ts` 12 例（四态全路径 + manifest 被换/文件被换/清单缺文件/坏 JSON/信封格式错/钥匙不匹配/库内公钥损坏）+ `mcpb-install.test.ts` 新增 5 例（inspect verified/untrusted 拒 invalid、install 落库成功且信封不落盘、untrusted 安装带警告、篡改 manifest/文件 fail-closed 拒装）。typecheck 通过；全量回归 **8172 通过 / 9 失败**（全为环境性基线，无新增失败）。**真机验收未做**（真机签名包→导入公钥→安装展示 verified 一轮，批次①+②+③ 一起验）。
 
 - **现状**：已有模板、连接器目录、JSON 导入导出；但 Python 模板仍需“先保存 → 安装依赖 → 再启动”，小白容易卡在 Node/Python 与依赖上。
 - **建议方向**：支持 Anthropic 开源的 `.mcpb`（MCP Bundle）格式：拖入即安装，内置 Node/Python 运行时，敏感配置进系统钥匙串，自动更新；建可信目录，展示发布者、版本、来源、权限、审阅状态和风险等级。

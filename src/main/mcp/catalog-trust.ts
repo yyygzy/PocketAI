@@ -148,6 +148,21 @@ function findTrustKey(keyId: string): McpCatalogTrustKeyRecord | null {
   return all.find((k) => k.keyId === keyId) ?? null
 }
 
+/**
+ * 按 keyId 取信任库里的公钥（.mcpb 包级验签复用，U-06 批次③）。
+ * 库内公钥损坏返回 null（视同不在信任库——验签必然失败，不给出半截密钥）。
+ */
+export function findTrustedKeyPem(keyId: string): { pem: string; fingerprint: string } | null {
+  const rec = findTrustKey(keyId)
+  if (!rec) return null
+  try {
+    const normalized = normalizeEd25519PublicKey(rec.publicKey)
+    return { pem: normalized.pem, fingerprint: normalized.fingerprint }
+  } catch {
+    return null
+  }
+}
+
 function readSerialHighWater(keyId: string): number {
   const raw = appConfigRepo.get(KEY_SERIAL_PREFIX + keyId)
   const n = raw ? Number(raw) : 0

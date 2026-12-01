@@ -17,6 +17,8 @@ import { spawn } from 'node:child_process'
 import { RUNTIME_DIR } from './portable'
 import { safeFetch } from './net/safe-fetch'
 import { extractTarGz } from './python-runtime'
+import { readEntryBounded } from './mcp/zip-entry'
+import { safeZipEntryRelPath } from '../shared/mcpb-signature'
 import type { NodeRuntime } from '../shared/types'
 import { errMsg } from './error'
 
@@ -193,51 +195,8 @@ async function downloadToFile(url: string, dest: string): Promise<void> {
   fs.writeFileSync(dest, res.body)
 }
 
-/** zip entry 名归一后做 zip-slip / 绝对路径 / 盘符检查；违规直接抛错（照 mcpb-install 同款，导出供测试） */
-export function safeZipEntryRelPath(rawName: string): string {
-  const name = rawName.replace(/\\/g, '/')
-  if (name.startsWith('/') || /^[A-Za-z]:/.test(name) || name.startsWith('//')) {
-    throw new Error(`包内出现绝对路径 entry，已拒绝: ${rawName}`)
-  }
-  const segments = name.split('/')
-  if (segments.some((s) => s === '..')) {
-    throw new Error(`包内出现 .. 路径段，已拒绝: ${rawName}`)
-  }
-  return segments.filter((s) => s !== '').join('/')
-}
-
-/** 流式读取 zip entry，超限立刻销毁流（解压炸弹不能等全读进内存才算账） */
-function readEntryBounded(entry: unzipper.File, maxBytes: number): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const stream = entry.stream()
-    const chunks: Buffer[] = []
-    let total = 0
-    let settled = false
-    const fail = (e: Error) => {
-      if (settled) return
-      settled = true
-      try {
-        stream.destroy()
-      } catch {}
-      reject(e)
-    }
-    stream.on('data', (c: Buffer) => {
-      if (settled) return
-      total += c.length
-      if (total > maxBytes) {
-        fail(new Error(`包内文件超过 ${maxBytes} 字节上限，已终止解压`))
-        return
-      }
-      chunks.push(c)
-    })
-    stream.on('end', () => {
-      if (settled) return
-      settled = true
-      resolve(Buffer.concat(chunks))
-    })
-    stream.on('error', fail)
-  })
-}
+// zip entry 的路径归一（safeZipEntryRelPath，shared/mcpb-signature）与流式读取
+// （readEntryBounded，mcp/zip-entry）与 .mcpb 安装器/验签器共用同一份实现。
 
 /**
  * 解压 Windows zip 发行包（unzipper）。

@@ -1,19 +1,19 @@
-// .mcpb 插件包安装弹窗（U-06 批次①）
+// .mcpb 插件包安装弹窗（U-06 批次①，批次③接入包级验签展示）
 //
 // 两段式：inspectMcpb（主进程读 manifest 回预览数据）→ 用户填 user_config → installMcpb。
 // manifest 的 tools/prompts 是作者**自申报**清单，运行时不强制——这里必须按「自报」口径
-// 呈现，不能说成「该包只有这些工具」。私下分发的 .mcpb 没有签名（批次③才做验签），
-// 未知来源警告是安装页的固定组成。
+// 呈现，不能说成「该包只有这些工具」。信任等级三态（批次③）：
+//  · verified   —— 包级签名在本地信任库验过 → 绿色展示 keyId+指纹；
+//  · untrusted  —— 包带签名信封但签名者不在信任库 → 黄色明示「未验证来源」；
+//  · unsigned   —— 无信封 → 原有的未知来源固定警告。
+// invalid（信封损坏/内容被改/签名不符）在主进程 inspect 阶段就 fail-closed 拒绝，
+// 预览页根本不会出现。
 import React, { useState } from 'react'
 import { useI18n } from '../../../i18n'
 import { useToast } from '../../../components/ToastProvider'
 import type { McpbManifest, McpbUserConfigField } from '../../../../../shared/mcpb'
+import type { McpbSignatureResult } from '../../../../../main/mcp/mcpb-signature'
 import { errText } from '../../../utils/error'
-
-interface Props {
-  onClose: () => void
-  onInstalled: () => Promise<void>
-}
 
 interface InspectResult {
   ok: true
@@ -23,6 +23,13 @@ interface InspectResult {
   platformSupported: boolean
   previewLaunch: string
   warnings: string[]
+  /** 包级验签结论；invalid 在主进程 inspect 阶段已 fail-closed 拒绝，到这里只会有三态 */
+  signature: McpbSignatureResult
+}
+
+interface Props {
+  onClose: () => void
+  onInstalled: () => Promise<void>
 }
 
 type InstallResult = {
@@ -212,10 +219,29 @@ export const McpMcpbModal: React.FC<Props> = ({ onClose, onInstalled }) => {
                 </div>
               )}
 
-              {/* 未知来源警告：批次③之前 .mcpb 没有签名，安装页固定摊开这句话 */}
-              <div className="rounded border border-[var(--color-warning)] p-2 text-[11px] text-[var(--color-warning)]">
-                {t('agent.mcpbUntrustedWarning')}
-              </div>
+              {/* 信任等级（批次③三态）：verified 绿 / untrusted 黄 / unsigned 未知来源 */}
+              {inspected.signature.status === 'verified' ? (
+                <div
+                  className="rounded border border-[var(--color-success)] p-2 text-[11px] text-[var(--color-success)]"
+                  data-testid="mcp-mcpb-sig-verified"
+                >
+                  {t('agent.mcpbSigVerified', {
+                    keyId: inspected.signature.keyId ?? '',
+                    fp: (inspected.signature.fingerprint ?? '').slice(0, 16)
+                  })}
+                </div>
+              ) : inspected.signature.status === 'untrusted' ? (
+                <div
+                  className="rounded border border-[var(--color-warning)] p-2 text-[11px] text-[var(--color-warning)]"
+                  data-testid="mcp-mcpb-sig-untrusted"
+                >
+                  {t('agent.mcpbSigUntrusted', { keyId: inspected.signature.keyId ?? '' })}
+                </div>
+              ) : (
+                <div className="rounded border border-[var(--color-warning)] p-2 text-[11px] text-[var(--color-warning)]">
+                  {t('agent.mcpbUntrustedWarning')}
+                </div>
+              )}
 
               {/* SEC-2：装完点启动会执行的命令行预览，原样摊开 */}
               <div>

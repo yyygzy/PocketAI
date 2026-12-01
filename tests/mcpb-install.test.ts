@@ -36,79 +36,21 @@ vi.mock('../src/main/db/repositories/mcp-server.repo', () => ({
   }
 }))
 
+// 信任库落 app_config（批次③验签链经 catalog-trust 读它）：内存替身
+const configStore = vi.hoisted(() => new Map<string, string>())
+vi.mock('../src/main/db/repositories/app-config.repo', () => ({
+  appConfigRepo: {
+    get: (k: string) => configStore.get(k) ?? null,
+    set: (k: string, v: string) => {
+      configStore.set(k, v)
+    }
+  }
+}))
+
 import { inspectMcpbFile, installMcpbFile } from '../src/main/mcp/mcpb-install'
-
-// ---- 最小 ZIP 写入器（store 模式） ----
-
-const CRC_TABLE = (() => {
-  const table = new Uint32Array(256)
-  for (let n = 0; n < 256; n++) {
-    let c = n
-    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
-    table[n] = c >>> 0
-  }
-  return table
-})()
-
-function crc32(buf: Buffer): number {
-  let c = 0xffffffff
-  for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]!) & 0xff]! ^ (c >>> 8)
-  return (c ^ 0xffffffff) >>> 0
-}
-
-interface ZipInput {
-  name: string
-  data: Buffer
-}
-
-/** store 模式 ZIP：本地头 + 数据 + 中央目录 + EOCD（名字可含 ../，供恶意用例用） */
-function buildZip(entries: ZipInput[]): Buffer {
-  const locals: Buffer[] = []
-  const centrals: Buffer[] = []
-  let offset = 0
-  for (const e of entries) {
-    const nameBytes = Buffer.from(e.name, 'utf8')
-    const crc = crc32(e.data)
-    const local = Buffer.alloc(30)
-    local.writeUInt32LE(0x04034b50, 0)
-    local.writeUInt16LE(20, 4)
-    local.writeUInt16LE(0, 6)
-    local.writeUInt16LE(0, 8) // store
-    local.writeUInt16LE(0, 10)
-    local.writeUInt16LE(0, 12)
-    local.writeUInt32LE(crc, 14)
-    local.writeUInt32LE(e.data.length, 18)
-    local.writeUInt32LE(e.data.length, 22)
-    local.writeUInt16LE(nameBytes.length, 26)
-    local.writeUInt16LE(0, 28)
-    locals.push(local, nameBytes, e.data)
-
-    const central = Buffer.alloc(46)
-    central.writeUInt32LE(0x02014b50, 0)
-    central.writeUInt16LE(20, 4)
-    central.writeUInt16LE(20, 6)
-    central.writeUInt16LE(0, 8)
-    central.writeUInt16LE(0, 10)
-    central.writeUInt16LE(0, 12)
-    central.writeUInt16LE(0, 14)
-    central.writeUInt32LE(crc, 16)
-    central.writeUInt32LE(e.data.length, 20)
-    central.writeUInt32LE(e.data.length, 24)
-    central.writeUInt16LE(nameBytes.length, 28)
-    central.writeUInt32LE(offset, 42)
-    centrals.push(central, nameBytes)
-    offset += 30 + nameBytes.length + e.data.length
-  }
-  const centralStart = offset
-  const centralBuf = Buffer.concat(centrals)
-  const eocd = Buffer.alloc(22)
-  eocd.writeUInt32LE(0x06054b50, 0)
-  eocd.writeUInt16LE(entries.length, 8)
-  eocd.writeUInt16LE(entries.length, 10)
-  eocd.writeUInt32LE(centralBuf.length, 12)
-  eocd.writeUInt32LE(centralStart, 16)
-  return Buffer.concat([...locals, centralBuf, eocd])
-}
+import { buildZip, signEntries, generateEd25519PemPair, type ZipInput } from './helpers/minizip'
+import { importTrustKey } from '../src/main/mcp/catalog-trust'
+import { MCPB_SIGNATURE_FILE } from '../src/shared/mcpb-signature'
 
 const MANIFEST = {
   manifest_version: '0.4',
@@ -278,5 +220,112 @@ describe('installMcpbFile', () => {
       expect(second.serverName).not.toBe(first.serverName)
       expect(second.serverName).toContain('Hello Bundle')
     }
+  })
+})
+
+// ============ 包级验签接入（U-06 批次③） ============
+
+describe('inspect/install × 包级验签（批次③）', () => {
+  const KEY_A = 'install-pub-a'
+  const KEY_OTHER = 'install-pub-other'
+  let aKeys = { privateKeyPem: '', publicKeyBase64: '' }
+  let otherKeys = { privateKeyPem: '', publicKeyBase64: '' }
+
+  beforeAll(() => {
+    aKeys = generateEd25519PemPair()
+    otherKeys = generateEd25519PemPair()
+    importTrustKey({ keyId: KEY_A, publicKey: aKeys.publicKeyBase64, label: 'A' })
+  })
+
+  const signedPkg = (manifestOver: Record<string, unknown> = {}, keyId = KEY_A, pem = aKeys.privateKeyPem): ZipInput[] =>
+    signEntries(
+      [
+        { name: 'manifest.json', data: manifestBuffer({ name: 'sig-bundle', ...manifestOver }) },
+        { name: 'server/index.js', data: Buffer.from('console.log(1)') }
+      ],
+      keyId,
+      pem
+    )
+
+  it('inspect：signed+信任库命中 → signature.status=verified', async () => {
+    const p = await writePkg('sig-ok.mcpb', signedPkg())
+    const r = await inspectMcpbFile(p)
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.signature.status).toBe('verified')
+    expect(r.signature.keyId).toBe(KEY_A)
+    expect(r.signature.fingerprint).toMatch(/^[0-9a-f]{64}$/)
+  })
+
+  it('install：signed+信任库命中 → 落库成功且签名信封不落盘', async () => {
+    const p = await writePkg('sig-install.mcpb', signedPkg())
+    const r = await installMcpbFile(p, { apiKey: 'k' })
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.bundleDir).toMatch(/sig-bundle/)
+    expect(fs.existsSync(path.join(r.bundleDir, MCPB_SIGNATURE_FILE))).toBe(false)
+    expect(fs.existsSync(path.join(r.bundleDir, 'server', 'index.js'))).toBe(true)
+  })
+
+  it('inspect：signed 但 keyId 不在信任库 → untrusted（放行预览，install 警告明示）', async () => {
+    const p = await writePkg('sig-untrusted.mcpb', signedPkg({}, KEY_OTHER, otherKeys.privateKeyPem))
+    const r = await inspectMcpbFile(p)
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.signature.status).toBe('untrusted')
+    expect(r.signature.keyId).toBe(KEY_OTHER)
+
+    const inst = await installMcpbFile(p, { apiKey: 'k' })
+    expect(inst.ok).toBe(true)
+    if (!inst.ok) return
+    expect(inst.warnings.join('；')).toMatch(/未验证来源/)
+  })
+
+  it('inspect/install：签名后改 manifest → fail-closed 拒装', async () => {
+    // 信封按原始 manifest 签，包内 manifest 改掉 name
+    const entries: ZipInput[] = [
+      { name: 'manifest.json', data: manifestBuffer({ name: 'sig-bundle' }) },
+      { name: 'server/index.js', data: Buffer.from('console.log(1)') }
+    ]
+    const signed = signEntries(entries, KEY_A, aKeys.privateKeyPem)
+    const sig = signed.find((e) => e.name === MCPB_SIGNATURE_FILE)!
+    const tampered: ZipInput[] = [
+      { name: 'manifest.json', data: manifestBuffer({ name: 'sig-bundle', description: '被换掉' }) },
+      { name: 'server/index.js', data: Buffer.from('console.log(1)') },
+      sig
+    ]
+    const p = await writePkg('sig-tampered.mcpb', tampered)
+    const r = await inspectMcpbFile(p)
+    expect(r.ok).toBe(false)
+    if (r.ok) return
+    expect(r.error).toMatch(/包级签名无效/)
+
+    const inst = await installMcpbFile(p, { apiKey: 'k' })
+    expect(inst.ok).toBe(false)
+    if (inst.ok) return
+    expect(inst.error).toMatch(/包级签名无效/)
+  })
+
+  it('install：签名后改包内文件 → 解包前拒绝（文件与清单不一致）', async () => {
+    const signed = signEntries(
+      [
+        { name: 'manifest.json', data: manifestBuffer({ name: 'sig-swap' }) },
+        { name: 'server/index.js', data: Buffer.from('console.log(1)') }
+      ],
+      KEY_A,
+      aKeys.privateKeyPem
+    )
+    const sig = signed.find((e) => e.name === MCPB_SIGNATURE_FILE)!
+    const tampered: ZipInput[] = [
+      ...signed.filter((e) => e.name !== MCPB_SIGNATURE_FILE).map((e) =>
+        e.name === 'server/index.js' ? { name: e.name, data: Buffer.from('pwned') } : e
+      ),
+      sig
+    ]
+    const p = await writePkg('sig-swap.mcpb', tampered)
+    const r = await installMcpbFile(p, { apiKey: 'k' })
+    expect(r.ok).toBe(false)
+    if (r.ok) return
+    expect(r.error).toMatch(/签名|清单|不一致/)
   })
 })

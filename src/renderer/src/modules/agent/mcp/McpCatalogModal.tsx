@@ -430,6 +430,11 @@ export const McpCatalogModal: React.FC<Props> = ({ onClose, onChanged }) => {
                       </div>
                       <p className="text-[11px] text-[var(--color-text-muted)] mt-1 leading-relaxed">
                         {entry.summary}
+                        {entry.publisher && (
+                          <span className="ml-1">
+                            · {t('agent.catalogPublisher', { publisher: entry.publisher })}
+                          </span>
+                        )}
                       </p>
                     </div>
                     {rec && <StatusDot status={status} />}

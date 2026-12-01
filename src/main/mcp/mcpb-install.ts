@@ -30,6 +30,10 @@ import {
   type McpbManifest,
   type McpbSubstitutionContext
 } from '../../shared/mcpb'
+import { MCPB_SIGNATURE_FILE, safeZipEntryRelPath } from '../../shared/mcpb-signature'
+import type { McpbSignatureResult } from './mcpb-signature'
+import { verifyMcpbSignature } from './mcpb-signature'
+import { readEntryBounded } from './zip-entry'
 import type { McpImportDraft } from '../../shared/mcp-import'
 import { uniqueMcpServerName } from '../../shared/mcp-import'
 import { assertCommandLineSafe } from './win-shim'
@@ -62,6 +66,9 @@ function bundleDirFor(manifest: McpbManifest, fileBytes: Buffer): string {
   return path.join(bundlesRoot(), `${sanitizeDirPart(manifest.name)}-${sanitizeDirPart(manifest.version)}-${hash}`)
 }
 
+// zip entry 的路径归一与流式读取分别收口在 shared/mcpb-signature（safeZipEntryRelPath）
+// 与 ./zip-entry（readEntryBounded）——验签器、安装器、便携 Node 解压共用同一份实现。
+
 /** 平台目录注入 shared 的替换上下文（KNOWN FOLDER 不查注册表，按 homedir 拼，与大多 .mcpb 场景一致） */
 function substitutionCtx(bundleDir: string, userConfig: McpbSubstitutionContext['userConfig']): McpbSubstitutionContext {
   const home = os.homedir()
@@ -74,52 +81,6 @@ function substitutionCtx(bundleDir: string, userConfig: McpbSubstitutionContext[
     downloads: path.join(home, 'Downloads'),
     platform: process.platform
   }
-}
-
-/** 流式读取 entry，超限立刻销毁流（解压炸弹不能等 buffer() 全读完再算账） */
-function readEntryBounded(entry: unzipper.File, maxBytes: number): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const stream = entry.stream()
-    const chunks: Buffer[] = []
-    let total = 0
-    let settled = false
-    const fail = (e: Error) => {
-      if (settled) return
-      settled = true
-      try {
-        stream.destroy()
-      } catch {}
-      reject(e)
-    }
-    stream.on('data', (c: Buffer) => {
-      if (settled) return
-      total += c.length
-      if (total > maxBytes) {
-        fail(new Error(`包内文件超过 ${maxBytes} 字节上限，已终止解压`))
-        return
-      }
-      chunks.push(c)
-    })
-    stream.on('end', () => {
-      if (settled) return
-      settled = true
-      resolve(Buffer.concat(chunks))
-    })
-    stream.on('error', fail)
-  })
-}
-
-/** zip entry 名归一后做 zip-slip / 绝对路径 / 盘符检查；违规直接抛错 */
-function safeEntryRelPath(rawName: string): string {
-  const name = rawName.replace(/\\/g, '/')
-  if (name.startsWith('/') || /^[A-Za-z]:/.test(name) || name.startsWith('//')) {
-    throw new Error(`包内出现绝对路径 entry，已拒绝: ${rawName}`)
-  }
-  const segments = name.split('/')
-  if (segments.some((s) => s === '..')) {
-    throw new Error(`包内出现 .. 路径段，已拒绝: ${rawName}`)
-  }
-  return segments.filter((s) => s !== '').join('/')
 }
 
 async function openMcpb(filePath: string): Promise<{ zip: unzipper.CentralDirectory; fileBytes: Buffer; manifest: McpbManifest; warnings: string[] }> {
@@ -166,18 +127,26 @@ export interface McpbInspectResult {
   previewLaunch: string
   /** manifest 内嵌的可疑形态提示（预览页与安装后都展示） */
   warnings: string[]
+  /** 包级签名验签结论（U-06 批次③）：invalid 在这里就直接拒，预览页不出现 */
+  signature: McpbSignatureResult
 }
 
 /** 读 manifest 给预览页。不做任何落库动作；install 会重新校验全部结论。 */
 export async function inspectMcpbFile(filePath: string): Promise<McpbInspectResult | { ok: false; error: string }> {
   try {
     const { fileBytes, manifest, warnings } = await openMcpb(filePath)
+    // 批次③：预览阶段就做包级验签。invalid（信封损坏/内容被改/签名不符）fail-closed
+    // 直接拒绝预览；untrusted（签名者不在信任库）放行预览但界面明示，install 会再验一次。
+    const signature = await verifyMcpbSignature(fileBytes)
+    if (signature.status === 'invalid') {
+      return { ok: false, error: signature.reason ?? '包级签名无效，已拒绝安装' }
+    }
     const platformSupported =
       manifest.compatibility.platforms === null ||
       manifest.compatibility.platforms.includes(process.platform)
     const ctx = substitutionCtx(bundlesRoot(), defaultsUserConfig(manifest))
     const previewLaunch = previewMcpbLaunch(manifest, ctx)
-    return { ok: true, path: filePath, fileBytes: fileBytes.length, manifest, platformSupported, previewLaunch, warnings }
+    return { ok: true, path: filePath, fileBytes: fileBytes.length, manifest, platformSupported, previewLaunch, warnings, signature }
   } catch (e) {
     return { ok: false, error: errMsg(e) }
   }
@@ -211,6 +180,19 @@ export async function installMcpbFile(
   try {
     const { zip, fileBytes, manifest, warnings } = await openMcpb(filePath)
 
+    // 批次③：install 不信任 inspect——对同一文件重跑包级验签（两段式口径）。
+    // invalid 拒装；untrusted 按未验证来源继续安装但在警告里明示。
+    const signature = await verifyMcpbSignature(fileBytes)
+    if (signature.status === 'invalid') {
+      throw new Error(signature.reason ?? '包级签名无效，已拒绝安装')
+    }
+    if (signature.status === 'untrusted') {
+      warnings.push(`包带签名信封（keyId：${signature.keyId}），但签名者不在本地信任库——按未验证来源安装`)
+      log.info(`.mcpb 包级签名未受信任（keyId=${signature.keyId}），按未验证来源安装`)
+    } else if (signature.status === 'verified') {
+      log.info(`.mcpb 包级签名已验证（keyId=${signature.keyId}，文件 ${signature.signedFiles?.size ?? 0} 个）`)
+    }
+
     if (
       manifest.compatibility.platforms !== null &&
       !manifest.compatibility.platforms.includes(process.platform)
@@ -231,7 +213,9 @@ export async function installMcpbFile(
     let totalBytes = 0
     for (const entry of zip.files) {
       if (entry.type === 'Directory') continue
-      const rel = safeEntryRelPath(entry.path)
+      const rel = safeZipEntryRelPath(entry.path)
+      // 签名信封是元数据，不落盘到解包目录
+      if (rel === MCPB_SIGNATURE_FILE) continue
       const target = path.resolve(bundleDir, rel)
       if (!target.startsWith(path.resolve(bundleDir) + path.sep)) {
         throw new Error(`entry 解析后越出解包目录，已拒绝: ${entry.path}`)
@@ -240,6 +224,15 @@ export async function installMcpbFile(
       totalBytes += data.length
       if (totalBytes > MAX_MCPB_TOTAL_BYTES) {
         throw new Error(`解压总量超过 ${MAX_MCPB_TOTAL_BYTES} 字节上限，已终止`)
+      }
+      // 带签名清单的包：写盘前逐 entry 复核 SHA-256（与验签器同一份清单）
+      if (signature.signedFiles) {
+        const expected = signature.signedFiles.get(rel)
+        if (!expected) throw new Error(`包内文件不在签名清单里，已拒绝: ${rel}`)
+        const actual = crypto.createHash('sha256').update(data).digest('hex')
+        if (actual !== expected) {
+          throw new Error(`包内文件与签名清单不一致，已拒绝: ${rel}`)
+        }
       }
       fs.mkdirSync(path.dirname(target), { recursive: true })
       fs.writeFileSync(target, data)

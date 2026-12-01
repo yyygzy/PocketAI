@@ -21,10 +21,10 @@ import {
   NODE_PINNED_SHA256,
   nodeDownloadUrl,
   verifyNodeArchiveHash,
-  safeZipEntryRelPath,
   getPortableNodeInfo,
   downloadPortableNode
 } from '../src/main/node-runtime'
+import { safeZipEntryRelPath } from '../src/shared/mcpb-signature'
 
 const mocks = vi.hoisted(() => {
   let spawnImpl: ((cmd: string, args: string[]) => unknown) | null = null

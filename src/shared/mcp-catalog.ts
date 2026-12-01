@@ -29,6 +29,8 @@ export interface McpCatalogEntry {
   capabilities: string[]
   /** 权限说明（大白话，写清能读什么、能改什么、什么操作会再确认） */
   permissionNote: string
+  /** 发布者（远程条目由签名目录声明；内置条目缺省＝PocketAI 官方） */
+  publisher?: string
   risk: McpCatalogRisk
   /** 安装配方：与 JSON 导入/模板共用同一条落库链路 */
   draft: McpImportDraft
@@ -203,6 +205,8 @@ const catalogEntrySchema = z.object({
   summary: z.string().min(1).max(300),
   capabilities: z.array(z.string().min(1).max(160)).min(1).max(6),
   permissionNote: z.string().min(1).max(500),
+  /** 发布者（批次③：签名目录条目可声明，纯展示不参与安全判定） */
+  publisher: z.string().min(1).max(120).optional(),
   risk: z.enum(['low', 'medium', 'high']),
   draft: catalogDraftSchema,
   placeholders: z.array(catalogPlaceholderSchema).max(8).optional()
