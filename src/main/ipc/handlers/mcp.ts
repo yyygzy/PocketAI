@@ -32,6 +32,7 @@ import { stringifyMcpResult, mcpResultIsError, toolRegistry } from '../../tools/
 import { buildMcpExportPayload } from '../../../shared/mcp-export'
 import { buildMcpPackageFile, MCP_MAX_IMPORT_BYTES } from '../../mcp/mcp-package'
 import { importMcpPackageText } from '../../mcp/mcp-import-service'
+import { inspectMcpbFile, installMcpbFile } from '../../mcp/mcpb-install'
 import { safeFileName } from '../../../shared/export-markdown'
 import { maskSecretMap } from '../../../shared/secret-mask'
 import {
@@ -152,6 +153,37 @@ export function registerMcpHandlers(): void {
     invalidateToolSurface() // PERF-10：同文件导入通道
     return result
   })
+
+  // U-06 批次①：.mcpb 插件包——inspect 读 manifest 给预览页（showOpenDialog 过滤 .mcpb）。
+  // 任何校验失败都只回 {ok:false,error}，不落任何东西；install 会重新开包全量校验。
+  safeHandle(IPC.MCP_MCPB_INSPECT, async (e) => {
+    const win = BrowserWindow.fromWebContents(e.sender) ?? BrowserWindow.getAllWindows()[0]
+    if (!win) return { ok: false as const, error: '窗口不可用' }
+    const { canceled, filePaths } = await dialog.showOpenDialog(win, {
+      properties: ['openFile'],
+      filters: [
+        { name: 'MCP 插件包（.mcpb）', extensions: ['mcpb'] },
+        { name: '所有文件', extensions: ['*'] }
+      ]
+    })
+    if (canceled || filePaths.length === 0) return { ok: true as const, canceled: true as const }
+    return inspectMcpbFile(filePaths[0]!)
+  })
+
+  // U-06 批次①：.mcpb 安装落库。install 不信任 inspect 的结论——重新开包重新校验
+  //（两段之间文件可以被换掉）；user_config 值校验、command 白名单、zip-slip/资源闸
+  // 都收口在 mcpb-install / shared/mcpb，这里只补落库后的工具面失效（PERF-10）。
+  safeHandle(
+    IPC.MCP_MCPB_INSTALL,
+    async (_e, payload: { path: string; values: Record<string, unknown> }) => {
+      const result = await installMcpbFile(payload.path, payload.values ?? {})
+      if (result.ok) invalidateToolSurface()
+      return result
+    },
+    argsSchema(
+      z.object({ path: z.string().min(1).max(1024), values: z.record(z.string(), z.unknown()).default({}) })
+    )
+  )
 
   safeHandle(IPC.MCP_SERVER_GET, (_e, id: string) => {
     const rec = mcpServerRepo.get(id)

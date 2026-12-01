@@ -19,6 +19,7 @@ import { StatusDot, MiniBtn } from '../ui'
 import { usePipSource } from './usePipSource'
 import { McpForm } from './McpForm'
 import { McpImportModal } from './McpImportModal'
+import { McpMcpbModal } from './McpMcpbModal'
 import { McpTemplatesModal } from './McpTemplatesModal'
 import { McpCatalogModal } from './McpCatalogModal'
 import { findBuiltinCatalogEntry, type McpCatalogEntry } from '../../../../../shared/mcp-catalog'
@@ -72,6 +73,8 @@ export const McpPanel: React.FC = () => {
   // 工具试运行状态（输入与结果都按工具维度暂存，切换不丢）
   const [toolRuns, setToolRuns] = useState<Record<string, ToolRunState>>({})
   const [importOpen, setImportOpen] = useState(false)
+  // U-06 批次①：.mcpb 插件包安装弹窗（与 JSON 导入并列的独立入口）
+  const [mcpbOpen, setMcpbOpen] = useState(false)
   const [templatesOpen, setTemplatesOpen] = useState(false)
   const [catalogOpen, setCatalogOpen] = useState(false)
   // 高级控制台只留一个入口；能力中心复用同一份外壳（不另写工具勾选逻辑）
@@ -571,6 +574,13 @@ export const McpPanel: React.FC = () => {
               className="text-xs px-2 py-1 rounded border border-[var(--color-border)] hover:bg-[var(--color-hover-overlay)]"
             >
               {t('agent.import')}
+            </button>
+            <button
+              onClick={() => setMcpbOpen(true)}
+              className="text-xs px-2 py-1 rounded border border-[var(--color-border)] hover:bg-[var(--color-hover-overlay)]"
+              data-testid="mcp-mcpb-open"
+            >
+              {t('agent.mcpbOpen')}
             </button>
             <button
               onClick={() => setEditing({ name: '', transport: 'stdio', runtime: 'node', command: 'node', args: [], env: {} })}
@@ -1113,6 +1123,14 @@ export const McpPanel: React.FC = () => {
         <McpImportModal
           onClose={() => setImportOpen(false)}
           onImported={async () => {
+            await load()
+          }}
+        />
+      )}
+      {mcpbOpen && (
+        <McpMcpbModal
+          onClose={() => setMcpbOpen(false)}
+          onInstalled={async () => {
             await load()
           }}
         />

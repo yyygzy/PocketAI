@@ -121,6 +121,31 @@
 
 ### U-06 `.mcpb` 一键安装 + 内置运行时 + 可信目录（P1 / L–XL / 待决策）
 
+> 2026-11-30 实施评估（只读摸底 + `.mcpb` 规范调研，未动代码；供拍板）：
+>
+> **格式现状**：`.mcpb`（原 DXT 改名）＝ zip 包 + `manifest.json`（spec v0.4，schema `additionalProperties:false` 拒未知键）。关键结构：`server.type`（node/python/binary/uv）+ `server.mcp_config`（command/args/env，唯一必需启动配置；`entry_point` 只是信息性）+ `user_config`（安装期表单：type/title/description/default/required/**sensitive**→掩码+OS 钥匙串，directory/file 原生选择器）+ `compatibility`（platforms/runtimes 闸门）+ `tools/prompts` 自申报清单（仅展示，运行时不强制）。变量替换只发生在 args/env：`${__dirname}`/`${user_config.KEY}`/`${HOME}`/`${DESKTOP}`/`${DOCUMENTS}`/`${DOWNLOADS}`/`${pathSeparator}`。`platform_overrides` 可按平台覆盖 command/args/env。注意：manifest **没有** `mcpServers`/`format` 字段（那是 claude_desktop_config.json 的结构和讹传）；`sensitive` ≠ 安全边界——值最终仍以 env 明文进 server 进程。
+>
+> **仓库可复用面**（都已有，不用新建）：① zip 解包——`unzipper` 依赖已在 package.json，backup-service.ts:814 有 zip-slip 防护先例可照抄；② JSON 导入链路——`importMcpPackageText`（mcp-import-service.ts:58）已含校验和/M7 命令行安全检查/危险 env 键拒绝/凭据清空/`trustReadOnly:false` 强制，.mcpb 最终产物就是一份 McpImportDraft，走同一条收口；③ 便携运行时先例——`downloadPortablePython`（src/main/python-runtime.ts:388）钉版 SHA256 + 自研 tar 流式解压 + 版本验证，**便携 Node 尚不存在**（node 现在完全依赖本机 PATH + win-shim .cmd 垫片，win-shim.ts）；④ 凭据——`safeStorage 封字段密钥 + encryptSecretMap AES-GCM 落库 + 掩码/揭示令牌`（os-keychain.ts、field-encrypt.ts、mcp-server.repo.ts:208）已覆盖 MCP env/headers，.mcpb `sensitive` 项落库零新机制；⑤ 目录级信任——`catalog-trust.ts` 已有 Ed25519 信封验签 + serial 高水位 + 条目撤销（**目录级**，非单包签名；MCP 目录条目无 publisher 字段）；⑥ 拖拽 UI 先例——PopupApp.tsx:378/Composer.tsx:653 的 `dataTransfer.files` 模式。
+>
+> **缺口**：.mcpb 包解析（manifest 严格校验 + 变量替换引擎）、**便携 Node**（要复刻 python-runtime 的钉版下载，新增下载源与哈希维护）、单包 publisher/签名（Anthropic 格式本身无签名，私下分发包零信任锚）、解包落盘约定（建议 `serverDir(id)` 旁边加 bundles 目录并进 identity/清理口径）。
+>
+> **安全要点**（实施时必须收口）：解包 zip-slip/大小上限（照 backup 先例）；`mcp_config.command` 现有 M7 检查拒元字符，但 `${__dirname}/xxx.exe` 是绝对路径形态——需定「命令必须是 node/python 裸名或解包目录内相对路径、展开后 resolve 落在解包目录内」的白名单口径；`compatibility.runtimes` 要与本机实际运行时版本对账，不满足拒装；`user_config` 值全部过 zod 资源上限。
+>
+> **建议分批**（每批独立可验收）：
+> - **批次①（S–M，建议先做）**：.mcpb 安装主链路——拖入/选文件 → 解包（zip-slip+大小闸）→ manifest 严格校验 → `mcp_config` 变量替换 + `user_config` 安装表单（sensitive 走现有加密落库）→ 生成 draft 走既有导入收口 → MCP 面板出现为普通 server（含定义指纹/U-02 告警全套）。UI 预览页展示自申报 tools/prompts + 命令行（SEC-2 摊开）+ 未知来源警告。不依赖本机没有的东西：node 类型要求本机有 node（现状），python 类型走现有 venv/pip。
+> - **批次②（M）**：便携 Node 运行时——照 python-runtime 先例钉版下载 Node（nodejs.org dist / node-build-standalone），server 级「运行时来源」选项；达成验收 2「不依赖预装运行时」。
+> - **批次③（M–L，需单独拍板）**：可信目录 + publisher——目录条目加 publisher 字段、.mcpb 包级签名信封（PockeAI 扩展字段或伴随 .sig 文件，catalog-trust 的钥匙/验签机制可复用）、安装页信任等级展示。
+> - **不做**：`uv` 类型（v0.4 新增，本机无 uv 运行时）、自动更新（私下分发包官方也不自动更新）、`_meta` 平台静态响应。
+>
+> **拍板（2026-11-30）**：按三步走；批次②便携 Node 做；批次③验签走 B 档（PockeAI 自建包级签名信封）。
+>
+> **批次①落地（2026-11-30，.mcpb 安装主链路）**：
+> - `src/shared/mcpb.ts`（纯函数，shared 供双端）：manifest 严格校验（版本 0.1–0.4 兼容旧 `dxt_version`、name/version/author/server.mcp_config 必填、字段资源上限、uv 明确拒装、未知字段宽松忽略）；变量替换引擎（`${__dirname}`/`${user_config.KEY}`/`${HOME}`/`${DESKTOP}`/`${DOCUMENTS}`/`${DOWNLOADS}`/`${pathSeparator}`，未知变量 fail-closed 抛错不静默留壳，multiple 值整参引用展开成多参）；**command 白名单**（裸命令名走 PATH 与 JSON 导入同口径，路径形态 resolve 后必须落在解包目录内，防 `..`/绝对路径越界）；`user_config` 值归一（required/未知键/number+boolean 强转/min-max/multiple 按行拆分，sensitive 不预填）；`buildMcpbDraft` 收口危险 env 键拒收（与 zod 同一把 `isDangerousMcpEnvKey`）。
+> - `src/main/mcp/mcpb-install.ts`：两段式 `inspectMcpbFile`/`installMcpbFile`——**install 不信任 inspect**（重新开包全量重校验，两段之间文件可换）；zip-slip 防护（entry 名归一 `\`→`/`、拒绝对路径/盘符/`..` 段、resolve 后必须在解包目录内）+ 资源闸（文件 256MB / entry 2 万 / 单 entry 解压 128MB / 总量 1GB，**流式计数超限即销毁流**，防解压炸弹）；解包落盘 `MCP_EXTENSIONS_DIR/bundles/<name>-<version>-<hash8>/`（同包重装整目录重来）；落库走 `mcpServerRepo.save`（trustReadOnly:false 强制、env 字段级加密、command/args 自动 `${DATA_DIR}` token 化可移植、M7 命令行检查、入口文件存在性检查、同名加序号并存）。**不走 stripMcpSecrets**：manifest env 是包声明且用户安装确认过的启动配置（JSON 导入清空是因为那文件会被转发分享），repo 加密兜住静态存储。落库后即为普通 server：定义指纹/U-02 告警/授权确认全套机制自动生效。
+> - IPC `MCP_MCPB_INSPECT`/`MCP_MCPB_INSTALL` + preload `inspectMcpb`/`installMcpb`；渲染层 `McpMcpbModal`（预览页摊开自申报 tools/prompts（明确标注「自报」）+ 启动命令预览（SEC-2）+ 固定未知来源警告 + user_config 表单（sensitive 密码框，directory/file 批次①先文本框））；MCP 面板新入口「安装插件包」；i18n `agent.mcpb*` 四语齐。
+> - 测试：`mcpb-shared.test.ts` 18 例（校验/替换/白名单/归一/草稿/预览）+ `mcpb-install.test.ts` 7 例（自建 store 模式最小 zip 写入器，可控构造 `../evil.txt` 恶意包：端到端落库/zip-slip 拒绝且不落盘/command 越界拒/平台白名单拒/required 拒+重装并存）。**真机验收未做**（拖入→预览→安装→启动一轮），随批次②一起验。
+> - 批次②/③未动：便携 Node 与包级验签仍待实施。
+
 - **现状**：已有模板、连接器目录、JSON 导入导出；但 Python 模板仍需“先保存 → 安装依赖 → 再启动”，小白容易卡在 Node/Python 与依赖上。
 - **建议方向**：支持 Anthropic 开源的 `.mcpb`（MCP Bundle）格式：拖入即安装，内置 Node/Python 运行时，敏感配置进系统钥匙串，自动更新；建可信目录，展示发布者、版本、来源、权限、审阅状态和风险等级。
 - **证据**：

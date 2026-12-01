@@ -3446,6 +3446,10 @@ export const IPC = {
   MCP_SERVER_EXPORT: 'mcp-server:export',
   MCP_SERVER_IMPORT: 'mcp-server:import',
   MCP_SERVER_IMPORT_TEXT: 'mcp-server:import-text',
+  /** U-06 批次①：.mcpb 插件包安装——inspect（showOpenDialog 选包，读 manifest 给预览页） */
+  MCP_MCPB_INSPECT: 'mcp-server:mcpb-inspect',
+  /** U-06 批次①：.mcpb 安装落库（重新开包全量校验，两段之间文件可换 ⇒ install 不信任 inspect） */
+  MCP_MCPB_INSTALL: 'mcp-server:mcpb-install',
   MCP_SERVER_START: 'mcp-server:start',
   MCP_SERVER_STOP: 'mcp-server:stop',
   MCP_SERVER_RESTART: 'mcp-server:restart',

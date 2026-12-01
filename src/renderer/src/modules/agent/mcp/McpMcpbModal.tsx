@@ -1,0 +1,315 @@
+// .mcpb 插件包安装弹窗（U-06 批次①）
+//
+// 两段式：inspectMcpb（主进程读 manifest 回预览数据）→ 用户填 user_config → installMcpb。
+// manifest 的 tools/prompts 是作者**自申报**清单，运行时不强制——这里必须按「自报」口径
+// 呈现，不能说成「该包只有这些工具」。私下分发的 .mcpb 没有签名（批次③才做验签），
+// 未知来源警告是安装页的固定组成。
+import React, { useState } from 'react'
+import { useI18n } from '../../../i18n'
+import { useToast } from '../../../components/ToastProvider'
+import type { McpbManifest, McpbUserConfigField } from '../../../../../shared/mcpb'
+import { errText } from '../../../utils/error'
+
+interface Props {
+  onClose: () => void
+  onInstalled: () => Promise<void>
+}
+
+interface InspectResult {
+  ok: true
+  path: string
+  fileBytes: number
+  manifest: McpbManifest
+  platformSupported: boolean
+  previewLaunch: string
+  warnings: string[]
+}
+
+type InstallResult = {
+  ok: true
+  serverName: string
+  bundleDir: string
+  launch: { command: string; args: string[]; env: Record<string, string> }
+  warnings: string[]
+}
+
+/** 表单值统一按字符串收集（number/boolean 安装时由主进程归一） */
+type FormValues = Record<string, string>
+
+function FieldInput({
+  field,
+  value,
+  onChange
+}: {
+  field: McpbUserConfigField
+  value: string
+  onChange: (v: string) => void
+}) {
+  const { t } = useI18n()
+  if (field.type === 'boolean') {
+    return (
+      <label className="flex items-center gap-2 text-xs">
+        <input
+          type="checkbox"
+          checked={value === 'true'}
+          onChange={(e) => onChange(e.target.checked ? 'true' : 'false')}
+        />
+        <span className="text-[var(--color-text-muted)]">{field.description}</span>
+      </label>
+    )
+  }
+  if (field.type === 'number') {
+    return (
+      <input
+        className="input text-xs w-full"
+        type="number"
+        value={value}
+        min={field.min}
+        max={field.max}
+        onChange={(e) => onChange(e.target.value)}
+        data-testid={`mcp-mcpb-field-${field.type}`}
+      />
+    )
+  }
+  if (field.multiple) {
+    return (
+      <>
+        <textarea
+          className="input font-mono text-xs w-full min-h-[56px]"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={t('agent.mcpbMultipleHint')}
+          spellCheck={false}
+        />
+        <div className="text-[10px] text-[var(--color-text-muted)]">{t('agent.mcpbMultipleHint')}</div>
+      </>
+    )
+  }
+  // string / directory / file：批次①统一文本框（原生目录选择器后续批次补）
+  return (
+    <>
+      <input
+        className="input font-mono text-xs w-full"
+        type={field.sensitive ? 'password' : 'text'}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        spellCheck={false}
+        autoComplete="off"
+      />
+      {(field.type === 'directory' || field.type === 'file') && (
+        <div className="text-[10px] text-[var(--color-text-muted)]">{t('agent.mcpbPathHint')}</div>
+      )}
+    </>
+  )
+}
+
+export const McpMcpbModal: React.FC<Props> = ({ onClose, onInstalled }) => {
+  const { t } = useI18n()
+  const toast = useToast()
+  const [inspecting, setInspecting] = useState(false)
+  const [inspected, setInspected] = useState<InspectResult | null>(null)
+  const [values, setValues] = useState<FormValues>({})
+  const [installing, setInstalling] = useState(false)
+  const [result, setResult] = useState<InstallResult | null>(null)
+
+  const handlePick = async () => {
+    setInspecting(true)
+    setResult(null)
+    try {
+      const r = await window.pocketai.inspectMcpb()
+      if (!r.ok) {
+        toast.error(r.error)
+        return
+      }
+      // 'canceled' 变体没有 manifest；用 in 判断让 TS 把 r 收窄到预览结果
+      if (!('manifest' in r)) return
+      setInspected(r)
+      // 默认值预填（sensitive 不预填）
+      const init: FormValues = {}
+      for (const [k, f] of Object.entries(r.manifest.userConfig)) {
+        if (f.default !== undefined && !f.sensitive) init[k] = Array.isArray(f.default) ? f.default.join('\n') : String(f.default)
+        else init[k] = ''
+      }
+      setValues(init)
+    } catch (e) {
+      toast.error(errText(e, t('common.unknownError')))
+    } finally {
+      setInspecting(false)
+    }
+  }
+
+  const handleInstall = async () => {
+    if (!inspected || installing) return
+    setInstalling(true)
+    try {
+      const r = await window.pocketai.installMcpb(inspected.path, values)
+      if (!r.ok) {
+        toast.error(r.error)
+        return
+      }
+      setResult(r)
+      await onInstalled()
+      toast.success(t('agent.mcpbInstalled', { name: r.serverName }))
+    } catch (e) {
+      toast.error(errText(e, t('common.unknownError')))
+    } finally {
+      setInstalling(false)
+    }
+  }
+
+  const m = inspected?.manifest
+  const entries = m ? Object.entries(m.userConfig) : []
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={onClose}>
+      <div
+        className="bg-[var(--color-bg)] border border-[var(--color-border)] rounded-lg shadow-xl w-[620px] max-w-[95vw] max-h-[90vh] flex flex-col"
+        onClick={(e) => e.stopPropagation()}
+        data-testid="mcp-mcpb-modal"
+      >
+        <div className="p-4 border-b border-[var(--color-border)] flex items-center justify-between">
+          <h3 className="text-sm font-semibold">{t('agent.mcpbTitle')}</h3>
+          <button className="text-[var(--color-text-muted)] hover:text-[var(--color-text)]" onClick={onClose}>
+            ✕
+          </button>
+        </div>
+        <div className="p-4 space-y-3 overflow-y-auto">
+          {!inspected && (
+            <div className="space-y-3">
+              <p className="text-[11px] text-[var(--color-text-muted)]">{t('agent.mcpbHint')}</p>
+              <button
+                className="btn-primary w-full"
+                onClick={() => void handlePick()}
+                disabled={inspecting}
+                data-testid="mcp-mcpb-pick"
+              >
+                {inspecting ? t('agent.mcpbInspecting') : t('agent.mcpbPick')}
+              </button>
+            </div>
+          )}
+
+          {m && inspected && !result && (
+            <div className="space-y-3" data-testid="mcp-mcpb-preview">
+              <div>
+                <div className="text-sm font-semibold">
+                  {m.displayName} <span className="text-[var(--color-text-muted)] text-xs">v{m.version}</span>
+                </div>
+                <div className="text-[11px] text-[var(--color-text-muted)]">
+                  {t('agent.mcpbAuthor', { author: m.author.name })}
+                  {m.author.email ? ` · ${m.author.email}` : ''}
+                </div>
+                <div className="text-xs mt-1">{m.description}</div>
+                {m.longDescription && (
+                  <div className="text-[11px] text-[var(--color-text-muted)] mt-1 whitespace-pre-wrap line-clamp-6">
+                    {m.longDescription}
+                  </div>
+                )}
+              </div>
+
+              {!inspected.platformSupported && (
+                <div className="rounded border border-[var(--color-danger)] p-2 text-[11px] text-[var(--color-danger)]">
+                  {t('agent.mcpbPlatformMismatch')}
+                </div>
+              )}
+
+              {/* 未知来源警告：批次③之前 .mcpb 没有签名，安装页固定摊开这句话 */}
+              <div className="rounded border border-[var(--color-warning)] p-2 text-[11px] text-[var(--color-warning)]">
+                {t('agent.mcpbUntrustedWarning')}
+              </div>
+
+              {/* SEC-2：装完点启动会执行的命令行预览，原样摊开 */}
+              <div>
+                <div className="text-[11px] font-medium mb-1">{t('agent.mcpbLaunchHeader')}</div>
+                <div className="font-mono text-[10px] text-[var(--color-text-muted)] break-all rounded border border-[var(--color-border)] p-2">
+                  {inspected.previewLaunch}
+                </div>
+              </div>
+
+              {m.tools.length > 0 && (
+                <div>
+                  <div className="text-[11px] font-medium mb-1">{t('agent.mcpbToolsHeader')}</div>
+                  <div className="space-y-0.5">
+                    {m.tools.map((tool) => (
+                      <div key={tool.name} className="text-[10px]">
+                        <span className="font-mono">{tool.name}</span>
+                        {tool.description && (
+                          <span className="text-[var(--color-text-muted)]"> — {tool.description}</span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                  <div className="text-[10px] text-[var(--color-text-muted)] mt-0.5">{t('agent.mcpbToolsDisclaimer')}</div>
+                </div>
+              )}
+
+              {entries.length > 0 && (
+                <div className="space-y-2">
+                  <div className="text-[11px] font-medium">{t('agent.mcpbConfigHeader')}</div>
+                  {entries.map(([key, field]) => (
+                    <div key={key} className="space-y-1">
+                      <div className="text-xs">
+                        {field.title}
+                        {field.required && <span className="text-[var(--color-danger)]"> *</span>}
+                        {field.sensitive && (
+                          <span className="text-[var(--color-text-muted)] text-[10px]"> ({t('agent.mcpbSensitive')})</span>
+                        )}
+                      </div>
+                      <FieldInput
+                        field={field}
+                        value={values[key] ?? ''}
+                        onChange={(v) => setValues((prev) => ({ ...prev, [key]: v }))}
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {inspected.warnings.length > 0 && (
+                <div className="text-[10px] text-[var(--color-warning)]">{inspected.warnings.join('；')}</div>
+              )}
+            </div>
+          )}
+
+          {result && (
+            <div className="space-y-1 rounded border border-[var(--color-border)] p-2 text-[11px]" data-testid="mcp-mcpb-install-result">
+              <div className="text-[var(--color-success)]">{t('agent.mcpbInstalled', { name: result.serverName })}</div>
+              <div className="text-[var(--color-text-muted)]">{t('agent.mcpbLaunchHeader')}</div>
+              <div className="font-mono text-[10px] break-all">
+                {result.launch.command} {result.launch.args.join(' ')}
+              </div>
+              {result.warnings.length > 0 && (
+                <div className="text-[var(--color-warning)]">{result.warnings.join('；')}</div>
+              )}
+              <div className="text-[var(--color-text-muted)]">{t('agent.mcpbInstallDoneHint')}</div>
+            </div>
+          )}
+        </div>
+        <div className="p-4 border-t border-[var(--color-border)] flex gap-2 justify-end">
+          {result ? (
+            <button className="btn-primary" onClick={onClose}>
+              {t('common.close')}
+            </button>
+          ) : inspected ? (
+            <>
+              <button className="btn-ghost" onClick={() => setInspected(null)}>
+                {t('agent.mcpbBack')}
+              </button>
+              <button
+                className="btn-primary"
+                onClick={() => void handleInstall()}
+                disabled={installing || !inspected.platformSupported}
+                data-testid="mcp-mcpb-install"
+              >
+                {installing ? t('agent.mcpbInstalling') : t('agent.mcpbInstallConfirm')}
+              </button>
+            </>
+          ) : (
+            <button className="btn-ghost" onClick={onClose}>
+              {t('common.cancel')}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}

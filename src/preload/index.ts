@@ -856,6 +856,40 @@ const api = {
       }
     | { ok: false; error: string }
   > => ipcRenderer.invoke(IPC.MCP_SERVER_IMPORT_TEXT, text),
+  /**
+   * U-06 批次①：.mcpb 插件包——inspect（showOpenDialog 选包）读 manifest 给预览页。
+   * 校验失败只回 {ok:false,error}，不落任何东西；返回的 path 需原样传给 installMcpb。
+   */
+  inspectMcpb: (): Promise<
+    | { ok: true; canceled: true }
+    | {
+        ok: true
+        path: string
+        fileBytes: number
+        manifest: import('../shared/mcpb').McpbManifest
+        platformSupported: boolean
+        previewLaunch: string
+        warnings: string[]
+      }
+    | { ok: false; error: string }
+  > => ipcRenderer.invoke(IPC.MCP_MCPB_INSPECT),
+  /**
+   * U-06 批次①：.mcpb 安装落库。install 重新开包全量校验（两段之间文件可换）；
+   * 同名自动加序号并存；trustReadOnly 强制 false；落库后工具面自动刷新。
+   */
+  installMcpb: (
+    path: string,
+    values: Record<string, unknown>
+  ): Promise<
+    | {
+        ok: true
+        serverName: string
+        bundleDir: string
+        launch: { command: string; args: string[]; env: Record<string, string> }
+        warnings: string[]
+      }
+    | { ok: false; error: string }
+  > => ipcRenderer.invoke(IPC.MCP_MCPB_INSTALL, { path, values }),
   getMcpServer: (id: string): Promise<McpServerRecord | null> =>
     ipcRenderer.invoke(IPC.MCP_SERVER_GET, id),
   /** 按需揭示单个 Server 的 env/headers 真实值（列表与表单默认为掩码视图） */
