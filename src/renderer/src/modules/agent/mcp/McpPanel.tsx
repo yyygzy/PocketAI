@@ -540,8 +540,10 @@ export const McpPanel: React.FC = () => {
 
   return (
     <div className="flex gap-4 h-full">
-      {/* 左：列表 */}
-      <div className="w-72 shrink-0 flex flex-col">
+      {/* 左：列表（整列自身滚动：配置卡片增多后，卡片+列表作为一个整体滚动，
+          不再单独给列表 flex-1 min-h-0——否则三张卡片自身就超过固定高度容器，
+          列表被压到 0 后卡片仍溢出，画到下方区块上（重叠入侵）） */}
+      <div className="w-72 shrink-0 overflow-y-auto">
         <div className="flex items-center justify-between mb-2">
           <h3 className="text-sm font-semibold">MCP Servers</h3>
           <div className="flex gap-1">
@@ -723,9 +725,8 @@ export const McpPanel: React.FC = () => {
             {t('agent.runtimeUnread', { msg: ipcFailText(runtimeUnread, t('common.unknownError')) })}
           </div>
         )}
-        {/* flex-1 min-h-0：把列表压回左列剩余高度内滚动——否则高度随内容涨，
-            溢出固定高度容器（设置页 min(70vh,640px)）画到下方区块上（重叠入侵） */}
-        <div className="flex-1 min-h-0 space-y-1 overflow-y-auto">
+        {/* 左列自身已 overflow-y-auto（见上）：卡片+列表整体滚动 */}
+        <div className="space-y-1">
           {/* 清单那发读不到 ⇒ 那句占在「尚未配置」那一格的位置上（空态让位，§254 同一手法）
               §350：补同级重试——这一发的重跑以前只挂在**写流**尾部（新建／保存／导入／删除之后），
               读不到时那些键都在别的屏上；一颗键走的是同一个 `load()`，头顶那句运行状态的"读不到"也一起再读一发 */}
