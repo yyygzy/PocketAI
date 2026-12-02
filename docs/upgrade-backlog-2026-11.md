@@ -178,7 +178,7 @@
 > - **U-06② stdio 全链**（.mcpb 安装产物直接启动）：server 启动 → running（真实子进程 + initialize 握手）；tools/list 三枚探针工具进工具面；`probe_alpha` 返回暗号「紫岚-7731」（真实 stdio 往返）、`probe_beta` 带参回声 ✓。
 > - **内置 Node 开关**：开启 → restart → probe_gamma 返回 4217 → 开关复位，端到端无回归（PATH 前置断言由单测钉）。
 > - 验收时段日志 0 WARN / 0 ERROR；测试 server 与测试公钥已全部清理（应用数据恢复原状）。
-> - 剩余：U-07 复测 ≤2048（需配置好 LLM 提供方并真实跑一轮 agent，会消耗用户 token，未自动执行）；验收注记：安装落库记录名取 display_name（验收驱动首版按 manifest.name 匹配而漏检，非产品缺陷）。
+> - 剩余：无。U-07 复测 ≤2048 已于 2026-12-02 完成（见 U-07 节真机复测块：真实分词 1853 达标）；验收注记：安装落库记录名取 display_name（验收驱动首版按 manifest.name 匹配而漏检，非产品缺陷）。
 
 - **现状**：已有模板、连接器目录、JSON 导入导出；但 Python 模板仍需“先保存 → 安装依赖 → 再启动”，小白容易卡在 Node/Python 与依赖上。
 - **建议方向**：支持 Anthropic 开源的 `.mcpb`（MCP Bundle）格式：拖入即安装，内置 Node/Python 运行时，敏感配置进系统钥匙串，自动更新；建可信目录，展示发布者、版本、来源、权限、审阅状态和风险等级。
@@ -191,7 +191,7 @@
   3. `user_config` 中敏感项进系统钥匙串，不落明文配置。
   4. 安装页展示人话权限摘要；卸载/更新可审计；不可信来源有明确警告。
 
-### U-07 渐进式工具发现 / 上下文裁剪（P1 / L / 进行中）
+### U-07 渐进式工具发现 / 上下文裁剪（P1 / L / 已收口 2026-12-02）
 
 > 2026-11-30 第一步（静态开销探针与 CI 闸门）已落地：`tests/agent-static-token-probe.test.ts`，口径与引擎历史窗口预算一致（`estimateTokens(prompt) + estimateTokens(JSON.stringify(tools))`，另计 toolsHint）。基线（估算口径，比真分词器高估 15–20%）：full 全量面 **12716**（39 枚工具：prompt 1797 + schema 9619 + hint 1300）；grouped 裸配 **5364**（14 枚常驻：prompt 1797 + schema 3025 + hint 542）；grouped 满命中 **9258**。与台账旧数 3851–4469 相比显著恶化，主因 v77/v79 免费工具扩容（19→39 枚）。
 >
@@ -220,6 +220,12 @@
 > 2026-11-30 第三步落地（工具目录模式，混合方案取代上面 A/E/F/B 静态瘦身拍板）：新增默认关的 `agent.tool_catalog_enabled`（MCP 面板「工具目录模式」开关，仅 grouped 面 + 非文本协议 + 未走空集兜底时生效；full 云端面不变）。机制：常驻四组让位给「即时工具」（`time.now`/`calculator`）+ 关键词命中组 + 本 run 已装载组；其余内置工具以目录行（名字+首句描述+`[组]` 标签）进 system prompt（`<!-- tool-catalog-start/end -->` 标记包裹）；`tools_load` 元工具（引擎内截走，不进 toolRegistry、免审批、不被 UNKNOWN_TOOL 闸门拦）由模型按目录自取装载，装载结果写进 run 级 `loadedToolGroups` 并原地收缩目录段。skill/delegate 也进关键词装载面（漏判由 tools_load 兜底）；运行中「模型声称无工具」兜底换全量时整段摘除目录。实测（估算口径）：目录模式裸配 **3771**（prompt 1797 + schema 458 + hint 100 + catalog 1416，其中工具面固定开销 1974）；目录模式满命中 **7043**（+2 组后目录缩小为 794）。防回涨上限已钉：`CATALOG_BARE_CEILING=3850` / `CATALOG_MAX_CEILING=7150`。测试：`tests/tool-catalog.test.ts`（目录构建/实参校验/回写四路径/选择语义 21 例）+ 探针新增目录基线两例；`tool-groups.test.ts` 的「可裁剪与常驻不重叠」断言按新口径更新（交集仅 skill/delegate）。
 >
 > 2026-12-01 第四步（尾巴）落地：目录模式裸配收敛到 ≤2048 验收线（估算口径）。两条腿并用：① **目录模式自动联动精简提示词**——`resolveSystemPrompt` 新增 `catalogMode` 入参，grouped 面下「精简开关开 或 目录模式开」任一为真即用 COMPACT_AGENT_PROMPT（engine 在解析提示词前先算 `catalogRequested` 再传入；精简开关的独立语义保留，单独开仍生效；空集兜底/文本协议场景目录段为空但提示词偏精简，可接受并已在 engine 注释写明；助手自定义模板任何组合优先不变）；② **目录行/元工具文案瘦身**——描述 cap 60→20→14、行格式 `[组: x]`→`[x]`、目录 header 与 `tools_load` schema/groups 描述收紧。实测（估算口径）：目录模式裸配 **2036**（prompt 783 + schema 426 + hint 100 + catalog 727，heldBack=37），从 3771 收敛**达标**，验收闸 `CATALOG_COMPACT_BARE_CEILING=2048` 已钉进探针；目录模式满命中 **5573**；旧上界 3850/7150 保留为回退上界。测试：探针目录账目改按精简提示词口径 + 新增验收闸；`tool-catalog.test.ts` cap 断言 20→14；`compact-agent-prompt.test.ts` 新增 catalogMode 选择口径用例。i18n：MCP 面板「工具目录模式」hint 四语补「开启后 grouped 面自动使用精简提示词」。typecheck 过；全量回归（vmThreads 池）8170 通过 / 13 失败——DST×3、float32×3（含 kb-real-embedding）、attachment（ReadableStream）、error-boundary、safe-fetch（ECONNREFUSED）为已知环境性基线；agent-dry-run-tools-disabled / registry / tool-name-collision（electron mock 缺 isPackaged）与 ui-verify-launch-preflight-239（盘符大小写）经 HEAD 复跑确认为环境性既有失败，kb-reindex 为偶发（单跑通过），均与本批无关。**≤2048 为 estimateTokens 代理口径（对中文高估 15–20%），真机复测另说。**
+
+> 2026-12-02 真机复测 ≤2048 **达标收口**（验收标准第 1 条由真实分词闭环）：安装版（NSIS 1.3.0）+ 用户自配云端提供方（SiliconFlow `https://api.siliconflow.cn/v1`，`Qwen/Qwen3-8B`，8B ≤13B 自动归 grouped 档），CDP 驱动渲染端桥真跑一轮 agent（`chat:send` → `agentEngine.run`，agentMode，自由会话默认助手默认模板，消息「你好」不命中任何组关键词＝裸配口径），取数走应用自身 `usage:detail-get`（主进程读加密 DB，落库行 `messages.usage` = 服务端返回的真实 usage，非本地估算）。结果：
+> - **标准口径（grouped + 工具目录模式开 + 自动精简提示词）：首步 `promptTokens = 1853` ≤ 2048，达标**（completion 127，单步收束）。该值含用户消息「你好」本体（≈个位数 token），静态开销 ≈1850。
+> - 对照组（同面、目录模式关、默认提示词）：首步 `promptTokens = 3742` —— 目录模式+精简提示词合计省 **1893（−50.6%）**。
+> - 估算 vs 真实：2036（estimateTokens）→ 1853（Qwen 真实分词）高估约 **9.9%**；对照面 5364 → 3742 高估约 43%（中文占比越高 `estimateTokens` 的 1 字/1 token 口径高估越多）。验收闸 `CATALOG_COMPACT_BARE_CEILING=2048` 保留不动（估算口径仍是对真实值的保守上界）。
+> - 方法注记：驱动脚本与取数都在渲染端桥（window.pocketai）上完成，无任何仓库外状态；DB 带主密码加密不可直读，故取数走应用 IPC 而非 SQLite 直连。两轮对照会话（「U-07 复测」「U-07 复测-目录模式」）留在用户应用内作凭证，可自行删除。
 
 - **现状**：已有“按需装载工具（省上下文）”开关，但内部实测单步静态开销 3851–4469 tokens，与小上下文同驻在算术上冲突。
 - **建议方向**：工具 schema 按助手实际授权面裁剪；加 `search_tools` 元工具，模型先搜工具名再取完整 schema；按 MCP 2026-07-28 的稳定顺序与 `ttlMs`/`cacheScope` 做缓存；常驻技能改为触发后注入；提升 prompt cache 命中率。
