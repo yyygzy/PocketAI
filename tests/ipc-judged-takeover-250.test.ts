@@ -776,7 +776,7 @@ describe('§250~§279 第四面＋第五面：判了失败面还得接管它（�
     expect(n(um, /\{items\.length === 0 && !itemsUnread \? \(/g), '用户记忆空态让位').toBe(1)
     expect(n(um, /t\('set\.memoryEmpty'\)/g), '那张空态只一处').toBe(1)
     expect(n(sk, /\{!skill && !templatesUnread && templates\.length > 0 && \(/g), '入口只在"读到了且真有"时出现').toBe(1)
-    expect(n(sk, /'\+ 从模板创建'/g), '那颗入口本身还在（按钮文案是硬编码中文，属既有债，见台账 §273）').toBe(1)
+    expect(n(sk, /skill\.templatesExpand/g), '那颗入口本身还在（2026-12 硬编码中文债已还：文案接 skill.templatesExpand，审计七.2 P2）').toBe(1)
     // 助手市场原本**没有**「真的没有」那张脸（那片空白就是它的脸）⇒ 反向钉：本批不顺手再造一种状态
     expect(n(am, /length === 0/g), '本批不给助手市场造空态，只加那句').toBe(0)
 

@@ -1122,7 +1122,7 @@ export const Composer: React.FC<Props> = ({
         </div>
         {dragOver && (
           <div className="text-[11px] text-[var(--color-accent)] mt-1 text-center">
-            松开以添加文件
+            {t('chat.dropToAdd')}
           </div>
         )}
       </div>

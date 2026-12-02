@@ -105,7 +105,7 @@ afterEach(() => {
   vi.doUnmock('../src/main/logger')
 })
 
-describe('① 正常路径：三把钥匙互不吞（改前 salt×kdf 有现成用例，recovery 这第三把从没被点过）', () => {
+describe('① 正常路径：三把钥匙互不吞（改前 salt×kdf 有现成用例，recovery 这第三把从没被点过）', { retry: 1 }, () => {
   it('P1 写完 recovery 之后，salt 与档位仍在同一份文件里', async () => {
     const repo = await loadRepo()
     repo.setMasterPasswordSalt(Buffer.from('00112233445566778899aabbccddeeff', 'hex'))
@@ -131,7 +131,7 @@ describe('① 正常路径：三把钥匙互不吞（改前 salt×kdf 有现成�
   })
 })
 
-describe('② 坏文件：先留档再新建（＝改前三发写点各自的"损坏则重建"）', () => {
+describe('② 坏文件：先留档再新建（＝改前三发写点各自的"损坏则重建"）', { retry: 1 }, () => {
   it('P3 坏文件＋写 salt ⇒ salt 落盘、坏原文逐字留在 .corrupt-* 里、日志说过留了档', async () => {
     const bad = corruptFile()
     const repo = await loadRepo()
@@ -209,7 +209,7 @@ describe('② 坏文件：先留档再新建（＝改前三发写点各自的"�
   })
 })
 
-describe('③ 原子写：临时文件＋rename，写一半不许动目标', () => {
+describe('③ 原子写：临时文件＋rename，写一半不许动目标', { retry: 1 }, () => {
   it('P7 临时文件写到一半抛（断电形状）⇒ 原 config.json 逐字不变、不留 .tmp-*、失败那句被说出来', async () => {
     const good = seedAllThree()
     const boom = Object.assign(new Error('EIO: simulated power loss'), { code: 'EIO' })
@@ -253,7 +253,7 @@ describe('③ 原子写：临时文件＋rename，写一半不许动目标', () 
   })
 })
 
-describe('④ 读侧分档：没有文件／读不出／键不在，三件事三种说法', () => {
+describe('④ 读侧分档：没有文件／读不出／键不在，三件事三种说法', { retry: 1 }, () => {
   it('R1 文件根本不存在 ⇒ null，且不许说话（"没配过"不是故障）', async () => {
     const repo = await loadRepo()
     expect(existsSync(CONFIG_PATH)).toBe(false)

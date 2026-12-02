@@ -5,6 +5,7 @@ import { dbService } from '../db/database'
 import { appConfigRepo } from '../db/repositories/app-config.repo'
 import { usageEventRepo, type UsageEventDetailRow, type UsageEventRow } from '../db/repositories/usage-event.repo'
 import type { ModelPrice, UsageAssistantItem, UsageBudgetStatus, UsageConversationItem, UsageDetailItem, UsagePricing, UsageSideCallItem, UsageSideCallKind, UsageStats, UsageSummary, BudgetWarnEvent } from '../../shared/types'
+import { USAGE_UNKNOWN_ASSISTANT_ID } from '../../shared/types'
 import { computeUsageCost, currencySymbolOf, priceKey, roundCost } from '../../shared/usage-pricing'
 import { getUsagePricing } from './pricing-config'
 
@@ -287,9 +288,9 @@ export interface UsageAssistantRow extends UsageRow {
 /**
  * 聚合助手维度用量行 → UsageAssistantItem[]（按 totalTokens 倒序）。
  * 与 aggregateConversationUsage 同口径：坏 JSON 跳过、未配单价费用计 0、roundCost 消浮点尾巴。
- * 助手名称取 JOIN 值，空/NULL/已删除兜底「(未知助手)」；时间过滤由 SQL created_at >= since 承担。
+ * 助手名称取 JOIN 值，空/NULL/已删除兜底哨兵 ID（USAGE_UNKNOWN_ASSISTANT_ID，显示层走 i18n）；时间过滤由 SQL created_at >= since 承担。
  * events 为 usage_events 的旁路调用行：经会话归属到助手；自由会话/会话已删/无法归属的
- * 统一进入「(未知助手)」一行，仍然计账、不静默丢弃。
+ * 统一进入哨兵 ID 一行，仍然计账、不静默丢弃。
  */
 export function aggregateAssistantUsage(
   rows: UsageAssistantRow[],
@@ -303,14 +304,14 @@ export function aggregateAssistantUsage(
   for (const row of [...rows, ...events]) {
     const u = parseUsageJson(row.usage)
     if (!u) continue
-    const id = row.assistant_id || '(未知助手)'
-    const name = row.name?.trim() || '(未知助手)'
+    const id = row.assistant_id || USAGE_UNKNOWN_ASSISTANT_ID
+    const name = row.name?.trim() || USAGE_UNKNOWN_ASSISTANT_ID
     const cost = prices[priceKey(row.provider || '(未知)', row.model || '(未知)')]
       ? computeUsageCost(u, prices[priceKey(row.provider || '(未知)', row.model || '(未知)')]!)
       : 0
     const a = asstMap.get(id) ?? { name, requests: 0, totalTokens: 0, cost: 0, lastUsedAt: 0 }
     // 名称以首条非空为准（同助手行 JOIN 值一致，防御性取非空）
-    if (!a.name || a.name === '(未知助手)') a.name = name
+    if (!a.name || a.name === USAGE_UNKNOWN_ASSISTANT_ID) a.name = name
     a.requests++
     a.totalTokens += u.totalTokens
     a.cost += cost
@@ -638,7 +639,7 @@ class UsageService {
          ORDER BY m.created_at ASC`
       )
       .all(since) as UsageAssistantRow[]
-    // 旁路调用经会话归属到助手；自由会话/无法归属的进「(未知助手)」，保证排行金额之和＝总额
+    // 旁路调用经会话归属到助手；自由会话/无法归属的进哨兵行（USAGE_UNKNOWN_ASSISTANT_ID），保证排行金额之和＝总额
     return aggregateAssistantUsage(rows, prices, usageEventRepo.listAssistantRowsSince(since)).slice(0, safeLimit)
   }
 

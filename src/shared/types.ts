@@ -393,10 +393,17 @@ export interface UsageConversationItem {
   lastUsedAt: number
 }
 
+/**
+ * 助手维度排行里「无法归属到助手」的聚合行哨兵 ID（自由会话/助手已删/旁路无归属）。
+ * 以前用的是文案「(未知助手)」——同一字符串既是 ID 判据又是显示文案，渲染端按中文比对；
+ * 现在判定走这个稳定常量，显示由 i18n 的 usage.unknownAssistant 承担。
+ */
+export const USAGE_UNKNOWN_ASSISTANT_ID = '__unknown_assistant__'
+
 /** 助手维度用量排行项（UsagePanel 助手排行区块） */
 export interface UsageAssistantItem {
   assistantId: string
-  /** 助手已删除/无记录时的名称兜底占位 */
+  /** 助手已删除/无记录时的名称兜底占位（哨兵行为 USAGE_UNKNOWN_ASSISTANT_ID，显示层再走 i18n） */
   name: string
   requests: number
   totalTokens: number

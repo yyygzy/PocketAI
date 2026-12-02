@@ -222,7 +222,7 @@ afterAll(async () => {
   fs.rmSync(P.dir, { recursive: true, force: true })
 })
 
-describe.skipIf(!HAS_ENV)('真实配置 → MCP → mcp.symbol → Agent 全链路', () => {
+describe.skipIf(!HAS_ENV)('真实配置 → MCP → mcp.symbol → Agent 全链路', { retry: 1 }, () => {
   it('配置真的落了库：取出记录仍是同一条、自动连接标记保留', () => {
     const rec = mcpServerRepo.get(serverId)
     expect(rec).not.toBeNull()

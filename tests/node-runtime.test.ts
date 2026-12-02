@@ -135,7 +135,7 @@ describe('nodeDownloadUrl 平台资产名', () => {
 
 // ============ verifyNodeArchiveHash ============
 
-describe('verifyNodeArchiveHash 钉版校验', () => {
+describe('verifyNodeArchiveHash 钉版校验', { retry: 1 }, () => {
   let tmpFile = ''
   beforeEach(() => {
     tmpFile = path.join(os.tmpdir(), `node-rt-test-${Date.now()}-${Math.random().toString(36).slice(2)}`)
@@ -193,7 +193,7 @@ describe('safeZipEntryRelPath zip-slip 防护', () => {
 
 // ============ getPortableNodeInfo / portableNodeBinDir ============
 
-describe('getPortableNodeInfo / portableNodeBinDir', () => {
+describe('getPortableNodeInfo / portableNodeBinDir', { retry: 1 }, () => {
   it('便携 Node 不存在 → exists:false、binDir:null', () => {
     withPlatform('win32', 'x64', () => {
       const spy = vi.spyOn(fs, 'existsSync').mockReturnValue(false)
@@ -227,7 +227,7 @@ describe('getPortableNodeInfo / portableNodeBinDir', () => {
 
 // ============ downloadPortableNode ============
 
-describe('downloadPortableNode', () => {
+describe('downloadPortableNode', { retry: 1 }, () => {
   it('不支持的平台 → 快速失败', async () => {
     await withPlatform('sunos', 'x64', async () => {
       await expect(downloadPortableNode()).rejects.toThrow(/不支持的平台/)

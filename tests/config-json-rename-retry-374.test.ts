@@ -86,7 +86,8 @@ afterEach(() => {
   vi.doUnmock('../src/main/logger')
 })
 
-describe('§374 saveConfigFile 的 rename 撞瞬时锁 ⇒ 有界退避重试', () => {
+// retry=1：真实 fs rename 竞态用例，满载下重试窗口本身就会被放大成假红（六.3 处置）
+describe('§374 saveConfigFile 的 rename 撞瞬时锁 ⇒ 有界退避重试', { retry: 1 }, () => {
   it('R1 前 2 次 EPERM、第 3 次成 ⇒ 写落地、无 tmp 残骸、rename 被叫 3 次、留了重试那句', async () => {
     const repo = await loadRepo({ failTimes: 2 })
     repo.setRecoveryBlob('rv1:AAAA')

@@ -207,7 +207,9 @@ export const PopupApp: React.FC = () => {
         return
       }
       setAssistantsUnread(null)
-      setAssistant(as_.find((a) => a.isBuiltin && /通用问答/.test(a.name)) ?? as_[0] ?? null)
+      // 优先「通用问答」（稳定内置 id asst-default，与 ChatModule 默认助手同一口径）；
+      // 以前按中文名 /通用问答/ 匹配，名字一旦走 i18n 或用户改名就静默失效
+      setAssistant(as_.find((a) => a.id === 'asst-default') ?? as_[0] ?? null)
     }).catch((e: unknown) => {
       setAssistantsUnread({ error: errText(e, '') })
       logIpcError('popup.listAssistants', e)

@@ -66,6 +66,7 @@ vi.mock('../src/main/db/repositories/app-config.repo', () => ({
 }))
 
 import { parseUsageJson, localDateKey, aggregateUsage, aggregateConversationUsage, aggregateAssistantUsage, aggregateUsageDetail, aggregateSideUsageDetail, buildUsageDetailScope, usageService, type UsageRow, type UsageConversationRow, type UsageAssistantRow, type UsageDetailRow } from '../src/main/usage/usage-service'
+import { USAGE_UNKNOWN_ASSISTANT_ID } from '../src/shared/types'
 import type { UsageEventDetailRow, UsageEventRow } from '../src/main/db/repositories/usage-event.repo'
 
 const row = (over: Partial<UsageRow> = {}): UsageRow => ({
@@ -329,7 +330,7 @@ describe('aggregateAssistantUsage', () => {
     expect(items[1]!.lastUsedAt).toBe(now)
   })
 
-  it('名称取 JOIN 值；NULL/空串/assistant_id 空 兜底 (未知助手)，同助手首行无名后行有时取非空', () => {
+  it('名称取 JOIN 值；NULL/空串/assistant_id 空 兜底哨兵 ID，同助手首行无名后行有时取非空', () => {
     const items = aggregateAssistantUsage([
       asstRow({ assistant_id: 'a1', name: null }),
       asstRow({ assistant_id: 'a2', name: '  ' }),
@@ -338,9 +339,9 @@ describe('aggregateAssistantUsage', () => {
       asstRow({ assistant_id: 'a3', name: '后到的名称', created_at: 2 })
     ])
     const byId = new Map(items.map((i) => [i.assistantId, i]))
-    expect(byId.get('a1')?.name).toBe('(未知助手)')
-    expect(byId.get('a2')?.name).toBe('(未知助手)')
-    expect(byId.get('(未知助手)')?.name).toBe('孤儿消息') // assistant_id 空与无名共享兜底组
+    expect(byId.get('a1')?.name).toBe(USAGE_UNKNOWN_ASSISTANT_ID)
+    expect(byId.get('a2')?.name).toBe(USAGE_UNKNOWN_ASSISTANT_ID)
+    expect(byId.get(USAGE_UNKNOWN_ASSISTANT_ID)?.name).toBe('孤儿消息') // assistant_id 空与无名共享兜底组
     expect(byId.get('a3')?.name).toBe('后到的名称')
   })
 
@@ -663,7 +664,7 @@ describe('旁路调用计量（usage_events）', () => {
     ]
     const asst = aggregateAssistantUsage(asstRows, prices, asstEvents)
     expect(asst.find((a) => a.assistantId === 'a1')!.requests).toBe(2)
-    expect(asst.find((a) => a.assistantId === '(未知助手)')!.requests).toBe(1)
+    expect(asst.find((a) => a.assistantId === USAGE_UNKNOWN_ASSISTANT_ID)!.requests).toBe(1)
     const total = aggregateUsage(asstRows, 1, prices, [
       { ...evRow(), ...asstEvents[0]! },
       { ...evRow({ id: 'ev2' }), ...asstEvents[1]! }

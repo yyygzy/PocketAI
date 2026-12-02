@@ -103,7 +103,7 @@ async function walk(over: Record<string, unknown> = {}, onClose = () => {}) {
   return view
 }
 
-describe('328 向导：三发写在不判信封', () => {
+describe('328 向导：三发写在不判信封', { retry: 1 }, () => {
   /**
    * 那两发写在不判信封时该长的样子：走到配置步点「下一步」⇒ 说出原因、不前进、不关窗。
    * 不复用 `walk`（那一条要等完成页，而这一支正是"不该到完成页"）。

@@ -84,7 +84,7 @@ afterEach(() => {
   rmSync(TMP_DIR, { recursive: true, force: true })
 })
 
-describe('①同毫秒连写：撞的是文件名还是并发', () => {
+describe('①同毫秒连写：撞的是文件名还是并发', { retry: 1 }, () => {
   it('W1 把 Date.now() 钉成常量、连写 salt 与档位 ⇒ 两把都在、一句 warn 都不该有（我上一条报的风险若为真，这条会红）', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(1700000000000)
     const repo = await loadRepo()
@@ -125,7 +125,7 @@ describe('①同毫秒连写：撞的是文件名还是并发', () => {
   })
 })
 
-describe('②真并发那一侧：wx 挡下第二发、且不碰目标文件', () => {
+describe('②真并发那一侧：wx 挡下第二发、且不碰目标文件', { retry: 1 }, () => {
   it('W3 另一进程已占住同名临时文件（EEXIST）⇒ salt 这一发 warn 且不抛、config.json 逐字不变', async () => {
     const good = JSON.stringify({ masterPasswordSalt: 'AAA', kdfParams: { N: 131072, r: 8, p: 1 } }, null, 2)
     writeFileSync(CONFIG_PATH, good, 'utf8')

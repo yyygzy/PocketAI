@@ -5,6 +5,9 @@
 /** unknown 异常 → 可展示文本：Error 取 message，非空字符串直接用，其余走 fallback */
 export function errText(e: unknown, fallback = '未知错误'): string {
   if (e instanceof Error) return e.message
+  // 与主进程 errMsg 同型：跨 VM 域异常 instanceof 不成立时也如实取字符串 message
+  const msg = (e as { message?: unknown } | null | undefined)?.message
+  if (typeof msg === 'string' && msg) return msg
   if (typeof e === 'string' && e) return e
   return fallback
 }

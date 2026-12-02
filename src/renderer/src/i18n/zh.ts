@@ -222,6 +222,7 @@ export const zh = {
 
   // ── 对话模块：会话列表/导入导出 ──
   'chat.pricing': '单价配置',
+  'chat.dropToAdd': '松开以添加文件',
   'chat.searchPlaceholder': '🔍 搜索消息…',
   'chat.filterConversations': '过滤会话…',
   'chat.newConversation': '+ 新对话',
@@ -1580,6 +1581,7 @@ export const zh = {
   'usage.byConversation': '会话排行（Top 20）',
   'usage.conversation': '会话',
   'usage.byAssistant': '助手排行（Top 10）',
+  'usage.unknownAssistant': '（未知助手）',
   'usage.assistant': '助手',
   'usage.clickToJump': '点击跳转',
   'usage.noData': '所选时间范围内暂无用量数据（旧版本生成的消息未记录用量）',
@@ -2122,6 +2124,10 @@ export const zh = {
   'skill.disable': '停用',
   'skill.deleteConfirm': '删除技能「{name}」？已关联的助手将不再注入该技能。',
   'skill.usageHint': '用法：在「对话 → 助手编辑」中勾选关联技能；发送消息时会自动把启用的技能注入 SystemPrompt（模板写 {{skills}} 可控制注入位置，不写则追加到末尾）。',
+  'skill.validationOk': '✓ 技能格式合法',
+  'skill.validationBad': '✗ 技能格式不合法',
+  'skill.templatesCollapse': '− 收起模板',
+  'skill.templatesExpand': '+ 从模板创建',
 
   // ── 技能市场 ──
   'skill.market.import': '导入',
@@ -3014,6 +3020,13 @@ export const zh = {
   'bk.mergeFromCloud': '🔀 合并恢复',
   'bk.mergeTitle': '合并恢复',
   'bk.mergeDesc': '将云端备份与本地数据合并，保留双方新增内容。配置类（助手/模型/技能等）以云端为准。',
+  'bk.schedule.daily': '每天',
+  'bk.schedule.every2d': '每 2 天',
+  'bk.schedule.every3d': '每 3 天',
+  'bk.schedule.weekly': '每周',
+  'bk.schedule.everyH': '每 {h} 小时',
+  'bk.mergeLocalOnly': '本地+{n} ',
+  'bk.mergeConflict': '冲突{n}',
   'bk.mergeScanning': '正在扫描冲突…',
   'bk.mergePwdHint': '该合并备份无法用当前主密码解密，请输入制作备份时使用的主密码后重新扫描。合并不会改变本机主密码。',
   'bk.mergeRescan': '重新扫描',

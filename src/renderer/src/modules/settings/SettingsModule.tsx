@@ -1161,10 +1161,11 @@ export const BackupPanel: React.FC<{ enc: EncryptionStatus | null }> = ({ enc })
   )
 
   const intervalLabel = (h: number): string => {
-    if (lang === 'en') {
-      return h === 24 ? 'Daily' : h === 48 ? 'Every 2 days' : h === 72 ? 'Every 3 days' : h === 168 ? 'Weekly' : `Every ${h} hours`
-    }
-    return h === 24 ? '每天' : h === 48 ? '每 2 天' : h === 72 ? '每 3 天' : h === 168 ? '每周' : `每 ${h} 小时`
+    if (h === 24) return t('bk.schedule.daily')
+    if (h === 48) return t('bk.schedule.every2d')
+    if (h === 72) return t('bk.schedule.every3d')
+    if (h === 168) return t('bk.schedule.weekly')
+    return t('bk.schedule.everyH', { h })
   }
 
   async function saveSchedule(patch: { enabled?: boolean; intervalHours?: number; retentionCount?: number }) {
@@ -1790,8 +1791,8 @@ export const BackupPanel: React.FC<{ enc: EncryptionStatus | null }> = ({ enc })
                       <span className="font-mono text-[var(--color-text)]">{tb.table}</span>
                       <span className="text-[var(--color-text-muted)]">
                         {tb.cloudOnly > 0 && <span className="text-[var(--color-accent)]">+{tb.cloudOnly} </span>}
-                        {tb.localOnly > 0 && <span className="text-[var(--color-text-muted)]">本地+{tb.localOnly} </span>}
-                        {tb.both > 0 && <span className="text-[var(--color-warning)]">冲突{tb.both}</span>}
+                        {tb.localOnly > 0 && <span className="text-[var(--color-text-muted)]">{t('bk.mergeLocalOnly', { n: tb.localOnly })}</span>}
+                        {tb.both > 0 && <span className="text-[var(--color-warning)]">{t('bk.mergeConflict', { n: tb.both })}</span>}
                       </span>
                     </div>
                   ))}

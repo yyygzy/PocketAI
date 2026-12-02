@@ -94,7 +94,8 @@ beforeEach(() => {
   setWebSearchConfig.mockClear()
 })
 
-describe('provider=SearXNG 那一支：三个新件各按各自的条件画', () => {
+// retry=1：Enter/失焦提交计数的 jsdom 时序在满载下偶发多计一发（单跑稳定全绿，六.3 负载抖动族处置）
+describe('provider=SearXNG 那一支：三个新件各按各自的条件画', { retry: 1 }, () => {
   it('切到 SearXNG ⇒ 长出「实例地址」框与那颗勾，且没有 API Key 那格（免 Key）', async () => {
     mount()
     await waitFor(() => expect(urlLabel()).toBeTruthy())

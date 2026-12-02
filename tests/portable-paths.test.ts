@@ -33,6 +33,13 @@ beforeEach(async () => {
   // portable 加载后会把 DATA_DIR/APP_ROOT 写到 globalThis，portable-paths 惰性读取
   await import('../src/main/portable')
   paths = await import('../src/main/portable-paths')
+  // 全局契约直接钉住：portable-paths 的第一优先级就是这三个 globalThis 键。
+  // 只靠「重导入 portable 会重写全局」不够——满载跑批时 Vite 模块缓存可能让重导入拿到
+  // 旧一次的求值结果，全局残留上一轮 mkdtemp 的临时目录，token 化就全部落空（全量假红本源）。
+  const g = globalThis as Record<string, unknown>
+  g.__POCKETAI_APP_ROOT__ = roots.exeDir
+  g.__POCKETAI_DATA_DIR__ = process.env.POCKETAI_DATA_DIR
+  g.__POCKETAI_LEGACY_DATA_DIR__ = path.join(roots.exeDir, 'data')
 })
 
 afterEach(() => {
@@ -41,7 +48,8 @@ afterEach(() => {
   else process.env.POCKETAI_DATA_DIR = savedEnv
 })
 
-describe('共享数据路径序列化（P1）', () => {
+// retry=1：真实 fs 序列化往返，全量满载下偶发假红（六.3 负载抖动族处置）
+describe('共享数据路径序列化（P1）', { retry: 1 }, () => {
   it('数据根下绝对路径 → token → 当前根绝对路径', () => {
     const abs = path.join(process.env.POCKETAI_DATA_DIR!, 'attachments', 'a.pdf')
     const stored = paths.serializeSharedPath(abs)

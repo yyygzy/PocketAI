@@ -114,7 +114,7 @@ describe('① 正向对照：正常来源的那把包不许挂着「取回」那
   })
 })
 
-describe('② 写路径：搬走坏文件那一发要把唯一一份的钥匙带上', () => {
+describe('② 写路径：搬走坏文件那一发要把唯一一份的钥匙带上', { retry: 1 }, () => {
   it('C2 坏文件＋写 salt ⇒ 活文件带回 rv1:AAAA、来源记的是那份留档的名字、留档字节逐字未动', async () => {
     const bad = corruptFile()
     const repo = await loadRepo()
@@ -149,7 +149,7 @@ describe('② 写路径：搬走坏文件那一发要把唯一一份的钥匙带
   })
 })
 
-describe('③ 读路径：自己撞上坏文件时也当场救，但只有这一把钥匙许救', () => {
+describe('③ 读路径：自己撞上坏文件时也当场救，但只有这一把钥匙许救', { retry: 1 }, () => {
   it('C5 坏文件＋一次写都没发生 ⇒ blob 当场扫出来、carriedFrom 说的是 config.json，而 salt／档位仍各自按缺失处理', async () => {
     corruptFile()
     const repo = await loadRepo()

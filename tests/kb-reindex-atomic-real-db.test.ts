@@ -162,7 +162,9 @@ beforeEach(() => {
   E.failNext = null
 })
 
-describe('重建索引的原子替换', () => {
+// retry=1：真实 SQLite+FTS+向量表全链路，满载机器上注入错误的文案偶发被其他失败源顶掉
+// （六.3 负载抖动族处置：单跑两次全绿、全量偶红，retry 一层让真回涨仍会在两次都红时暴露）
+describe('重建索引的原子替换', { retry: 1 }, () => {
   it('成功重建：新块替换旧块，chunk_count 与向量映射一致，旧块 id 不再存在', async () => {
     const f = setupDoc('ok', `# 旧\n${'旧内容段落。'.repeat(120)}`)
     const first = await ingestionService.ingestDocument(f.kbId, f.docId)

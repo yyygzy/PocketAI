@@ -14,6 +14,10 @@ const cases: Array<[unknown, string, string]> = [
   ['', '兜底', '兜底'],
   [42, '兜底', '兜底'],
   [{ code: 1 }, '兜底', '兜底'],
+  // 跨 VM 域异常：instanceof 本域 Error 不成立（vmThreads 池下 SqliteError 等），
+  // 有字符串 message 就如实取，不许吞成「未知错误」
+  [{ message: '注入的写入失败' }, '兜底', '注入的写入失败'],
+  [{ message: '' }, '兜底', '兜底'],
   [null, '兜底', '兜底'],
   [undefined, '兜底', '兜底']
 ]

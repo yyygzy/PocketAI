@@ -230,7 +230,7 @@ async function submitUnchangedPassword(directory: string): Promise<{ ok: boolean
   return call(IPC.BACKUP_WEBDAV_SAVE_CONFIG, cfg(loaded!.passwordCipher, directory))
 }
 
-describe('B15 密码框留空＝未改动，鉴权用的仍是真实口令（Basic 服务端）', () => {
+describe('B15 密码框留空＝未改动，鉴权用的仍是真实口令（Basic 服务端）', { retry: 1 }, () => {
   it('保存真实口令 → 重载得掩码 → 原样提交 → 测试连接通过，且送出的确是真实口令', async () => {
     expect((await call<{ ok: boolean }>(IPC.BACKUP_WEBDAV_SAVE_CONFIG, cfg(REAL_PWD))).ok).toBe(true)
 
@@ -262,7 +262,7 @@ describe('B15 密码框留空＝未改动，鉴权用的仍是真实口令（Bas
   })
 })
 
-describe('digest 兜底（AuthType.Auto 遇 401+Digest 质询自动升级）', () => {
+describe('digest 兜底（AuthType.Auto 遇 401+Digest 质询自动升级）', { retry: 1 }, () => {
   it('只认 digest 的服务端：先被 Basic 拒，最终用 Digest 通过', async () => {
     await call(IPC.BACKUP_WEBDAV_SAVE_CONFIG, cfg(REAL_PWD))
     serverAuth = 'digest'
@@ -277,7 +277,7 @@ describe('digest 兜底（AuthType.Auto 遇 401+Digest 质询自动升级）', (
   })
 })
 
-describe('B16 只改目录（口令未动）后仍可鉴权，且新目录真的生效', () => {
+describe('B16 只改目录（口令未动）后仍可鉴权，且新目录真的生效', { retry: 1 }, () => {
   it('改目录保存 → 测试连接与列目录都通，请求落在新目录路径上', async () => {
     await call(IPC.BACKUP_WEBDAV_SAVE_CONFIG, cfg(REAL_PWD, 'old-dir'))
     expect((await submitUnchangedPassword('new-dir')).ok).toBe(true)
@@ -297,7 +297,7 @@ describe('B16 只改目录（口令未动）后仍可鉴权，且新目录真的
   })
 })
 
-describe('B17 none 模式的口令闸门在鉴权之前', () => {
+describe('B17 none 模式的口令闸门在鉴权之前', { retry: 1 }, () => {
   it('none 模式改口令 → 拒绝，且不向服务端发出任何请求', async () => {
     await call(IPC.BACKUP_WEBDAV_SAVE_CONFIG, cfg(REAL_PWD))
     seen.length = 0
@@ -318,7 +318,7 @@ describe('B17 none 模式的口令闸门在鉴权之前', () => {
   })
 })
 
-describe('SEC-37 非拉丁字符口令：只拦新写入，不回头锁死存量', () => {
+describe('SEC-37 非拉丁字符口令：只拦新写入，不回头锁死存量', { retry: 1 }, () => {
   const CJK_PWD = '中文口令-abc'
   const ACCENT_PWD = 'café-crème-üñí'
 

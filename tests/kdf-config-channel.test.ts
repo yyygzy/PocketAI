@@ -50,7 +50,8 @@ afterEach(() => {
   rmSync(TMP_DIR, { recursive: true, force: true })
 })
 
-describe('appConfigRepo 的档位通道', () => {
+// retry=1：真实 KDF 计算通道，纯 CPU 密集，满载下易超时假红（六.3 负载抖动族处置）
+describe('appConfigRepo 的档位通道', { retry: 1 }, () => {
   it('无记录 ⇒ 历史档（升档功能上线前的所有库行为不变）', async () => {
     const repo = await loadRepo()
     expect(repo.getKdfParams()).toEqual({ N: 32768, r: 8, p: 1 })

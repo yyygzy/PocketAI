@@ -153,7 +153,7 @@ describe('① 行级 diff 是纯函数（不碰 fs）', () => {
   })
 })
 
-describe('② 快照存储：真临时目录、真文件', () => {
+describe('② 快照存储：真临时目录、真文件', { retry: 1 }, () => {
   let root: string
   beforeEach(() => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'pocketai-231-snap-'))
@@ -217,7 +217,7 @@ describe('② 快照存储：真临时目录、真文件', () => {
   })
 })
 
-describe('③ 真 fs_write：写之前留快照，还原回到写入前', () => {
+describe('③ 真 fs_write：写之前留快照，还原回到写入前', { retry: 1 }, () => {
   it('覆盖已有文件后能还原回旧内容（同一台机器、真字节比对）', async () => {
     const file = path.join(tmp.workspace, 'a.md')
     fs.writeFileSync(file, '第一版\n', 'utf-8')

@@ -222,6 +222,7 @@ export const en = {
 
   // ── Chat: list / import / export ──
   'chat.pricing': 'Pricing config',
+  'chat.dropToAdd': 'Release to attach files',
   'chat.searchPlaceholder': '🔍 Search messages…',
   'chat.filterConversations': 'Filter conversations…',
   'chat.newConversation': '+ New chat',
@@ -1579,6 +1580,7 @@ export const en = {
   'usage.byConversation': 'By Conversation (Top 20)',
   'usage.conversation': 'Conversation',
   'usage.byAssistant': 'By Assistant (Top 10)',
+  'usage.unknownAssistant': '(Unknown assistant)',
   'usage.assistant': 'Assistant',
   'usage.clickToJump': 'Click to jump',
   'usage.noData': 'No usage data in the selected range (messages generated before this version have no usage recorded)',
@@ -2121,6 +2123,10 @@ export const en = {
   'skill.disable': 'Disable',
   'skill.deleteConfirm': 'Delete skill “{name}”? Linked assistants will no longer inject it.',
   'skill.usageHint': 'Usage: link skills to an assistant via “Chat → Edit assistant”. Enabled skills are injected into the system prompt when sending (write {{skills}} in the template to control the injection position; otherwise it is appended at the end).',
+  'skill.validationOk': '✓ Valid skill format',
+  'skill.validationBad': '✗ Invalid skill format',
+  'skill.templatesCollapse': '− Hide templates',
+  'skill.templatesExpand': '+ Create from template',
 
   // ── Skill market ──
   'skill.market.import': 'Import',
@@ -3015,6 +3021,13 @@ export const en = {
   'bk.mergeFromCloud': '🔀 Merge from Cloud',
   'bk.mergeTitle': 'Merge Restore',
   'bk.mergeDesc': 'Merge cloud backup with local data, keeping new content from both sides. Config (assistants/models/skills) follows cloud.',
+  'bk.schedule.daily': 'Daily',
+  'bk.schedule.every2d': 'Every 2 days',
+  'bk.schedule.every3d': 'Every 3 days',
+  'bk.schedule.weekly': 'Weekly',
+  'bk.schedule.everyH': 'Every {h} hours',
+  'bk.mergeLocalOnly': '+{n} local ',
+  'bk.mergeConflict': '{n} conflicts',
   'bk.mergeScanning': 'Scanning conflicts…',
   'bk.mergePwdHint': 'This merge backup cannot be decrypted with the current master password. Enter the master password used when the backup was created and rescan. Merging does not change the master password of this device.',
   'bk.mergeRescan': 'Rescan',

@@ -6,6 +6,11 @@
 /** unknown 异常 → 可展示的错误文本：Error 取 message，原始字符串直接用，其余走 fallback */
 export function errMsg(e: unknown, fallback = '未知错误'): string {
   if (e instanceof Error) return e.message
+  // 跨 VM 域的异常 instanceof 本域 Error 不成立（vmThreads 池下 better-sqlite3 的
+  // SqliteError 等原生包装类可能诞生于另一个 realm，全量跑批时把真错误文案吞成「未知错误」）——
+  // 有非空字符串 message 就如实取
+  const msg = (e as { message?: unknown } | null | undefined)?.message
+  if (typeof msg === 'string' && msg) return msg
   if (typeof e === 'string' && e) return e
   return fallback
 }

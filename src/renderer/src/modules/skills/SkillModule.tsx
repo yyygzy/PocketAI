@@ -717,7 +717,7 @@ const SkillForm: React.FC<{
       {/* 实时校验结果 */}
       {validation && (
         <div className={`text-xs px-3 py-2 rounded ${validation.ok ? 'bg-[var(--color-success-bg)] text-[var(--color-success)]' : 'bg-[var(--color-danger-bg)] text-[var(--color-danger)]'}`}>
-          {validation.ok ? '✓ 技能格式合法' : '✗ 技能格式不合法'}
+          {validation.ok ? t('skill.validationOk') : t('skill.validationBad')}
           {validation.warnings.length > 0 && (
             <ul className="mt-1 list-disc list-inside opacity-80">
               {validation.warnings.map((w, i) => <li key={i}>{w}</li>)}
@@ -745,7 +745,7 @@ const SkillForm: React.FC<{
       {!skill && !templatesUnread && templates.length > 0 && (
         <div>
           <button className="btn-ghost text-xs" onClick={() => setShowTemplates(!showTemplates)}>
-            {showTemplates ? '− 收起模板' : '+ 从模板创建'}
+            {showTemplates ? t('skill.templatesCollapse') : t('skill.templatesExpand')}
           </button>
           {showTemplates && (
             <div className="mt-2 grid grid-cols-1 sm:grid-cols-3 gap-2">

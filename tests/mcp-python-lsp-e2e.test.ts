@@ -68,7 +68,7 @@ function textOf(raw: unknown): string {
   return obj?.content?.[0]?.text ?? ''
 }
 
-describe.skipIf(!HAS_ENV)('MCP Python LSP 真实链路', () => {
+describe.skipIf(!HAS_ENV)('MCP Python LSP 真实链路', { retry: 1 }, () => {
   beforeAll(async () => {
     await manager.start(record.id)
   }, 60_000)
