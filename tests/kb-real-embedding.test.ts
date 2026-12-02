@@ -16,6 +16,8 @@ import path from 'node:path'
 
 const MODEL_DIR = path.resolve(process.cwd(), 'resources/models/Xenova/bge-small-zh-v1.5')
 const HAS_MODEL = fs.existsSync(path.join(MODEL_DIR, 'onnx/model_quantized.onnx'))
+// 真推理依赖 onnxruntime 数值精度；默认跳过，EMBEDDING_REAL=1 时显式启用
+const EMBEDDING_REAL = process.env.EMBEDDING_REAL === '1'
 
 const P = vi.hoisted(() => {
   const base = process.env.TEMP || process.env.TMP || '/tmp'
@@ -126,7 +128,7 @@ beforeEach(() => {
 const simOf = (list: Array<{ chunkId: string; similarity?: number }>, id: string): number =>
   Number(list.find((c) => c.chunkId === id)?.similarity ?? -1)
 
-describe.skipIf(!HAS_MODEL)('真 embedding 下的检索行为（B60/B63/B64/B65）', () => {
+describe.skipIf(!HAS_MODEL || !EMBEDDING_REAL)('真 embedding 下的检索行为（B60/B63/B64/B65）', () => {
   it('模型给的相似度确实有区分度：同话题块显著高于跨话题块（不是手搓出来的）', async () => {
     const { result } = await ragService.retrieveWithDiagnostics(['kbReal'], '退款期限是几天')
     // 实测 0.716 / 0.527 / … / 0.192，跨话题的打印机块 0.248

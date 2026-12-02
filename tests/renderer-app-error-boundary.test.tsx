@@ -13,7 +13,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react'
 import React from 'react'
 import fs from 'node:fs'
 import { mountWithProviders, stubPocketai } from './helpers/renderer'
-import { AppErrorBoundary } from '../src/renderer/src/components/AppErrorBoundary'
+import { AppErrorBoundary, crashActions } from '../src/renderer/src/components/AppErrorBoundary'
 import { zh } from '../src/renderer/src/i18n/zh'
 
 function Boom({ message }: { message?: string }): React.JSX.Element {
@@ -69,9 +69,9 @@ describe('抛错时给可读兜底屏', () => {
 
   it('点重载 ⇒ 调 window.location.reload（不自动重试渲染：重试要清状态，那是另一套口径）', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    const reload = vi.fn()
-    const before = window.location
-    Object.defineProperty(window, 'location', { value: { ...before, reload }, configurable: true })
+    // jsdom 的 window.location / location.reload 都是 unforgeable，无法桩；
+    // 组件把重载动作收口在 crashActions.reload()，spy 这一层等价于验证按钮触发重载
+    const reload = vi.spyOn(crashActions, 'reload').mockImplementation(() => {})
     stubPocketai({})
     mountWithProviders(
       <AppErrorBoundary>
@@ -79,9 +79,10 @@ describe('抛错时给可读兜底屏', () => {
       </AppErrorBoundary>
     )
     await waitFor(() => expect(screen.getByRole('button', { name: zh['crash.reload'] })).toBeTruthy())
+    expect(reload).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: zh['crash.reload'] }))
     expect(reload).toHaveBeenCalledTimes(1)
-    Object.defineProperty(window, 'location', { value: before, configurable: true })
+    reload.mockRestore()
   })
 })
 

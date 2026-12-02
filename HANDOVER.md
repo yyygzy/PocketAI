@@ -352,7 +352,7 @@ Get-FileHash .\artifacts\Moxia-1.3.0-x64.exe -Algorithm SHA256
 - 服务端已新增管理员解绑通道 `POST /v1/admin/unbind`：请求头 `x-admin-token` 必须与 `LICENSE_ADMIN_TOKEN` 匹配（SHA-256 + `timingSafeEqual` 定长比较）；未配置 token 时返回 503，避免默认暴露。CLI `unbind` 与 HTTP 共用纯函数 `unbindCode`，解绑会清 `fingerprint` / `bound_at` / `license_id` / `license_json`，状态回 `unused`，并保留 owner/plan/days/updates_days/created_at。
 - 错误码：`ADMIN_DISABLED` / `UNAUTHORIZED` / `RATE_LIMITED` / `BAD_REQUEST` / `CODE_FORMAT_INVALID` / `CODE_NOT_FOUND`；未绑定卡密幂等返回 `changed:false` 且不写盘。服务端启动日志会显示该通道是否启用。该通道只在 `license-server/`，不进客户端安装包，不改变已发布包行为。
 - 解绑只让卡密重新可用于新机器；已签发旧 license 仍可在原指纹机器上离线使用至 `expires_at`，离线授权无法远程吊销。
-- 测试：`tests/license-server-unbind.test.ts` 10/10；连同 `tests/license.test.ts` 共 55/55 通过，`npm run typecheck` 通过。席位、宽限期与 v1→v2 默认切换仍未做，客户端仍无自助解绑入口。
+- 测试：`tests/license-server-unbind.test.ts` 10/10；连同 `tests/license.test.ts` 共 55/55 通过，`npm run typecheck` 通过。U-11 已补客户端自助解绑入口（服务端 `/v1/unbind` + 指纹校验 + IPC + 四语）；席位、宽限期与 v1→v2 默认切换仍未做。
 
 ### 7.6 安全台账收口（2026-11-25）
 

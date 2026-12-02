@@ -62,11 +62,12 @@ beforeAll(() => {
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-/** 等到心跳文件真的出现：子进程冷启动可以远超一个固定 sleep，等不到就是它没跑起来 */
+/** 等到心跳文件真的出现且写入过字节：子进程冷启动可以远超一个固定 sleep，等不到就是它没跑起来 */
 async function waitFile(file: string, ms = 8000): Promise<boolean> {
   const until = Date.now() + ms
   while (Date.now() < until) {
-    if (fs.existsSync(file)) return true
+    // 存在还不够：Windows 上 writeFileSync 的"建文件"与"落字节"之间有窗口，满载时能被 stat 到 0 字节
+    if (fs.existsSync(file) && fs.statSync(file).size > 0) return true
     await wait(50)
   }
   return false

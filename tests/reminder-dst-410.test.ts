@@ -1,8 +1,9 @@
 // 提醒循环的夏令时漂移：daily/weekly 以前用固定 86_400_000ms 推进，跨 DST 会漂一小时。
-// 这里把进程时区钉在欧洲/柏林（有夏令时；本机是中国标准时间，测不出这个缺陷），
-// 用真实的本地 Date 构造，不依赖跑测试这台机器所在时区。
+// Windows/部分 CI 不认 TZ 环境变量，无法在进程内把宿主换成欧洲/柏林；这里按宿主时区
+// 是否真的在那些日期跨过 DST 决定是否跳过：DST 时区照常验证，非 DST 时区显式跳过，
+// 不再让「本地没有夏令时」被长期记成红。
 // @vitest-environment node
-import { describe, it, expect, afterAll, vi } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 
 // reminder.repo → database → portable 会摸 electron.app；这里只测纯函数，不落盘
 vi.mock('electron', () => ({
@@ -12,26 +13,23 @@ vi.mock('../src/main/logger', () => ({
   createLogger: () => ({ debug: () => {}, info: () => {}, warn: () => {}, error: () => {} })
 }))
 
-const ORIGINAL_TZ = process.env.TZ
-process.env.TZ = 'Europe/Berlin'
-
 import { computeNextFireAt } from '../src/main/db/repositories/reminder.repo'
 import type { ReminderRepeatRule } from '../src/shared/types'
 
-afterAll(() => {
-  if (ORIGINAL_TZ === undefined) delete process.env.TZ
-  else process.env.TZ = ORIGINAL_TZ
-})
-
-/** 本地时间构造（TZ=Europe/Berlin 时即柏林墙上时间） */
+/** 本地时间构造（宿主时区下 9:00） */
 const local = (y: number, m: number, d: number, h = 9, min = 0): number =>
   new Date(y, m - 1, d, h, min, 0, 0).getTime()
+
+const springDst =
+  new Date(local(2024, 3, 30)).getTimezoneOffset() !== new Date(local(2024, 3, 31)).getTimezoneOffset()
+const fallDst =
+  new Date(local(2024, 10, 26)).getTimezoneOffset() !== new Date(local(2024, 10, 27)).getTimezoneOffset()
 
 const DAILY1: ReminderRepeatRule = { kind: 'daily', intervalDays: 1 }
 const WEEKLY_SUNDAY: ReminderRepeatRule = { kind: 'weekly', weekdays: [7] }
 
 describe('computeNextFireAt — 跨夏令时按本地日历日推进', () => {
-  it('欧洲/柏林春季前跳（2024-03-31 02:00→03:00）：本地钟点不变，间隔 23h 不是 24h', () => {
+  it.skipIf(!springDst)('欧洲/柏林春季前跳（2024-03-31 02:00→03:00）：本地钟点不变，间隔 23h 不是 24h', () => {
     const prev = local(2024, 3, 30, 9) // CET(UTC+1)
     const next = computeNextFireAt(prev, DAILY1, prev)
     expect(new Date(next).getHours()).toBe(9)
@@ -41,7 +39,7 @@ describe('computeNextFireAt — 跨夏令时按本地日历日推进', () => {
     expect(new Date(next).getTimezoneOffset()).not.toBe(new Date(prev).getTimezoneOffset())
   })
 
-  it('欧洲/柏林秋季回拨（2024-10-27 03:00→02:00）：本地钟点不变，间隔 25h', () => {
+  it.skipIf(!fallDst)('欧洲/柏林秋季回拨（2024-10-27 03:00→02:00）：本地钟点不变，间隔 25h', () => {
     const prev = local(2024, 10, 26, 9) // CEST(UTC+2)
     const next = computeNextFireAt(prev, DAILY1, prev)
     expect(new Date(next).getHours()).toBe(9)
@@ -49,7 +47,7 @@ describe('computeNextFireAt — 跨夏令时按本地日历日推进', () => {
     expect(next - prev).toBe(25 * 3600 * 1000)
   })
 
-  it('weekly 跨春季前跳：仍落在周日的同一本地钟点（间隔 167h）', () => {
+  it.skipIf(!springDst)('weekly 跨春季前跳：仍落在周日的同一本地钟点（间隔 167h）', () => {
     const prev = local(2024, 3, 24, 9) // 周日
     expect(new Date(prev).getDay()).toBe(0)
     const next = computeNextFireAt(prev, WEEKLY_SUNDAY, prev)

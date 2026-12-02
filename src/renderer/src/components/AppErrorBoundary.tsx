@@ -19,6 +19,16 @@ interface State {
   message: string | null
 }
 
+/**
+ * 重载动作收口在这个对象里而不是直接调 window.location.reload()：
+ * jsdom 的 Location 是 unforgeable（属性不可重定义），测试只能 spy 这个对象的方法。
+ */
+export const crashActions = {
+  reload: (): void => {
+    window.location.reload()
+  }
+}
+
 /** 兜底屏自己也不许再抛（比如字典缺 key 时 t() 返回 key 本身，不会抛，但取 error 文本要防 undefined） */
 function CrashScreen({ message }: { message: string }): React.JSX.Element {
   const { t } = useI18n()
@@ -34,7 +44,7 @@ function CrashScreen({ message }: { message: string }): React.JSX.Element {
         )}
         <button
           type="button"
-          onClick={() => window.location.reload()}
+          onClick={() => crashActions.reload()}
           className="text-xs px-3 py-1.5 rounded border border-[var(--color-border)] hover:bg-[var(--color-hover-overlay)]"
         >
           {t('crash.reload')}

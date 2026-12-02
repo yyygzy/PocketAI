@@ -18,6 +18,12 @@ import { preflight, readCdpPort } from '../scripts/ui-verify-launch.mjs'
 
 const CI_ROOTS = path.join(process.cwd(), 'data', 'tmp')
 
+/** Windows 盘符大小写随进程启动方式漂移（E:/e: 都是同一目录），路径断言按大小写无关比较 */
+function samePath(a: string | undefined, b: string): boolean {
+  if (a === undefined) return false
+  return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b
+}
+
 /** 造一个 scratch root：files 是它 data/ 下要有的文件名 */
 function makeRoot(name: string, files: string[] = []): string {
   const root = path.join('data', 'tmp', name)
@@ -52,8 +58,8 @@ describe('① 真实 data 目录与仓库之外的路径，一律不是 scratch 
     const root = makeRoot('ci-239-empty')
     const r = preflight(root, '9237')
     expect(r.ok, r.errors.join(' ')).toBe(true)
-    expect(r.abs).toBe(path.join(process.cwd(), 'data', 'tmp', 'ci-239-empty'))
-    expect(r.dataDir).toBe(path.join(process.cwd(), 'data', 'tmp', 'ci-239-empty', 'data'))
+    expect(samePath(r.abs, path.join(process.cwd(), 'data', 'tmp', 'ci-239-empty')), r.abs).toBe(true)
+    expect(samePath(r.dataDir, path.join(process.cwd(), 'data', 'tmp', 'ci-239-empty', 'data')), r.dataDir).toBe(true)
   })
 })
 

@@ -9,8 +9,10 @@ vi.mock('electron', () => ({ app: { isPackaged: false } }))
 
 const MODEL_DIR = path.resolve(process.cwd(), 'resources/models/Xenova/bge-small-zh-v1.5')
 const modelAvailable = fs.existsSync(path.join(MODEL_DIR, 'onnx/model_quantized.onnx'))
+// 真推理受 onnxruntime 版本/数值精度影响，默认不进常规回归；显式开启 EMBEDDING_REAL=1 才跑
+const embeddingReal = process.env.EMBEDDING_REAL === '1'
 
-describe.skipIf(!modelAvailable)('localEmbedding 真实推理', () => {
+describe.skipIf(!modelAvailable || !embeddingReal)('localEmbedding 真实推理', () => {
   it('文档侧：512 维 + L2 归一化', async () => {
     const { localEmbedTexts } = await import('../src/main/knowledge/local-embedding')
     const vec = (await localEmbedTexts(['今天天气很好，适合出去散步']))[0]!

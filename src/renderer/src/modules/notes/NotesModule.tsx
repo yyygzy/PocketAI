@@ -1,8 +1,7 @@
 // 笔记模块：本地 Markdown 笔记的增删改查 / 置顶 / 标签 / 搜索
 //
 // 数据经 IPC NOTES_* 读写 SQLite（与主库同加密）。
-// 编辑器自动保存（防抖 500ms）。从聊天「另存为笔记」会派发
-// window 事件 'pocketai:open-note' 来定位到指定笔记。
+// 编辑器自动保存（防抖 500ms）。
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Note } from '../../../../shared/types'
 import { useI18n } from '../../i18n'
@@ -119,19 +118,6 @@ export const NotesModule: React.FC = () => {
   useEffect(() => {
     load(keyword)
   }, [keyword, load])
-
-  // 监听「另存为笔记」事件，跳转到新笔记
-  useEffect(() => {
-    const handler = (e: Event) => {
-      const detail = (e as CustomEvent<{ id: string }>).detail
-      if (detail?.id) {
-        setKeyword('')
-        load('').then(() => setActiveId(detail.id))
-      }
-    }
-    window.addEventListener('pocketai:open-note', handler)
-    return () => window.removeEventListener('pocketai:open-note', handler)
-  }, [load])
 
   // 切换激活笔记时，把该笔记内容载入草稿（取消未保存的定时器）
   //

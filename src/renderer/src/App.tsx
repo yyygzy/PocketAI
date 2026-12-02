@@ -174,8 +174,8 @@ export default function App() {
     [switchModule]
   )
 
-  // 允许其他模块通过 window 事件请求切换模块（如聊天「另存为笔记」跳到笔记页）
-  // 保留此入口兼容现有调用方；新代码可直接 useAppStore.getState().switchModule
+  // 允许其他模块通过 window 事件请求切换模块；新代码可直接 useAppStore.getState().switchModule
+  // 保留此入口兼容现有调用方。
   useEffect(() => {
     const handler = (e: Event) => {
       const detail = (e as CustomEvent<{ moduleId: ModuleId }>).detail

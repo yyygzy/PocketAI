@@ -11,7 +11,8 @@
 //  ③ 前缀常量：形如 `xxx: 'a.b.'` 的前缀表（`MODEL_REC_PREFIX` 那一族就靠它免检）。
 //
 // ⚠️ 这是一张**下限闸门**，不是"绝无死键"的证明：族豁免按前缀粗匹配，所以写过 `t(\`chat.${x}\`)` 之后
-// 整个 `chat.*` 族都免检（`chat.export`/`chat.exportImage` 就是这样被放过的，我核对过它们确实没人用）。
+// 整个 `chat.*` 族都免检。体检批次把当时仅存的两把族内孤儿（chat.export / chat.exportImage）删掉后，
+// 盲区名单已清空；下面那条用例仍会在有人重新塞回「字典有、源码无」的键时把它钉出来。
 // 之所以接受这个不完美：误报会把闸门关掉（154 的 M6 已经教过一次），而"新增一把没人用的键就红"这个价值是确定的。
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -59,7 +60,7 @@ const DISPOSED = [
  * 已知盲区：主断言扫不到它们（源码里有 `t(`chat.${x}`)` 这类拼法 ⇒ 整族免检），但手工核对过确实没人引用。
  * 单独钉一条"至今无字面引用"，谁接回去了就得把这条挪走——注释不能代替事实。
  */
-const KNOWN_BLIND_SPOT = ['chat.export', 'chat.exportImage']
+const KNOWN_BLIND_SPOT: string[] = []
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const name of fs.readdirSync(dir)) {
@@ -129,8 +130,8 @@ describe('字典键必须有人引用', () => {
     }
   })
 
-  it('盲区名单：这些键至今仍无字面引用（接回去了就把它从名单里挪走，注释不算事实）', () => {
-    expect(KNOWN_BLIND_SPOT.length).toBeGreaterThan(0)
+  it('盲区名单保持为空：新增字典键必须走主断言，不许靠注释豁免', () => {
+    expect(KNOWN_BLIND_SPOT).toEqual([])
     for (const k of KNOWN_BLIND_SPOT) {
       expect(dictKeys, `${k} 已从字典删除 => 这条盲区记录该一并删掉`).toContain(k)
       expect(blob.includes(`'${k}'`), `${k} 已被接回引用 => 该归主断言管，不再算盲区`).toBe(false)
