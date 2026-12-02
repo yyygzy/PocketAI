@@ -83,6 +83,72 @@ export class McpProtocolVersionMismatchError extends Error {
   }
 }
 
+/** 严格无状态 server（2026-07-28：无 initialize 握手，改 server/discover）——本端暂不支持 */
+export class McpStatelessServerUnsupportedError extends Error {
+  constructor() {
+    super(
+      '该连接器只支持无状态 MCP（2026-07-28：不再提供 initialize 握手，改用 server/discover），当前版本客户端暂不支持这种形态。请等待客户端后续版本支持，或联系连接器提供方确认是否提供兼容形态。'
+    )
+    this.name = 'McpStatelessServerUnsupportedError'
+  }
+}
+
+/** 提取 initialize 拒绝错误的 JSON-RPC 错误码（http 结构化 .code / stdio 文本 (code=-N)） */
+function jsonRpcErrorCodeOf(e: unknown): number | null {
+  if (!(e instanceof Error)) return null
+  if (e.name === 'McpBusinessError') {
+    const c = (e as { code?: unknown }).code
+    if (typeof c === 'number') return c
+  }
+  const m = /\(code=(-\d+)\)\s*$/.exec(e.message)
+  return m ? Number(m[1]) : null
+}
+
+// ─── 结果类型与 MRTR（SEP-2322，2026-07-28 剩余档） ──────────────
+
+export type McpResultType = 'complete' | 'input_required'
+
+/**
+ * 结果必带 resultType（"complete" 终态 / "input_required" MRTR 中间结果）。
+ * 兼容规则（规范 MUST）：缺失或非法 → 视为 'complete'——旧版 server 的结果照常处理。
+ */
+export function resolveResultType(result: unknown): McpResultType {
+  if (result && typeof result === 'object') {
+    const rt = (result as { resultType?: unknown }).resultType
+    if (rt === 'complete' || rt === 'input_required') return rt
+  }
+  return 'complete'
+}
+
+/** MRTR 中间结果：本端不支持自动应答，转成可行动的人话错误（不改变连接状态） */
+export class McpInputRequiredError extends Error {
+  /** server 请求的补充类型（已知词白名单收窄，其余记 unknown；只作展示不入日志原文） */
+  readonly requestKinds: string[]
+  constructor(requestKinds: string[]) {
+    super(
+      `该连接器在工具调用中请求补充信息（MCP MRTR input_required${requestKinds.length > 0 ? `：${requestKinds.join('/')}` : ''}），当前版本暂不支持自动应答。请检查该工具是否依赖 sampling/elicitation/roots 能力，或联系连接器提供方。`
+    )
+    this.name = 'McpInputRequiredError'
+    this.requestKinds = requestKinds
+  }
+}
+
+/** 从 MRTR 中间结果收窄 inputRequests 的类型标签（外部输入：只留已知词，防注入进展示文案） */
+export function inputRequestKindsOf(result: unknown): string[] {
+  if (!result || typeof result !== 'object') return []
+  const reqs = (result as { inputRequests?: unknown }).inputRequests
+  if (!Array.isArray(reqs)) return []
+  const known = new Set(['sampling', 'elicitation', 'roots'])
+  const out = new Set<string>()
+  for (const r of reqs) {
+    if (!r || typeof r !== 'object') continue
+    const o = r as { type?: unknown; method?: unknown }
+    const t = typeof o.type === 'string' ? o.type : typeof o.method === 'string' ? o.method : null
+    if (t) out.add(known.has(t.toLowerCase()) ? t.toLowerCase() : 'unknown')
+  }
+  return Array.from(out)
+}
+
 export interface ProtocolNegotiationResult {
   /** 本次连接实际采用的协议版本（审计用；回包缺失/不可解读时 = 请求版本） */
   version: string
@@ -109,7 +175,14 @@ export async function negotiateProtocolVersion(
     )
     // 回退重试：这次再失败就直接向外抛，交给既有错误分类/人话化
     const second = await attempt(doInitialize, OLDEST_PROTOCOL_VERSION)
-    if (!second.ok) throw second.error
+    if (!second.ok) {
+      // 两个 era 都被「Method not found」（-32601）拒绝：server 大概率是无状态形态
+      // （2026-07-28 移除了 initialize 握手），本端暂不支持——给人话错误而不是裸 -32601
+      const c1 = jsonRpcErrorCodeOf(first.error)
+      const c2 = jsonRpcErrorCodeOf(second.error)
+      if (c1 === -32601 && c2 === -32601) throw new McpStatelessServerUnsupportedError()
+      throw second.error
+    }
     return conclude(second.reply, OLDEST_PROTOCOL_VERSION)
   }
   return conclude(first.reply, LATEST_PROTOCOL_VERSION)

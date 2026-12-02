@@ -144,6 +144,21 @@ Get-FileHash .\Moxia-1.3.0-x64.exe -Algorithm SHA512
 
 **迁移**：首次在共享数据根启动时，若本机 `appData/Moxia/data` 已有数据而共享目录为空，会自动把本机数据复制过去，逐文件核对大小并对 `app.db` / `config.json` 做 SHA-256 校验，成功后写 `migrated-from.json`（`kind: installed-to-shared`）。`userdata/` / `session/` 这两棵 Electron 档案树不参与复制，避免覆盖当前进程正在写入的缓存；复制成功后**保留本机副本**，拔盘后仍可用本机数据启动；复制失败时只回滚本次写入的哨兵与文件/目录，共享目录中预存在的缓存和用户文件不会被删，本机原数据不变。
 
+## MCP 协议兼容矩阵（U-09 双栈适配）
+
+客户端为自研最小 MCP 子集（stdio + Streamable HTTP；initialize / tools/list / tools/call）。协议版本支持情况：
+
+| 服务端形态 | 兼容性 | 说明 |
+| --- | --- | --- |
+| `2024-11-05`（旧 era） | ✅ 完整支持 | 既有形态；initialize 握手 + 会话 |
+| `2025-03-26` / `2025-06-18` / `2025-11-25`（中间年代） | ✅ 最小子集兼容 | initialize/tools/list/tools/call 形状稳定，照常使用；实际宣告版本进审计 |
+| `2026-07-28`（新 era，带握手兼容层） | ✅ 支持 | initialize 优先带新版本探测，被拒自动回退旧版本重试 |
+| `2026-07-28` 无状态形态（无握手 / `server/discover`） | ❌ 暂不支持 | initialize 两次都被 Method-not-found 拒绝时给出明确报错；等客户端后续档支持 |
+| MRTR（`resultType: "input_required"` 多轮请求） | ❌ 暂不支持自动应答 | 工具调用返回中间结果时记为失败并给出可行动提示；`resultType` 缺失/非法一律按 `complete` 处理（旧服务端不受影响） |
+| HTTP+SSE 传输（`type: 'sse'` 旧形态） | ❌ 不支持 | 该传输自 2025-03-26 起废弃（规范迁移窗口 12 个月）；客户端只支持 Streamable HTTP POST，检测到 404/405 拒绝路径时给出升级提示 |
+
+**弃用窗口**：HTTP+SSE 传输与 SSE 断线续传（`Last-Event-ID`）按 MCP 官方弃用政策保持最少 12 个月窗口；本客户端从未实现旧 SSE 传输，导入配置里的 `type: 'sse'` 会被映射为 Streamable HTTP POST。
+
 ## 已知问题
 
 - 安装包未签名，见文首说明。

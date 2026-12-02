@@ -1238,6 +1238,35 @@ describe('McpManager — 调用记录事件（onCall）', () => {
     await expect(mgr.start('srv1')).rejects.toThrow(/协议版本不匹配/)
   })
 
+  // U-09 剩余档（SEP-2322 MRTR）：input_required 是中间结果——不透传给 LLM，
+  // 转人话错误走既有失败事件路径；complete/缺失照常透传（旧 server 兼容）。
+  it('tools/call 返回 resultType=input_required → 记失败并抛可行动错误，连接保持 running', async () => {
+    const calls: McpCallEvent[] = []
+    mgr.onCall((e) => calls.push(e))
+    const statuses: McpServerStatusEvent[] = []
+    mgr.onStatus((s) => statuses.push(s))
+    mocks.requestImpl = async () => ({
+      resultType: 'input_required',
+      inputRequests: [{ type: 'elicitation' }, { type: '<script>x' }],
+      content: [{ type: 'text', text: '需要确认' }]
+    })
+    await expect(mgr.callTool('srv1', 'fetch', {})).rejects.toThrow(/MRTR|暂不支持自动应答/)
+    expect(calls).toHaveLength(1)
+    expect(calls[0]!.ok).toBe(false)
+    expect(calls[0]!.error).toContain('MRTR')
+    // 连接状态不受影响（server 存活，只是这次调用拿不到终态）
+    expect(statuses.filter((s) => s.status === 'error')).toHaveLength(0)
+
+    // resultType=complete 与缺失 → 照常透传
+    mocks.requestImpl = async () => ({
+      resultType: 'complete',
+      content: [{ type: 'text', text: 'ok' }]
+    })
+    await expect(mgr.callTool('srv1', 'fetch', {})).resolves.toBeTruthy()
+    mocks.requestImpl = async () => ({ content: [{ type: 'text', text: 'legacy' }] })
+    await expect(mgr.callTool('srv1', 'fetch', {})).resolves.toBeTruthy()
+  })
+
   it('server 正常响应但带 isError → 记为失败，结果照旧返回给调用方', async () => {
     mocks.requestImpl = async () => ({ content: [{ type: 'text', text: '额度不足' }], isError: true })
     const calls: McpCallEvent[] = []

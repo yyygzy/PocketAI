@@ -27,6 +27,13 @@ export function humanizeMcpStartError(raw: string, record?: ErrorRecord): string
   if (/Python 依赖尚未安装/.test(text)) return text
   if (/Python 虚拟环境已失效/.test(text)) return text
   if (/站点级出网限制|不在允许清单|不允许连接/.test(text)) return text
+  // U-09 剩余档：协议协商阶段抛出的定案文案（含两端版本/形态说明），原样放行
+  if (/连接器协议版本不匹配|无状态 MCP|server\/discover|MRTR|input_required/.test(text)) return text
+  // 旧 HTTP+SSE 拒绝路径（仅 http 形态、HTTP 404/405/406）：必须放在包安装 404 判据之前，
+  // 否则 npm E404 的 404 会把它吞掉。措辞用「可能」，因错误路径写错也会 404。
+  if (record?.transport === 'http' && /405|404|method not allowed|not acceptable/i.test(text)) {
+    return '这个 HTTP 连接器可能只支持已废弃的 HTTP+SSE 传输（2025-03-26 起废弃，规范迁移窗口 12 个月）。请将服务端升级到 Streamable HTTP 后重试。'
+  }
   // U-09：协议双栈协商最终不匹配（protocol.ts 抛出，文案本身已含两端的版本与可行动建议）
   if (/连接器协议版本不匹配/.test(text)) return text
 

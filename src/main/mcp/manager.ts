@@ -34,7 +34,7 @@ import { currentRequestId } from '../agent/run-context'
 import { w3cTraceIdFromRequestId, w3cTraceparent } from './trace-context'
 import { noteMcpToolCall } from './outbound-metrics'
 import { noteMcpCallForRateAlert } from './call-rate-alert'
-import { negotiateProtocolVersion } from './protocol'
+import { negotiateProtocolVersion, McpInputRequiredError, inputRequestKindsOf, resolveResultType } from './protocol'
 import {
   MCP_CALL_ERROR_CHARS,
   redactStrings,
@@ -924,6 +924,12 @@ export class McpManager extends EventEmitter {
     if (this.listenerCount('call') === 0) return this.invokeTool(id, name, args)
     try {
       const raw = await this.invokeTool(id, name, args)
+      // U-09 剩余档（SEP-2322 MRTR）：resultType==='input_required' 是中间结果——本端不支持
+      // 自动应答（sampling/elicitation/roots），不能把半成品透传给 LLM。转成可行动的人话错误
+      // 走既有失败事件路径；server 存活，连接状态不变。
+      if (resolveResultType(raw) === 'input_required') {
+        throw new McpInputRequiredError(inputRequestKindsOf(raw))
+      }
       // isError 是 MCP 协议字段：server 正常响应但业务失败，也算调用失败
       const bizError = !!raw && typeof raw === 'object' && (raw as { isError?: unknown }).isError === true
       this.emit('call', {

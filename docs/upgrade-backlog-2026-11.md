@@ -256,6 +256,14 @@
 > - 回包宣告版本四分支：受支持版本采用；中间年代官方日期版本（2025-*）按「最小子集兼容」如实采用并落审计（拒绝会把本来能用的 server 挡在门外）；形状不对/纯乱串（不含数字）按请求版本记（兼容 v1 行为）；形似版本号但两 era 都不兼容 → `McpProtocolVersionMismatchError`，error-hints 原样放行（文案含两端版本与可行动建议）。
 > - http 传输新增 `setProtocolVersion`（短 ASCII 收窄），协商后每请求 `MCP-Protocol-Version` 头对齐实际采用版本（默认头=最新 era）；stdio 经结构判据自然跳过。
 > - 五入口（手动/restart/stdio 自动重启/开机恢复/HTTP 重连）全部汇入 doStart 单点，零改动即生效。验收②④（resultType/MRTR/发布说明兼容矩阵）留待后续档。
+>
+> **剩余档落地（2026-12-02，SEP-2322 resultType/MRTR + 无状态识别 + 弃用提示）**：
+> - `resolveResultType`（protocol.ts）：结果必带 `resultType`，缺失/非法一律按 `complete`（规范 MUST，旧 server 兼容）；`input_required` 中间结果不透传给 LLM——manager.callTool 转成 `McpInputRequiredError` 人话错误走既有失败事件路径（inputRequests 类型标签经已知词白名单收窄防注入），连接状态不变。
+> - 无状态形态识别：两个 era 的 initialize 都被 -32601 拒绝 → `McpStatelessServerUnsupportedError`（2026-07-28 无握手/server/discover 形态，本端暂不支持，报错可行动）；其他业务错误原样抛不误判。
+> - 旧 HTTP+SSE 拒绝路径：error-hints 对 http 形态 + HTTP 404/405/406 给「HTTP+SSE 已废弃（2025-03-26 起，迁移窗口 12 个月）→ 升级 Streamable HTTP」提示；分支置于 npm E404 判据之前且按 transport 门控，stdio 包不存在路径不受影响。
+> - 验收④：`docs/release-notes-1.3.0.md` 新增「MCP 协议兼容矩阵」章节（六形态 × 支持度 + 弃用窗口）。
+> - 明确不做（超本端最小子集）：完整无状态客户端（`server/discover`/`_meta` 每请求带版本与能力/`Mcp-Method`·`Mcp-Name` 必带头/MRTR 自动应答）——留待真有该形态 server 需求再排期。
+> - 测试：mcp-protocol 增 8 例（resultType 收窄/inputRequests 白名单/无状态识别/其他错误不误判）+ manager MRTR 1 例 + error-hints 3 例（新增 tests/mcp-error-hints.test.ts）；MCP 全量 51 文件 521 例全过。
 > - 测试：新增 tests/mcp-protocol.test.ts 15 例（协商矩阵/收窄/错误判据）+ manager 双栈 5 例 + http 头对齐 1 例；mcp-manager/http-transport 既有 129 例全过（含既有 2025-06-18 放行用例不变）。
 
 - **现状**：产品支持 stdio/http；导入时把 SSE 映射为 HTTP。当前实现属于旧协议时代；2026-07-28 规范已是无状态模型。

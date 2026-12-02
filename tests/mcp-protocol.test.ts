@@ -4,12 +4,16 @@ import {
   LATEST_PROTOCOL_VERSION,
   OLDEST_PROTOCOL_VERSION,
   SUPPORTED_PROTOCOL_VERSIONS,
+  McpInputRequiredError,
   McpProtocolVersionMismatchError,
+  McpStatelessServerUnsupportedError,
+  inputRequestKindsOf,
   isInitializeRejectedByServer,
   isKnownEraVersion,
   isSupportedProtocolVersion,
   negotiateProtocolVersion,
-  parseProtocolVersionReply
+  parseProtocolVersionReply,
+  resolveResultType
 } from '../src/main/mcp/protocol'
 
 describe('parseProtocolVersionReply — 外部输入收窄', () => {
@@ -102,14 +106,14 @@ describe('negotiateProtocolVersion — 双栈协商矩阵', () => {
     expect(logs).toHaveLength(1)
   })
 
-  it('server 拒绝且回退重试仍拒绝 → 抛第二次错误', async () => {
+  it('server 拒绝且回退重试仍拒绝（两 era 均 -32601）→ 识别为无状态形态抛人话错误', async () => {
     const seen: string[] = []
     await expect(
       negotiateProtocolVersion(async (v) => {
         seen.push(v)
         throw new Error(`no ${v} (code=-32601)`)
       })
-    ).rejects.toThrow(/no 2024-11-05 \(code=-32601\)/)
+    ).rejects.toThrow(McpStatelessServerUnsupportedError)
     expect(seen).toEqual(['2026-07-28', '2024-11-05'])
   })
 
@@ -145,5 +149,56 @@ describe('negotiateProtocolVersion — 双栈协商矩阵', () => {
       const r = await negotiateProtocolVersion(async () => reply)
       expect(r.version).toBe(LATEST_PROTOCOL_VERSION)
     }
+  })
+
+  it('两个 era 都被 -32601 拒绝 → 识别为无状态形态，抛可行动人话错误', async () => {
+    const seen: string[] = []
+    const err = await negotiateProtocolVersion((v) => {
+      seen.push(v)
+      throw new Error(`Method not found: ${v} (code=-32601)`)
+    }).catch((e) => e)
+    expect(seen).toEqual(['2026-07-28', '2024-11-05'])
+    expect(err).toBeInstanceOf(McpStatelessServerUnsupportedError)
+    expect(err.message).toContain('无状态 MCP')
+    expect(err.message).toContain('server/discover')
+  })
+
+  it('第二个 era 是其他业务错误 → 原样抛（不误判为无状态）', async () => {
+    await expect(
+      negotiateProtocolVersion((v) => {
+        if (v === LATEST_PROTOCOL_VERSION) throw new Error('Method not found (code=-32601)')
+        throw new Error('tool disabled (code=-32002)')
+      })
+    ).rejects.toThrow(/tool disabled/)
+  })
+})
+
+describe('resolveResultType / MRTR（SEP-2322 剩余档）', () => {
+  it('缺失/非法 resultType → complete（规范 MUST，旧 server 兼容）', () => {
+    expect(resolveResultType(undefined)).toBe('complete')
+    expect(resolveResultType({ content: [] })).toBe('complete')
+    expect(resolveResultType({ resultType: 42 })).toBe('complete')
+    expect(resolveResultType({ resultType: 'weird' })).toBe('complete')
+  })
+  it('合法值照实返回', () => {
+    expect(resolveResultType({ resultType: 'complete' })).toBe('complete')
+    expect(resolveResultType({ resultType: 'input_required' })).toBe('input_required')
+  })
+  it('inputRequestKindsOf 只收窄已知词，防注入进展示文案', () => {
+    expect(inputRequestKindsOf(undefined)).toEqual([])
+    expect(inputRequestKindsOf({})).toEqual([])
+    expect(inputRequestKindsOf({ inputRequests: 'not-array' })).toEqual([])
+    expect(
+      inputRequestKindsOf({
+        inputRequests: [{ type: 'elicitation' }, { method: 'sampling' }, { type: '<script>' }, 'junk']
+      })
+    ).toEqual(['elicitation', 'sampling', 'unknown'])
+  })
+  it('McpInputRequiredError 文案带收窄后的类型且可行动', () => {
+    const e = new McpInputRequiredError(['elicitation', 'unknown'])
+    expect(e.message).toContain('MRTR input_required')
+    expect(e.message).toContain('elicitation')
+    expect(e.message).toContain('暂不支持自动应答')
+    expect(e.requestKinds).toEqual(['elicitation', 'unknown'])
   })
 })
