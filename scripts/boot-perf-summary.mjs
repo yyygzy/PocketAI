@@ -49,7 +49,8 @@ function defaultLogDir() {
       : process.platform === 'darwin'
         ? path.join(os.homedir(), 'Library', 'Application Support')
         : path.join(os.homedir(), '.config')
-  return path.join(base, 'Moxia', 'logs')
+  // 1.3.0 安装版数据目录带 data 段（appData/Moxia/data/logs）；便携/开发态在其后
+  return path.join(base, 'Moxia', 'data', 'logs')
 }
 
 function readLines(logDir) {

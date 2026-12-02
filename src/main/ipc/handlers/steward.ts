@@ -209,7 +209,10 @@ export function registerStewardHandlers(): void {
   safeHandle(
     IPC.PERF_EVENT,
     (_e, payload: { label: string; ms: number }) => {
-      recordPerf(payload.label, payload.ms)
+      // boot: 前缀由下方 bootPerfLog 落 [perf] 流，这里静默入缓冲防同一打点写两遍
+      recordPerf(payload.label, payload.ms, undefined, {
+        silentLog: payload.label.startsWith('boot:')
+      })
       // U-12⑤：渲染端冷启动打点（boot: 前缀）同步落 [perf] 日志流，
       // 与主进程 bootMark 同表供 scripts/boot-perf-summary.mjs 汇总（longtask 等高频事件不落盘）。
       // 作用域标签已是 [perf]，消息体不再重复前缀（否则解析正则会多吃一层标记）

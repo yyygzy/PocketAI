@@ -11,13 +11,22 @@ const events: PerfEvent[] = []
 
 /**
  * 记录一次运行期耗时事件。
- * 调用方自行把控阈值（低于阈值不进缓冲）；日志无条件记录（info 级）。
+ * 调用方自行把控阈值（低于阈值不进缓冲）；日志无条件记录（info 级）——
+ * 但 boot: 前缀的渲染端冷启动打点由 PERF_EVENT handler 另行落 [perf] 流，
+ * 传 silentLog 避免同一打点写两遍（双 [perf] 前缀会让汇总正则重复计行）。
  */
-export function recordPerf(label: string, ms: number, detail?: string): void {
+export function recordPerf(
+  label: string,
+  ms: number,
+  detail?: string,
+  opts?: { silentLog?: boolean }
+): void {
   const evt: PerfEvent = { label, ms: Math.round(ms), detail, at: Date.now() }
   events.push(evt)
   if (events.length > MAX_EVENTS) events.shift()
-  log.info(`[perf] ${label}: ${evt.ms}ms${detail ? ` | ${detail}` : ''}`)
+  if (!opts?.silentLog) {
+    log.info(`[perf] ${label}: ${evt.ms}ms${detail ? ` | ${detail}` : ''}`)
+  }
 }
 
 /** 最近慢操作快照（只读副本：数组与元素均拷贝，外部修改不影响内部状态） */
