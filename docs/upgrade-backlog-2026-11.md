@@ -163,6 +163,22 @@
 > - **安装页信任等级三态展示**（McpMcpbModal）：verified 绿条（keyId + 公钥指纹前 16 位，注明 manifest 与全部文件已核对）/ untrusted 黄条（keyId + 提示可在设置导入公钥）/ unsigned 保持原「未知来源」警告。inspect IPC 返回值带 `signature` 结论（preload 类型同步）。
 > - i18n `agent.mcpbSigVerified`/`agent.mcpbSigUntrusted`/`agent.catalogPublisher` 四语齐。
 > - 测试：`tests/helpers/minizip.ts`（store 模式 zip 写入器 + `signEntries` 自签 helper + Ed25519 密钥对生成，mcpb-install.test 的内联写入器收口到此）；`mcpb-signature.test.ts` 12 例（四态全路径 + manifest 被换/文件被换/清单缺文件/坏 JSON/信封格式错/钥匙不匹配/库内公钥损坏）+ `mcpb-install.test.ts` 新增 5 例（inspect verified/untrusted 拒 invalid、install 落库成功且信封不落盘、untrusted 安装带警告、篡改 manifest/文件 fail-closed 拒装）。typecheck 通过；全量回归 **8172 通过 / 9 失败**（全为环境性基线，无新增失败）。**真机验收未做**（真机签名包→导入公钥→安装展示 verified 一轮，批次①+②+③ 一起验）。
+>
+> **真机验收进展（2026-12-02，本机打包版首轮）**：
+> - 出包：`npm run dist` 全链成功（NSIS + Portable，26 分钟；electron 44.4.5 下载、native rebuild、signtool 签名、blockmap 全过）。产物：`artifacts/Moxia-1.3.0-x64.exe` 269.3MB、`Moxia-1.3.0-Portable-x64.exe` 269.0MB、`dist/win-unpacked` 1069MB、`app.asar` 304.4MB（与 U-12① 后基线 319,129,191B 一致）。安装器较 12-01 版小 ~35MB（内容排序/压缩差异，win-unpacked 体积持平佐证非资产丢失）。
+> - 今日变更入包证据（asar 字符串核验全过）：U-12③ 迁移进度通道/进度窗、U-09 协议版本 2026-07-28/MRTR 人话、U-12④ migration_resume 断点键。打包看门测试（onnxruntime-web 排除 / typescript 保留）4 例全过。
+> - 冷启动冒烟（win-unpacked 双击等价，真机路径 `%APPDATA%/Moxia/data/logs/main.log`）：**ready-to-show 1252ms / 首帧可见 1292ms**（目录初始化 252ms、DB 打开+迁移 369ms、主窗创建 815ms；渲染端 module-loaded 30ms / react-submitted 43ms）；全会话 **0 WARN / 0 ERROR**。
+> - 顺手修复两处验收工具缺陷（未提交）：① `boot-perf-summary.mjs` 默认日志目录过时（1.3.0 数据目录带 data 段）→ 默认探 `Moxia/data/logs`；② 渲染端 boot: 打点双写 `[perf]`（recordPerf 无条件落日志 + steward PERF_EVENT 再落一遍）→ recordPerf 增 `silentLog` 选项，boot: 前缀静默入缓冲。perf/steward 14 文件 106 例全过。
+> - 四态验收资产已备：`dist-build-20261129/acceptance/`（probe-unsigned / probe-signed / probe-tampered .mcpb + acceptance-test-public.pem + mcp-probe-server.cjs；测试 keyId=`pocketai-acceptance-test-2026`，密钥对在 %TEMP%/pocketai-acceptance，不进仓库）。
+> - 待做（需界面交互）：四态安装一轮（unsigned→装得上 / signed 未导钥匙→untrusted 黄条 / 导入公钥→verified 绿条 / tampered→拒装）、便携 Node+stdio 探针一轮（U-06②）、U-07 复测 ≤2048。
+>
+> **真机验收第二轮：四态安装 + U-06② 全链通过（2026-12-02，CDP 驱动打包版渲染端）**：
+> - 方法：打包版以 `--remote-debugging-port` 重启，纯 Node WebSocket 客户端驱动 CDP `Runtime.evaluate`，经**真实渲染端桥**（window.pocketai → 真实 IPC → 真实主进程）执行全流程；密钥对不放仓库，测试 keyId=`pocketai-acceptance-test-2026`。
+> - **四态安装结果**（真实安装器 + 真实信任库）：tampered 包 → `ok:false` 拒装（「包内文件与签名清单不一致：server/probe.cjs」，fail-closed ✓）；signed 未导公钥 → 安装成功且 warnings 明示「签名者不在本地信任库——按未验证来源安装」（untrusted ✓，主进程日志同步留痕）；导入公钥后再装 → 成功且 warnings 无未验证字样（verified ✓，日志「包级签名已验证」）；unsigned → 照常装得上（批次①行为不变 ✓）。
+> - **U-06② stdio 全链**（.mcpb 安装产物直接启动）：server 启动 → running（真实子进程 + initialize 握手）；tools/list 三枚探针工具进工具面；`probe_alpha` 返回暗号「紫岚-7731」（真实 stdio 往返）、`probe_beta` 带参回声 ✓。
+> - **内置 Node 开关**：开启 → restart → probe_gamma 返回 4217 → 开关复位，端到端无回归（PATH 前置断言由单测钉）。
+> - 验收时段日志 0 WARN / 0 ERROR；测试 server 与测试公钥已全部清理（应用数据恢复原状）。
+> - 剩余：U-07 复测 ≤2048（需配置好 LLM 提供方并真实跑一轮 agent，会消耗用户 token，未自动执行）；验收注记：安装落库记录名取 display_name（验收驱动首版按 manifest.name 匹配而漏检，非产品缺陷）。
 
 - **现状**：已有模板、连接器目录、JSON 导入导出；但 Python 模板仍需“先保存 → 安装依赖 → 再启动”，小白容易卡在 Node/Python 与依赖上。
 - **建议方向**：支持 Anthropic 开源的 `.mcpb`（MCP Bundle）格式：拖入即安装，内置 Node/Python 运行时，敏感配置进系统钥匙串，自动更新；建可信目录，展示发布者、版本、来源、权限、审阅状态和风险等级。
