@@ -22,6 +22,8 @@ const H = vi.hoisted(() => ({
   keyWrites: [] as string[],
   dbKey: null as Uint8Array | null,
   openCalls: 0,
+  /** 置真 ⇒ dbService.open 抛出（模拟替换后重不开库，体检-2026-12 用） */
+  openThrows: false,
   closeCalls: 0,
   migrationCalls: 0,
   warns: [] as string[],
@@ -42,6 +44,7 @@ const H = vi.hoisted(() => ({
     this.keyWrites = []
     this.dbKey = Buffer.alloc(32, 7)
     this.openCalls = 0
+    this.openThrows = false
     this.closeCalls = 0
     this.migrationCalls = 0
     this.warns = []
@@ -106,6 +109,7 @@ vi.mock('../src/main/db/database', () => ({
     },
     open: () => {
       H.openCalls++
+      if (H.openThrows) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' })
     },
     runMigrations: () => {
       H.migrationCalls++
@@ -223,6 +227,7 @@ beforeEach(() => {
   // 每个用例从干净的磁盘状态开始（附件与主库都不留上一次的痕迹）
   for (const f of realFs.readdirSync(ATTACHMENTS_DIR)) realFs.rmSync(join(ATTACHMENTS_DIR, f), { force: true })
   if (realFs.existsSync(DB_PATH)) realFs.rmSync(DB_PATH)
+  realFs.rmSync(DB_PATH + '.pre-restore.bak', { force: true })
 })
 
 describe('§323② 全量恢复的收尾清理：失败只留痕，不许顶掉已经做成的结果', () => {
@@ -263,6 +268,51 @@ describe('§323② 全量恢复的收尾清理：失败只留痕，不许顶掉�
     const r = await restoreBackupBlob(plainZip, false, {})
     expect(r.error).toContain('缺少 manifest.json')
     expect(H.warns.filter((w) => w.includes('恢复临时目录清理失败'))).toHaveLength(1)
+  })
+})
+
+describe('体检-2026-12：恢复链旧库保护副本（app.db.pre-restore.bak）', () => {
+  const plainZip = Buffer.from('PK\x03\x04-不真的是 zip，明文路径不尝试解密')
+  const OLD_DB = Buffer.from('这是替换前磁盘上的原库字节')
+
+  function armFullRestore(): void {
+    H.zipFiles = [{ path: 'app.db' }, { path: 'manifest.json' }]
+    H.extractFiles = [
+      { name: 'manifest.json', data: Buffer.from(JSON.stringify({ dbEncrypted: false })) },
+      { name: 'app.db', data: DB_BYTES }
+    ]
+  }
+
+  it('替换后重开失败 ⇒ 旧库保护副本留在盘上且字节＝替换前的原库（无路可回变有路可回）', async () => {
+    armFullRestore()
+    realFs.writeFileSync(DB_PATH, OLD_DB)
+    H.openThrows = true
+    const r = await restoreBackupBlob(plainZip, false, {})
+    expect(r.ok).toBe(false)
+    expect(r.error).toContain('恢复失败')
+    const bak = DB_PATH + '.pre-restore.bak'
+    expect(realFs.existsSync(bak), '替换已发生而恢复未走完：副本必须留着').toBe(true)
+    expect(realFs.readFileSync(bak)).toEqual(OLD_DB)
+    expect(H.warns.filter((w) => w.includes('留档失败'))).toHaveLength(0)
+  })
+
+  it('恢复全程走完 ⇒ 保护副本被清掉（不留一份让用户困惑的库拷贝）', async () => {
+    armFullRestore()
+    realFs.writeFileSync(DB_PATH, OLD_DB)
+    const r = await restoreBackupBlob(plainZip, false, {})
+    expect(r.ok).toBe(true)
+    expect(realFs.existsSync(DB_PATH + '.pre-restore.bak')).toBe(false)
+    expect(realFs.readFileSync(DB_PATH)).toEqual(DB_BYTES)
+    expect(H.warns.filter((w) => w.includes('保护副本'))).toHaveLength(0)
+  })
+
+  it('替换前失败（缺 manifest）⇒ 不产生保护副本（没有覆盖就没有需要兜底的东西）', async () => {
+    H.zipFiles = [{ path: 'manifest.json' }]
+    H.extractFiles = []
+    realFs.writeFileSync(DB_PATH, OLD_DB)
+    const r = await restoreBackupBlob(plainZip, false, {})
+    expect(r.ok).toBe(false)
+    expect(realFs.existsSync(DB_PATH + '.pre-restore.bak')).toBe(false)
   })
 })
 

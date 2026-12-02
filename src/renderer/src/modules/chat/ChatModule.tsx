@@ -1229,7 +1229,12 @@ export const ChatModule: React.FC = () => {
 
   const handleDeleteConv = async (id: string) => {
     try {
-      await window.pocketai.deleteConversation(id)
+      const r = await window.pocketai.deleteConversation(id)
+      // safeHandle 把失败转成已 resolve 的 {ok:false}：不判就会把库里没删的会话从界面上抹掉（§219 同型）
+      if (hasIpcFailed(r)) {
+        toast.error(t('common.opFailed', { msg: ipcFailText(r, t('common.unknownError')) }))
+        return
+      }
       if (currentConvId === id) {
         setCurrentConvId(null)
         setMessages([])
@@ -1794,7 +1799,12 @@ export const ChatModule: React.FC = () => {
   /** 解散组：IPC 事务内解绑会话；本地同步移除组并把组内会话置回未分组 */
   const handleDeleteGroup = useCallback(async (id: string) => {
     try {
-      await window.pocketai.deleteConversationGroup(id)
+      const r = await window.pocketai.deleteConversationGroup(id)
+      // safeHandle 失败是已 resolve 的 {ok:false}：不判就会把库里还在的组从界面摘掉，重启后组复活
+      if (hasIpcFailed(r)) {
+        toast.error(t('common.opFailed', { msg: ipcFailText(r, t('common.unknownError')) }))
+        return
+      }
       setGroups((prev) => prev.filter((g) => g.id !== id))
       setConversations((prev) => prev.map((c) => (c.groupId === id ? { ...c, groupId: null } : c)))
       setArchivedConversations((prev) => prev.map((c) => (c.groupId === id ? { ...c, groupId: null } : c)))

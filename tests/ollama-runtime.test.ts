@@ -13,7 +13,9 @@
 //       extractZip/extractTarZst/verifyHash/probeExeVersion（真文件 IO / 真子进程）。
 //
 // 策略（参考 http-transport.test.ts / diagnose.test.ts）：
-//  - vi.hoisted 集中 mocks 状态对象；vi.mock portable/db/database/logger/node:fs/unzipper/safe-fetch
+//  - vi.hoisted 集中 mocks 状态对象；vi.mock portable/db/logger/node:fs/unzipper/safe-fetch
+//  - JSON 探测（/api/version、/api/tags）走 safeFetch mock，返回 SafeFetchResult（body 为 Buffer）
+//  - 拉取长流 /api/pull 走 safeFetchResponse mock，返回带 ReadableStream body 的 Response
 //  - pullModel 用真实 ReadableStream（streamFrom 构造可控 chunk），走流解析真实代码路径
 //  - install 平台不支持用例用 Object.defineProperty 临时改 process.platform，afterEach 还原
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -71,7 +73,8 @@ vi.mock('../src/main/logger', () => ({
 }))
 
 vi.mock('../src/main/net/safe-fetch', () => ({
-  safeFetch: vi.fn()
+  safeFetch: vi.fn(),
+  safeFetchResponse: vi.fn()
 }))
 
 vi.mock('unzipper', () => ({
@@ -96,8 +99,15 @@ vi.mock('node:fs', () => {
 })
 
 import { ollamaRuntime } from '../src/main/ollama/ollama-runtime'
+import { safeFetch, safeFetchResponse } from '../src/main/net/safe-fetch'
 
 // ---------- 构造工具 ----------
+
+const safeFetchMock = vi.mocked(safeFetch)
+const safeFetchResponseMock = vi.mocked(safeFetchResponse)
+
+/** 与源码 BASE_URL 一致；断言 safeFetch/safeFetchResponse 的精确 origin 放行参数 */
+const BASE_URL = 'http://127.0.0.1:11434'
 
 const encoder = new TextEncoder()
 
@@ -121,12 +131,24 @@ function expectedExePath(): string {
   return path.join(dir, 'ollama')
 }
 
+/** 构造 SafeFetchResult：JSON 探测的 mock 返回形状（body 必须是 Buffer） */
+function jsonResult(status: number, rawBody: string, finalUrl: string): {
+  status: number
+  headers: Record<string, string>
+  body: Buffer
+  finalUrl: string
+} {
+  return { status, headers: {}, body: Buffer.from(rawBody), finalUrl }
+}
+
 /**
- * 构造 fetch mock；按 url 末尾路径分派 GET /api/version、GET /api/tags、POST /api/pull。
+ * 分别构造 safeFetch（JSON 探测）与 safeFetchResponse（长流拉取）mock；按 url 末尾路径分派
+ * GET /api/version、GET /api/tags、POST /api/pull。
  *
  * §380：`apiUp:boolean` 换成了 `api:` 五种真实形状——因为"探测失败"本来就不是一种，而是四种不同的事实，
  * 而改前的桩只会给 HTTP 503 那一把，并被当成"未运行"的期望写进用例（＝测试替谎背书）。
- *  ① 'refused' 端口上没人听（本机实测：`TypeError: fetch failed` + `cause.code=ECONNREFUSED`）
+ *  ① 'refused' 端口上没人听（本机实测：`TypeError: fetch failed` + `cause.code=ECONNREFUSED`；
+ *              SafeFetchError 把原始 error 放进 cause，classifyProbeFailure 靠 cause.code 判 down）
  *  ② 'abort'   3 秒没答话（本机实测：`AbortError` "This operation was aborted"）
  *  ③ '503'     有人在监听但 API 没应答
  *  ④ 'bad-json' 回了 200 却解析不出
@@ -140,7 +162,7 @@ function setupFetch(opts: {
   pullStatus?: number
   pullChunks?: Array<string | Uint8Array>
 }): void {
-  fetchMock.mockImplementation(async (url: string, _init?: RequestInit) => {
+  safeFetchMock.mockImplementation(async (url: string) => {
     const u = String(url)
     if (u.endsWith('/api/version')) {
       versionCalls++
@@ -151,20 +173,23 @@ function setupFetch(opts: {
       if (api === 'abort') {
         throw Object.assign(new Error('This operation was aborted'), { name: 'AbortError' })
       }
-      if (api === '503') return new Response(null, { status: 503 })
-      if (api === 'bad-json') return new Response('<html>not json</html>', { status: 200 })
-      return new Response(JSON.stringify({ version: opts.apiVersion ?? '0.1.0' }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' }
-      })
+      if (api === '503') return jsonResult(503, '', u)
+      if (api === 'bad-json') return jsonResult(200, '<html>not json</html>', u)
+      return jsonResult(200, JSON.stringify({ version: opts.apiVersion ?? '0.1.0' }), u)
     }
     if (u.endsWith('/api/tags')) {
       tagsCalls++
-      return new Response(
+      return jsonResult(
+        200,
         JSON.stringify({ models: (opts.apiModels ?? []).map((name) => ({ name })) }),
-        { status: 200, headers: { 'content-type': 'application/json' } }
+        u
       )
     }
+    return jsonResult(404, '', u)
+  })
+
+  safeFetchResponseMock.mockImplementation(async (url: string) => {
+    const u = String(url)
     if (u.endsWith('/api/pull')) {
       if (opts.pullOk === false) return new Response(null, { status: opts.pullStatus ?? 500 })
       return new Response(streamFrom(opts.pullChunks ?? []), {
@@ -182,18 +207,15 @@ let tagsCalls = 0
 /** 打了几发 `/api/version`（§380：getStatus 应当只发一发，版本从同一发探测里拿） */
 let versionCalls = 0
 
-let fetchMock: ReturnType<typeof vi.fn>
-
 beforeEach(() => {
   mocks.reset()
   tagsCalls = 0
   versionCalls = 0
-  fetchMock = vi.fn()
-  vi.stubGlobal('fetch', fetchMock)
+  safeFetchMock.mockReset()
+  safeFetchResponseMock.mockReset()
 })
 
 afterEach(() => {
-  vi.unstubAllGlobals()
   if (mocks.state.origPlatform !== undefined) {
     Object.defineProperty(process, 'platform', { value: mocks.state.origPlatform, configurable: true })
     mocks.state.origPlatform = undefined
@@ -329,6 +351,23 @@ describe('getStatus', () => {
     expect(tagsCalls).toBe(1)
   })
 
+  it('JSON 探测走 safeFetch：只放行精确 origin 且禁止重定向', async () => {
+    setupFetch({ api: 'up', apiModels: ['llama3'] })
+    await ollamaRuntime.getStatus()
+    const versionCall = safeFetchMock.mock.calls.find(([url]) => String(url).endsWith('/api/version'))
+    const tagsCall = safeFetchMock.mock.calls.find(([url]) => String(url).endsWith('/api/tags'))
+    expect(versionCall).toBeDefined()
+    expect(tagsCall).toBeDefined()
+    const versionInit = versionCall![1]!
+    expect(versionInit.maxRedirects).toBe(0)
+    expect(versionInit.allowPrivateOrigin).toBe(BASE_URL)
+    expect(versionInit.signal).toBeDefined()
+    expect(versionInit.timeoutMs).toBeGreaterThan(0)
+    const tagsInit = tagsCall![1]!
+    expect(tagsInit.maxRedirects).toBe(0)
+    expect(tagsInit.allowPrivateOrigin).toBe(BASE_URL)
+  })
+
   it('modelsDir 锚定便携 data 目录（不写 ~/.ollama）', async () => {
     setupFetch({ api: 'refused' })
     const s = await ollamaRuntime.getStatus()
@@ -381,6 +420,22 @@ describe('pullModel', () => {
   it('HTTP 非 ok → 抛 拉取请求失败：HTTP', async () => {
     setupFetch({ api: 'up', pullOk: false, pullStatus: 500 })
     await expect(ollamaRuntime.pullModel('llama3')).rejects.toThrow('拉取请求失败：HTTP 500')
+  })
+
+  it('拉取长流走 safeFetchResponse：POST + 精确 origin 放行 + 禁止重定向 + 字节上限', async () => {
+    setupFetch({ api: 'up', pullChunks: ['{"status":"success"}\n'] })
+    await ollamaRuntime.pullModel('llama3')
+    expect(safeFetchResponseMock).toHaveBeenCalledTimes(1)
+    const [url, init] = safeFetchResponseMock.mock.calls[0]!
+    expect(String(url)).toBe(`${BASE_URL}/api/pull`)
+    expect(init!.method).toBe('POST')
+    expect(init!.headers).toEqual({ 'Content-Type': 'application/json' })
+    expect(init!.body).toBe(JSON.stringify({ name: 'llama3', stream: true }))
+    expect(init!.maxRedirects).toBe(0)
+    expect(init!.allowPrivateOrigin).toBe(BASE_URL)
+    expect(init!.maxBytes).toBeGreaterThan(0)
+    expect(init!.timeoutMs).toBeGreaterThan(0)
+    expect(init!.signal).toBeDefined()
   })
 
   it('单层下载 + success → onEvent 进度递增到 100、done=true', async () => {

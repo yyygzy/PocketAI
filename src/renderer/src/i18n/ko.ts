@@ -3230,5 +3230,19 @@ export const ko = {
   'runbook.nameEmpty': '템플릿 이름은 비울 수 없습니다',
   'runbook.nameDuplicate': '같은 이름의 템플릿 "{name}"이(가) 이미 있습니다. 그래도 이 이름을 사용할까요?',
   'runbook.nameLimit': '이름은 최대 {n}자까지 가능합니다',
-  'runbook.nameTooLong': '이름이 너무 깁니다: 최대 {n}자 (현재 {len}자)'
+  'runbook.nameTooLong': '이름이 너무 깁니다: 최대 {n}자 (현재 {len}자)',
+  'export.refSources': '참고 출처:',
+  'export.tokens': 'tokens: 입력 {prompt} / 출력 {completion} / 합계 {total}',
+  'export.model': '모델',
+  'export.assistant': '어시스턴트',
+  'export.created': '생성 시각',
+  'export.updated': '마지막 업데이트',
+  'export.messageCount': '메시지 수',
+  'export.footer': 'PocketAI로 내보냄',
+  'export.unknown': '알 수 없음',
+  'export.toolCalls': 'Tool Calls',
+  'export.roleUser': '👤 사용자',
+  'export.roleAssistant': '🤖 어시스턴트',
+  'export.roleSystem': '⚙️ 시스템',
+  'export.roleTool': '🔧 도구'
 } satisfies Record<string, string>

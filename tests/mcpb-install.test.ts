@@ -329,3 +329,25 @@ describe('inspect/install × 包级验签（批次③）', () => {
     expect(r.error).toMatch(/签名|清单|不一致/)
   })
 })
+
+describe('体检-2026-12：MCPB_INSTALL 只认 inspect 签发的一次性路径令牌（SEC-6）', () => {
+  const read = (p: string) => fs.readFileSync(path.resolve(process.cwd(), p), 'utf8')
+
+  it('IPC handler 不再接收裸 path：install 走 peekPathToken，inspect 走 issuePathToken', () => {
+    const src = read('src/main/ipc/handlers/mcp.ts')
+    expect(src).toMatch(/pathToken: z\.string\(\)\.uuid\(\)/)
+    expect(src).toMatch(/peekPathToken\(payload\.pathToken\)/)
+    expect(src).toMatch(/issuePathToken\(filePaths\[0\]!\)/)
+    expect(src).not.toMatch(/installMcpbFile\(payload\.path/)
+    expect(src).toMatch(/dropPathToken\(payload\.pathToken\)/)
+  })
+
+  it('preload 与渲染端都不再传绝对路径', () => {
+    const preload = read('src/preload/index.ts')
+    expect(preload).toMatch(/ipcRenderer\.invoke\(IPC\.MCP_MCPB_INSTALL, \{ pathToken, values \}\)/)
+    expect(preload).not.toMatch(/MCP_MCPB_INSTALL, \{ path, values \}/)
+    const modal = read('src/renderer/src/modules/agent/mcp/McpMcpbModal.tsx')
+    expect(modal).toMatch(/installMcpb\(inspected\.pathToken, values\)/)
+    expect(modal).not.toMatch(/installMcpb\(inspected\.path, values\)/)
+  })
+})

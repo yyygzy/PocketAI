@@ -1,16 +1,20 @@
 // @vitest-environment node
 // Anthropic / Gemini 原生适配器回归：真跑 SSE 解析，只桩网络与本地槽位。
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 vi.mock('../src/main/providers/local-slot', () => ({
   withLocalSlot: (_req: unknown, fn: () => Promise<unknown>) => fn()
 }))
+vi.mock('../src/main/net/provider-fetch', () => ({
+  providerFetch: vi.fn()
+}))
 
+import { providerFetch } from '../src/main/net/provider-fetch'
 import { AnthropicNativeAdapter } from '../src/main/providers/anthropic-native'
 import { GeminiNativeAdapter } from '../src/main/providers/gemini-native'
 import type { AdapterChatMessage } from '../src/main/providers/types'
 
-const fetchMock = vi.fn()
+const providerFetchMock = vi.mocked(providerFetch)
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -37,29 +41,25 @@ const messages: AdapterChatMessage[] = [
 ]
 
 beforeEach(() => {
-  fetchMock.mockReset()
-  vi.stubGlobal('fetch', fetchMock)
-})
-
-afterEach(() => {
-  vi.unstubAllGlobals()
+  providerFetchMock.mockReset()
 })
 
 describe('AnthropicNativeAdapter', () => {
   it('listModels 用原生 /v1/models 与 x-api-key', async () => {
-    fetchMock.mockResolvedValue(jsonResponse({ data: [{ id: 'claude-b' }, { id: 'claude-a' }] }))
+    providerFetchMock.mockResolvedValue(jsonResponse({ data: [{ id: 'claude-b' }, { id: 'claude-a' }] }))
     const adapter = new AnthropicNativeAdapter('https://api.anthropic.com/v1', ['sk-test'])
     expect(await adapter.listModels()).toEqual(['claude-a', 'claude-b'])
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    const [url, init] = providerFetchMock.mock.calls[0] as [string, RequestInit]
     expect(url).toBe('https://api.anthropic.com/v1/models')
     expect((init.headers as Record<string, string>)['x-api-key']).toBe('sk-test')
     expect((init.headers as Record<string, string>)['anthropic-version']).toBe('2023-06-01')
+    expect(init.redirect).toBe('manual')
   })
 
   it('streamChat 解析 text_delta、tool_use 分块与 cache 用量', async () => {
     const deltas: string[] = []
     const toolDeltas: string[] = []
-    fetchMock.mockResolvedValue(sseResponse([
+    providerFetchMock.mockResolvedValue(sseResponse([
       { type: 'message_start', message: { usage: { input_tokens: 10, cache_read_input_tokens: 4 } } },
       { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
       { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: '你好' } },
@@ -88,37 +88,39 @@ describe('AnthropicNativeAdapter', () => {
     expect(result.usage).toEqual({ promptTokens: 10, completionTokens: 7, totalTokens: 17, cachedTokens: 4 })
     expect(toolDeltas.at(-1)).toBe('{"path":"a.ts"}')
 
-    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    const [, init] = providerFetchMock.mock.calls[0] as [string, RequestInit]
     const body = JSON.parse(String(init.body)) as Record<string, unknown>
     expect(body.model).toBe('claude-3-5-sonnet')
     expect(body.stream).toBe(true)
     expect((body.system as Array<{ cache_control?: unknown }>)[0]?.cache_control).toEqual({ type: 'ephemeral' })
     expect(body.tool_choice).toEqual({ type: 'auto' })
+    expect(init.redirect).toBe('manual')
   })
 
   it('没有 API Key 时明确报错；embed 不支持', async () => {
     const adapter = new AnthropicNativeAdapter('https://api.anthropic.com/v1', [])
     await expect(adapter.listModels()).rejects.toThrow('未配置 API Key')
     await expect(adapter.embed(['x'], 'claude')).rejects.toThrow('不支持向量化')
-    expect(fetchMock).not.toHaveBeenCalled()
+    expect(providerFetchMock).not.toHaveBeenCalled()
   })
 })
 
 describe('GeminiNativeAdapter', () => {
   it('listModels 去掉 models/ 前缀', async () => {
-    fetchMock.mockResolvedValue(jsonResponse({
+    providerFetchMock.mockResolvedValue(jsonResponse({
       models: [{ name: 'models/gemini-2.5-pro' }, { name: 'models/gemini-2.0-flash' }]
     }))
     const adapter = new GeminiNativeAdapter('https://generativelanguage.googleapis.com/v1', ['ga-test'])
     expect(await adapter.listModels()).toEqual(['gemini-2.0-flash', 'gemini-2.5-pro'])
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    const [url, init] = providerFetchMock.mock.calls[0] as [string, RequestInit]
     expect(url).toBe('https://generativelanguage.googleapis.com/v1/models')
     expect((init.headers as Record<string, string>)['x-goog-api-key']).toBe('ga-test')
+    expect(init.redirect).toBe('manual')
   })
 
   it('streamChat 解析文本与 functionCall，并汇总 usage', async () => {
     const deltas: string[] = []
-    fetchMock.mockResolvedValue(sseResponse([
+    providerFetchMock.mockResolvedValue(sseResponse([
       {
         candidates: [{ content: { parts: [{ text: 'hello' }] }, finishReason: 'FUNCTION_CALL' }],
         usageMetadata: { promptTokenCount: 12, candidatesTokenCount: 5, cachedContentTokenCount: 3 }
@@ -147,19 +149,21 @@ describe('GeminiNativeAdapter', () => {
     })
     expect(result.usage).toEqual({ promptTokens: 12, completionTokens: 5, totalTokens: 17, cachedTokens: 3 })
 
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    const [url, init] = providerFetchMock.mock.calls[0] as [string, RequestInit]
     expect(url).toContain('/models/gemini-2.5-pro:streamGenerateContent?alt=sse')
     expect(url).not.toContain('ga-test')
     const body = JSON.parse(String(init.body)) as Record<string, unknown>
     expect(body.systemInstruction).toBeTruthy()
     expect((body.toolConfig as { functionCallingConfig: { mode: string } }).functionCallingConfig.mode).toBe('AUTO')
+    expect(init.redirect).toBe('manual')
   })
 
   it('embed 逐条调用 embedContent 并返回向量', async () => {
-    fetchMock.mockImplementation(() => Promise.resolve(jsonResponse({ embedding: { values: [0.1, 0.2] } })))
+    providerFetchMock.mockImplementation(() => Promise.resolve(jsonResponse({ embedding: { values: [0.1, 0.2] } })))
     const adapter = new GeminiNativeAdapter('https://generativelanguage.googleapis.com/v1', ['ga-test'])
     expect(await adapter.embed(['a', 'b'], 'text-embedding-004')).toEqual([[0.1, 0.2], [0.1, 0.2]])
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-    expect(String(fetchMock.mock.calls[0]?.[0])).toContain(':embedContent')
+    expect(providerFetchMock).toHaveBeenCalledTimes(2)
+    expect(String(providerFetchMock.mock.calls[0]?.[0])).toContain(':embedContent')
+    expect((providerFetchMock.mock.calls[0]?.[1] as RequestInit | undefined)?.redirect).toBe('manual')
   })
 })

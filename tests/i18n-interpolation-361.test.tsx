@@ -330,7 +330,10 @@ describe('§361 轴二：调用点与字典占位符对账（源码级）', () =
     //  实测 HEAD 7600b2c 的同一扫描已是 101 发（旧钉 98 早已漂移，McpCatalogModal 的
     //  `t(p.label)` 两发与 `t(riskLabelKey(...))` 一发一直存在）⇒ 本批只补记既有漂移，98→101。
     //  8701765 新增两发动态 key ⇒ 101→103；现钉 103。
-    expect(CORPUS.dynamicKey.length, `现数 ${CORPUS.dynamicKey.length}：\n${CORPUS.dynamicKey.map(rel).join('\n')}`).toBe(103)
+    //  47e99c7（U-11 卡密自助解绑）新增第 104 发：SettingsModule `t(\`lic.err.${r.code}\`)`。
+    //  人工对账（2026-12-02）：`r.code` 是 ActivationErrorCode 闭合枚举，`lic.err.*` 四语各 14 键
+    //  （键集对齐由 parity 钉住）⇒ 属静态可穷举的取值域，登记而不是改产品码。103→104。
+    expect(CORPUS.dynamicKey.length, `现数 ${CORPUS.dynamicKey.length}：\n${CORPUS.dynamicKey.map(rel).join('\n')}`).toBe(104)
   })
 
   it('漏杀对照：改前三颗形状各自放回源码文本，分类器一一报出（不是空转）', () => {

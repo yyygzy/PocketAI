@@ -553,6 +553,9 @@ describe('§364 闸门：waitFor 的门不许等 A、断言却读 B（屏）', (
       'tests/kb-ask-send-envelope-318.test.tsx': 6,
       'tests/kb-ask-session-envelope-330.test.tsx': 2,
       'tests/keyboard-submit-340.test.tsx': 3,
+      // U-11 卡密自助解绑 UI（47e99c7）：解绑确认/结果回读各一发 waitFor；
+      // 上限＝现数 7，不留余量。
+      'tests/license-self-unbind-ui.test.tsx': 7,
       'tests/load-fail-read-retry-350.test.tsx': 10,
       'tests/load-fail-read-retry-351.test.tsx': 5,
       'tests/load-fail-read-retry-352.test.tsx': 7,

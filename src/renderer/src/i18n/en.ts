@@ -3318,5 +3318,19 @@ export const en = {
   'runbook.nameEmpty': 'Runbook name cannot be empty',
   'runbook.nameDuplicate': 'A runbook named "{name}" already exists. Use this name anyway?',
   'runbook.nameLimit': 'Name must be at most {n} characters',
-  'runbook.nameTooLong': 'Name is too long: at most {n} characters (currently {len})'
+  'runbook.nameTooLong': 'Name is too long: at most {n} characters (currently {len})',
+  'export.refSources': 'References:',
+  'export.tokens': 'tokens: input {prompt} / output {completion} / total {total}',
+  'export.model': 'Model',
+  'export.assistant': 'Assistant',
+  'export.created': 'Created',
+  'export.updated': 'Last updated',
+  'export.messageCount': 'Messages',
+  'export.footer': 'Exported by PocketAI',
+  'export.unknown': 'Unknown',
+  'export.toolCalls': 'Tool Calls',
+  'export.roleUser': '👤 User',
+  'export.roleAssistant': '🤖 Assistant',
+  'export.roleSystem': '⚙️ System',
+  'export.roleTool': '🔧 Tool'
 } satisfies Record<string, string>

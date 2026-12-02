@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { zh } from './zh'
 import { logIpcError } from '../utils/ipc'
 import { buildLocaleChunkUrl, importLocaleChunk, type LazyLang } from './chunk-loader'
+import { setActiveI18n } from './active'
 
 export type Lang = 'zh' | 'en' | 'ja' | 'ko'
 
@@ -171,6 +172,7 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // dictVersion：字典迟到时换一次 context 身份，让所有 useI18n 的消费者重渲染
     [lang, setLang, toggleLang, t, dictVersion] // eslint-disable-line react-hooks/exhaustive-deps
   )
+  setActiveI18n(value)
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>
 }

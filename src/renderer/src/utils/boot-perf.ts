@@ -7,6 +7,8 @@
 // - window.pocketai.reportPerf → 主进程 recordPerf 环形缓冲（数据健康面板）；
 //   label 以 boot: 开头的事件同时被 PERF_EVENT handler 写入 [perf] 日志流，
 //   scripts/boot-perf-summary.mjs 汇总时与主进程打点同表输出。
+import { reportIpcError } from './ipc'
+
 const RENDERER_T0 = performance.now()
 
 export function markRendererBoot(label: string): void {
@@ -16,11 +18,12 @@ export function markRendererBoot(label: string): void {
   } catch {
     /* 老内核无 performance.mark 时仅丢失 DevTools 标记，不影响上报 */
   }
-  // 桥缺失（preload 未注入）时只留本地 mark，不上报
+  // 桥缺失（preload 未注入）时只留本地 mark，不上报；
+  // 上报失败走 reportIpcError 留一条诊断（§217 闸门：catch 面不许空体咽错）
   try {
-    void window.pocketai?.reportPerf(`boot:${label}`, ms)?.catch(() => {})
+    void window.pocketai?.reportPerf(`boot:${label}`, ms)?.catch(reportIpcError(`boot.reportPerf:${label}`))
   } catch {
-    /* fire-and-forget */
+    /* 桥整体缺失时 catch 面不会经过，本地 mark 已留 */
   }
   // eslint-disable-next-line no-console -- 打点本身即目的：DevTools 控制台即时可见
   console.info(`[perf][renderer] ${label}: ${ms}ms`)

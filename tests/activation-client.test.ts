@@ -1,19 +1,23 @@
 // 在线激活客户端错误分类测试：
-// 用 fetch 桩模拟网络层，用 licenseService 桩模拟本地验签，
+// 用 safeFetchResponse 桩模拟网络层，用 licenseService 桩模拟本地验签，
 // 验证每种失败路径都返回稳定的 ActivationErrorCode（渲染端据此走 i18n 提示）。
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 vi.mock('../src/main/license/license', () => ({
   licenseService: { loadFromString: vi.fn() }
 }))
+vi.mock('../src/main/net/safe-fetch', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/main/net/safe-fetch')>()
+  return { ...actual, safeFetchResponse: vi.fn() }
+})
 
 import { activateOnline, unbindOnline } from '../src/main/license/activation-client'
 import { licenseService } from '../src/main/license/license'
+import { SafeFetchError, safeFetchResponse } from '../src/main/net/safe-fetch'
 import type { ActivationErrorCode, LicenseStatus } from '../src/shared/types'
 
 const loadMock = vi.mocked(licenseService.loadFromString)
-const fetchMock = vi.fn()
-vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch)
+const fetchMock = vi.mocked(safeFetchResponse)
 
 const FP = 'aaaabbbbccccdddd'
 
@@ -56,7 +60,7 @@ describe('activateOnline — 网络层', () => {
     loadMock.mockReset()
   })
 
-  it('断网 / 拒绝连接（fetch 抛 TypeError）→ NETWORK_UNREACHABLE', async () => {
+  it('断网 / 拒绝连接（safeFetchResponse 抛 TypeError）→ NETWORK_UNREACHABLE', async () => {
     fetchMock.mockRejectedValueOnce(Object.assign(new Error('fetch failed'), { name: 'TypeError' }))
     expectFail(await activateOnline('PA-AAAA-BBBB-CCCC', FP), 'NETWORK_UNREACHABLE')
   })
@@ -66,15 +70,20 @@ describe('activateOnline — 网络层', () => {
     expectFail(await activateOnline('PA-AAAA-BBBB-CCCC', FP), 'NETWORK_TIMEOUT')
   })
 
+  it('safeFetch 中止（SafeFetchError 已中止）→ NETWORK_TIMEOUT', async () => {
+    fetchMock.mockRejectedValueOnce(new SafeFetchError('已中止'))
+    expectFail(await activateOnline('PA-AAAA-BBBB-CCCC', FP), 'NETWORK_TIMEOUT')
+  })
+
   it('请求体带 trimmed 卡密与指纹，POST 到 /v1/activate', async () => {
     fetchMock.mockResolvedValueOnce(jsonRes(404, { ok: false, code: 'CODE_NOT_FOUND' }))
     await activateOnline('  PA-AAAA-BBBB-CCCC  ', FP)
     const call = fetchMock.mock.calls[0]
-    if (!call) throw new Error('fetch 未被调用')
+    if (!call) throw new Error('safeFetchResponse 未被调用')
     const [url, init] = call
     expect(String(url).endsWith('/v1/activate')).toBe(true)
-    expect(init.method).toBe('POST')
-    expect(JSON.parse(init.body)).toEqual({ code: 'PA-AAAA-BBBB-CCCC', fingerprint: FP })
+    expect(init?.method).toBe('POST')
+    expect(JSON.parse(String(init?.body))).toEqual({ code: 'PA-AAAA-BBBB-CCCC', fingerprint: FP })
   })
 })
 
@@ -196,11 +205,11 @@ describe('unbindOnline — 自助解绑（U-11）', () => {
     fetchMock.mockResolvedValueOnce(jsonRes(200, { ok: true, changed: true }))
     await unbindOnline('  PA-AAAA-BBBB-CCCC  ', FP)
     const call = fetchMock.mock.calls[0]
-    if (!call) throw new Error('fetch 未被调用')
+    if (!call) throw new Error('safeFetchResponse 未被调用')
     const [url, init] = call
     expect(String(url).endsWith('/v1/unbind')).toBe(true)
-    expect(init.method).toBe('POST')
-    expect(JSON.parse(init.body)).toEqual({ code: 'PA-AAAA-BBBB-CCCC', fingerprint: FP })
+    expect(init?.method).toBe('POST')
+    expect(JSON.parse(String(init?.body))).toEqual({ code: 'PA-AAAA-BBBB-CCCC', fingerprint: FP })
   })
 
   it('成功 changed=true / changed=false（服务端本就未绑定）', async () => {

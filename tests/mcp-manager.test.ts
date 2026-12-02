@@ -1091,8 +1091,13 @@ describe('McpManager — 调用记录事件（onCall）', () => {
     expect(e.ok).toBe(true)
     expect(e.error).toBeNull()
     expect(e.durationMs).toBeGreaterThanOrEqual(0)
-    expect(e.argsPreview).toContain('url=')
-    expect(e.resultPreview).toBe('ok')
+    // U-08：只留形状/短哈希，不落参数与结果原值
+    expect(e.argsPreview).toMatch(/^args#[0-9a-f]{12} /)
+    expect(e.argsPreview).toContain('url:string#')
+    expect(e.argsPreview).not.toContain('https://a.test')
+    expect(e.resultPreview).toMatch(/^result#[0-9a-f]{12} /)
+    expect(e.resultPreview).toContain('0:text#')
+    expect(e.resultPreview).not.toContain('ok')
   })
 
   it('手工试运行传 source=manual → 事件按 manual 归因（权限判定不受影响）', async () => {
@@ -1274,7 +1279,9 @@ describe('McpManager — 调用记录事件（onCall）', () => {
     const out = await mgr.callTool('srv1', 'fetch', {})
     expect(out).toMatchObject({ isError: true })
     expect(calls[0]!.ok).toBe(false)
-    expect(calls[0]!.resultPreview).toBe('额度不足')
+    // 结果正文属 PII，只留块类型与短哈希；错误文案本身另走 error 字段
+    expect(calls[0]!.resultPreview).toMatch(/^result#[0-9a-f]{12} /)
+    expect(calls[0]!.resultPreview).not.toContain('额度不足')
   })
 
   it('传输层抛错 → 记一条失败事件并把原异常继续抛出（不吞错）', async () => {

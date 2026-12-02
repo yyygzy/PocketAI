@@ -49,11 +49,11 @@
     "remark-math": "^6.0.0",
     "sqlite-vec": "^0.1.9",
     "typescript": "^5.6.3",
-    "undici": "^7.29.1",
+    "undici": "^8.14.0",
     "unzipper": "^0.12.5",
     "webdav": "^5.11.0",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
-    "zod": "^4.6.5",
+    "zod": "^4.6.7",
     "zustand": "^5.0.15"
   },
   "devDependencies": {

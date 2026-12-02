@@ -12,6 +12,7 @@ import type { ToolCall } from '../../shared/types'
 import { withLocalSlot } from './local-slot'
 import { errMsg, isAbortError } from '../error'
 import { redactSecretsInText } from '../security/audit-redact'
+import { providerFetch } from '../net/provider-fetch'
 import {
   NO_REDIRECT,
   assertNoRedirect,
@@ -153,7 +154,7 @@ export class AnthropicNativeAdapter {
       const key = this.nextKey()
       if (!key) break
       try {
-        const res = await fetch(`${this.baseUrl}/models`, {
+        const res = await providerFetch(`${this.baseUrl}/models`, {
           method: 'GET',
           headers: this.headers(key),
           signal: AbortSignal.timeout(180_000),
@@ -219,7 +220,7 @@ export class AnthropicNativeAdapter {
         if (!key) break
         let res: Response
         try {
-          res = await fetch(`${this.baseUrl}/messages`, {
+          res = await providerFetch(`${this.baseUrl}/messages`, {
             method: 'POST',
             headers: this.headers(key),
             body: JSON.stringify(body),

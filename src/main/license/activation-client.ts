@@ -12,9 +12,17 @@ import { licenseService } from './license'
 import type { ActivationErrorCode, ActivationResult, UnbindOnlineResult } from '../../shared/types'
 import { isAbortError } from '../error'
 import { readTextLimited } from '../net/bounded-read'
+import { SafeFetchError, safeFetchResponse } from '../net/safe-fetch'
 
 const REQUEST_TIMEOUT_MS = 15_000
 const MAX_RESPONSE_BYTES = 256 * 1024
+
+/** safeFetch 的中止/超时也要归到 NETWORK_TIMEOUT，不能误报成不可达 */
+function isNetworkTimeout(e: unknown): boolean {
+  return isAbortError(e) || (
+    e instanceof SafeFetchError && (e.message === '已中止' || e.message.includes('超时'))
+  )
+}
 
 /** 服务端错误码 → 客户端错误码白名单（未知 code 一律按 SERVER_ERROR 处理） */
 const SERVER_CODE_MAP: Record<string, ActivationErrorCode> = {
@@ -60,17 +68,20 @@ export async function activateOnline(
   const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS)
   let res: Response
   try {
-    res = await fetch(`${ACTIVATION_BASE_URL}/v1/activate`, {
+    res = await safeFetchResponse(`${ACTIVATION_BASE_URL}/v1/activate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ code, fingerprint }),
       signal: ctrl.signal,
       // 绝不跟随跳转：3xx 可能把卡密转到内网或明文端点（M2/M4）
-      redirect: 'error'
+      maxRedirects: 0,
+      timeoutMs: REQUEST_TIMEOUT_MS,
+      maxBytes: MAX_RESPONSE_BYTES,
+      useProxy: true
     })
   } catch (e) {
-    // AbortController 触发的中止 = 超时；其余 fetch 失败 = 连不上（拒绝连接/DNS/断网）
-    if (isAbortError(e)) return fail('NETWORK_TIMEOUT')
+    // AbortController 触发的中止 = 超时；其余网络失败 = 连不上（拒绝连接/DNS/断网）
+    if (isNetworkTimeout(e)) return fail('NETWORK_TIMEOUT')
     return fail('NETWORK_UNREACHABLE')
   } finally {
     clearTimeout(timer)
@@ -124,15 +135,18 @@ export async function unbindOnline(
   const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS)
   let res: Response
   try {
-    res = await fetch(`${ACTIVATION_BASE_URL}/v1/unbind`, {
+    res = await safeFetchResponse(`${ACTIVATION_BASE_URL}/v1/unbind`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ code, fingerprint }),
       signal: ctrl.signal,
-      redirect: 'error'
+      maxRedirects: 0,
+      timeoutMs: REQUEST_TIMEOUT_MS,
+      maxBytes: MAX_RESPONSE_BYTES,
+      useProxy: true
     })
   } catch (e) {
-    if (isAbortError(e)) return fail('NETWORK_TIMEOUT')
+    if (isNetworkTimeout(e)) return fail('NETWORK_TIMEOUT')
     return fail('NETWORK_UNREACHABLE')
   } finally {
     clearTimeout(timer)

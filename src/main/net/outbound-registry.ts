@@ -225,11 +225,13 @@ export const OUTBOUND_ENTRIES: OutboundEntry[] = [
     kind: 'configurable',
     configSource: 'providers.base_url',
     endpoints: [],
-    transport: 'fetch',
+    // 体检-2026-12 S1：三客户端已统一经 providerFetch → safeFetchResponse 出网
+    transport: 'safeFetch',
     files: [
       'providers/openai-compatible.ts',
       'providers/anthropic-native.ts',
-      'providers/gemini-native.ts'
+      'providers/gemini-native.ts',
+      'net/provider-fetch.ts'
     ],
     resolve: resolveProviderBaseUrls
   },
@@ -604,7 +606,8 @@ export const OUTBOUND_ENTRIES: OutboundEntry[] = [
     configSource: '环境变量 POCKETAI_LICENSE_URL',
     endpoints: [ACTIVATION_BASE_URL],
     endpointEvidence: 'config',
-    transport: 'fetch',
+    // 体检-2026-12 S1：卡密/指纹请求改走 safeFetchResponse（禁跟随重定向）
+    transport: 'safeFetch',
     files: ['license/activation-client.ts'],
     resolve: async () => [{ label: '', value: ACTIVATION_BASE_URL }]
   },

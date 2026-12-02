@@ -9,7 +9,8 @@
 import React from 'react'
 import type { KbAskMessage, MessageRecord, MessageSource } from '../../../shared/types'
 import type { ExportConversationMeta, ExportKbAskSessionMeta } from '../../../shared/export-markdown'
-import { formatAttachments, roleLabel } from '../../../shared/export-markdown'
+import { formatAttachments } from '../../../shared/export-markdown'
+import { getActiveI18n } from '../i18n/active'
 import { Markdown } from '../modules/chat/Markdown'
 import { safeHttpHref } from './external-url'
 // react-dom/server 体积可观，动态 import 拆为独立 chunk——仅导出 HTML 时加载，不回退主包瘦身成果
@@ -69,7 +70,20 @@ body { margin:0; padding:32px 16px; background:#f5f6f8; color:#1f2329;
 .footer { color:#9ca3af; font-size:12px; text-align:center; margin-top:20px; }
 `
 
-function ToolCalls({ raw }: { raw: string }): React.ReactElement | null {
+type T = ReturnType<typeof getActiveI18n>['t']
+
+/** 导出文档的角色标签：Markdown 导出沿用 shared 的中文标签，HTML 导出走四语 */
+function exportRoleLabel(role: string, t: T): string {
+  switch (role) {
+    case 'user': return t('export.roleUser')
+    case 'assistant': return t('export.roleAssistant')
+    case 'system': return t('export.roleSystem')
+    case 'tool': return t('export.roleTool')
+    default: return role
+  }
+}
+
+function ToolCalls({ raw, t }: { raw: string; t: T }): React.ReactElement | null {
   let calls: Array<{ name?: string; args?: unknown }> = []
   try {
     const parsed = JSON.parse(raw)
@@ -84,7 +98,7 @@ function ToolCalls({ raw }: { raw: string }): React.ReactElement | null {
   if (calls.length === 0) return null
   return (
     <div className="tools">
-      <div><strong>Tool Calls</strong></div>
+      <div><strong>{t('export.toolCalls')}</strong></div>
       <ul>
         {calls.map((c, i) => (
           <li key={i}>
@@ -110,13 +124,13 @@ function exportSources(sources?: MessageSource[] | null): MessageSource[] {
   return out
 }
 
-function MessageView({ msg }: { msg: MessageRecord }): React.ReactElement {
+function MessageView({ msg, t }: { msg: MessageRecord; t: T }): React.ReactElement {
   const time = new Date(msg.createdAt).toLocaleString()
   const sources = exportSources(msg.sources)
   const attachments = formatAttachments(msg.attachments)
   return (
     <section className="msg">
-      <h2>{roleLabel(msg.role)} — {time}</h2>
+      <h2>{exportRoleLabel(msg.role, t)} — {time}</h2>
       {attachments.length > 0 && attachments.map((line, i) => {
         // 文本附件预览行以 > 开头（与 Markdown builder 的 formatAttachments 约定一致）
         const isPreview = line.startsWith('> ')
@@ -124,7 +138,7 @@ function MessageView({ msg }: { msg: MessageRecord }): React.ReactElement {
           ? <div className="att" key={i}><pre>{line.slice(2)}</pre></div>
           : <div className="att" key={i}>{line}</div>
       })}
-      {msg.toolCalls && <ToolCalls raw={msg.toolCalls} />}
+      {msg.toolCalls && <ToolCalls raw={msg.toolCalls} t={t} />}
       {msg.content && (
         msg.role === 'user'
           ? <div className="user-msg"><Markdown content={msg.content} codeCopy={false} /></div>
@@ -132,7 +146,7 @@ function MessageView({ msg }: { msg: MessageRecord }): React.ReactElement {
       )}
       {sources.length > 0 && (
         <>
-          <div className="sources"><strong>参考来源：</strong></div>
+          <div className="sources"><strong>{t('export.refSources')}</strong></div>
           <ol className="sources">
             {sources.map((s, i) => {
               // SEC-16-12：导出 HTML 不经过应用内的链接白名单，javascript:/data:/file: 一律降级纯文本
@@ -152,7 +166,7 @@ function MessageView({ msg }: { msg: MessageRecord }): React.ReactElement {
       )}
       {msg.usage && (
         <div className="usage">
-          tokens：输入 {msg.usage.promptTokens} / 输出 {msg.usage.completionTokens} / 合计 {msg.usage.totalTokens}
+          {t('export.tokens', { prompt: msg.usage.promptTokens, completion: msg.usage.completionTokens, total: msg.usage.totalTokens })}
         </div>
       )}
       <hr className="rule" />
@@ -170,8 +184,9 @@ export async function buildConversationHtml(
   assistantName?: string | null
 ): Promise<string> {
   const { renderToStaticMarkup } = await import('react-dom/server')
+  const { lang, t } = getActiveI18n()
   const markup = renderToStaticMarkup(
-    <html lang="zh-CN">
+    <html lang={lang === 'zh' ? 'zh-CN' : lang}>
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -183,15 +198,15 @@ export async function buildConversationHtml(
         <div className="doc">
           <h1>{conv.title}</h1>
           <div className="meta">
-            <div><strong>模型</strong>：{conv.modelLabel ?? '未知'}</div>
-            {assistantName && <div><strong>助手</strong>：{assistantName}</div>}
-            <div><strong>创建时间</strong>：{new Date(conv.createdAt).toLocaleString()}</div>
-            <div><strong>最后更新</strong>：{new Date(conv.updatedAt).toLocaleString()}</div>
-            <div><strong>消息数</strong>：{messages.length}</div>
+            <div><strong>{t('export.model')}</strong>：{conv.modelLabel ?? t('export.unknown')}</div>
+            {assistantName && <div><strong>{t('export.assistant')}</strong>：{assistantName}</div>}
+            <div><strong>{t('export.created')}</strong>：{new Date(conv.createdAt).toLocaleString()}</div>
+            <div><strong>{t('export.updated')}</strong>：{new Date(conv.updatedAt).toLocaleString()}</div>
+            <div><strong>{t('export.messageCount')}</strong>：{messages.length}</div>
           </div>
           <hr className="rule" />
-          {messages.map((m) => <MessageView key={m.id} msg={m} />)}
-          <div className="footer">由 PocketAI 导出</div>
+          {messages.map((m) => <MessageView key={m.id} msg={m} t={t} />)}
+          <div className="footer">{t('export.footer')}</div>
         </div>
       </body>
     </html>
@@ -200,11 +215,11 @@ export async function buildConversationHtml(
 }
 
 /** KB 问答消息视图：user 引用块气泡 / assistant Markdown + 来源列表（无附件/工具/token） */
-function KbAskMessageView({ msg }: { msg: KbAskMessage }): React.ReactElement {
+function KbAskMessageView({ msg, t }: { msg: KbAskMessage; t: T }): React.ReactElement {
   const sources = exportSources(msg.sources)
   return (
     <section className="msg">
-      <h2>{roleLabel(msg.role)}</h2>
+      <h2>{exportRoleLabel(msg.role, t)}</h2>
       {msg.content && (
         msg.role === 'user'
           ? <div className="user-msg"><Markdown content={msg.content} codeCopy={false} /></div>
@@ -212,7 +227,7 @@ function KbAskMessageView({ msg }: { msg: KbAskMessage }): React.ReactElement {
       )}
       {sources.length > 0 && (
         <>
-          <div className="sources"><strong>参考来源：</strong></div>
+          <div className="sources"><strong>{t('export.refSources')}</strong></div>
           <ol className="sources">
             {sources.map((s, i) => {
               // SEC-16-12：导出 HTML 不经过应用内的链接白名单，javascript:/data:/file: 一律降级纯文本
@@ -243,8 +258,9 @@ export async function buildKbAskSessionHtml(
   messages: KbAskMessage[]
 ): Promise<string> {
   const { renderToStaticMarkup } = await import('react-dom/server')
+  const { lang, t } = getActiveI18n()
   const markup = renderToStaticMarkup(
-    <html lang="zh-CN">
+    <html lang={lang === 'zh' ? 'zh-CN' : lang}>
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -256,14 +272,14 @@ export async function buildKbAskSessionHtml(
         <div className="doc">
           <h1>{session.title}</h1>
           <div className="meta">
-            <div><strong>模型</strong>：{session.model || '未知'}</div>
-            <div><strong>创建时间</strong>：{new Date(session.createdAt).toLocaleString()}</div>
-            <div><strong>最后更新</strong>：{new Date(session.updatedAt).toLocaleString()}</div>
-            <div><strong>消息数</strong>：{messages.length}</div>
+            <div><strong>{t('export.model')}</strong>：{session.model || t('export.unknown')}</div>
+            <div><strong>{t('export.created')}</strong>：{new Date(session.createdAt).toLocaleString()}</div>
+            <div><strong>{t('export.updated')}</strong>：{new Date(session.updatedAt).toLocaleString()}</div>
+            <div><strong>{t('export.messageCount')}</strong>：{messages.length}</div>
           </div>
           <hr className="rule" />
-          {messages.map((m, i) => <KbAskMessageView key={i} msg={m} />)}
-          <div className="footer">由 PocketAI 导出</div>
+          {messages.map((m, i) => <KbAskMessageView key={i} msg={m} t={t} />)}
+          <div className="footer">{t('export.footer')}</div>
         </div>
       </body>
     </html>

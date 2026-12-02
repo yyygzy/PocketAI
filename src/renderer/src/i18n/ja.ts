@@ -3230,5 +3230,19 @@ export const ja = {
   'runbook.nameEmpty': 'テンプレート名は空にできません',
   'runbook.nameDuplicate': '同名のテンプレート「{name}」が既にあります。この名前のままにしますか？',
   'runbook.nameLimit': '名前は最大 {n} 文字までです',
-  'runbook.nameTooLong': '名前が長すぎます：最大 {n} 文字まで（現在 {len} 文字）'
+  'runbook.nameTooLong': '名前が長すぎます：最大 {n} 文字まで（現在 {len} 文字）',
+  'export.refSources': '参考元：',
+  'export.tokens': 'tokens：入力 {prompt} / 出力 {completion} / 合計 {total}',
+  'export.model': 'モデル',
+  'export.assistant': 'アシスタント',
+  'export.created': '作成日時',
+  'export.updated': '最終更新',
+  'export.messageCount': 'メッセージ数',
+  'export.footer': 'PocketAI によりエクスポート',
+  'export.unknown': '不明',
+  'export.toolCalls': 'Tool Calls',
+  'export.roleUser': '👤 ユーザー',
+  'export.roleAssistant': '🤖 アシスタント',
+  'export.roleSystem': '⚙️ システム',
+  'export.roleTool': '🔧 ツール'
 } satisfies Record<string, string>

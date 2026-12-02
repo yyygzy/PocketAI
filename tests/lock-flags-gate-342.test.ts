@@ -526,9 +526,10 @@ describe('⑤ 许可证那发读共用一份同步器（V4-Iter-346）', () => {
     expect(jsxPropInit(text, 'LicensePanel', 'onChange')).toBe('licCopy.refresh')
   })
 
-  it('面板里四颗动作键共用同一个入口（少一处＝那一发又变成没人管的裸读；重试键那半由 §345 的 testid 名单钉）', () => {
+  it('面板里五颗动作键共用同一个入口（少一处＝那一发又变成没人管的裸读；重试键那半由 §345 的 testid 名单钉）', () => {
     const text = read(SETTINGS)
-    expect(onChangeCalls(text, 'onChange'), 'LicensePanel 那四发（激活／清除／粘贴／在线）都该喊父页那个入口').toBe(4)
+    // U-11 自助解绑（handleOnlineUnbind）成功后也喊同一入口，四发变五发（对账 2026-12-02）。
+    expect(onChangeCalls(text, 'onChange'), 'LicensePanel 那五发（激活／清除／粘贴／在线读／自助解绑）都该喊父页那个入口').toBe(5)
   })
 
   it('漏杀对照：每帧重造同步器／摘掉成功侧守卫／失败侧也写值 ⇒ 三条判据立刻红（不是恒绿）', () => {

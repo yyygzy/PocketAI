@@ -626,6 +626,8 @@ export async function restoreIncrementalFromWebDAV(
   // §323：从这里起内存主密钥可能已被上面的异机支路换成备份库那份（setRawKey），而库还没换——
   // 这一段里任何一处抛出（下载抖动、写盘被锁）都必须按「库换没换」收尾，否则应用会带着
   // 与磁盘不一致的密钥继续服务。全量那份 restoreBackupBlob 的 catch 写的正是这套，增量这份漏了。
+  // 旧库保护副本路径先声明在外层：替换在 try 内做，副本清理在 try 外的成功出口做（体检-2026-12）。
+  let incrementalBak = DB_PATH + '.pre-restore.bak'
   try {
     // 3. 附件：本地已有同 sha256 文件则跳过，否则下载
     mkdirSync(ATTACHMENTS_DIR, { recursive: true })
@@ -659,6 +661,7 @@ export async function restoreIncrementalFromWebDAV(
     }
     dbService.close()
     removeStaleSidecars(DB_PATH)
+    incrementalBak = preserveOldDbForRestore()
     writeFileSync(DB_PATH, dbRes.data)
     // 与全量恢复 restoreBackupBlob 同口径：DB 整体替换后 app_config 表已换成备份那份，
     // 进程级读缓存必须失效，否则 has_master_password / webdav_config / 预算 / workspace_dir
@@ -691,6 +694,7 @@ export async function restoreIncrementalFromWebDAV(
   }
 
   log.info(`增量恢复完成: ${indexFilename} (异机密码=${!!opts.backupPassword})`)
+  dropRestoreBackupCopy(incrementalBak)
   return opts.backupPassword ? { ok: true, passwordChanged: true } : { ok: true }
 }
 
@@ -737,6 +741,32 @@ export function containsSymlink(dir: string): boolean {
 function removeStaleSidecars(dbPath: string): void {
   for (const suffix of ['-wal', '-shm']) {
     try { if (existsSync(dbPath + suffix)) unlinkSync(dbPath + suffix) } catch { /* ignore */ }
+  }
+}
+
+/** 恢复前留旧库保护副本（app.db.pre-restore.bak）。
+ *  整库替换是恢复链唯一没有前置保护的写：copyFileSync/writeFileSync 原地覆盖唯一库文件，
+ *  复制中途断电/强杀会留下截断损坏的 app.db 且无路可回。留档失败不阻断恢复（原库多半已不可读），但要留痕。 */
+function preserveOldDbForRestore(): string {
+  const bak = DB_PATH + '.pre-restore.bak'
+  if (existsSync(DB_PATH)) {
+    try {
+      copyFileSync(DB_PATH, bak)
+    } catch (e) {
+      log.warn(`恢复前旧库留档失败（继续恢复，旧库无保护副本）: ${errMsg(e)}`)
+    }
+  }
+  return bak
+}
+
+/** 恢复全程走完（重开+迁移成功）⇒ 保护副本使命结束；中途失败路径留着，交给用户/恢复工具兜底。 */
+function dropRestoreBackupCopy(bak: string): void {
+  // 从没留过档（原库不存在/替换前已失败）就不必跑清理——也避免空跑给 §323 的 rmCalls 计数添噪
+  if (!existsSync(bak)) return
+  try {
+    rmSync(bak, { force: true })
+  } catch (e) {
+    log.warn(`旧库保护副本清理失败（残留在 ${bak}）: ${errMsg(e)}`)
   }
 }
 
@@ -889,6 +919,7 @@ export async function restoreBackupBlob(
       result = { ok: false, error: '备份包缺少 app.db，无法恢复' }
       return result
     }
+    const fullRestoreBak = preserveOldDbForRestore()
     copyFileSync(dbInBackup, DB_PATH)
     dbReplaced = true
     // DB 文件已被备份内容整体替换（含 app_config 表）：内存读缓存失效，
@@ -926,6 +957,7 @@ export async function restoreBackupBlob(
     }
 
     log.info(`恢复完成: ${opts.displayName ?? '备份包'} (DB加密=${manifest.dbEncrypted}, 异机密码=${usedBackupPassword})`)
+    dropRestoreBackupCopy(fullRestoreBak)
     result = usedBackupPassword ? { ok: true, passwordChanged: true } : { ok: true }
     return result
   } catch (e) {

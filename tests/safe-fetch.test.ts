@@ -11,6 +11,7 @@
 // asar-patcher.test.ts 里 safeFetch 仅作 mock 占位，真实实现零覆盖。
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import net from 'node:net'
+import http from 'node:http'
 
 const outboundPolicyState = vi.hoisted(() => ({
   policy: { enabled: false, allowedHosts: [] as string[] }
@@ -39,6 +40,7 @@ import {
   assertFetchable,
   stripCredentialHeaders,
   safeFetch,
+  safeFetchResponse,
   SafeFetchError
 } from '../src/main/net/safe-fetch'
 
@@ -227,5 +229,69 @@ describe('safeFetch — 跨 origin 重定向凭据剥离（M3）', () => {
     expect(stripCredentialHeaders(headers)).toEqual(['Authorization'])
     expect(stripCredentialHeaders(headers)).toEqual([])
     expect(headers).toEqual({ Accept: '*/*' })
+  })
+})
+
+describe('safeFetchResponse — 流式出口仍守 SSRF/字节上限', () => {
+  async function withLocalServer(
+    handler: http.RequestListener,
+    run: (origin: string) => Promise<void>
+  ): Promise<void> {
+    const srv = http.createServer(handler)
+    await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve))
+    const port = (srv.address() as net.AddressInfo).port
+    try {
+      await run(`http://127.0.0.1:${port}`)
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()))
+    }
+  }
+
+  it('SSE 分块可读，精确 origin 放行环回地址', async () => {
+    await withLocalServer((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      res.write('data: one\n\n')
+      setTimeout(() => res.end('data: two\n\n'), 5)
+    }, async (origin) => {
+      const res = await safeFetchResponse(`${origin}/stream`, {
+        allowPrivateOrigin: origin,
+        maxBytes: 1024,
+        timeoutMs: 3000
+      })
+      expect(res.ok).toBe(true)
+      const reader = res.body!.getReader()
+      const decoder = new TextDecoder()
+      let text = ''
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        text += decoder.decode(value, { stream: true })
+      }
+      expect(text).toBe('data: one\n\ndata: two\n\n')
+    })
+  })
+
+  it('流式读体超过 maxBytes 时 reader 报错，不留无界缓冲', async () => {
+    await withLocalServer((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      res.end('x'.repeat(4096))
+    }, async (origin) => {
+      const res = await safeFetchResponse(`${origin}/big`, {
+        allowPrivateOrigin: origin,
+        maxBytes: 64,
+        timeoutMs: 3000
+      })
+      const reader = res.body!.getReader()
+      await expect(async () => {
+        for (;;) {
+          const { done } = await reader.read()
+          if (done) break
+        }
+      }).rejects.toThrow(/响应体超过上限/)
+    })
+  })
+
+  it('无精确放行时仍拦环回地址', async () => {
+    await expect(safeFetchResponse('http://127.0.0.1:80/')).rejects.toThrow('禁止访问内网主机')
   })
 })

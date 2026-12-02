@@ -14,7 +14,7 @@ import { createHash, timingSafeEqual } from 'node:crypto'
 import unzipper from 'unzipper'
 import { RUNTIME_DIR, DATA_DIR } from '../portable'
 import { errMsg } from '../error'
-import { safeFetch } from '../net/safe-fetch'
+import { safeFetch, safeFetchResponse } from '../net/safe-fetch'
 import { createLogger } from '../logger'
 import { appConfigRepo } from '../db/repositories/app-config.repo'
 import {
@@ -72,6 +72,8 @@ const ASSETS: Partial<Record<string, AssetSpec>> = {
 /** 下载硬上限 = 钉版体积 +10%（防异常/篡改把磁盘写满） */
 const MAX_DOWNLOAD_BYTES = (spec: AssetSpec) => Math.floor(spec.size * 1.1)
 const DOWNLOAD_TIMEOUT_MS = 40 * 60 * 1000
+/** 模型拉取是长流（可能几十分钟）；沿用下载档的耐心，不用 safeFetch 的 15s 默认值 */
+const PULL_TIMEOUT_MS = 40 * 60 * 1000
 
 function platformKey(): string {
   return `${process.platform}-${process.arch}`
@@ -107,15 +109,20 @@ function getMirror(): string {
   }
 }
 
-// ---------- 本地 API 探测（环回地址，不能走 safeFetch —— 它按 SSRF 策略拦截 127.0.0.1） ----------
+// ---------- 本地 API 探测：仍走 safeFetch，但只对 BASE_URL 这个精确 origin 放行环回地址 ----------
 
 async function apiGetJson<T>(apiPath: string, timeoutMs = OLLAMA_PROBE_TIMEOUT_MS): Promise<T | null> {
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), timeoutMs)
   try {
-    const res = await fetch(`${BASE_URL}${apiPath}`, { signal: ctrl.signal })
-    if (!res.ok) return null
-    return (await res.json()) as T
+    const res = await safeFetch(`${BASE_URL}${apiPath}`, {
+      signal: ctrl.signal,
+      timeoutMs,
+      maxRedirects: 0,
+      allowPrivateOrigin: BASE_URL
+    })
+    if (res.status < 200 || res.status >= 300) return null
+    return JSON.parse(res.body.toString('utf8')) as T
   } catch {
     return null
   } finally {
@@ -135,10 +142,15 @@ async function probeLiveness(timeoutMs = OLLAMA_PROBE_TIMEOUT_MS): Promise<{ liv
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), timeoutMs)
   try {
-    const res = await fetch(`${BASE_URL}/api/version`, { signal: ctrl.signal })
+    const res = await safeFetch(`${BASE_URL}/api/version`, {
+      signal: ctrl.signal,
+      timeoutMs,
+      maxRedirects: 0,
+      allowPrivateOrigin: BASE_URL
+    })
     // 有人监听不等于 API 可用，而非 2xx 究竟算不算"跑得起来能用"我们并不知道 ⇒ 不是 down
-    if (!res.ok) return { liveness: 'unknown', version: null }
-    const body = (await res.json()) as { version?: string }
+    if (res.status < 200 || res.status >= 300) return { liveness: 'unknown', version: null }
+    const body = JSON.parse(res.body.toString('utf8')) as { version?: string }
     return { liveness: 'up', version: body.version ?? null }
   } catch (e) {
     return { liveness: classifyProbeFailure(e), version: null }
@@ -452,11 +464,15 @@ async function pullModel(model: string, onEvent?: (e: OllamaPullEvent) => void):
   const ctrl = new AbortController()
   pullCtrl = ctrl
 
-  const res = await fetch(`${BASE_URL}/api/pull`, {
+  const res = await safeFetchResponse(`${BASE_URL}/api/pull`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name: model, stream: true }),
-    signal: ctrl.signal
+    signal: ctrl.signal,
+    timeoutMs: PULL_TIMEOUT_MS,
+    maxBytes: 50 * 1024 * 1024,
+    maxRedirects: 0,
+    allowPrivateOrigin: BASE_URL
   })
   if (!res.ok || !res.body) throw new Error(`拉取请求失败：HTTP ${res.status}`)
 

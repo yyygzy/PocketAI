@@ -39,6 +39,7 @@ import { buildMcpExportPayload } from '../../../shared/mcp-export'
 import { buildMcpPackageFile, MCP_MAX_IMPORT_BYTES } from '../../mcp/mcp-package'
 import { importMcpPackageText } from '../../mcp/mcp-import-service'
 import { inspectMcpbFile, installMcpbFile } from '../../mcp/mcpb-install'
+import { issuePathToken, peekPathToken, dropPathToken } from '../dialog-path-token'
 import { safeFileName } from '../../../shared/export-markdown'
 import { maskSecretMap } from '../../../shared/secret-mask'
 import {
@@ -173,21 +174,30 @@ export function registerMcpHandlers(): void {
       ]
     })
     if (canceled || filePaths.length === 0) return { ok: true as const, canceled: true as const }
-    return inspectMcpbFile(filePaths[0]!)
+    const inspected = await inspectMcpbFile(filePaths[0]!)
+    // SEC-6：路径只留在主进程内存，渲染端拿一次性令牌走后续 install（体检-2026-12）
+    return inspected.ok ? { ...inspected, pathToken: issuePathToken(filePaths[0]!) } : inspected
   })
 
   // U-06 批次①：.mcpb 安装落库。install 不信任 inspect 的结论——重新开包重新校验
   //（两段之间文件可以被换掉）；user_config 值校验、command 白名单、zip-slip/资源闸
   // 都收口在 mcpb-install / shared/mcpb，这里只补落库后的工具面失效（PERF-10）。
+  // SEC-6（体检-2026-12）：只认 inspect 签发的一次性路径令牌，渲染端无法指定任意本机路径
+  // 绕过预览确认页。失败不焚令牌（允许改 user_config 重试），成功即焚；TTL 10 分钟兜底。
   safeHandle(
     IPC.MCP_MCPB_INSTALL,
-    async (_e, payload: { path: string; values: Record<string, unknown> }) => {
-      const result = await installMcpbFile(payload.path, payload.values ?? {})
-      if (result.ok) invalidateToolSurface()
+    async (_e, payload: { pathToken: string; values: Record<string, unknown> }) => {
+      const path = peekPathToken(payload.pathToken)
+      if (!path) return { ok: false as const, error: '插件包选择已失效，请重新选择文件' }
+      const result = await installMcpbFile(path, payload.values ?? {})
+      if (result.ok) {
+        invalidateToolSurface()
+        dropPathToken(payload.pathToken)
+      }
       return result
     },
     argsSchema(
-      z.object({ path: z.string().min(1).max(1024), values: z.record(z.string(), z.unknown()).default({}) })
+      z.object({ pathToken: z.string().uuid(), values: z.record(z.string(), z.unknown()).default({}) })
     )
   )
 

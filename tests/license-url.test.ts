@@ -1,6 +1,14 @@
 // M2：激活服务器地址强制 HTTPS（仅回环允许 http）+ 卡密 POST 禁止重定向
 import { describe, it, expect, vi, afterEach } from 'vitest'
+import { safeFetchResponse } from '../src/main/net/safe-fetch'
 
+const mocks = vi.hoisted(() => ({ safeFetchResponse: vi.fn() }))
+vi.mock('../src/main/net/safe-fetch', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/main/net/safe-fetch')>()
+  return { ...actual, safeFetchResponse: mocks.safeFetchResponse }
+})
+
+const mockSafeFetchResponse = vi.mocked(safeFetchResponse)
 const ORIGINAL = process.env['POCKETAI_LICENSE_URL']
 
 async function loadConfig(env?: string) {
@@ -13,7 +21,7 @@ async function loadConfig(env?: string) {
 afterEach(() => {
   if (ORIGINAL === undefined) delete process.env['POCKETAI_LICENSE_URL']
   else process.env['POCKETAI_LICENSE_URL'] = ORIGINAL
-  vi.unstubAllGlobals()
+  mockSafeFetchResponse.mockReset()
 })
 
 describe('激活服务器地址（server-config）', () => {
@@ -39,24 +47,22 @@ describe('激活服务器地址（server-config）', () => {
 })
 
 describe('卡密请求（activation-client）', () => {
-  it('POST 显式 redirect:error，不跟随跳转到内网/明文端点', async () => {
+  it('POST maxRedirects:0，不跟随跳转到内网/明文端点', async () => {
     vi.resetModules()
     process.env['POCKETAI_LICENSE_URL'] = 'https://license.example.com'
     vi.doMock('../src/main/license/license', () => ({
       licenseService: { loadFromString: () => ({ valid: true }) }
     }))
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: async () => ({ ok: true, license: 'LICENSE-TEXT' })
-    })
-    vi.stubGlobal('fetch', fetchMock)
+    mockSafeFetchResponse.mockResolvedValueOnce(
+      new Response(JSON.stringify({ ok: true, license: 'LICENSE-TEXT' }), { status: 200 })
+    )
     const { activateOnline } = await import('../src/main/license/activation-client')
     await activateOnline('CARD-1234', 'fingerprint')
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(fetchMock.mock.calls[0]![1]).toMatchObject({
+    // 只有一次出网调用：302 未被跟随（不会跳到内网/明文端点）
+    expect(mockSafeFetchResponse).toHaveBeenCalledTimes(1)
+    expect(mockSafeFetchResponse.mock.calls[0]![1]).toMatchObject({
       method: 'POST',
-      redirect: 'error'
+      maxRedirects: 0
     })
   })
 })

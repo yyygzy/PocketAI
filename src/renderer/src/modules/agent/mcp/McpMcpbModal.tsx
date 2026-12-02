@@ -17,7 +17,8 @@ import { errText } from '../../../utils/error'
 
 interface InspectResult {
   ok: true
-  path: string
+  /** SEC-6：inspect 签发的一次性路径令牌（路径本体只留主进程内存） */
+  pathToken: string
   fileBytes: number
   manifest: McpbManifest
   platformSupported: boolean
@@ -149,7 +150,7 @@ export const McpMcpbModal: React.FC<Props> = ({ onClose, onInstalled }) => {
     if (!inspected || installing) return
     setInstalling(true)
     try {
-      const r = await window.pocketai.installMcpb(inspected.path, values)
+      const r = await window.pocketai.installMcpb(inspected.pathToken, values)
       if (!r.ok) {
         toast.error(r.error)
         return

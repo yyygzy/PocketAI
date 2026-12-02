@@ -3317,5 +3317,20 @@ export const zh = {
   'runbook.nameEmpty': '模板名称不能为空',
   'runbook.nameDuplicate': '已有同名模板「{name}」，仍要使用这个名字吗？',
   'runbook.nameLimit': '名称最多 {n} 个字符',
-  'runbook.nameTooLong': '名称超长：最多 {n} 个字符（当前 {len} 个）'
+  'runbook.nameTooLong': '名称超长：最多 {n} 个字符（当前 {len} 个）',
+  // 体检-2026-12：自包含导出 HTML 的四语文案（不依赖 React 上下文，见 getActiveI18n）
+  'export.refSources': '参考来源：',
+  'export.tokens': 'tokens：输入 {prompt} / 输出 {completion} / 合计 {total}',
+  'export.model': '模型',
+  'export.assistant': '助手',
+  'export.created': '创建时间',
+  'export.updated': '最后更新',
+  'export.messageCount': '消息数',
+  'export.footer': '由 PocketAI 导出',
+  'export.unknown': '未知',
+  'export.toolCalls': 'Tool Calls',
+  'export.roleUser': '👤 用户',
+  'export.roleAssistant': '🤖 助手',
+  'export.roleSystem': '⚙️ 系统',
+  'export.roleTool': '🔧 工具'
 } satisfies Record<string, string>

@@ -859,13 +859,14 @@ const api = {
   > => ipcRenderer.invoke(IPC.MCP_SERVER_IMPORT_TEXT, text),
   /**
    * U-06 批次①：.mcpb 插件包——inspect（showOpenDialog 选包）读 manifest 给预览页。
-   * 校验失败只回 {ok:false,error}，不落任何东西；返回的 path 需原样传给 installMcpb。
+   * 校验失败只回 {ok:false,error}，不落任何东西；SEC-6：返回的 pathToken（一次性句柄）
+   * 需原样传给 installMcpb，路径本体只留在主进程内存。
    */
   inspectMcpb: (): Promise<
     | { ok: true; canceled: true }
     | {
         ok: true
-        path: string
+        pathToken: string
         fileBytes: number
         manifest: import('../shared/mcpb').McpbManifest
         platformSupported: boolean
@@ -881,7 +882,7 @@ const api = {
    * 同名自动加序号并存；trustReadOnly 强制 false；落库后工具面自动刷新。
    */
   installMcpb: (
-    path: string,
+    pathToken: string,
     values: Record<string, unknown>
   ): Promise<
     | {
@@ -892,7 +893,7 @@ const api = {
         warnings: string[]
       }
     | { ok: false; error: string }
-  > => ipcRenderer.invoke(IPC.MCP_MCPB_INSTALL, { path, values }),
+  > => ipcRenderer.invoke(IPC.MCP_MCPB_INSTALL, { pathToken, values }),
   getMcpServer: (id: string): Promise<McpServerRecord | null> =>
     ipcRenderer.invoke(IPC.MCP_SERVER_GET, id),
   /** 按需揭示单个 Server 的 env/headers 真实值（列表与表单默认为掩码视图） */

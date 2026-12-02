@@ -84,8 +84,8 @@ export interface SafeFetchResult {
 export class SafeFetchError extends Error {
   /** 失败发生的阶段；非超时类错误可能为空 */
   readonly phase?: SafeFetchPhase
-  constructor(message: string, phase?: SafeFetchPhase) {
-    super(message)
+  constructor(message: string, phase?: SafeFetchPhase, options?: { cause?: unknown }) {
+    super(message, options)
     this.name = 'SafeFetchError'
     this.phase = phase
   }
@@ -157,11 +157,15 @@ const CONNECTION_ERROR_TEXT: Record<string, string> = {
  */
 function wrapConnectionError(e: unknown, phase?: SafeFetchPhase): unknown {
   if (e instanceof SafeFetchError) return e
-  if (!(e instanceof Error)) return e
-  const code = (e as NodeJS.ErrnoException).code
+  // vmThreads 下 node:http 抛出的错误可能来自另一 realm，instanceof Error 不可靠
+  if (typeof e !== 'object' || e === null) return e
+  const err = e as { message?: unknown; code?: unknown }
+  if (typeof err.message !== 'string') return e
+  const code = typeof err.code === 'string' ? err.code : undefined
   const label = code ? CONNECTION_ERROR_TEXT[code] : undefined
   if (!label) return e
-  return new SafeFetchError(`SafeFetch ${label}（${e.message}）`, phase)
+  // 原始 code 留在 cause 里：Ollama 探测要靠 ECONNREFUSED 区分「没在跑」与「超时」
+  return new SafeFetchError(`SafeFetch ${label}（${err.message}）`, phase, { cause: e })
 }
 
 // ---------- 代理 resolver（由 net/proxy.ts 注册，本模块不依赖 DB/Electron） ----------
@@ -832,6 +836,70 @@ function readBody(
   })
 }
 
+/**
+ * 把已校验的响应流包成 Web ReadableStream：保留 SSE 逐字输出，同时继承 safeFetch 的
+ * 字节上限 / 总超时 / 外部中止；后端慢Consumer 时 pause 源流，避免无界缓冲。
+ */
+function createBoundedStream(
+  res: http.IncomingMessage,
+  req: http.ClientRequest,
+  maxBytes: number,
+  deadline: number,
+  onSettled: () => void
+): ReadableStream<Uint8Array> {
+  const declared = Number(res.headers['content-length'] ?? 0)
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    res.on('error', () => {})
+    req.destroy()
+    onSettled()
+    throw new SafeFetchError(`响应体超过上限（${Math.round(maxBytes / 1024 / 1024)}MB）`)
+  }
+  const remaining = deadline - Date.now()
+  const timer = setTimeout(() => {
+    req.destroy(new SafeFetchError(phaseTimeoutMessage('body'), 'body'))
+  }, Math.max(remaining, 1))
+  let total = 0
+  let settled = false
+  let controller: ReadableStreamDefaultController<Uint8Array> | null = null
+  const settle = (err?: unknown): void => {
+    if (settled) return
+    settled = true
+    clearTimeout(timer)
+    onSettled()
+    if (!controller) return
+    if (err) controller.error(err)
+    else controller.close()
+  }
+  return new ReadableStream<Uint8Array>({
+    start(c) {
+      controller = c
+      res.on('data', (chunk: Buffer) => {
+        if (settled) return
+        total += chunk.length
+        if (total > maxBytes) {
+          const err = new SafeFetchError(`响应体超过上限（${Math.round(maxBytes / 1024 / 1024)}MB）`)
+          // 先把错误交给 stream consumer，再断连接；destroy 不再传 error，避免多余 error 事件
+          settle(err)
+          req.destroy()
+          return
+        }
+        c.enqueue(new Uint8Array(chunk))
+        if ((c.desiredSize ?? 1) <= 0) res.pause()
+      })
+      res.on('end', () => settle())
+      res.on('error', (e) => settle(wrapConnectionError(e, 'body')))
+      req.on('error', (e) => settle(wrapConnectionError(e, 'body')))
+    },
+    pull() {
+      if (!settled) res.resume()
+    },
+    cancel() {
+      req.destroy()
+      settle()
+    }
+  })
+}
+
 function isRedirect(status: number): boolean {
   return status === 301 || status === 302 || status === 303 || status === 307 || status === 308
 }
@@ -855,7 +923,11 @@ function normalizeHeaders(src: http.IncomingHttpHeaders): Record<string, string>
  * 307/308 保留原方法与 body；跨 origin 自动剥离凭据头（Authorization/Cookie/...），
  * 除非调用方显式打开 allowCredentialForwarding（会留审计告警）。
  */
-export async function safeFetch(rawUrl: string, opts: SafeFetchOptions = {}): Promise<SafeFetchResult> {
+async function fetchCore(
+  rawUrl: string,
+  opts: SafeFetchOptions,
+  stream: boolean
+): Promise<SafeFetchResult | Response> {
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS
   const maxBytes = opts.maxBytes ?? DEFAULT_MAX_BYTES
   const maxRedirects = opts.maxRedirects ?? DEFAULT_MAX_REDIRECTS
@@ -874,6 +946,7 @@ export async function safeFetch(rawUrl: string, opts: SafeFetchOptions = {}): Pr
   // 代理只在调用点显式打开时解析；坏配置解析失败→null→直连，不阻断出网
   const proxySetting = opts.useProxy ? parseProxyConfig(proxyResolver?.()) : null
   let currentReq: http.ClientRequest | null = null
+  let streamHandedOff = false
   const onAbort = () => {
     currentReq?.destroy(new SafeFetchError('已中止'))
   }
@@ -947,6 +1020,19 @@ export async function safeFetch(rawUrl: string, opts: SafeFetchOptions = {}): Pr
         continue
       }
 
+      const headers = normalizeHeaders(res.headers)
+      if (stream) {
+        // 流式模式：abort 监听要活到响应体读完/取消为止，不在 core 返回时摘掉
+        if (status === 204 || status === 205 || status === 304) {
+          signal?.removeEventListener('abort', onAbort)
+          return new Response(null, { status, headers })
+        }
+        const body = createBoundedStream(res, req, maxBytes, deadline, () => {
+          signal?.removeEventListener('abort', onAbort)
+        })
+        streamHandedOff = true
+        return new Response(body as unknown as BodyInit, { status, headers })
+      }
       const respBody = await readBody(
         res,
         req,
@@ -956,12 +1042,23 @@ export async function safeFetch(rawUrl: string, opts: SafeFetchOptions = {}): Pr
       )
       return {
         status,
-        headers: normalizeHeaders(res.headers),
+        headers,
         body: respBody,
         finalUrl: current.toString()
       }
     }
   } finally {
-    signal?.removeEventListener('abort', onAbort)
+    // 流式响应一旦交给调用方，abort 监听由 stream 的 settle/cancel 负责摘；否则这里兜底
+    if (!streamHandedOff) signal?.removeEventListener('abort', onAbort)
   }
+}
+
+/** 缓冲版：整份响应体进内存（默认 5MB 上限），供 JSON 类调用点使用。 */
+export async function safeFetch(rawUrl: string, opts: SafeFetchOptions = {}): Promise<SafeFetchResult> {
+  return (await fetchCore(rawUrl, opts, false)) as SafeFetchResult
+}
+
+/** 流式版：返回 Response + ReadableStream，供 SSE/逐行进度调用点使用；同样做 SSRF/字节上限/超时。 */
+export async function safeFetchResponse(rawUrl: string, opts: SafeFetchOptions = {}): Promise<Response> {
+  return (await fetchCore(rawUrl, opts, true)) as Response
 }

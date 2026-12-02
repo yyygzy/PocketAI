@@ -1,9 +1,42 @@
 // SEC-16-12：导出 HTML 的两条路径（普通会话 / KB 问答）都走 safeHttpHref，
 // 且导出物自带 meta CSP（脱离应用后仍是独立的安全边界）。
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import type { MessageRecord, MessageSource, KbAskMessage } from '../src/shared/types'
 import type { ExportConversationMeta, ExportKbAskSessionMeta } from '../src/shared/export-markdown'
 import { buildConversationHtml, buildKbAskSessionHtml } from '../src/renderer/src/utils/export-html'
+
+// 钉住「导出 HTML 读取当前语言桥」这一契约：Provider 会把 en 发布到 getActiveI18n()，
+// 这里用同形状的 en 文案替身，验证两条 builder 都跟着走，而不是写死中文。
+vi.mock('../src/renderer/src/i18n/active', () => ({
+  getActiveI18n: () => ({
+    lang: 'en',
+    t: (key: string, params?: Record<string, string | number>) => {
+      const dict: Record<string, string> = {
+        'export.refSources': 'References:',
+        'export.tokens': 'tokens: input {prompt} / output {completion} / total {total}',
+        'export.model': 'Model',
+        'export.assistant': 'Assistant',
+        'export.created': 'Created',
+        'export.updated': 'Last updated',
+        'export.messageCount': 'Messages',
+        'export.footer': 'Exported by PocketAI',
+        'export.unknown': 'Unknown',
+        'export.toolCalls': 'Tool Calls',
+        'export.roleUser': '👤 User',
+        'export.roleAssistant': '🤖 Assistant',
+        'export.roleSystem': '⚙️ System',
+        'export.roleTool': '🔧 Tool'
+      }
+      let str = dict[key] ?? key
+      if (params) {
+        for (const [k, v] of Object.entries(params)) {
+          str = str.replace(new RegExp(`\\{${k}\\}`, 'g'), () => String(v))
+        }
+      }
+      return str
+    }
+  })
+}))
 
 const conv: ExportConversationMeta = {
   title: '导出测试',
@@ -79,5 +112,33 @@ describe('SEC-16-12/13 — KB 问答导出 HTML', () => {
     const html = await buildKbAskSessionHtml(session, messages)
     expect(html.startsWith('<!doctype html>')).toBe(true)
     assertSourcesAndCsp(html)
+  })
+})
+
+describe('导出 HTML 四语一致性', () => {
+  it('跟随 getActiveI18n() 的当前语言输出 lang 与四语文案', { timeout: 30_000 }, async () => {
+    const html = await buildConversationHtml(conv, [
+      msg({
+        id: 'u1',
+        role: 'user',
+        content: 'hi',
+        sources: [SOURCES[0]!],
+        usage: { promptTokens: 1, completionTokens: 2, totalTokens: 3 }
+      })
+    ], 'Bot')
+    expect(html).toContain('<html lang="en">')
+    expect(html).toContain('<strong>Model</strong>')
+    expect(html).toContain('👤 User')
+    expect(html).toContain('References:')
+    expect(html).toContain('tokens: input 1 / output 2 / total 3')
+    expect(html).toContain('Exported by PocketAI')
+    expect(html).not.toContain('由 PocketAI 导出')
+
+    const kbHtml = await buildKbAskSessionHtml(session, [
+      { role: 'user', content: 'question', sources: [] }
+    ])
+    expect(kbHtml).toContain('<html lang="en">')
+    expect(kbHtml).toContain('<strong>Messages</strong>')
+    expect(kbHtml).toContain('Exported by PocketAI')
   })
 })

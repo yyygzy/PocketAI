@@ -29,7 +29,9 @@ describe('MCP RFC 9207 与协议加固（源码闸门）', () => {
   })
 
   it('HTTP 请求带 MCP-Protocol-Version 头', () => {
-    expect(http).toMatch(/headers\['MCP-Protocol-Version'\] = PROTOCOL_VERSION_HEADER_VALUE/)
+    // U-09 双栈后版本头改按连接协商：http-transport.ts 的 setProtocolVersion 把
+    // headers['MCP-Protocol-Version'] 写成实例字段 this.protocolVersion（非旧常量）。
+    expect(http).toMatch(/headers\['MCP-Protocol-Version'\] = this\.protocolVersion/)
   })
 })
 

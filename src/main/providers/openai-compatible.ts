@@ -14,6 +14,7 @@ import type { ToolCall, ToolSchema } from '../../shared/types'
 import { withLocalSlot } from './local-slot'
 import { errMsg, isAbortError } from '../error'
 import { redactSecretsInText } from '../security/audit-redact'
+import { providerFetch } from '../net/provider-fetch'
 
 /** 所有携带 Bearer API Key 的请求统一使用的 fetch 选项片段。
  *  redirect:'manual'：fetch 默认 follow 会把 Authorization 头原样带给 Location
@@ -217,7 +218,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     for (let i = 0; i < Math.max(1, this.apiKeys.length); i++) {
       const key = this.nextKey()
       try {
-        const res = await fetch(`${this.baseUrl}/models`, {
+        const res = await providerFetch(`${this.baseUrl}/models`, {
           method: 'GET',
           headers: this.authHeaders(key),
           // 元数据请求没有引擎整轮预算兜底：服务端能建连却不回响应时 fetch 永不超时，
@@ -371,7 +372,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
         const key = this.nextKey()
         let res: Response
         try {
-          res = await fetch(`${this.baseUrl}/chat/completions`, {
+          res = await providerFetch(`${this.baseUrl}/chat/completions`, {
             method: 'POST',
             headers: this.authHeaders(key),
             body: JSON.stringify(body),
@@ -557,7 +558,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     for (let attempt = 0; attempt < Math.max(1, this.apiKeys.length); attempt++) {
       const key = this.nextKey()
       try {
-        const res = await fetch(`${this.baseUrl}/embeddings`, {
+        const res = await providerFetch(`${this.baseUrl}/embeddings`, {
           method: 'POST',
           headers: this.authHeaders(key),
           body: JSON.stringify({ model, input: texts }),
@@ -620,7 +621,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     for (let attempt = 0; attempt < Math.max(1, this.apiKeys.length); attempt++) {
       const key = this.nextKey()
       try {
-        const res = await fetch(`${this.baseUrl}/images/generations`, {
+        const res = await providerFetch(`${this.baseUrl}/images/generations`, {
           method: 'POST',
           headers: this.authHeaders(key),
           body,
