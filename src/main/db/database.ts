@@ -2209,6 +2209,15 @@ export class DatabaseService {
   /** U-12④：本轮是否还有未应用的分块迁移（boot 用它决定是否开进度窗） */
   hasPendingChunkedMigrations(): boolean {
     if (!this.db) throw new Error('Database not opened')
+    // 分块迁移（v18/v79/v84）全部以 kb_chunks 为前提：回填从它读行，触发器建在它上面。
+    // 全新空库此时连 v3 都没应用——预跑会跳过 v3 直接建 `CREATE TRIGGER ... ON kb_chunks`，
+    // SQLite 报 "no such table: main.kb_chunks"，首装首启当场弹「数据库损坏」退出
+    // （真机探针 2026-12-03，f0251fc 引入）。返回 false 让 runMigrations 从 v1 顺序应用；
+    // 分块迁移在其内部到点照跑（0 行回填，瞬时），老库不受影响（kb_chunks 必已存在）。
+    const hasPrereq = this.db
+      .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='kb_chunks'")
+      .get()
+    if (!hasPrereq) return false
     const applied = appliedMigrationVersions(this.db)
     return MIGRATIONS.some((m) => m.chunked && !applied.has(m.version))
   }
