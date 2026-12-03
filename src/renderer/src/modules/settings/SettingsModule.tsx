@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import type {
   AppPaths,
+  DataDirSource,
+  DataRootInfo,
   EncryptionStatus,
   BackupScheduleStatus,
   ChatFontSize,
@@ -428,9 +430,16 @@ export const SettingsModule: React.FC = () => {
 
         {visitedTabs.has('data') && (
           <div hidden={activeTab !== 'data'} className="h-full overflow-auto">
+            {/* U-13：共享数据目录放最前——它是这块屏的地基（数据落在哪、由哪条规则定），
+                下面加密/备份都发生在它选定的目录里 */}
+            <div className="mt-4 border-t border-[var(--color-border)] pt-4 first:mt-0 first:border-t-0">
+              <h3 className="text-sm font-semibold text-[var(--color-text)] mb-3">{t('set.dataRoot')}</h3>
+              <DataRootPanel />
+            </div>
+
             {/* 「数据与安全」内部按危险度排序：加密 → 备份 → 数据健康 → 审批明细 → 用户记忆；
                 每块的危险动作与二次确认原样留在各自面板内 */}
-            <div className="mt-4 border-t border-[var(--color-border)] pt-4 first:mt-0 first:border-t-0">
+            <div className="mt-4 border-t border-[var(--color-border)] pt-4">
               <h3 className="text-sm font-semibold text-[var(--color-text)] mb-3">{t('set.encryption')}</h3>
               <EncryptionPanel enc={encCopy.enc} err={encCopy.err} onChange={encCopy.refresh} />
             </div>
@@ -471,6 +480,143 @@ const PathRow: React.FC<{ label: string; value: string }> = ({ label, value }) =
     </span>
   </div>
 )
+
+// ─── U-13：共享数据目录（安装版手动选择，重启生效）────────────────
+
+const DataRootPanel: React.FC = () => {
+  const { t } = useI18n()
+  const [info, setInfo] = useState<DataRootInfo | null>(null)
+  const [readErr, setReadErr] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null)
+
+  const load = useCallback(() => {
+    window.pocketai
+      .getDataRootInfo()
+      .then((v) => {
+        if (hasIpcFailed(v)) {
+          setReadErr(ipcFailText(v, t('common.unknownError')))
+          return
+        }
+        setReadErr(null)
+        setInfo(v)
+      })
+      .catch((e: unknown) => {
+        setReadErr(errText(e, t('common.unknownError')))
+        logIpcError('settings.getDataRootInfo', e)
+      })
+  }, [])
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  const pick = async () => {
+    if (busy) return
+    setBusy(true)
+    setNotice(null)
+    try {
+      const r = await window.pocketai.pickDataRoot()
+      if (r.canceled) return
+      if (!r.ok) {
+        setNotice({ ok: false, text: r.error || t('set.dataRootFail') })
+        return
+      }
+      setNotice({
+        ok: true,
+        text: r.network ? t('set.dataRootPickedNetwork') : t('set.dataRootPicked')
+      })
+      load()
+    } catch (e) {
+      setNotice({ ok: false, text: errText(e, t('common.unknownError')) })
+      logIpcError('settings.pickDataRoot', e)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const clear = async () => {
+    if (busy) return
+    setBusy(true)
+    setNotice(null)
+    try {
+      const r = await window.pocketai.clearDataRoot()
+      if (!r.ok) {
+        setNotice({ ok: false, text: r.error || t('set.dataRootFail') })
+        return
+      }
+      setNotice({ ok: true, text: t('set.dataRootCleared') })
+      load()
+    } catch (e) {
+      setNotice({ ok: false, text: errText(e, t('common.unknownError')) })
+      logIpcError('settings.clearDataRoot', e)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const sourceLabel = (s: DataDirSource): string => {
+    if (s === 'env') return t('set.dataRootSrcEnv')
+    if (s === 'marker') return t('set.dataRootSrcMarker')
+    if (s === 'ui') return t('set.dataRootSrcUi')
+    if (s === 'installed') return t('set.dataRootSrcInstalled')
+    if (s === 'portable') return t('set.dataRootSrcPortable')
+    if (s === 'dev') return t('set.dataRootSrcDev')
+    return t('set.dataRootSrcAppRoot')
+  }
+
+  if (!info && !readErr) return <p className="text-xs text-[var(--color-text-muted)]">{t('common.loading')}</p>
+
+  const isNetwork = /^\\\\/.test(info?.dataDir ?? '') || /^\/\//.test(info?.dataDir ?? '')
+  return (
+    <div className="space-y-2">
+      {readErr && (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <LoadFailNotice msg={readErr} />
+          <button data-testid="data-root-read-retry" className="text-xs underline text-[var(--color-text-muted)]" onClick={() => void load()}>
+            {t('agent.retryRead')}
+          </button>
+        </div>
+      )}
+
+      {info && (
+        <>
+          <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-[11px]">
+            <PathRow label={t('set.dataRootCurrent')} value={info.dataDir} />
+            <PathRow label={t('set.dataRootSource')} value={sourceLabel(info.source)} />
+          </div>
+
+          {isNetwork && (
+            <p className="text-[11px] text-[var(--color-warning)] leading-relaxed" data-testid="data-root-network-warn">
+              {t('set.dataRootNetworkWarn')}
+            </p>
+          )}
+
+          {info.selectable ? (
+            <>
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button data-testid="data-root-pick" className="btn-primary" disabled={busy} onClick={() => void pick()}>
+                  {info.source === 'ui' ? t('set.dataRootChange') : t('set.dataRootPick')}
+                </button>
+                {info.source === 'ui' && (
+                  <button data-testid="data-root-clear" className="btn-ghost" disabled={busy} onClick={() => void clear()}>
+                    {t('set.dataRootClear')}
+                  </button>
+                )}
+              </div>
+              <p className="text-[11px] text-[var(--color-text-muted)] leading-relaxed">{t('set.dataRootHint')}</p>
+              <p className="text-[11px] text-[var(--color-text-muted)] leading-relaxed">{t('set.dataRootTakeover')}</p>
+            </>
+          ) : (
+            <p className="text-[11px] text-[var(--color-text-muted)] leading-relaxed">{t('set.dataRootNotSelectable')}</p>
+          )}
+        </>
+      )}
+
+      {notice && <Notice ok={notice.ok} text={notice.text} />}
+    </div>
+  )
+}
 
 // ─── Modal 弹层（统一弹层）─────────────────────────────────────
 

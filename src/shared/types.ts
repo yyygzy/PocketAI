@@ -79,6 +79,32 @@ export interface AppPaths {
   extensionsDir: string
 }
 
+/** 数据目录的生效来源（设置页要如实告诉用户"这一条规则定的"） */
+export type DataDirSource = 'env' | 'marker' | 'ui' | 'appRoot' | 'dev' | 'portable' | 'installed'
+
+/** 设置页「共享数据目录」面板的数据快照 */
+export interface DataRootInfo {
+  /** 当前实际生效的数据目录 */
+  dataDir: string
+  source: DataDirSource
+  /** 当前运行形态是否支持手动选择（仅打包安装版，且未被 env/标记抢占） */
+  selectable: boolean
+  /** 设置页写入的指针目录（未设置＝null） */
+  pointer: string | null
+  /** 安装版本机默认数据目录（appData/Moxia/data） */
+  defaultDir: string | null
+}
+
+/** 选择共享数据目录的结果（重启生效） */
+export interface DataRootPickResult {
+  canceled: boolean
+  ok?: boolean
+  error?: string
+  /** 选中的是网络盘（UNC）路径：允许但提示不建议 */
+  network?: boolean
+  dataDir?: string
+}
+
 // ---------- Provider ----------
 export type ProviderType = 'openai-compatible' | 'ollama' | 'gemini' | 'anthropic'
 
@@ -3269,6 +3295,10 @@ export interface OutboundEntryView {
 export const IPC = {
   SYSTEM_HARDWARE_INFO: 'system:hardware-info',
   APP_GET_PATHS: 'app:get-paths',
+  // 安装版共享数据目录（设置页手动选择，重启生效）
+  DATA_ROOT_GET: 'data-root:get',
+  DATA_ROOT_PICK: 'data-root:pick',
+  DATA_ROOT_CLEAR: 'data-root:clear',
   APP_HANDSHAKE: 'app:handshake', // V4-Iter-475：主进程能力握手（通道清单 + 构建标识），旧主进程没有它
   MENU_SET_LANGUAGE: 'menu:set-language',
   UPDATE_SET_SETTINGS: 'update:set-settings',

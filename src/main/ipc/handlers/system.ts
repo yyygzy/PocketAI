@@ -1,8 +1,8 @@
 // 系统级 IPC：硬件信息 / 路径 / 菜单语言 / DB 维护 / 独立窗口
-import { app } from 'electron'
+import { app, BrowserWindow, dialog } from 'electron'
 import { IPC } from '../../../shared/types'
 import { handshakeChannelList } from '../../../shared/ipc-handshake'
-import { getPaths } from '../../portable'
+import { getPaths, getDataRootInfo, setUiDataRootPointer, validateDataRootSelection } from '../../portable'
 import { probeHardwareInfo } from '../../steward/hardware'
 import { buildAppMenu } from '../../menu'
 import { dbService } from '../../db/database'
@@ -43,6 +43,28 @@ export function registerSystemHandlers(): void {
     }
   }, argsSchema(z.object({ force: z.boolean().optional(), waitMs: z.number().int().min(1000).max(60000).optional() }).optional()))
   safeHandle(IPC.APP_GET_PATHS, () => getPaths())
+
+  // ---------- U-13：安装版共享数据目录（设置页手动选择，重启生效） ----------
+  safeHandle(IPC.DATA_ROOT_GET, () => getDataRootInfo())
+  safeHandle(IPC.DATA_ROOT_PICK, async (e) => {
+    const win = BrowserWindow.fromWebContents(e.sender)
+    if (!win) return { canceled: true }
+    const { canceled, filePaths } = await dialog.showOpenDialog(win, {
+      title: '选择共享数据目录',
+      buttonLabel: '选择',
+      properties: ['openDirectory', 'createDirectory']
+    })
+    if (canceled || !filePaths[0]) return { canceled: true }
+    const check = validateDataRootSelection(filePaths[0])
+    if (!check.ok) return { canceled: false, ok: false, error: check.error }
+    setUiDataRootPointer(filePaths[0])
+    return { canceled: false, ok: true, network: check.network, dataDir: filePaths[0] }
+  })
+  safeHandle(IPC.DATA_ROOT_CLEAR, () => {
+    setUiDataRootPointer(null)
+    return { ok: true }
+  })
+
   safeHandle(IPC.MENU_SET_LANGUAGE, (_e, lang: string) => {
     buildAppMenu(lang === 'en' ? 'en' : 'zh')
     return { ok: true }

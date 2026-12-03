@@ -34,6 +34,8 @@ import {
   migrateMcpExtensionsDir,
   needsInstalledDataDirMigration,
   needsSharedDataRootMigration,
+  inspectUiDataRoot,
+  setUiDataRootPointer,
   DATA_DIR,
   LEGACY_DATA_DIR,
   LOGS_DIR
@@ -295,6 +297,43 @@ function createMainWindow(): void {
 // 启动埋点已抽至 steward/boot-perf（内存记录供数据健康面板读取，日志打点不变）
 
 async function boot(): Promise<void> {
+  // U-13：安装版在设置页手动选过共享数据目录时，这个目录此刻必须真的可用。
+  // 拔了移动硬盘 / 目录被删 → 绝不静默回退本机默认目录（那等于把用户的数据"演丢"了，
+  // 还会在本机新建一个空库）。给两条明确出口：改回本机数据（清指针后重启），或退出等盘。
+  const uiRoot = inspectUiDataRoot()
+  if (!uiRoot.ok) {
+    const reason =
+      uiRoot.reason === 'missing'
+        ? '目录不存在（移动硬盘未插入？路径被删除？）'
+        : uiRoot.reason === 'notdir'
+          ? '该路径存在但不是目录'
+          : '目录不可读或不可写（权限问题？）'
+    const choice = dialog.showMessageBoxSync({
+      type: 'warning',
+      title: '共享数据目录不可用',
+      message: `你在设置里选择的数据目录当前不可用：\n${DATA_DIR}\n（${reason}）`,
+      detail:
+        '「改回本机数据」：清除该设置并立即重启应用，用本机默认目录启动（之后可在设置页重新选择）。\n' +
+        '「退出」：插回磁盘 / 恢复目录后再启动，数据原样还在。',
+      buttons: ['改回本机数据并重启', '退出'],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true
+    })
+    if (choice === 0) {
+      try {
+        setUiDataRootPointer(null)
+        log.info('共享数据目录不可用，已按用户选择清除指针，重启后使用本机默认目录')
+        app.relaunch()
+      } catch (e) {
+        log.error('清除共享数据目录指针失败:', errMsg(e))
+        dialog.showErrorBox('无法改回本机数据', `清除设置失败：${errMsg(e)}\n请手动删除：\n${path.join(app.getPath('appData'), 'Moxia', 'data-root.json')}`)
+      }
+    }
+    app.quit()
+    return
+  }
+
   // 安装版：把 ≤1.2.8 留在安装目录里的数据搬到 appData 下。必须早于 ensureDirs——
   // 先造目录就分不清「新位置已有数据」还是「刚建的空目录」，会把旧数据当不存在。
   // 失败时原数据仍在旧位置，这里只负责把话说清楚并放弃启动，绝不带着空库继续。

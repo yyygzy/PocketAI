@@ -20,6 +20,8 @@ import type {
   ArtifactPreview,
   ArtifactTextResult,
   AttachmentDocumentParseResult,
+  DataRootInfo,
+  DataRootPickResult,
   KbSaveResult,
   ProjectPreview
 } from '../shared/types'
@@ -177,6 +179,10 @@ const api = {
     error?: string
   }> => ipcRenderer.invoke(IPC.SYSTEM_HARDWARE_INFO, opts),
   getPaths: () => ipcRenderer.invoke(IPC.APP_GET_PATHS),
+  // U-13：安装版共享数据目录（设置页手动选择，重启生效）
+  getDataRootInfo: (): Promise<DataRootInfo> => ipcRenderer.invoke(IPC.DATA_ROOT_GET),
+  pickDataRoot: (): Promise<DataRootPickResult> => ipcRenderer.invoke(IPC.DATA_ROOT_PICK),
+  clearDataRoot: (): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke(IPC.DATA_ROOT_CLEAR),
   setAppLanguage: (lang: string): Promise<{ ok: boolean }> =>
     ipcRenderer.invoke(IPC.MENU_SET_LANGUAGE, lang),
   runMigrations: () => ipcRenderer.invoke(IPC.DB_RUN_MIGRATIONS),

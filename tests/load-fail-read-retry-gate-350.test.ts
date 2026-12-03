@@ -91,7 +91,10 @@ const SITES: Site[] = [
   // §357：对话页服务商那一读——它过去**根本不判信封**，失败对象被当数组写进 `providers`，渲染期 `providers.some(...)`
   // 抛 TypeError 把整个应用送进根 error boundary（真机现测）。修好之后这张脸才有"读不到"这档，才轮到配出口：
   // 这一屏没有别的键会重发那一发（切回模块的 `reactivate` 只有切走再切回来才发），⇒ 按第三档给键。
-  { file: 'modules/chat/ChatModule.tsx', testid: 'chat-providers-read-retry', loader: 'loadProviders' }
+  { file: 'modules/chat/ChatModule.tsx', testid: 'chat-providers-read-retry', loader: 'loadProviders' },
+  // U-13：设置页「共享数据目录」卡片那一发（getDataRootInfo）——失败时这张脸同样得配同级出口，
+  // loader 是本面板的具名 `load`（挂载与 pick/clear 之后都走它）。
+  { file: 'modules/settings/SettingsModule.tsx', testid: 'data-root-read-retry', loader: 'load' }
 ]
 
 /** `<LoadFailNotice … />` 之后紧跟一颗带这个 testid 的 button，中间只准隔空白与注释

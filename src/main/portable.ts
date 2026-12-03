@@ -6,7 +6,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import { createHash } from 'node:crypto'
 import { isBrowserProfilePath } from '../shared/data-dirs'
-import type { AppPaths, DataMigrationProgress } from '../shared/types'
+import type { AppPaths, DataDirSource, DataMigrationProgress, DataRootInfo } from '../shared/types'
 import { createLogger } from './logger'
 import { errMsg } from './error'
 
@@ -87,25 +87,170 @@ function discoverSharedDataRoot(startDir: string): string | null {
 }
 
 /**
+ * 安装版「手动选择共享数据目录」的指针文件（U-13）。
+ *
+ * 只给非便携的安装版用：便携版「数据跟 exe 走」是它的语义，不做这个入口。
+ * 指针落在安装版本机数据根（appData/Moxia/data-root.json）里，记录用户用 UI 选的
+ * 绝对路径。它必须在本机、且早于 DATA_DIR 解析就能读到，所以不能放在共享目录本身。
+ */
+const UI_DATA_ROOT_POINTER = 'data-root.json'
+
+interface UiDataRootPointer {
+  version: number
+  dataDir: string
+}
+
+/** 指针文件路径（安装版本机根下）；便携/开发态没有稳定 appData 根，返回 null */
+function uiDataRootPointerPath(): string | null {
+  if (!app.isPackaged || isPortableRuntime()) return null
+  try {
+    return path.join(app.getPath('appData'), INSTALLED_DATA_ROOT_NAME, UI_DATA_ROOT_POINTER)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 读取 UI 选择的共享数据目录。校验：绝对路径、非空、不是系统关键路径。
+ * 读不到 / 无效一律返回 null（回退默认），有效性（存在/可写）在 boot 阶段再判。
+ */
+function readUiDataRoot(): string | null {
+  const file = uiDataRootPointerPath()
+  if (!file || !fs.existsSync(file)) return null
+  try {
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as UiDataRootPointer
+    if (raw.version !== 1) throw new Error(`不支持的指针版本: ${String(raw.version)}`)
+    const dir = raw.dataDir
+    if (typeof dir !== 'string' || dir.trim() === '' || !path.isAbsolute(dir)) {
+      throw new Error(`dataDir 必须是绝对路径: ${String(dir)}`)
+    }
+    if (isSystemCriticalPath(dir)) throw new Error(`拒绝系统关键路径: ${dir}`)
+    return path.resolve(dir)
+  } catch (e) {
+    log.warn(`共享数据目录指针无效（忽略）: ${file}: ${errMsg(e)}`)
+    return null
+  }
+}
+
+/** 写入 / 清除 UI 选择指针（供 IPC handler 调用）。dir=null 即清除。 */
+export function setUiDataRootPointer(dir: string | null): void {
+  const file = uiDataRootPointerPath()
+  if (!file) throw new Error('当前运行形态不支持手动选择共享数据目录')
+  if (dir === null) {
+    fs.rmSync(file, { force: true })
+    return
+  }
+  if (!path.isAbsolute(dir)) throw new Error('必须选择绝对路径')
+  if (isSystemCriticalPath(dir)) throw new Error('不能选择系统关键路径')
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  const payload: UiDataRootPointer = { version: 1, dataDir: path.resolve(dir) }
+  const tmp = `${file}.${process.pid}.tmp`
+  fs.writeFileSync(tmp, JSON.stringify(payload, null, 2), 'utf8')
+  fs.renameSync(tmp, file)
+}
+
+/** 当前生效的指针目录（未选 / 无效返回 null） */
+export function getUiDataRoot(): string | null {
+  return readUiDataRoot()
+}
+
+/** 系统关键路径黑名单：绝不允许把数据目录设到这些地方（盘根、家目录、Program Files 等）。 */
+function isSystemCriticalPath(dir: string): boolean {
+  const resolved = path.resolve(dir)
+  const parsed = path.parse(resolved)
+  // 盘根 / POSIX 根
+  if (resolved === parsed.root) return true
+  if (process.platform === 'win32') {
+    // 只到盘符一级（C:\Users、C:\Program Files）也算关键路径
+    const segs = resolved.split(path.sep).filter(Boolean)
+    if (segs.length <= 1) return true
+  } else {
+    const segs = resolved.split(path.sep).filter(Boolean)
+    if (segs.length === 0) return true
+  }
+  try {
+    const home = path.resolve(app.getPath('home'))
+    const appData = path.resolve(app.getPath('appData'))
+    // 家目录 / appData 本身，以及它们的父级（如 C:\Users、/home）都算关键路径
+    for (const p of [home, appData, path.dirname(home), path.dirname(appData)]) {
+      if (resolved === p) return true
+    }
+  } catch {
+    /* 拿不到就只靠上面的盘根/层级判定 */
+  }
+  return false
+}
+
+/** 是否为网络盘（UNC / 以 \\ 或 // 开头）：允许但提示不建议。 */
+export function isNetworkPath(dir: string): boolean {
+  return /^\\\\/.test(dir) || /^\/\//.test(dir)
+}
+
+/**
+ * 选择共享数据目录时的校验（IPC 侧调用，给出人话错误）。
+ * 规则：目录必须可写；为空、或含可识别的 PocketAI 数据结构（app.db / config.json）才接受；
+ * 拒绝系统关键路径。
+ */
+export function validateDataRootSelection(dir: string): { ok: boolean; error?: string; network?: boolean } {
+  const resolved = path.resolve(dir)
+  if (!path.isAbsolute(dir)) return { ok: false, error: '必须选择绝对路径' }
+  if (isSystemCriticalPath(resolved)) return { ok: false, error: '不能选择系统关键路径（盘根 / 家目录 / Program Files 等）' }
+  let st: fs.Stats
+  try {
+    st = fs.statSync(resolved)
+  } catch {
+    return { ok: false, error: '目录不存在或无法访问' }
+  }
+  if (!st.isDirectory()) return { ok: false, error: '所选路径不是目录' }
+  // 可写性探测：建一个临时文件再删掉，比 accessSync(W_OK) 在网络盘上更可靠
+  const probe = path.join(resolved, `.pocketai-writable-${Date.now()}-${process.pid}`)
+  try {
+    fs.writeFileSync(probe, '', 'utf8')
+    fs.rmSync(probe, { force: true })
+  } catch {
+    return { ok: false, error: '目录不可写，请检查权限或换一个位置' }
+  }
+  // 为空 或 含可识别数据结构
+  let entries: string[]
+  try {
+    entries = fs.readdirSync(resolved)
+  } catch {
+    return { ok: false, error: '无法读取目录内容' }
+  }
+  const looksLikeData =
+    fs.existsSync(path.join(resolved, 'app.db')) || fs.existsSync(path.join(resolved, 'config.json'))
+  if (entries.length > 0 && !looksLikeData) {
+    return { ok: false, error: '目录非空且不是数据目录，请选一个空目录或已有的 PocketAI 数据目录' }
+  }
+  return { ok: true, network: isNetworkPath(resolved) }
+}
+
+/**
  * 数据目录落点：
  *   1. POCKETAI_DATA_DIR（显式指定）→ 该目录，最高优先级
  *   2. pocketai.json 标记           → 标记指定的共享 dataDir（跨系统共用）
- *   3. POCKETAI_APP_ROOT（测试隔离）→ APP_ROOT/data，保持旧语义、不迁移
- *   4. 开发态                       → 仓库根/data
- *   5. 便携形态（portable / AppImage）→ APP_ROOT/data（跟着应用本体，允许整体搬走）
- *   6. 安装版（NSIS / dmg / deb）    → appData/Moxia/data（兼容回退；有标记时走第 2 条）
+ *   3. 安装版 UI 选择指针           → 设置页手动选的共享目录（U-13，仅非便携安装版）
+ *   4. POCKETAI_APP_ROOT（测试隔离）→ APP_ROOT/data，保持旧语义、不迁移
+ *   5. 开发态                       → 仓库根/data
+ *   6. 便携形态（portable / AppImage）→ APP_ROOT/data（跟着应用本体，允许整体搬走）
+ *   7. 安装版（NSIS / dmg / deb）    → appData/Moxia/data（兼容回退）
  */
-function resolveDataDir(): string {
-  if (process.env.POCKETAI_DATA_DIR) return path.resolve(process.env.POCKETAI_DATA_DIR)
+function resolveDataDir(): { dir: string; source: DataDirSource } {
+  if (process.env.POCKETAI_DATA_DIR) return { dir: path.resolve(process.env.POCKETAI_DATA_DIR), source: 'env' }
   const shared = discoverSharedDataRoot(APP_ROOT)
-  if (shared) return shared
-  if (process.env.POCKETAI_APP_ROOT) return LEGACY_DATA_DIR
-  if (!app.isPackaged) return LEGACY_DATA_DIR
-  if (isPortableRuntime()) return LEGACY_DATA_DIR
-  return path.join(app.getPath('appData'), INSTALLED_DATA_ROOT_NAME, 'data')
+  if (shared) return { dir: shared, source: 'marker' }
+  const ui = readUiDataRoot()
+  if (ui) return { dir: ui, source: 'ui' }
+  if (process.env.POCKETAI_APP_ROOT) return { dir: LEGACY_DATA_DIR, source: 'appRoot' }
+  if (!app.isPackaged) return { dir: LEGACY_DATA_DIR, source: 'dev' }
+  if (isPortableRuntime()) return { dir: LEGACY_DATA_DIR, source: 'portable' }
+  return { dir: path.join(app.getPath('appData'), INSTALLED_DATA_ROOT_NAME, 'data'), source: 'installed' }
 }
 
-export const DATA_DIR = resolveDataDir()
+const resolvedDataDir = resolveDataDir()
+export const DATA_DIR = resolvedDataDir.dir
+/** 当前数据目录由哪条规则定的（设置页如实展示） */
+export const DATA_DIR_SOURCE = resolvedDataDir.source
 // 供 portable-paths 惰性读取：避免纯函数测试因顶层 import electron 链而崩。
 // 这里只在真实 portable 模块加载后写入，路径解析函数优先读它，缺失时再退回环境变量。
 ;(globalThis as Record<string, unknown>).__POCKETAI_DATA_DIR__ = DATA_DIR
@@ -168,6 +313,45 @@ export function getPaths(): AppPaths {
     configPath: CONFIG_PATH,
     attachmentsDir: ATTACHMENTS_DIR,
     extensionsDir: USER_EXTENSIONS_DIR
+  }
+}
+
+/** 设置页「共享数据目录」面板的数据快照 */
+export function getDataRootInfo(): DataRootInfo {
+  let defaultDir: string | null = null
+  try {
+    defaultDir = path.join(app.getPath('appData'), INSTALLED_DATA_ROOT_NAME, 'data')
+  } catch {
+    /* 拿不到 appData 就没有默认目录可言 */
+  }
+  return {
+    dataDir: DATA_DIR,
+    source: DATA_DIR_SOURCE,
+    // 仅非便携安装版、且没被 env / pocketai.json 标记抢占时，UI 选择才真正生效
+    selectable:
+      app.isPackaged &&
+      !isPortableRuntime() &&
+      !process.env.POCKETAI_DATA_DIR &&
+      !discoverSharedDataRoot(APP_ROOT),
+    pointer: readUiDataRoot(),
+    defaultDir
+  }
+}
+
+/**
+ * UI 选择的共享目录当前是否真的可用（boot fail-closed 判据）。
+ * 拔盘 / 目录被删 / 不可读写都必须让启动明确失败，绝不静默回退本机造空库。
+ */
+export function inspectUiDataRoot(): { ok: boolean; reason: 'missing' | 'notdir' | 'inaccessible' | '' } {
+  if (DATA_DIR_SOURCE !== 'ui') return { ok: true, reason: '' }
+  try {
+    const st = fs.statSync(DATA_DIR)
+    if (!st.isDirectory()) return { ok: false, reason: 'notdir' }
+    fs.accessSync(DATA_DIR, fs.constants.R_OK | fs.constants.W_OK)
+    return { ok: true, reason: '' }
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code
+    return { ok: false, reason: code === 'ENOENT' || code === 'ENOTDIR' ? 'missing' : 'inaccessible' }
   }
 }
 
@@ -260,7 +444,7 @@ export function needsInstalledDataDirMigration(): boolean {
 }
 
 export function needsSharedDataRootMigration(): boolean {
-  if (!process.env.POCKETAI_DATA_DIR && !discoverSharedDataRoot(APP_ROOT)) return false
+  if (!process.env.POCKETAI_DATA_DIR && !discoverSharedDataRoot(APP_ROOT) && DATA_DIR_SOURCE !== 'ui') return false
   let installed = ''
   try {
     installed = path.join(app.getPath('appData'), 'Moxia', 'data')
@@ -491,7 +675,7 @@ export async function migrateInstalledDataDir(
 export async function migrateInstalledDataToSharedDir(
   onProgress?: DataMigrationProgressCb
 ): Promise<DataMigrationResult | null> {
-  if (!process.env.POCKETAI_DATA_DIR && !discoverSharedDataRoot(APP_ROOT)) return null
+  if (!process.env.POCKETAI_DATA_DIR && !discoverSharedDataRoot(APP_ROOT) && DATA_DIR_SOURCE !== 'ui') return null
   let installed = ''
   try {
     installed = path.join(app.getPath('appData'), 'Moxia', 'data')
