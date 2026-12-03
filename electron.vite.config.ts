@@ -19,9 +19,7 @@ export default defineConfig({
       outDir: 'out/main',
       rollupOptions: {
         input: {
-          index: path.resolve(__dirname, 'src/main/index.ts'),
-          // KDF 并行预派生：worker 必须是独立产物，不能并进 index chunk
-          'kdf-worker': path.resolve(__dirname, 'src/main/crypto/kdf-worker.ts')
+          index: path.resolve(__dirname, 'src/main/index.ts')
         }
       }
     }

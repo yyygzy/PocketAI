@@ -51,7 +51,7 @@ vi.mock('../src/main/db/database', () => ({
 
 import { deriveKeySync, KDF_CURRENT, KDF_LEGACY } from '../src/main/crypto/index'
 import { masterKeyManager } from '../src/main/crypto/master-key'
-import { commitNewMasterKeyState, kdfCandidates, kdfStatus, prepareNewMasterKey, verifyAndOpenMasterKey, verifyAndOpenMasterKeyAsync } from '../src/main/crypto/master-password'
+import { commitNewMasterKeyState, kdfCandidates, kdfStatus, prepareNewMasterKey, verifyAndOpenMasterKey } from '../src/main/crypto/master-password'
 
 const PW = 'a-long-master-passphrase'
 
@@ -113,37 +113,6 @@ describe('verifyAndOpenMasterKey', () => {
     store.salt = randomBytes(16)
     db.expectedKey = null
     expect(verifyAndOpenMasterKey(PW)).toBeNull()
-  })
-})
-
-describe('verifyAndOpenMasterKeyAsync — 并行版与同步版同语义', () => {
-  it('档位记录正确 ⇒ worker 派生结果一次开库，不多试另一档', async () => {
-    store.salt = randomBytes(16)
-    db.expectedKey = deriveKeySync(PW, store.salt, KDF_LEGACY).key
-    store.kdf = KDF_LEGACY
-    const setRawSpy = vi.spyOn(masterKeyManager, 'setRawKey')
-    expect(await verifyAndOpenMasterKeyAsync(PW)).toEqual(KDF_LEGACY)
-    expect(setRawSpy.mock.calls.length).toBe(1)
-    setRawSpy.mockRestore()
-  })
-
-  it('记录与真实库不符 ⇒ 逐档试出来并把正确档位写回去（marker 自愈不丢）', async () => {
-    store.salt = randomBytes(16)
-    db.expectedKey = deriveKeySync(PW, store.salt, KDF_CURRENT).key
-    store.kdf = KDF_LEGACY
-    expect(await verifyAndOpenMasterKeyAsync(PW)).toEqual(KDF_CURRENT)
-    expect(store.kdf).toEqual(KDF_CURRENT)
-    expect(store.setKdfCalls).toEqual([KDF_CURRENT])
-  })
-
-  it('密码错误 ⇒ 两档都试过、返回 null、库保持关闭', async () => {
-    store.salt = randomBytes(16)
-    db.expectedKey = deriveKeySync('another-password', store.salt, KDF_LEGACY).key
-    const setRawSpy = vi.spyOn(masterKeyManager, 'setRawKey')
-    expect(await verifyAndOpenMasterKeyAsync(PW)).toBeNull()
-    expect(setRawSpy.mock.calls.length).toBe(2)
-    expect(db.isOpen).toBe(false)
-    setRawSpy.mockRestore()
   })
 })
 

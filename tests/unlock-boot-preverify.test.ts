@@ -70,21 +70,16 @@ vi.mock('../src/main/crypto/master-key', () => ({
 }))
 
 // 被测的那一趟"预验证"就在这个函数里——用调用次数当证据
-vi.mock('../src/main/crypto/master-password', () => {
-  const verify = () => {
+vi.mock('../src/main/crypto/master-password', () => ({
+  verifyAndOpenMasterKey: () => {
     mocks.verifyCalls++
     mocks.seq.push('verify')
     return mocks.verifyOk ? { N: 131072, r: 8, p: 1 } : null
-  }
-  return {
-    verifyAndOpenMasterKey: verify,
-    // 并行版：boot 阶段走这一支；计同一把计数器，语义断言不变
-    verifyAndOpenMasterKeyAsync: async () => verify(),
-    prepareNewMasterKey: () => ({ key: Buffer.alloc(32), salt: Buffer.alloc(16), params: { N: 131072, r: 8, p: 1 } }),
-    commitNewMasterKeyState: () => {},
-    kdfStatus: () => ({ N: 131072, atCurrent: true })
-  }
-})
+  },
+  prepareNewMasterKey: () => ({ key: Buffer.alloc(32), salt: Buffer.alloc(16), params: { N: 131072, r: 8, p: 1 } }),
+  commitNewMasterKeyState: () => {},
+  kdfStatus: () => ({ N: 131072, atCurrent: true })
+}))
 
 // 只换掉那个单例（要捕获 submit 的载荷），**保留模块里的纯函数 bootNeedsReverify**——
 // 整模块 mock 会把待测函数一起抹成 undefined（推广十.1 那个坑，这次我自己踩了一遍）
@@ -229,12 +224,11 @@ describe('③ 接线：两处改动都必须在真正的调用点上（scan）',
 
   it('index.ts 的 boot 分支用 bootNeedsReverify 包住那次派生（不是把兜底整段删掉）', async () => {
     expect(MAIN).toContain('bootNeedsReverify(result, masterKeyManager.hasKey())')
-    // 兜底仍在：boot 里那次派生调用不能消失，只是改走 worker 的并行版
-    expect(MAIN).toContain('verifyAndOpenMasterKeyAsync(result.password)')
+    // 兜底仍在：boot 里那次 verifyAndOpenMasterKey 调用不能消失
+    expect(MAIN).toContain('verifyAndOpenMasterKey(result.password)')
   })
 
   it('encryption.ts 只在预验证成功后发令牌（三元发法，异常态走不带令牌那支）', async () => {
-    expect(HANDLER).toContain('await verifyAndOpenMasterKeyAsync(password)')
     expect(HANDLER).toContain('unlockCoordinator.submit(preverified ? { password, preverified: true } : { password })')
   })
 })

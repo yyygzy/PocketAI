@@ -4,7 +4,7 @@ import { IPC, type CredentialProtection } from '../../../shared/types'
 import { dbService } from '../../db/database'
 import { masterKeyManager } from '../../crypto/master-key'
 import { isOsKeychainAvailable, newFieldKey, sealFieldKey } from '../../crypto/os-keychain'
-import { commitNewMasterKeyState, kdfStatus, prepareNewMasterKey, verifyAndOpenMasterKey, verifyAndOpenMasterKeyAsync } from '../../crypto/master-password'
+import { commitNewMasterKeyState, kdfStatus, prepareNewMasterKey, verifyAndOpenMasterKey } from '../../crypto/master-password'
 import { exportFieldCredentials, restoreFieldCredentials } from '../../crypto/credential-rotation'
 import { countStoredCredentials, type CredentialInventory } from '../../crypto/credential-inventory'
 import { securityEventRepo } from '../../db/repositories/security-event.repo'
@@ -92,7 +92,7 @@ export function registerEncryptionHandlers(): void {
       recover: { retryAfterMs: r.retryAfterMs, attempts: r.attempts }
     }
   })
-  safeHandle(IPC.ENCRYPTION_UNLOCK, async (_e, password: string) => {
+  safeHandle(IPC.ENCRYPTION_UNLOCK, (_e, password: string) => {
     // 主进程限流：锁定中直接拒绝（渲染层计数可被刷新窗口绕过，以此处为权威）
     const gate = authRateLimiter.check(AUTH_BUCKET.UNLOCK)
     if (!gate.allowed) {
@@ -113,9 +113,7 @@ export function registerEncryptionHandlers(): void {
       let preverified = false
       if (!dbService.isOpen()) {
         // 逐档派生 + 真正开库探测（档位记录缺失时自动回退试档，成功后固化档位）
-        // 并行版：scrypt 在 worker 里算，主线程在等待期间做启动预热；验库/回滚仍在这一条线上
-        const verified = await verifyAndOpenMasterKeyAsync(password)
-        if (!verified) {
+        if (!verifyAndOpenMasterKey(password)) {
           masterKeyManager.clear()
           dbService.close()
           const v = authRateLimiter.fail(AUTH_BUCKET.UNLOCK)
