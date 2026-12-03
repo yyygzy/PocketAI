@@ -376,6 +376,7 @@
 > - 进度以 `[migration]` 日志流可见（每 10 批或末批打 done/total/百分比），每批 500 行；中断恢复语义：重启自动从断点继续，不重复不丢失。
 > - 范围注记：分块+断点+日志进度已落地；「进度窗/IPC 进度」对 DB 迁移未接（DB 迁移发生在开窗前，接窗需 boot 重排，属后续档）；批间未让出事件循环（better-sqlite3 同步 API，yield 需异步化 runMigrations 全链路）。
 > - 测试：新增 tests/fts-chunked-migration.test.ts 5 例（真库：全量回填/rowid 对齐/断点续跑零重复/断点为 0 reset 清残留/触发器同步保持）；迁移/真库回归 87 文件 313 例 + 知识库/FTS 44 文件 420 例全过。
+> - 2026-12-03 补档（上面的「进度窗未接」范围注记已被本节取代）：DB 分块回填进度接上进度窗/IPC——`DataMigrationProgressStage` 增 `db` 并带 `label/version`；`database.ts` 把批循环抽成生成器，同步路径（所有既有调用点零变化）与 boot 异步路径共用同一份断点/批事务逻辑，后者每批上报并 `setImmediate` 让出事件循环（窗口才能重绘）；新增 `hasPendingChunkedMigrations()` / `runChunkedMigrationsWithProgress()`；`index.ts` 重排启动链，进度窗跨「文件搬迁 → DB 回填」两阶段存活（明文库在 tryOpen 内、加密库在解锁后各跑一次），db 进度经 `MIGRATION_PROGRESS` 广播；`migration-window.ts` 渲染 `vN + 迁移名 + 行数进度 + 回填索引 / Rebuilding indexes`（文案仍中英双份，原因同 U-12③）。测试：`fts-chunked-migration.test.ts` 新增 ⑥（真库 1100 chunk × 三条回填，逐批 version/label/done/total，终态一致/断点清空）；新增 `migration-window-progress.test.ts` 4 例（jsdom 环境真跑内联 render，copy/verify/done 旧口径不回退 + db 两口径）。typecheck 过；专项 3 文件全过；全量回归 8361 通过 / 1 失败（`skill-resource-stage4` 的 safe-delete shim ENOTEMPTY，HEAD 复跑同样失败，环境性）。
 
 - **现状**：Windows NSIS 约 304 MB、Portable 约 303 MB、AppImage 约 346 MB；内置 embedding 模型约 24 MB；大库/大附件升级迁移明显变慢。
 - **建议方向**：内置 embedding 模型改按需下载/可选安装；迁移改为后台分块 + 可恢复进度；硬件探测等重活继续推到窗口 `show` 之后；对目标机做冷启动专项复测，量化最近的非阻塞 i18n 预载和异步缓存扫描收益。

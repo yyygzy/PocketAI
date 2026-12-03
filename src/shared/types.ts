@@ -2750,14 +2750,17 @@ export interface OllamaRuntimeStatus {
 export type OllamaInstallStage = 'download' | 'extract' | 'verify' | 'done'
 
 /** U-12③：数据目录迁移进度（portable.ts 产生，经 MIGRATION_PROGRESS 广播给迁移进度窗） */
-export type DataMigrationProgressStage = 'copy' | 'verify' | 'done'
+export type DataMigrationProgressStage = 'copy' | 'verify' | 'done' | 'db'
 
 export interface DataMigrationProgress {
   stage: DataMigrationProgressStage
-  /** copy 阶段为已完成文件数；verify/done 阶段 = totalFiles */
+  /** copy 阶段为已完成文件数；verify/done 阶段 = totalFiles；db 阶段 = 已回填行数 */
   doneFiles: number
-  /** 预先清点的待迁移文件总数（浏览器档案树不参与） */
+  /** 预先清点的待迁移文件总数（浏览器档案树不参与）；db 阶段 = 待回填总行数 */
   totalFiles: number
+  /** U-12④：stage==='db' 时的迁移名（如 kb_chunks_fts_rowid_triggers）与版本号，进度窗展示用 */
+  label?: string
+  version?: number
 }
 
 export interface OllamaInstallEvent {

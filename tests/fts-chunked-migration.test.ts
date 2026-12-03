@@ -25,7 +25,7 @@ vi.mock('../src/main/logger', () => ({
   createLogger: () => ({ debug: () => {}, info: () => {}, warn: () => {}, error: () => {} })
 }))
 
-import { dbService } from '../src/main/db/database'
+import { dbService, type DbMigrationProgress } from '../src/main/db/database'
 
 function db() {
   return dbService.getHandle()
@@ -198,5 +198,27 @@ describe('U-12④ FTS 回填分块迁移（真库）', () => {
 
     db().prepare("DELETE FROM kb_chunks WHERE id = 'chunk-new'").run()
     expect(ftsCounts()).toEqual(before)
+  })
+
+  it('⑥ U-12④ boot 进度路径：分块迁移逐批上报 version/label/done/total，终态与同步路径一致', async () => {
+    seedKb(1100)
+    db().exec('DELETE FROM schema_migrations WHERE version IN (18, 79, 84)')
+    expect(dbService.hasPendingChunkedMigrations()).toBe(true)
+
+    const events: DbMigrationProgress[] = []
+    await dbService.runChunkedMigrationsWithProgress((p) => events.push(p))
+
+    // 三条回填各跨 3 批（500/批）⇒ 每版至少 3 条进度；逐版终值必须等于全量行数
+    expect(new Set(events.map((e) => e.version))).toEqual(new Set([18, 79, 84]))
+    for (const version of [18, 79, 84]) {
+      const forVersion = events.filter((e) => e.version === version)
+      expect(forVersion.length).toBeGreaterThanOrEqual(3)
+      expect(forVersion.at(-1)!.done).toBe(1100)
+    }
+    expect(events.every((e) => e.total === 1100 && e.done > 0 && e.done <= e.total && e.label.length > 0)).toBe(true)
+    expect(appliedVersions()).toEqual(expect.arrayContaining([18, 79, 84]))
+    expect(resumeKeys()).toEqual([])
+    expect(ftsCounts()).toEqual({ trigram: 1100, short: 1100 })
+    expect(dbService.hasPendingChunkedMigrations()).toBe(false)
   })
 })

@@ -24,8 +24,9 @@ const logger = createLogger('db')
 export type Migration = {
   version: number
   name: string
-  /** 纯结构迁移用 SQL；需要逐行读改写（如 v56 的内置助手技能并集）时用函数形式 */
-  up: string | ((db: Database.Database) => void)
+  /** 纯结构迁移用 SQL；需要逐行读改写（如 v56 的内置助手技能并集）时用函数形式。
+   *  U-12④：boot 进度窗路径会注入 ctx（异步分批回填），其余调用点不传，保持同步语义。 */
+  up: string | ((db: Database.Database, ctx?: MigrationContext) => void | Promise<void>)
   /**
    * U-12④ 分块迁移标记：为 true 时 runMigrations 不把整段迁移包进单事务
    * （大表回填一个事务独占写锁可达数十秒，中断即全部重来），由 up 函数自己
@@ -33,6 +34,19 @@ export type Migration = {
    * 中途失败不回滚已完成批次，下次启动从 app_config 断点续跑。
    */
   chunked?: true
+}
+
+/** U-12④：DB 分块回填进度（对齐 shared/types.ts 的 DataMigrationProgress db 阶段） */
+export interface DbMigrationProgress {
+  version: number
+  label: string
+  done: number
+  total: number
+}
+
+/** 仅 boot 进度窗路径注入；普通 open()/runMigrations() 调用完全不走这条 */
+interface MigrationContext {
+  backfillWithProgress: (opts: FtsBackfillOpts) => Promise<void>
 }
 
 /** U-12④：FTS 回填每批处理的 kb_chunks 行数（一批一个短事务，批间留断点） */
@@ -94,18 +108,34 @@ interface FtsBackfillTarget {
  *  - 每批 = INSERT 批 + setResumeRowid，同一事务：批与断点原子生效，重跑无重复行；
  *  - 完成清断点。调用方随后自写版本行（markMigrationApplied）。
  */
-function backfillKbChunksFts(
+interface FtsBackfillOpts {
+  version: number
+  label: string
+  targets: FtsBackfillTarget[]
+  /** 显式绑定源 rowid（v84 整表重灌语义）；缺省 = FTS 自动 rowid（v18/v79） */
+  bindSourceRowid?: boolean
+  /** 从头开始时执行（清目标表残留）；只在 resume === 0 时调用 */
+  reset: () => void
+}
+
+/**
+ * U-12④：kb_chunks → FTS 分块回填核心。
+ *
+ * 断点语义：
+ *  - 断点存 app_config（resumeKey(version)），值为「已完成的源 rowid」；
+ *  - resume === 0 → 视为从头开始，先执行 reset()（清目标表，清掉上次崩溃可能留下的
+ *    未断点残留），再逐批回填；resume > 0 → 续跑（rowid > resume），绝不 reset；
+ *  - 每批 = INSERT 批 + setResumeRowid，同一事务：批与断点原子生效，重跑无重复行；
+ *  - 完成清断点。调用方随后自写版本行（markMigrationApplied）。
+ *
+ * 用生成器承载批循环：同步路径（所有既有调用点）一口气迭代完，boot 进度窗路径每批
+ * 上报一次并 await setImmediate（让出事件循环才能重绘窗口）。两条路径共用同一份断点/
+ * 事务逻辑，杜绝「异步版和同步版慢慢漂移」。
+ */
+function* backfillKbChunksFtsSteps(
   db: Database.Database,
-  opts: {
-    version: number
-    label: string
-    targets: FtsBackfillTarget[]
-    /** 显式绑定源 rowid（v84 整表重灌语义）；缺省 = FTS 自动 rowid（v18/v79） */
-    bindSourceRowid?: boolean
-    /** 从头开始时执行（清目标表残留）；只在 resume === 0 时调用 */
-    reset: () => void
-  }
-): void {
+  opts: FtsBackfillOpts
+): Generator<DbMigrationProgress, void, void> {
   const resume = getResumeRowid(db, opts.version)
   if (resume === 0) {
     opts.reset()
@@ -167,16 +197,36 @@ function backfillKbChunksFts(
     lastRowid = txLast
     batches += 1
     // 每 10 批或最后一批打一次进度（百分比按源表 rowid 前缀计数，批间 O(log n)）
+    const done = (countUpTo.get(lastRowid) as { n: number }).n
     if (batches % 10 === 0 || batch.length < CHUNK_BATCH_SIZE) {
-      const done = (countUpTo.get(lastRowid) as { n: number }).n
       const pct = Math.min(100, Math.round((done / total) * 100))
       logger.info(`[migration] v${opts.version}（${opts.label}）回填进度 ${done}/${total}（${pct}%）`)
     }
+    yield { version: opts.version, label: opts.label, done, total }
   }
   clearResumeRowid(db, opts.version)
   logger.info(
     `[migration] v${opts.version}（${opts.label}）回填完成：${total} 条 / ${batches} 批 / ${Date.now() - startedAt}ms`
   )
+}
+
+/** 既有同步调用点：不消费进度，行为与改动前完全一致 */
+function backfillKbChunksFts(db: Database.Database, opts: FtsBackfillOpts): void {
+  for (const _progress of backfillKbChunksFtsSteps(db, opts)) {
+    // 进度日志已在生成器内按节流口径打出，这里不做额外工作
+  }
+}
+
+/** U-12④ boot 进度窗专用：每批上报 + 让出事件循环（窗口才能实时重绘） */
+async function backfillKbChunksFtsWithProgress(
+  db: Database.Database,
+  opts: FtsBackfillOpts,
+  onProgress: (p: DbMigrationProgress) => void
+): Promise<void> {
+  for (const progress of backfillKbChunksFtsSteps(db, opts)) {
+    onProgress(progress)
+    await new Promise<void>((resolve) => setImmediate(resolve))
+  }
 }
 
 const MIGRATIONS: Migration[] = [
@@ -573,7 +623,7 @@ const MIGRATIONS: Migration[] = [
     version: 18,
     name: 'kb_chunks_fts',
     chunked: true,
-    up: (db) => {
+    up: (db, ctx) => {
       db.exec(`
         CREATE VIRTUAL TABLE IF NOT EXISTS kb_chunks_fts USING fts5(
           content,
@@ -602,7 +652,8 @@ const MIGRATIONS: Migration[] = [
         END;
       `)
 
-      backfillKbChunksFts(db, {
+      const finish = (): void => markMigrationApplied(db, 18, 'kb_chunks_fts')
+      const opts: FtsBackfillOpts = {
         version: 18,
         label: 'kb_chunks_fts(trigram)',
         targets: [
@@ -617,8 +668,11 @@ const MIGRATIONS: Migration[] = [
         reset: () => {
           db.exec('DELETE FROM kb_chunks_fts')
         }
-      })
-      markMigrationApplied(db, 18, 'kb_chunks_fts')
+      }
+      if (ctx?.backfillWithProgress) return ctx.backfillWithProgress(opts).then(finish)
+      backfillKbChunksFts(db, opts)
+      finish()
+      return
     }
   },
   {
@@ -1671,7 +1725,7 @@ const MIGRATIONS: Migration[] = [
     version: 79,
     name: 'kb_chunks_fts_short',
     chunked: true,
-    up: (db) => {
+    up: (db, ctx) => {
       db.exec(`
         CREATE VIRTUAL TABLE IF NOT EXISTS kb_chunks_fts_short USING fts5(
           content,
@@ -1697,7 +1751,8 @@ const MIGRATIONS: Migration[] = [
         END;
       `)
 
-      backfillKbChunksFts(db, {
+      const finish = (): void => markMigrationApplied(db, 79, 'kb_chunks_fts_short')
+      const opts: FtsBackfillOpts = {
         version: 79,
         label: 'kb_chunks_fts_short(unicode61)',
         targets: [
@@ -1711,8 +1766,11 @@ const MIGRATIONS: Migration[] = [
         reset: () => {
           db.exec('DELETE FROM kb_chunks_fts_short')
         }
-      })
-      markMigrationApplied(db, 79, 'kb_chunks_fts_short')
+      }
+      if (ctx?.backfillWithProgress) return ctx.backfillWithProgress(opts).then(finish)
+      backfillKbChunksFts(db, opts)
+      finish()
+      return
     }
   },
   {
@@ -1834,7 +1892,7 @@ const MIGRATIONS: Migration[] = [
     name: 'kb_chunks_fts_rowid_triggers',
     // U-12④：整表重灌改分块断点续跑（注释自证的 1 万 chunk 82s 双遍重灌，原来是一个事务）。
     chunked: true,
-    up: (db) => {
+    up: (db, ctx) => {
       // 旧触发器先拆（幂等）：重灌期间绝不能让 rowid 语义的触发器插进来
       db.exec(`
         DROP TRIGGER IF EXISTS kb_chunks_ai;
@@ -1847,32 +1905,9 @@ const MIGRATIONS: Migration[] = [
 
       // 存量 FTS 行的 rowid 与源表无对应，整表重灌（trigram 原文；unicode61 走 cjk_spaced 展开），
       // 显式绑定源 rowid。从头开始（断点为 0）先清两表；续跑绝不 reset（会抹掉已完成批次）。
-      backfillKbChunksFts(db, {
-        version: 84,
-        label: 'kb_chunks_fts rowid 重灌',
-        bindSourceRowid: true,
-        targets: [
-          {
-            table: 'kb_chunks_fts',
-            insertSql:
-              'INSERT INTO kb_chunks_fts(rowid, content, doc_id, kb_id, chunk_id) VALUES (?, ?, ?, ?, ?)',
-            transform: 'raw'
-          },
-          {
-            table: 'kb_chunks_fts_short',
-            insertSql:
-              'INSERT INTO kb_chunks_fts_short(rowid, content, doc_id, kb_id, chunk_id) VALUES (?, ?, ?, ?, ?)',
-            transform: 'cjk_spaced'
-          }
-        ],
-        reset: () => {
-          db.exec('DELETE FROM kb_chunks_fts')
-          db.exec('DELETE FROM kb_chunks_fts_short')
-        }
-      })
-
-      db.exec(`
-        CREATE TRIGGER kb_chunks_ai AFTER INSERT ON kb_chunks BEGIN
+      const finish = (): void => {
+        db.exec(`
+          CREATE TRIGGER kb_chunks_ai AFTER INSERT ON kb_chunks BEGIN
           INSERT INTO kb_chunks_fts(rowid, content, doc_id, kb_id, chunk_id)
             VALUES (new.rowid, new.content, new.doc_id, new.kb_id, new.id);
         END;
@@ -1898,7 +1933,35 @@ const MIGRATIONS: Migration[] = [
             VALUES (new.rowid, cjk_spaced(new.content), new.doc_id, new.kb_id, new.id);
         END;
       `)
-      markMigrationApplied(db, 84, 'kb_chunks_fts_rowid_triggers')
+        markMigrationApplied(db, 84, 'kb_chunks_fts_rowid_triggers')
+      }
+      const opts: FtsBackfillOpts = {
+        version: 84,
+        label: 'kb_chunks_fts rowid 重灌',
+        bindSourceRowid: true,
+        targets: [
+          {
+            table: 'kb_chunks_fts',
+            insertSql:
+              'INSERT INTO kb_chunks_fts(rowid, content, doc_id, kb_id, chunk_id) VALUES (?, ?, ?, ?, ?)',
+            transform: 'raw'
+          },
+          {
+            table: 'kb_chunks_fts_short',
+            insertSql:
+              'INSERT INTO kb_chunks_fts_short(rowid, content, doc_id, kb_id, chunk_id) VALUES (?, ?, ?, ?, ?)',
+            transform: 'cjk_spaced'
+          }
+        ],
+        reset: () => {
+          db.exec('DELETE FROM kb_chunks_fts')
+          db.exec('DELETE FROM kb_chunks_fts_short')
+        }
+      }
+      if (ctx?.backfillWithProgress) return ctx.backfillWithProgress(opts).then(finish)
+      backfillKbChunksFts(db, opts)
+      finish()
+      return
     }
   },
   {
@@ -2011,6 +2074,23 @@ const MIGRATIONS: Migration[] = [
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version
 
 export type EncryptionMode = 'none' | 'db'
+
+/** schema_migrations 表就位 + 已应用版本集合（runMigrations 与 boot 进度路径共用） */
+function appliedMigrationVersions(db: Database.Database): Set<number> {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      version INTEGER PRIMARY KEY,
+      name TEXT NOT NULL,
+      applied_at INTEGER NOT NULL
+    );
+  `)
+  return new Set(
+    (db
+      .prepare('SELECT version FROM schema_migrations')
+      .all() as Array<{ version: number }>)
+      .map((r) => r.version)
+  )
+}
 
 export class DatabaseService {
   private db: Database.Database | null = null
@@ -2126,25 +2206,37 @@ export class DatabaseService {
     return this.db !== null
   }
 
+  /** U-12④：本轮是否还有未应用的分块迁移（boot 用它决定是否开进度窗） */
+  hasPendingChunkedMigrations(): boolean {
+    if (!this.db) throw new Error('Database not opened')
+    const applied = appliedMigrationVersions(this.db)
+    return MIGRATIONS.some((m) => m.chunked && !applied.has(m.version))
+  }
+
+  /**
+   * U-12④ boot 进度窗专用：只跑未应用的**分块**迁移，逐批上报进度并在批间让出事件循环。
+   * 非分块迁移仍由紧随其后的 runMigrations() 同步处理（已应用的分块版本会被它跳过）。
+   * 兼容语义：断点、批事务、版本行写入与同步路径完全相同（共用 backfill 生成器 + up 函数）。
+   */
+  async runChunkedMigrationsWithProgress(onProgress: (p: DbMigrationProgress) => void): Promise<void> {
+    if (!this.db) throw new Error('Database not opened')
+    const db = this.db
+    const applied = appliedMigrationVersions(db)
+    const ctx: MigrationContext = {
+      backfillWithProgress: (opts) => backfillKbChunksFtsWithProgress(db, opts, onProgress)
+    }
+    for (const m of MIGRATIONS) {
+      if (!m.chunked || applied.has(m.version) || typeof m.up !== 'function') continue
+      await m.up(db, ctx)
+    }
+  }
+
   runMigrations(): void {
     if (!this.db) throw new Error('Database not opened')
     // 局部变量 db 收窄后闭包内能保持类型，避免 this.db! 非空断言（this 类成员在闭包内会丢失收窄）
     const db = this.db
 
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS schema_migrations (
-        version INTEGER PRIMARY KEY,
-        name TEXT NOT NULL,
-        applied_at INTEGER NOT NULL
-      );
-    `)
-
-    const applied = new Set(
-      (db
-        .prepare('SELECT version FROM schema_migrations')
-        .all() as Array<{ version: number }>)
-        .map((r) => r.version)
-    )
+    const applied = appliedMigrationVersions(db)
 
     const now = Date.now()
     for (const m of MIGRATIONS) {

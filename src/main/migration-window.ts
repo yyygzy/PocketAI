@@ -13,7 +13,8 @@
 import { BrowserWindow } from 'electron'
 import path from 'node:path'
 
-const PAGE_HTML = `<!doctype html>
+/** 导出供渲染契约测试用（运行时仍只通过 data: URL 加载，不依赖构建产物） */
+export const PAGE_HTML = `<!doctype html>
 <html>
 <head>
 <meta charset="utf-8">
@@ -38,15 +39,26 @@ const PAGE_HTML = `<!doctype html>
 <script>
   var fill = document.getElementById('fill')
   var detail = document.getElementById('detail')
+  function detailText(p) {
+    if (p.stage === 'db') {
+      // U-12④：版本行是 DB 回填的迁移名（中英混排由 database.ts 给定），不读 i18n（语言配置尚在待迁移数据里）
+      return 'v' + (p.version || '') + ' · ' + (p.label || '') + ' · ' +
+        p.doneFiles + ' / ' + p.totalFiles + '  ·  回填索引 / Rebuilding indexes'
+    }
+    if (p.stage === 'copy') return '复制数据 / Copying'
+    if (p.stage === 'verify') return '校验数据 / Verifying'
+    return '完成 / Done'
+  }
   function render(p) {
     if (!p) return
     if (p.totalFiles > 0) {
       fill.classList.remove('indeterminate')
       fill.style.width = Math.max(2, Math.min(100, Math.round((p.doneFiles / p.totalFiles) * 100))) + '%'
-      detail.textContent = p.doneFiles + ' / ' + p.totalFiles + '  ·  ' +
-        (p.stage === 'copy' ? '复制数据 / Copying' : p.stage === 'verify' ? '校验数据 / Verifying' : '完成 / Done')
+      detail.textContent = p.doneFiles + ' / ' + p.totalFiles + '  ·  ' + detailText(p)
     } else {
-      detail.textContent = p.stage === 'verify' ? '校验数据 / Verifying' : p.stage === 'done' ? '完成 / Done' : ''
+      detail.textContent = p.stage === 'done' || p.stage === 'verify' || p.stage === 'db'
+        ? detailText(p)
+        : ''
     }
   }
   if (window.pocketai && window.pocketai.onMigrationProgress) {

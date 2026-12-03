@@ -45,6 +45,7 @@ import { broadcast } from './ipc/broadcast'
 import { IPC, type DataMigrationProgress } from '../shared/types'
 import { acquireDataLock } from './data-lock'
 import { dbService } from './db/database'
+import type { DbMigrationProgress } from './db/database'
 import { conversationRunRepo } from './db/repositories/conversation-run.repo'
 // P2-3：加载仓储即把真实写入口注入纯审计模块（纯逻辑路径不 import 仓储）
 import './db/repositories/import-result-audit.repo'
@@ -122,9 +123,48 @@ setConversationUnreadHook(markConversationUnread)
 
 // ─── DB 打开（先尝试无密码，失败 = 已加密） ────────────────────────
 
-function tryOpenDbNoPassword(): boolean {
+/**
+ * U-12④：迁移进度窗跨两阶段共用——文件搬迁（copy/verify/done）在 boot 开头探明，
+ * DB 分块回填（stage:'db'）要等库打开后才探明。窗口在两阶段都结束后才销毁，
+ * 每条 db 进度按 shared 的 DataMigrationProgress 口径广播给同一个 onMigrationProgress 桥。
+ */
+let migrationWindow: ReturnType<typeof createMigrationProgressWindow> | null = null
+
+function ensureMigrationWindow(): void {
+  if (!migrationWindow || migrationWindow.isDestroyed()) {
+    migrationWindow = createMigrationProgressWindow()
+  }
+}
+
+function closeMigrationWindow(): void {
+  if (migrationWindow && !migrationWindow.isDestroyed()) migrationWindow.destroy()
+  migrationWindow = null
+}
+
+function reportDbProgress(
+  p: DbMigrationProgress,
+  report: (progress: DataMigrationProgress) => void
+): void {
+  report({
+    stage: 'db',
+    doneFiles: p.done,
+    totalFiles: p.total,
+    label: p.label,
+    version: p.version
+  })
+}
+
+async function tryOpenDbNoPassword(
+  onDbProgress?: (p: DbMigrationProgress) => void,
+  ensureWindow?: () => void
+): Promise<boolean> {
   try {
     dbService.open()
+    // U-12④：分块回填在窗口存活期间异步逐批执行；非分块迁移随后同步跑完。
+    if (onDbProgress && dbService.hasPendingChunkedMigrations()) {
+      ensureWindow?.()
+      await dbService.runChunkedMigrationsWithProgress(onDbProgress)
+    }
     dbService.runMigrations()
     dbService.sweepStaleStreamingMessages()
     dbService.repairLegacyAgentLabels()
@@ -342,7 +382,7 @@ async function boot(): Promise<void> {
   // 需要就先开「迁移进度窗」，让用户看得见进度而不是黑屏；迁移语义不变——
   // 完成前不进入后续启动（锁/IPC/DB 全部原地等待），失败照旧弹窗退出。
   const needsMigration = needsSharedDataRootMigration() || needsInstalledDataDirMigration()
-  const migrationWindow = needsMigration ? createMigrationProgressWindow() : null
+  if (needsMigration) ensureMigrationWindow()
   const reportProgress = (p: DataMigrationProgress): void => {
     broadcast(IPC.MIGRATION_PROGRESS, p)
   }
@@ -364,10 +404,6 @@ async function boot(): Promise<void> {
     )
     app.quit()
     return
-  } finally {
-    if (migrationWindow && !migrationWindow.isDestroyed()) {
-      migrationWindow.destroy()
-    }
   }
 
   ensureDirs()
@@ -398,8 +434,12 @@ async function boot(): Promise<void> {
   installLockGate()
   registerIpcHandlers()
 
-  // 阶段 1：尝试无密码打开 DB
-  const openedPlaintext = tryOpenDbNoPassword()
+  // 阶段 1：尝试无密码打开 DB（含 U-12④ DB 分块回填进度，窗口活到这一阶段结束）
+  const openedPlaintext = await tryOpenDbNoPassword(
+    (p) => reportDbProgress(p, reportProgress),
+    ensureMigrationWindow
+  )
+  closeMigrationWindow()
   bootMark(openedPlaintext ? 'DB 无密码打开+迁移' : 'DB 加密探测')
 
   let needUnlock = false
@@ -464,6 +504,12 @@ async function boot(): Promise<void> {
       }
       // 走到这里：库要么刚被本趟验开，要么被 handler 预验过（那次已 close）——下面这一次 open 是完整路径（含向量扩展）
       if (!dbService.isOpen()) dbService.open(masterKeyManager.getDbKey() ?? undefined)
+      // U-12④：加密库的分块回填发生在解锁之后，这里单独开窗并把 db 阶段进度接上同一通道
+      if (dbService.hasPendingChunkedMigrations()) {
+        ensureMigrationWindow()
+        await dbService.runChunkedMigrationsWithProgress((p) => reportDbProgress(p, reportProgress))
+        closeMigrationWindow()
+      }
       if (!openedPlaintext) dbService.runMigrations()
       dbService.sweepStaleStreamingMessages()
       dbService.repairLegacyAgentLabels()
