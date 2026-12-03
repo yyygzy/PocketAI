@@ -7,15 +7,23 @@
 //   本文件断的是码；「每个码四语都有文案」由 tests/model-recommend-codes.test.ts 守。
 //
 // 策略：纯函数无运行时依赖，mock ./hardware 避免 getHardwareInfo 触发硬件探测。
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { HardwareInfo } from '../src/shared/types'
 
 vi.mock('../src/main/steward/hardware', () => ({
-  getHardwareInfo: (): HardwareInfo => ({} as HardwareInfo)
+  getHardwareInfo: (): HardwareInfo => ({} as HardwareInfo),
+  getHardwareInfoAsync: async (): Promise<HardwareInfo> => ({
+    cpu: { model: 'test', cores: 4, threads: 8 },
+    memory: { total: 16 * 1024 * 1024 * 1024, free: 8 * 1024 * 1024 * 1024 },
+    gpus: [],
+    disk: { type: 'ssd', removable: false, drive: 'C:', volumeLabel: null, filesystem: null, totalSpace: null, freeSpace: null, mediumType: null, busType: null },
+    os: { platform: 'win32', release: '10', arch: 'x64' }
+  }) as HardwareInfo
 }))
 
 import {
-  isInstalled, pickByHardware, pickCoderModel, CODER_MODEL_BY_TIER
+  isInstalled, pickByHardware, pickCoderModel, CODER_MODEL_BY_TIER,
+  recommendModels, KB_EMBED_MODEL_ID
 } from '../src/main/steward/model-recommend'
 
 const GB = 1024 * 1024 * 1024
@@ -210,5 +218,40 @@ describe('pickCoderModel — 编程模型按档位推荐', () => {
   it('已安装判定与对话模型同源（tag 前缀匹配）', () => {
     expect(pickCoderModel('mainstream', ['qwen2.5-coder:7b-instruct-q4_K_M']).installed).toBe(true)
     expect(pickCoderModel('flagship', ['qwen2.5-coder:7b']).installed).toBe(false)
+  })
+})
+
+describe('recommendModels — 知识库向量模型只看自己装没装', () => {
+  let fetchMock: ReturnType<typeof vi.fn>
+
+  beforeEach(() => {
+    fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  const stubInstalled = (models: string[]): void => {
+    fetchMock.mockImplementation(async () => new Response(
+      JSON.stringify({ models: models.map((name) => ({ name })) }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    ))
+  }
+
+  const embedPick = async () => {
+    const r = await recommendModels()
+    return r.localPicks.find((p) => p.id === KB_EMBED_MODEL_ID)
+  }
+
+  it('只装了 nomic-embed-text ⇒ bge-m3 那条不算已安装（Id 与徽标必须同源）', async () => {
+    stubInstalled(['nomic-embed-text:latest'])
+    expect((await embedPick())?.installed).toBe(false)
+  })
+
+  it('装了 bge-m3（含同 base 的 tag）才算已安装；nomic 同时存在也不影响', async () => {
+    stubInstalled(['nomic-embed-text:latest', 'bge-m3:latest'])
+    expect((await embedPick())?.installed).toBe(true)
   })
 })

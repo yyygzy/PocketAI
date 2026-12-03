@@ -275,7 +275,7 @@ export async function recommendModels(): Promise<ModelRecommendation> {
     id: KB_EMBED_MODEL_ID,
     tag: KB_EMBED_TAG,
     reason: KB_EMBED_REASON,
-    installed: isInstalled(ollama.models, 'bge-m3') || isInstalled(ollama.models, 'nomic-embed-text')
+    installed: isInstalled(ollama.models, KB_EMBED_MODEL_ID)
   }
   localPicks.push(embedPick)
 
