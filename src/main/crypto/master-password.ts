@@ -15,7 +15,8 @@
 import { dbService } from '../db/database'
 import { appConfigRepo } from '../db/repositories/app-config.repo'
 import { masterKeyManager } from './master-key'
-import { KDF_CURRENT, KNOWN_KDF_TIERS, type KdfParams } from './index'
+import { deriveKeySync, KDF_CURRENT, KNOWN_KDF_TIERS, type KdfParams } from './index'
+import { deriveKeysInWorker } from './kdf-worker-client'
 import { createLogger } from '../logger'
 
 const log = createLogger('kdf')
@@ -92,6 +93,53 @@ export function verifyAndOpenMasterKey(password: string): KdfParams | null {
     return null
   } finally {
     log.info(`[perf] 主密钥派生与开库（不含输入等待）: ${Math.round(performance.now() - t0)}ms`)
+  }
+}
+
+/**
+ * 并行版：候选档位的 scrypt 在 worker 里算，主线程在等待期间做启动预热。
+ *
+ * 与同步版唯一的区别是「派生放在哪条线程」；验库、档位固化、失败回滚全部沿用同一套：
+ * 主线程拿到派生结果后才 setRawKey → close/open → SELECT 1，worker 永不持钥状态。
+ * worker 不可用（开发态产物缺失/环境限制）时回退同步派生，宁可少收益也不锁死用户。
+ */
+export async function verifyAndOpenMasterKeyAsync(password: string): Promise<KdfParams | null> {
+  const salt = appConfigRepo.getMasterPasswordSalt()
+  const candidates = kdfCandidates()
+  const t0 = performance.now()
+  try {
+    let keys: Buffer[]
+    try {
+      keys = await deriveKeysInWorker(password, salt ?? undefined, candidates)
+    } catch (e) {
+      log.warn(`KDF worker 不可用，回退同步派生: ${e instanceof Error ? e.message : String(e)}`)
+      keys = candidates.map((params) => deriveKeySync(password, salt ?? undefined, params).key)
+    }
+    if (keys.length !== candidates.length) {
+      log.warn('KDF worker 返回档位数不符，回退同步派生')
+      keys = candidates.map((params) => deriveKeySync(password, salt ?? undefined, params).key)
+    }
+    for (let i = 0; i < candidates.length; i++) {
+      const params = candidates[i]!
+      masterKeyManager.setRawKey(keys[i]!)
+      try {
+        dbService.close()
+        dbService.open(masterKeyManager.getDbKey() ?? undefined)
+        dbService.getHandle().prepare('SELECT 1').get()
+        const recorded = appConfigRepo.getKdfParams()
+        if (recorded.N !== params.N || recorded.r !== params.r || recorded.p !== params.p) {
+          log.info(`档位记录与库不符，已按实际生效档位固化：scrypt N=${params.N}`)
+          appConfigRepo.setKdfParams(params)
+        }
+        return params
+      } catch {
+        // 这一档不对：换下一档。最后一档也失败时保持 DB 关闭
+      }
+    }
+    dbService.close()
+    return null
+  } finally {
+    log.info(`[perf] 主密钥并行派生与开库（不含输入等待）: ${Math.round(performance.now() - t0)}ms`)
   }
 }
 

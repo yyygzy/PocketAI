@@ -59,7 +59,7 @@ import { startAutoResume } from './chat/auto-resume'
 import { registerIpcHandlers, initChannelRuntime } from './ipc'
 import { syncBuiltinAssistants, syncBuiltinSkills } from './assistant/builtin'
 import { masterKeyManager } from './crypto/master-key'
-import { commitNewMasterKeyState, prepareNewMasterKey, verifyAndOpenMasterKey } from './crypto/master-password'
+import { commitNewMasterKeyState, prepareNewMasterKey, verifyAndOpenMasterKeyAsync } from './crypto/master-password'
 import { bootNeedsReverify, unlockCoordinator } from './crypto/unlock-coordinator'
 import { migrateKvSecrets } from './crypto/secret-store'
 import { migrateLegacyWebSearchKey } from './tools/websearch-config'
@@ -336,6 +336,44 @@ function createMainWindow(): void {
 
 // 启动埋点已抽至 steward/boot-perf（内存记录供数据健康面板读取，日志打点不变）
 
+/**
+ * 不依赖 DB/主密钥的启动预热：原样排在解锁之后，现提前到等待期执行。
+ * KDF 派生已搬进 worker，主线程正好用这段时间做这些杂务；它们都不读已解锁的数据，
+ * 失败各自带兜底，绝不阻断解锁主流程。
+ */
+function startBootParallelPrep(): void {
+  // License 异步加载（本机实测绑盘指纹可跑 25s）：原来排在解锁之后，
+  // 现在与用户输入密码及 worker 派生并行；首个查询仍由 trackBootLoad 等同一趟结果。
+  const licenseBoot = (async () => {
+    const licPath = appConfigRepo.getLicensePath()
+    if (licPath) {
+      await licenseService.loadFromFileAsync(licPath)
+      licenseLog.info('已加载:', licPath)
+      return
+    }
+    const defaultLic = path.join(DATA_DIR, 'license.lic')
+    const fs = require('node:fs')
+    if (fs.existsSync(defaultLic)) {
+      await licenseService.loadFromFileAsync(defaultLic)
+      appConfigRepo.setLicensePath(defaultLic)
+      licenseLog.info('已加载默认 license.lic')
+    }
+  })()
+  licenseService.trackBootLoad(
+    licenseBoot.catch((e) => {
+      licenseLog.warn('加载失败:', errMsg(e))
+    })
+  )
+
+  initPopup()
+  initTray('zh')
+  registerWindowBehaviorHandlers()
+  applyLaunchAtLogin()
+  registerProxyHandlers()
+  applyProxySettings()
+  bootMark('启动预热完成（解锁等待期）')
+}
+
 async function boot(): Promise<void> {
   // U-13：安装版在设置页手动选过共享数据目录时，这个目录此刻必须真的可用。
   // 拔了移动硬盘 / 目录被删 → 绝不静默回退本机默认目录（那等于把用户的数据"演丢"了，
@@ -434,6 +472,9 @@ async function boot(): Promise<void> {
   installLockGate()
   registerIpcHandlers()
 
+  // 与用户等待解锁 / worker 派生并行做不依赖 DB 的启动预热（KDF 并行预派生）
+  startBootParallelPrep()
+
   // 阶段 1：尝试无密码打开 DB（含 U-12④ DB 分块回填进度，窗口活到这一阶段结束）
   const openedPlaintext = await tryOpenDbNoPassword(
     (p) => reportDbProgress(p, reportProgress),
@@ -493,7 +534,7 @@ async function boot(): Promise<void> {
       // 这一段的耗时（scrypt 派生 + 真正开库）由函数自己打 [perf] 行——启动与锁屏后解锁两条路都经过它。
       // handler 预验证过（令牌 + 内存里确有密钥）时跳过第二趟；两个条件缺一就回退成自己验一趟（V4-Iter-187）
       if (bootNeedsReverify(result, masterKeyManager.hasKey())) {
-        const opened = verifyAndOpenMasterKey(result.password)
+        const opened = await verifyAndOpenMasterKeyAsync(result.password)
         if (!opened) {
           masterKeyManager.clear()
           log.error('密码错误或 DB 损坏（已试过全部已知 scrypt 档位）')
@@ -619,10 +660,6 @@ async function boot(): Promise<void> {
   )
   bootMark('内置助手/技能同步')
 
-  // 快捷浮窗（快捷问答 / 选区助手）：全局快捷键 + IPC
-  // （IPC 网关于 boot 开头安装，此处 initPopup 注册的通道同样受其保护）
-  initPopup()
-
   // Channels 网关运行时接线（需读 app_config，必须在 DB 打开之后）
   initChannelRuntime()
 
@@ -632,43 +669,11 @@ async function boot(): Promise<void> {
     .restoreAutoConnect()
     .catch((e) => log.warn('自动恢复 MCP 连接器失败（不阻塞启动）:', errMsg(e)))
 
-  // 阶段 4：License 验证（仅当存在 license.lic 时）
-  // 走异步版：绑盘指纹要跑 Get-Partition/Get-PhysicalDisk（本机实测 25s）。
-  // boot **不等**它：托盘、隐私锁、提醒调度器不能被一条 PowerShell 拖着；
-  // 但校验照常执行，期间到达的 license:get-status / has-feature 由 waitForBootLoad() 等到出结果
-  // （见 ipc/handlers/license.ts），所以首个查询不会把付费用户误答成「未激活」。
-  const licenseBoot = (async () => {
-    const licPath = appConfigRepo.getLicensePath()
-    if (licPath) {
-      await licenseService.loadFromFileAsync(licPath)
-      licenseLog.info('已加载:', licPath)
-      return
-    }
-    // 尝试默认路径
-    const defaultLic = path.join(DATA_DIR, 'license.lic')
-    const fs = require('node:fs')
-    if (fs.existsSync(defaultLic)) {
-      await licenseService.loadFromFileAsync(defaultLic)
-      appConfigRepo.setLicensePath(defaultLic)
-      licenseLog.info('已加载默认 license.lic')
-    }
-  })()
-  licenseService.trackBootLoad(
-    licenseBoot.catch((e) => {
-      licenseLog.warn('加载失败:', errMsg(e))
-    })
-  )
+  // 浮窗 IPC、License 异步加载、托盘、窗口行为与代理已在等待期并行启动（见 startBootParallelPrep）；
+  // 首个 license:get-status / has-feature 仍由 trackBootLoad 等同一趟，不会把付费用户误答成未激活。
   bootMark('浮窗/Channels/License')
 
-  // 系统托盘：单击切换可见性，右键菜单显示/退出
-  initTray('zh')
-  // 窗口行为：注册 IPC + 应用开机自启配置（仅打包版生效）
-  registerWindowBehaviorHandlers()
-  applyLaunchAtLogin()
-  // 网络代理：注册 IPC + 在任何模型 API 请求前应用已保存的代理（回环地址直连）
-  registerProxyHandlers()
-  applyProxySettings()
-  // 应用已保存的窗口透明度
+  // 应用已保存的窗口透明度（必须等主窗口创建之后）
   applyOpacityToMainWindows()
 
   // 阶段 6：自动更新（必须在主窗口创建后，因为 setStatus 里有 webContents.send）

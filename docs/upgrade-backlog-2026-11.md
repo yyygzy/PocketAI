@@ -363,6 +363,8 @@
 >
 > **启动路径剩余重活**：已优化（硬件探测推后至 show 后 1.5s、i18n 预载非阻塞、缓存扫描异步）；仍在「ready→主窗」路径上的：数据目录搬迁、DB 打开+runMigrations、解锁 scrypt、keychain 解封；createMainWindow 后的凭据迁移四连/助手技能同步已与渲染并行。冷启动测量：boot-perf `[perf]` 打点已全（10+ 处），缺 ready-to-show/show 显式打点与渲染端 mark，补齐为 **S**；无自动化采集，前后对照靠日志人工汇总。
 >
+> **KDF 并行预派生落地（2026-12-03）**：boot 阶段候选档位的 scrypt 搬进独立 worker（`src/main/crypto/kdf-worker.ts`，electron-vite 单列产物 `out/main/kdf-worker.js`），主线程在等待输入/派生期间并行做原本排在解锁后的启动预热（浮窗 IPC、License 异步加载、托盘、窗口行为、代理）；worker 不可用回退同步派生。安全口径不变：`KDF_CURRENT=N=2^17/r=8/p=1` 与逐档验证、marker 自愈、限流、失败清钥、`preverified` 令牌语义均未改；验库仍在主线程 `setRawKey → close/open → SELECT 1`，worker 不持钥状态。验证：typecheck 0 / build 三端过 / worker 产物烟测与 `scryptSync` 逐字节一致 / KDF+解锁相关 41 例过 / 全量 8366 过、1 例 `skill-resource-stage4` ENOTEMPTY 为既有环境性失败。**真机冷启动前后对照仍待补**，用 `node scripts/boot-perf-summary.mjs` 取数。
+>
 > **⑤ 冷启动打点补齐落地（2026-12-01）**：主进程补 `渲染层 ready-to-show` 与 `主窗口已显示（渲染层首帧可见）` 两处 bootMark（含主题门控真实首帧）；渲染端新增 `utils/boot-perf.ts`（T0=模块求值时刻，main.tsx import 首位），打 `renderer:module-loaded` / `renderer:react-submitted` 两点，经既有 `reportPerf` IPC 上报，`PERF_EVENT` handler 对 `boot:` 前缀事件落 `[perf]` 日志流（高频 longtask 不落盘）；新增 `scripts/boot-perf-summary.mjs` 按会话（以「目录/日志初始化」为界）汇总 main.log/main.old.log 的 [perf] 链，配套解析看门测试。后续任何启动优化（②③④）前后对照均以 `node scripts/boot-perf-summary.mjs` 输出为准。
 >
 > **建议的分解拍板项**（可单独做）：① asar 死重清理（S，收益 ~157MB 头内体积，需验证）；② 内置模型按需下载（M–L，与离线卖点冲突需拍板取舍或做成「可选安装」）；③ 数据目录搬迁后台化（M–L）；④ 迁移分块后台化（L–XL，收益最直接但工程最重）；⑤ 冷启动打点补齐（S，任何对照数据的前提）。
