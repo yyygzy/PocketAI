@@ -63,6 +63,7 @@ const ISSUE = createRequire(import.meta.url)('../scripts/lib/issue-license.js') 
     licenseJson: string
     payload: LicensePayload
     algorithm: string
+    updatesUntil?: number
   }
   canonicalize: (p: LicensePayload) => string
 }
@@ -170,6 +171,17 @@ describe('SEC-16-15 发行脚本私钥外部化 + Ed25519 签发', () => {
     const st = new LicenseService().loadFromString(r.licenseJson)
     expect(st.valid).toBe(true)
     expect(st.payload?.owner).toBe('env-tester')
+  })
+
+  it('Ed25519 默认签发 v2：updates_until 进签名字段集（U-11 重做）', () => {
+    process.env.POCKETAI_LICENSE_PRIVATE_KEY = KEYS.edPriv
+    delete process.env.POCKETAI_LICENSE_PRIVATE_KEY_PATH
+    const r = ISSUE.issueLicense({ owner: 'default-v2', plan: 'pro', days: 3650 })
+    expect(r.algorithm).toBe('ed25519')
+    expect(r.payload.version).toBe(2)
+    expect(r.payload.updates_until).toBe(r.payload.expires_at)
+    expect(r.updatesUntil).toBeDefined()
+    expect(new LicenseService().loadFromString(r.licenseJson).valid).toBe(true)
   })
 
   it('从外部路径 POCKETAI_LICENSE_PRIVATE_KEY_PATH 读 Ed25519 私钥 → 新证可被 App 验证', () => {

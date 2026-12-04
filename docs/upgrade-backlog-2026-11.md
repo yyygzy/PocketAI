@@ -324,6 +324,7 @@
 > - 产品决策（已按选项确认）：卡密原文不落盘，自助解绑时用户重输卡密。
 > - 测试：server 端 handleSelfUnbind 6 例 + activation-client unbindOnline 5 例 + LicensePanel 解绑 UI 4 例；i18n-parity 四语齐平通过。
 > - 剩余：席位/宽限期（L–XL，需签名字段集 v3 + 在线复核，与离线模型冲突）；v1→v2 矩阵收口（S，纯运维/签发切换决策）。
+> 2026-12-04 **重做拍板（已推翻同日早先的维持现状口径）**：①许可证签名字段集默认切 **v2**，`updates_until` 进签名，不传时跟随使用截止；`format:'v1'` 仅作老客户端迁移入口。代价已确认：1.2.8 及更早客户端无法验证 v2 新证。②服务端新增 `/v1/verify`：台账记录 `seats` / `seat_fingerprints` / `seat_licenses` / `grace_until` / `revoked`，按席位单独签许可证、下发 `online:` 前缀的短期 Ed25519 状态票。③客户端 `license-online.json` 缓存状态票，断网在 `grace_until` 前宽限放行，超时/封禁/席位失效 fail-closed；激活成功后立即采用随证下发的票。服务端私钥继续走仓库外环境变量（U-03 口径），不再要求 `build/license-private.pem`。UI 增加在线授权状态与席位行。
 
 
 > 2026-12-01 实施评估（只读摸底 + Explore 代理全链路核查，未动代码；供拍板）：

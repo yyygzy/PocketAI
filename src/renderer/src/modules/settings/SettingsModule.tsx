@@ -2216,6 +2216,22 @@ export const LicensePanel: React.FC<{ lic: LicenseStatus | null; err: string | n
       {/* §345：许可证有两发读（挂载＋LicensePanel 动作后的 onChange，如激活成功后重拉）；
           第二发失败时旧许可证照常在屏上，那一句"授权状态"就得说出它没能刷新 */}
       {err && <StaleValueNotice what={t('lic.status')} msg={err} onRetry={onChange} testid="lic-stale-retry" />}
+      {lic.online && lic.online.status !== 'unknown' && (
+        <StatusRow
+          label={t('lic.onlineStatus')}
+          value={
+            (lic.online.status === 'active'
+              ? t('lic.onlineActive')
+              : lic.online.status === 'grace'
+                ? t('lic.onlineGrace')
+                : t('lic.onlineBlocked')) +
+            (lic.online.seats && lic.online.seatIndex !== undefined
+              ? ` · ${lic.online.seatIndex + 1}/${lic.online.seats}`
+              : '')
+          }
+          ok={lic.online.status !== 'blocked'}
+        />
+      )}
       {lic.valid && payload ? (
         <>
           <StatusRow label={t('lic.status')} value={t('lic.validValue', { plan: payload.plan.toUpperCase() })} ok />

@@ -39,6 +39,7 @@ const SERVER_CODE_MAP: Record<string, ActivationErrorCode> = {
 interface ServerErrorBody {
   ok?: boolean
   license?: string
+  attestation?: string
   changed?: boolean
   code?: string
   error?: string
@@ -113,7 +114,12 @@ export async function activateOnline(
   if (!status.valid) {
     return fail('INVALID_LICENSE', status.error ?? undefined)
   }
-  return { ok: true, status, license: data.license }
+  return {
+    ok: true,
+    status,
+    license: data.license,
+    attestation: typeof data.attestation === 'string' ? data.attestation : undefined
+  }
 }
 
 /**

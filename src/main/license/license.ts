@@ -65,6 +65,16 @@ export interface LicenseFile extends LicensePayload {
   signature: string
 }
 
+export interface LicenseOnlineStatus {
+  status: 'active' | 'grace' | 'blocked' | 'unknown'
+  reason?: string
+  seats?: number
+  seatIndex?: number
+  validUntil?: number
+  graceUntil?: number
+  checkedAt?: number
+}
+
 export interface LicenseStatus {
   /** 是否有有效 License */
   valid: boolean
@@ -80,6 +90,8 @@ export interface LicenseStatus {
   updatesExpired: boolean
   /** 有效更新截止（许可证自带值与本机高水位取较晚者；历史许可证回退为 expires_at） */
   updatesUntil?: number
+  /** 服务端在线复核状态（U-11） */
+  online?: LicenseOnlineStatus
 }
 
 // 需要签名的字段（按 key 字典序）
@@ -181,6 +193,22 @@ export class LicenseService {
    */
   private expiredPayload: LicensePayload | null = null
   private lastError: string | null = null
+  /** U-11 服务端在线复核状态；由 online-state 模块在启动/复核后注入 */
+  private onlineState: LicenseOnlineStatus | null = null
+
+  setOnlineState(state: LicenseOnlineStatus | null): void {
+    this.onlineState = state
+  }
+
+  getOnlineState(): LicenseOnlineStatus | null {
+    return this.onlineState
+  }
+
+  private onlineBlockReason(): string | undefined {
+    return this.onlineState?.status === 'blocked'
+      ? this.onlineState.reason || '在线授权校验未通过'
+      : undefined
+  }
 
   /** 从 license.lic 文件加载并验签 */
   loadFromFile(filePath: string): LicenseStatus {
@@ -378,9 +406,10 @@ export class LicenseService {
     raiseUpdatesWatermark(updatesUntilOf(payload), this.watermarkPath)
   }
 
-  /** 检查某个功能是否解锁；§393：过期即回 false */
+  /** 检查某个功能是否解锁；§393：过期即回 false；U-11：在线封禁/席位失效即回 false */
   hasFeature(feature: string): boolean {
     if (!this.current || Date.now() > this.current.expires_at) return false
+    if (this.onlineBlockReason()) return false
     return this.current.features.includes(feature) || this.current.plan === 'enterprise'
   }
 
@@ -396,10 +425,12 @@ export class LicenseService {
       payload ? updatesUntilOf(payload) : undefined,
       this.watermarkPath
     )
+    const blockReason = this.onlineBlockReason()
     return {
-      valid,
+      valid: valid && !blockReason,
       payload,
-      error: valid ? undefined : this.lastError ?? '未找到有效 License',
+      error: blockReason ?? (valid ? undefined : this.lastError ?? '未找到有效 License'),
+      online: this.onlineState ?? undefined,
       signatureOk: valid || this.lastError?.includes('签名校验失败') !== true && payload !== undefined,
       expired,
       updatesUntil,

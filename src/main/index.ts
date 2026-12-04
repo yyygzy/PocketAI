@@ -74,6 +74,8 @@ import { configureLocalSlot, SLOT_WAIT_PERF_LABEL } from './providers/local-slot
 import { largestCudaVramMiB } from './agent/local-capacity'
 import { recordPerf } from './steward/perf-probe'
 import { licenseService } from './license/license'
+import { getDiskFingerprintAsync } from './steward/hardware'
+import { loadCachedOnlineState, refreshOnlineState } from './license/online-state'
 import { initUpdateManager } from './update-manager'
 import { buildAppMenu } from './menu'
 import { initTray, destroyTray } from './tray'
@@ -637,11 +639,27 @@ async function boot(): Promise<void> {
   // boot **不等**它：托盘、隐私锁、提醒调度器不能被一条 PowerShell 拖着；
   // 但校验照常执行，期间到达的 license:get-status / has-feature 由 waitForBootLoad() 等到出结果
   // （见 ipc/handlers/license.ts），所以首个查询不会把付费用户误答成「未激活」。
+  const linkOnlineState = async () => {
+    const payload = licenseService.getStatus().payload
+    if (!payload?.license_id) return
+    try {
+      const fp = await getDiskFingerprintAsync()
+      if (!fp) return
+      // 先装缓存态，首个 license:get-status 不被网络拖住；再静默刷新。
+      licenseService.setOnlineState(loadCachedOnlineState(payload.license_id, fp))
+      void refreshOnlineState(payload, fp)
+        .then((state) => licenseService.setOnlineState(state))
+        .catch(() => {})
+    } catch (e) {
+      licenseLog.warn('在线状态票加载跳过:', errMsg(e))
+    }
+  }
   const licenseBoot = (async () => {
     const licPath = appConfigRepo.getLicensePath()
     if (licPath) {
       await licenseService.loadFromFileAsync(licPath)
       licenseLog.info('已加载:', licPath)
+      await linkOnlineState()
       return
     }
     // 尝试默认路径
@@ -651,6 +669,7 @@ async function boot(): Promise<void> {
       await licenseService.loadFromFileAsync(defaultLic)
       appConfigRepo.setLicensePath(defaultLic)
       licenseLog.info('已加载默认 license.lic')
+      await linkOnlineState()
     }
   })()
   licenseService.trackBootLoad(

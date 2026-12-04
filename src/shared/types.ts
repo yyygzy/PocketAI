@@ -2355,6 +2355,17 @@ export interface LicensePayload {
   features: string[]
 }
 
+/** U-11 服务端在线复核状态（状态票 + 席位/宽限期） */
+export interface LicenseOnlineStatus {
+  status: 'active' | 'grace' | 'blocked' | 'unknown'
+  reason?: string
+  seats?: number
+  seatIndex?: number
+  validUntil?: number
+  graceUntil?: number
+  checkedAt?: number
+}
+
 export interface LicenseStatus {
   valid: boolean
   payload?: LicensePayload
@@ -2366,6 +2377,8 @@ export interface LicenseStatus {
   updatesExpired: boolean
   /** 有效更新截止（许可证自带值与本机高水位取较晚者；历史许可证回退为 expires_at） */
   updatesUntil?: number
+  /** 服务端在线复核状态；离线票据未配置时为 unknown，不影响本地授权 */
+  online?: LicenseOnlineStatus
 }
 
 // ---------- 卡密在线激活 ----------
@@ -2387,7 +2400,14 @@ export type ActivationErrorCode =
   | 'INVALID_LICENSE' // 下发的 license 未通过本地验签/指纹比对
 
 export type ActivationResult =
-  | { ok: true; status: LicenseStatus; /** license 原文，供 IPC 层落盘 */ license: string }
+  | {
+      ok: true
+      status: LicenseStatus
+      /** license 原文，供 IPC 层落盘 */
+      license: string
+      /** U-11 服务端随证下发的短期在线状态票 */
+      attestation?: string
+    }
   | { ok: false; code: ActivationErrorCode; detail?: string }
 
 /** 自助解绑结果（U-11）：changed=false = 服务端本就无绑定关系（幂等成功，本地授权不动） */

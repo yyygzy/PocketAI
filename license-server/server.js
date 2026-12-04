@@ -10,17 +10,17 @@
 //
 // 使用方式：
 //   node server.js                      # 启动服务（默认 0.0.0.0:8787，可用 HOST/PORT 环境变量覆盖）
-//   node server.js generate 张三 pro 365        # 生成 1 张 1 年卡密（默认 v1：更新期跟随使用截止）
+//   node server.js generate 张三 pro 365        # 生成 1 张 1 年卡密（默认 v2：更新期跟随使用截止）
 //   node server.js generate 张三 pro 3650 10    # 批量生成 10 张
 //   node server.js generate 李四 enterprise perpetual  # 永久使用（更新期跟随使用截止）
-//   node server.js generate 李四 enterprise perpetual 1 730  # 永久使用 + 730 天更新期（签 v2 件）
+//   node server.js generate 李四 enterprise perpetual 1 730  # 永久使用 + 730 天更新期
 //
-// 注意：显式给「更新期天数」会签出 v2 件，旧版本客户端无法验签；新版客户端铺开前保持不传。
+// 注意：2026-12-04 起默认签 v2，1.2.8 及更早客户端无法验签；这是已拍板决定。
 //   node server.js unbind PA-XXXX-XXXX-XXXX    # 解绑（U 盘损坏换绑时用）
 //   node server.js list                        # 查看台账
 //
 // 安全说明：
-//   - 私钥复用发行侧 build/license-private.pem（部署时复制到服务器，务必不入 git）
+//   - 私钥从 POCKETAI_LICENSE_PRIVATE_KEY(_PATH) 注入，仓库外保管（U-03）
 //   - 卡密绑定第一个使用的硬盘后不可转移；unbind 仅供管理员处理换绑
 //   - license 一经签发即存储原文，同盘重复激活幂等重发（license_id/issued_at 不变）
 //   - 内存限速：单 IP 每分钟 10 次；单卡密失败 5 次锁定 10 分钟（重启清零，够用）
@@ -139,7 +139,14 @@ function cmdGenerate(owner, plan, daysArg, countArg, updatesArg) {
  * 解绑核心：返回新台账（不修改入参），供 CLI 与 HTTP 共用。
  * 结果形状：{ ok, error?, code?, data?, changed? }
  */
-function unbindCode(data, code) {
+function seatInfo(rec) {
+  const seats = Number.isFinite(rec?.seats) && rec.seats > 0 ? rec.seats : 1
+  let list = Array.isArray(rec?.seat_fingerprints) ? rec.seat_fingerprints.slice() : []
+  if (list.length === 0 && rec?.status === 'bound' && rec.fingerprint) list = [rec.fingerprint]
+  return { seats, list }
+}
+
+function unbindCode(data, code, fingerprint) {
   const c = String(code || '').trim().toUpperCase()
   if (!CODE_RE.test(c)) return { ok: false, error: 'CODE_FORMAT_INVALID' }
   const rec = data?.codes?.[c]
@@ -147,11 +154,29 @@ function unbindCode(data, code) {
   if (rec.status !== 'bound') return { ok: true, code: c, data, changed: false }
 
   const next = { ...data, codes: { ...data.codes } }
+  // U-11 多席位：给了 fingerprint 且该卡密还有其它席位 → 只释放当前席位
+  if (fingerprint && Array.isArray(rec.seat_fingerprints) && rec.seat_fingerprints.length > 1) {
+    const nextRec = {
+      ...rec,
+      seat_fingerprints: rec.seat_fingerprints.filter((f) => f !== fingerprint),
+      seat_licenses: { ...(rec.seat_licenses || {}) }
+    }
+    delete nextRec.seat_licenses[fingerprint]
+    if (nextRec.fingerprint === fingerprint) {
+      nextRec.fingerprint = nextRec.seat_fingerprints[0] || ''
+      nextRec.license_json = nextRec.seat_licenses[nextRec.fingerprint] || rec.license_json
+    }
+    next.codes[c] = nextRec
+    return { ok: true, code: c, data: next, changed: true }
+  }
+
   const nextRec = { ...rec }
   delete nextRec.fingerprint
   delete nextRec.bound_at
   delete nextRec.license_id
   delete nextRec.license_json
+  delete nextRec.seat_fingerprints
+  delete nextRec.seat_licenses
   nextRec.status = 'unused'
   next.codes[c] = nextRec
   return { ok: true, code: c, data: next, changed: true }
@@ -337,8 +362,9 @@ async function handleSelfUnbind(req, ip, deps = {}) {
     return { status: 200, body: { ok: true, code: maskCode(code), changed: false } }
   }
 
-  // 关键闸门：指纹必须与当前绑定一致，否则拒绝并计入卡密失败次数
-  if (rec.fingerprint !== fingerprint) {
+  // 关键闸门：指纹必须属于该卡密的席位集合，否则拒绝并计入卡密失败次数
+  const seats = seatInfo(rec)
+  if (rec.fingerprint !== fingerprint && !seats.list.includes(fingerprint)) {
     noteCodeFail(code)
     console.log(`[self-unbind] ${ip} 指纹不匹配 ${maskCode(code)}`)
     return {
@@ -347,7 +373,7 @@ async function handleSelfUnbind(req, ip, deps = {}) {
     }
   }
 
-  const result = unbindCode(data, code)
+  const result = unbindCode(data, code, fingerprint)
   if (!result.ok || !result.changed) {
     // 理论不可达（上方已确认 status==='bound' 且指纹一致）；防御性返回
     return { status: 500, body: { ok: false, code: 'SERVER_ERROR', error: '服务器内部错误' } }
@@ -356,6 +382,88 @@ async function handleSelfUnbind(req, ip, deps = {}) {
 
   console.log(`[self-unbind] ${ip} 已解绑 ${maskCode(code)}（原绑定 ${rec.fingerprint}）`)
   return { status: 200, body: { ok: true, code: maskCode(result.code), changed: true } }
+}
+
+/** 在线状态票：短期、带 nonce、Ed25519 独立前缀签名 */
+function mintAttestation(rec, licenseId, fingerprint, nonce, seatIndex) {
+  const now = Date.now()
+  let expiresAt = now + ISSUE.PERPETUAL
+  try {
+    const payload = JSON.parse(rec.license_json)
+    if (Number.isFinite(payload.expires_at)) expiresAt = payload.expires_at
+  } catch { /* 台账损坏时退回较长上限，验签侧仍按票面 valid_until 走 */ }
+  const { seats } = seatInfo(rec)
+  return ISSUE.signOnlineAttestation({
+    v: 1,
+    license_id: licenseId || rec.license_id || '',
+    fingerprint,
+    seats,
+    seat_index: seatIndex ?? 0,
+    grace_until: Number.isFinite(rec.grace_until) ? rec.grace_until : expiresAt,
+    issued_at: now,
+    valid_until: now + 7 * 86400_000,
+    nonce: String(nonce || crypto.randomUUID())
+  })
+}
+
+/** 在线复核：返回短期状态票，服务端掌握席位/封禁/宽限期 */
+async function handleVerify(req, ip, deps = {}) {
+  if (!(deps.rateLimit ?? rateLimitByIp)(ip)) {
+    return { status: 429, body: { ok: false, code: 'RATE_LIMITED', error: '请求过于频繁，请稍后再试' } }
+  }
+  let raw
+  try {
+    raw = await (deps.readBody ?? readBody)(req, 8 * 1024)
+  } catch {
+    return { status: 413, body: { ok: false, code: 'BAD_REQUEST', error: '请求体过大' } }
+  }
+  let body
+  try {
+    body = JSON.parse(raw)
+  } catch {
+    return { status: 400, body: { ok: false, code: 'BAD_REQUEST', error: '请求格式错误' } }
+  }
+  const licenseId = String(body?.license_id ?? '').trim()
+  const fingerprint = String(body?.fingerprint ?? '').trim().toLowerCase()
+  const nonce = String(body?.nonce ?? '').trim()
+  if (!licenseId || licenseId.length > 128 || !FP_RE.test(fingerprint) || !nonce || nonce.length > 128) {
+    return { status: 400, body: { ok: false, code: 'BAD_REQUEST', error: '复核参数无效' } }
+  }
+
+  const data = (deps.loadData ?? loadData)()
+  const entry = Object.entries(data.codes).find(([, rec]) => rec?.license_id === licenseId)
+  const rec = entry?.[1]
+  if (!rec) {
+    noteCodeFail(licenseId)
+    return { status: 404, body: { ok: false, code: 'CODE_NOT_FOUND', error: '授权记录不存在' } }
+  }
+  if (rec.revoked) {
+    return { status: 403, body: { ok: false, code: 'REVOKED', error: '该授权已被吊销' } }
+  }
+  if (rec.status !== 'bound') {
+    return { status: 403, body: { ok: false, code: 'LICENSE_INACTIVE', error: '该授权尚未激活' } }
+  }
+  const info = seatInfo(rec)
+  const seatIndex = info.list.indexOf(fingerprint)
+  if (seatIndex < 0) {
+    if (info.list.length >= info.seats) {
+      return { status: 403, body: { ok: false, code: 'SEAT_FULL', error: '席位已满或指纹不属于该授权' } }
+    }
+    return { status: 403, body: { ok: false, code: 'FINGERPRINT_MISMATCH', error: '指纹与该授权不匹配' } }
+  }
+  try {
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        attestation: mintAttestation(rec, licenseId, fingerprint, nonce, seatIndex),
+        server_time: Date.now()
+      }
+    }
+  } catch (e) {
+    console.error(`[verify] 状态票签发失败 ${licenseId}: ${e.message}`)
+    return { status: 500, body: { ok: false, code: 'ISSUE_FAILED', error: '服务器签发状态票失败' } }
+  }
 }
 
 /** 卡密激活核心：返回 { status, body } */
@@ -398,27 +506,58 @@ async function handleActivate(req, res, ip) {
     return { status: 404, body: { ok: false, code: 'CODE_NOT_FOUND', error: '卡密不存在，请核对后重试' } }
   }
 
-  // 已绑定：同盘幂等重发原文（不重签——license_id/issued_at 必须保持不变）
+  const issueOpts = () => ({
+    owner: rec.owner,
+    plan: rec.plan,
+    days: rec.days ?? undefined,
+    updatesDays: rec.updates_days ?? undefined,
+    diskFingerprint: fingerprint
+  })
+
+  // 已绑定：席位内幂等重发；未满席位可新增一台（每席位单独签一张绑定该指纹的 v2 license）
   if (rec.status === 'bound') {
-    if (rec.fingerprint === fingerprint && rec.license_json) {
-      console.log(`[activate] ${ip} 幂等重发 ${maskCode(code)}`)
-      return { status: 200, body: { ok: true, license: rec.license_json } }
+    const info = seatInfo(rec)
+    const seatIndex = info.list.indexOf(fingerprint)
+    if (seatIndex >= 0) {
+      const license = rec.seat_licenses?.[fingerprint] || rec.license_json
+      console.log(`[activate] ${ip} 幂等重发 ${maskCode(code)}（席位 ${seatIndex + 1}/${info.seats}）`)
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          license,
+          attestation: mintAttestation(rec, rec.license_id, fingerprint, crypto.randomUUID(), seatIndex)
+        }
+      }
     }
-    console.log(`[activate] ${ip} 已绑他盘 ${maskCode(code)}`)
-    return { status: 403, body: { ok: false, code: 'ALREADY_BOUND_OTHER', error: '该卡密已绑定其他硬盘，如需换绑请联系卖家' } }
+    if (info.list.length >= info.seats) {
+      console.log(`[activate] ${ip} 席位已满 ${maskCode(code)}`)
+      return { status: 403, body: { ok: false, code: 'SEAT_FULL', error: '席位已满，请联系卖家增加席位' } }
+    }
+    let issued
+    try {
+      issued = ISSUE.issueLicense(issueOpts())
+    } catch (e) {
+      console.error(`[activate] 新增席位签发失败 ${maskCode(code)}: ${e.message}`)
+      return { status: 500, body: { ok: false, code: 'ISSUE_FAILED', error: '服务器签发失败，请联系卖家' } }
+    }
+    rec.seat_fingerprints = [...info.list, fingerprint]
+    rec.seat_licenses = { ...(rec.seat_licenses || {}), [fingerprint]: issued.licenseJson }
+    await saveData(data)
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        license: issued.licenseJson,
+        attestation: mintAttestation(rec, issued.licenseId, fingerprint, crypto.randomUUID(), info.list.length)
+      }
+    }
   }
 
-  // 未使用：绑定到当前指纹并签发 license
+  // 未使用：绑定到当前指纹并签发 v2 license
   let issued
   try {
-    issued = ISSUE.issueLicense({
-      owner: rec.owner,
-      plan: rec.plan,
-      days: rec.days ?? undefined,
-      // 只有显式设置过更新期的卡密才签 v2；老卡密（无该字段）继续签 v1
-      updatesDays: rec.updates_days ?? undefined,
-      diskFingerprint: fingerprint
-    })
+    issued = ISSUE.issueLicense(issueOpts())
   } catch (e) {
     console.error(`[activate] 签发失败 ${maskCode(code)}: ${e.message}`)
     return { status: 500, body: { ok: false, code: 'ISSUE_FAILED', error: '服务器签发失败，请联系卖家' } }
@@ -429,15 +568,26 @@ async function handleActivate(req, res, ip) {
   rec.bound_at = Date.now()
   rec.license_id = issued.licenseId
   rec.license_json = issued.licenseJson
+  rec.seats = Number.isFinite(rec.seats) && rec.seats > 0 ? rec.seats : 1
+  rec.seat_fingerprints = [fingerprint]
+  rec.seat_licenses = { [fingerprint]: issued.licenseJson }
   await saveData(data)
 
   console.log(`[activate] ${ip} 激活成功 ${maskCode(code)} → ${fingerprint}`)
-  return { status: 200, body: { ok: true, license: issued.licenseJson } }
+  return {
+    status: 200,
+    body: {
+      ok: true,
+      license: issued.licenseJson,
+      attestation: mintAttestation(rec, issued.licenseId, fingerprint, crypto.randomUUID(), 0)
+    }
+  }
 }
 
 function startServer() {
-  if (!fs.existsSync(path.join(ROOT, 'build', 'license-private.pem'))) {
-    console.error('✗ 缺少私钥 build/license-private.pem（先运行 node scripts/generate-license-key.js，或将发行侧私钥复制到服务器）')
+  // U-03：私钥不得放在交付树；由环境变量/外部路径注入（与 issue-license.js 同口径）
+  if (!process.env.POCKETAI_LICENSE_PRIVATE_KEY && !process.env.POCKETAI_LICENSE_PRIVATE_KEY_PATH) {
+    console.error('✗ 缺少签发私钥：请设置 POCKETAI_LICENSE_PRIVATE_KEY 或 POCKETAI_LICENSE_PRIVATE_KEY_PATH（仓库外）')
     process.exit(1)
   }
 
@@ -446,6 +596,11 @@ function startServer() {
     try {
       if (req.method === 'POST' && req.url === '/v1/activate') {
         const { status, body } = await handleActivate(req, res, ip)
+        json(res, status, body)
+        return
+      }
+      if (req.method === 'POST' && req.url === '/v1/verify') {
+        const { status, body } = await handleVerify(req, ip)
         json(res, status, body)
         return
       }
@@ -472,7 +627,8 @@ function startServer() {
 
   server.listen(PORT, HOST, () => {
     console.log(`✓ 激活服务器已启动: http://${HOST}:${PORT}`)
-    console.log('  接口: POST /v1/activate  {code, fingerprint}')
+    console.log('  接口: POST /v1/activate  {code, fingerprint}（默认签 v2 + 下发在线状态票）')
+    console.log('  复核: POST /v1/verify    {license_id, fingerprint, nonce}')
     console.log('  自助: POST /v1/unbind  {code, fingerprint}（卡密 + 当前绑定指纹双因子）')
     if (process.env[ADMIN_TOKEN_ENV]) console.log('  管理: POST /v1/admin/unbind  {code}  (x-admin-token)')
     else console.log('  管理: POST /v1/admin/unbind  未启用（未配置 LICENSE_ADMIN_TOKEN）')
@@ -485,6 +641,10 @@ function startServer() {
 module.exports = {
   CODE_RE,
   unbindCode,
+  seatInfo,
+  mintAttestation,
+  handleVerify,
+  handleActivate,
   handleAdminUnbind,
   handleSelfUnbind,
   isAdminToken,

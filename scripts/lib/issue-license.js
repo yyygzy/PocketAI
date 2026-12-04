@@ -16,12 +16,10 @@ const DEFAULT_FEATURES = 'mcp,agent,backup,encryption,multi-runtime'
 const ED25519_SIGNATURE_PREFIX = 'ed25519:'
 const DEFAULT_KEY_PATH = path.join(__dirname, '..', '..', 'build', 'license-private.pem')
 /**
- * 过渡策略（v1 → v2，与产品侧约定一致）：
- * - 默认签发 v1（不含 updates_until）：旧版本客户端用 8 字段规范化，遇到 v2 件会验签失败，
- *   因此在新版客户端铺开前继续签 v1；v1 件在运行时按「更新期 = 使用截止」兜底。
- * - 只有显式传入 updatesDays / updatesUntil 时才签 v2（写入并签 updates_until）。
- * - 切换条件：新版客户端铺开后（旧版本占比可忽略、用户已可自助升级），
- *   再把默认改为 v2 并同步更新本注释与签发文档；切换前新证在旧客户端上激活不了。
+ * 签名字段集（U-11 重做，2026-12-04）：
+ * - 默认签发 v2（updates_until 进签名字段集，不传时跟随使用截止）。
+ * - 显式 format:'v1' 仅为老客户端迁移保留；v1 件在运行时仍按「更新期 = 使用截止」兜底。
+ * - 代价：1.2.8 及更早客户端用 8 字段规范化，遇到 v2 件会验签失败。此决定已产品拍板。
  */
 const SIGN_FIELDS_V1 = ['disk_fingerprint', 'expires_at', 'features', 'issued_at', 'license_id', 'owner', 'plan', 'version']
 const SIGN_FIELDS_V2 = ['disk_fingerprint', 'expires_at', 'features', 'issued_at', 'license_id', 'owner', 'plan', 'updates_until', 'version']
@@ -107,15 +105,16 @@ const PERPETUAL = new Date('2099-12-31T23:59:59+08:00').getTime()
  * @param {string} opts.plan         free | pro | enterprise
  * @param {number} [opts.days]       有效天数（与 expiresAt/expiresDate 三选一）
  * @param {number} [opts.expiresAt]  使用截止毫秒时间戳
- * @param {number} [opts.updatesDays] 更新期天数；不传 = 签发 v1（更新期跟随使用截止）
+ * @param {number} [opts.updatesDays] 更新期天数；不传时 v2 默认跟随使用截止
  * @param {number} [opts.updatesUntil] 更新截止毫秒时间戳（显式给出时优先于 updatesDays）
+ * @param {'v1'|'v2'} [opts.format] 签名字段集，默认 v2；v1 仅为老客户端迁移保留
  * @param {string[]} [opts.features] 功能列表，默认全量
  * @param {string} [opts.diskFingerprint] 硬盘指纹（SHA-256 前 16 位 hex）；缺省空串 = 不绑定设备
  * @param {string} [opts.keyPath]    私钥路径；未传时优先读环境变量（见文件头），最后兜底历史默认路径
  * @param {'auto'|'ed25519'|'rsa'} [opts.algorithm] 签名算法，默认 auto（按私钥类型）
  * @returns {{ licenseJson: string, payload: object, licenseId: string, expiresAt: number, updatesUntil: number|undefined, algorithm: string }}
  */
-function issueLicense({ owner, plan, days, expiresAt, updatesDays, updatesUntil, features, diskFingerprint, keyPath, algorithm }) {
+function issueLicense({ owner, plan, days, expiresAt, updatesDays, updatesUntil, format, features, diskFingerprint, keyPath, algorithm }) {
   if (!owner || !String(owner).trim()) throw new Error('owner 不能为空')
   if (!PLANS.includes(plan)) throw new Error(`plan 仅支持 ${PLANS.join(' / ')}`)
   const { pem, key } = resolvePrivateKey(keyPath)
@@ -127,11 +126,16 @@ function issueLicense({ owner, plan, days, expiresAt, updatesDays, updatesUntil,
   else if (expiresAt) exp = expiresAt
   else exp = PERPETUAL
 
-  // 更新截止：显式给出才写入（签 v2）；否则保持 v1，运行时回退为使用截止。
-  // 显式 updatesUntil 优先；只给天数时不超过使用截止。
+  // 2026-12-04 U-11 重做：默认签 v2 —— updates_until 进签名字段集。
+  // 显式 updatesUntil 优先；只给天数时不超过使用截止；不传则跟随使用截止。
+  // format:'v1' 仅为老客户端迁移保留，不再作为默认。
+  const legacyV1 = format === 'v1'
   let upd
-  if (Number.isFinite(updatesUntil)) upd = updatesUntil
-  else if (Number.isFinite(updatesDays)) upd = Math.min(issuedAt + updatesDays * 86400_000, exp)
+  if (!legacyV1) {
+    if (Number.isFinite(updatesUntil)) upd = updatesUntil
+    else if (Number.isFinite(updatesDays)) upd = Math.min(issuedAt + updatesDays * 86400_000, exp)
+    else upd = exp
+  }
 
   const payload = {
     version: upd === undefined ? 1 : 2,
@@ -172,6 +176,29 @@ function describeUpdates(updatesUntil) {
   return `${new Date(updatesUntil).toLocaleDateString('zh-CN')}（更新期内可获取新版本）`
 }
 
+const ONLINE_ATTESTATION_PREFIX = 'online:'
+const ONLINE_ATTESTATION_FIELDS = [
+  'v', 'license_id', 'fingerprint', 'seats', 'seat_index',
+  'grace_until', 'issued_at', 'valid_until', 'nonce'
+]
+
+/** 在线状态票规范化字符串：客户端 TS 侧必须逐字一致。 */
+function canonicalizeOnlineAttestation(payload) {
+  return ONLINE_ATTESTATION_FIELDS.map((k) => `${k}=${String(payload[k])}`).join('&')
+}
+
+/** 用 Ed25519 根钥签短期状态票；独立前缀防跨协议重放。 */
+function signOnlineAttestation(payload, keyPath) {
+  const { key } = resolvePrivateKey(keyPath)
+  if (key.asymmetricKeyType !== 'ed25519') {
+    throw new Error('在线状态票必须用 Ed25519 私钥签发（RSA 只允许历史许可证）')
+  }
+  const data = canonicalizeOnlineAttestation(payload)
+  const sig = sign(null, Buffer.from(data, 'utf8'), key)
+  // 票面带上规范化明文（不含敏感信息）+ 签名；客户端据此重建同一字符串验签。
+  return ONLINE_ATTESTATION_PREFIX + Buffer.from(data, 'utf8').toString('base64') + '.' + sig.toString('base64')
+}
+
 module.exports = {
   issueLicense,
   canonicalize,
@@ -180,5 +207,8 @@ module.exports = {
   PERPETUAL,
   describeExpiry,
   describeUpdates,
-  newLicenseId
+  newLicenseId,
+  signOnlineAttestation,
+  canonicalizeOnlineAttestation,
+  ONLINE_ATTESTATION_PREFIX
 }

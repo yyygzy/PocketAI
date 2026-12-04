@@ -551,15 +551,25 @@ describe('签发脚本与 App 验签一致', () => {
     if (dir) rmSync(dir, { recursive: true, force: true })
   })
 
-  it('默认签发 v1：不写 updates_until，App 验签通过且更新期回退使用截止', () => {
+  it('默认签发 v2：updates_until 进签名字段集，不传时跟随使用截止', () => {
     const r = ISSUE.issueLicense({ owner: 'script-tester', plan: 'pro', days: 3650, keyPath })
+    const st = new LicenseService().loadFromString(r.licenseJson)
+    expect(st.valid).toBe(true)
+    expect(st.payload?.version).toBe(2)
+    expect(st.payload?.updates_until).toBe(st.payload?.expires_at)
+    expect(r.updatesUntil).toBeDefined()
+    expect(st.updatesUntil).toBe(st.payload?.expires_at)
+    expect(st.updatesExpired).toBe(false)
+  })
+
+  it('显式 format:v1 仍可签老字段集（迁移入口，不再作为默认）', () => {
+    const r = ISSUE.issueLicense({ owner: 'script-tester', plan: 'pro', days: 3650, format: 'v1', keyPath })
     const st = new LicenseService().loadFromString(r.licenseJson)
     expect(st.valid).toBe(true)
     expect(st.payload?.version).toBe(1)
     expect(st.payload?.updates_until).toBeUndefined()
     expect(r.updatesUntil).toBeUndefined()
     expect(st.updatesUntil).toBe(st.payload?.expires_at)
-    expect(st.updatesExpired).toBe(false)
   })
 
   it('显式 updatesDays → 签 v2，更新截止与返回值一致', () => {

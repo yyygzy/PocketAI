@@ -5,6 +5,7 @@ import { BrowserWindow, dialog } from 'electron'
 import { IPC } from '../../../shared/types'
 import { licenseService } from '../../license/license'
 import { activateOnline, unbindOnline } from '../../license/activation-client'
+import { adoptAttestation } from '../../license/online-state'
 import { getDiskFingerprintAsync } from '../../steward/hardware'
 import { appConfigRepo } from '../../db/repositories/app-config.repo'
 import { DATA_DIR } from '../../portable'
@@ -126,11 +127,14 @@ export function registerLicenseHandlers(): void {
   // 业务失败不抛异常（IPC 会丢 Error 自定义属性），统一返回结构化 ActivationResult，
   // 渲染端按 code 走 i18n 差异化提示。
   safeHandle(IPC.LICENSE_ONLINE_ACTIVATE, async (_e, code: unknown) => {
-    const result = await activateOnline(
-      typeof code === 'string' ? code : '',
-      await getDiskFingerprintAsync()
-    )
-    if (result.ok) persistLicense(result.status, result.license)
+    const fingerprint = await getDiskFingerprintAsync()
+    const result = await activateOnline(typeof code === 'string' ? code : '', fingerprint)
+    if (result.ok) {
+      persistLicense(result.status, result.license)
+      if (result.attestation && fingerprint && result.status.payload?.license_id) {
+        adoptAttestation(result.attestation, result.status.payload.license_id, fingerprint)
+      }
+    }
     return result
   }, argsSchema(licenseCodeSchema))
   // 卡密自助解绑（U-11）：卡密 + 本机指纹双因子请求服务端解除绑定。
