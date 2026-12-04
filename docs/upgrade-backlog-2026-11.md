@@ -229,6 +229,8 @@
 > - 估算 vs 真实：2036（estimateTokens）→ 1853（Qwen 真实分词）高估约 **9.9%**；对照面 5364 → 3742 高估约 43%（中文占比越高 `estimateTokens` 的 1 字/1 token 口径高估越多）。验收闸 `CATALOG_COMPACT_BARE_CEILING=2048` 保留不动（估算口径仍是对真实值的保守上界）。
 > - 方法注记：驱动脚本与取数都在渲染端桥（window.pocketai）上完成，无任何仓库外状态；DB 带主密码加密不可直读，故取数走应用 IPC 而非 SQLite 直连。两轮对照会话（「U-07 复测」「U-07 复测-目录模式」）留在用户应用内作凭证，可自行删除。
 > 2026-12-04 验收第 3 条补实现：`manager.ts` 在 initialize 声明 `capabilities.tools.listChanged: true`，启动后经 `client.onNotification` 订阅 `notifications/tools/list_changed`；通知到达后重拉 `tools/list`，复用 `applyToolList` 做指纹对账/降级，再 `emitStatus` 同时驱动 McpPanel 与 `toolRegistry.invalidate()`。stop / 握手失败 / 进程退出均摘订阅，通知抖动去重。测试 3 例（声明能力、通知刷新、stop 后不刷新）。**口径边界**：stdio 通知实时可达；HTTP 目前只能从 request 的 SSE 响应体收通知（无独立 GET SSE 长连接），请求间隙的 server 推送仍收不到，不宣称 HTTP 实时。
+>
+> 2026-12-04 三项能力面口径确认（用户拍板：维持现状，待产品决定）：**常驻组瘦身**（core+shell+skill+delegate 四组不动）、**双开关默认值**（`agent.compact_prompt_enabled` / `agent.tool_catalog_enabled` 均保持默认关）、**`MAX_EXPOSED_GROUPS` 2→3**（保持 2）——三项都会改变小模型可见能力面，属产品口径而非纯技术优化，本批不动。第 220 行 2026-11-30 的「待拍板」字样保留为该评估的历史记录，此处为最新结论。U-07 已收口部分（工具目录模式 + 自动精简提示词 + 真机 ≤2048 达标）不受影响；上述三项若将来拍板变更，需同步抬 `agent-static-token-probe` 防回涨基线并重跑真机复测。
 
 - **现状**：已有“按需装载工具（省上下文）”开关，但内部实测单步静态开销 3851–4469 tokens，与小上下文同驻在算术上冲突。
 - **建议方向**：工具 schema 按助手实际授权面裁剪；加 `search_tools` 元工具，模型先搜工具名再取完整 schema；按 MCP 2026-07-28 的稳定顺序与 `ttlMs`/`cacheScope` 做缓存；常驻技能改为触发后注入；提升 prompt cache 命中率。
@@ -423,3 +425,36 @@
 | OWASP Agentic Applications Top 10 发布公告 | https://genai.owasp.org/2025/12/09/owasp-genai-security-project-releases-top-10-risks-and-mitigations-for-agentic-ai-security/ | 2026-11-30 | U-01、U-02（方向性依据） |
 | Desktop Extensions / `.mcpb` | https://www.anthropic.com/research/desktop-extensions | 2026-11-30 | U-06 |
 | Electron 安全清单 | https://electronjs.org/docs/latest/tutorial/security | 2026-11-30 | U-01、U-05（发布与壳层基线） |
+
+---
+
+## 六、npm audit 影响清单（2026-12-04，A 组两项已落地）
+
+> 口径：`npm audit --json` 全量 15 项（low 5 / moderate 5 / high 5 / critical 0）；`npm audit --omit=dev --json` 进运行时 9 项（low 5 / high 4）；其余 6 项为 dev/打包链，不进产物。所有 `fixAvailable` 已对照 registry 当前版本核实，**其中 4 项是 major 降级而非升级**，不可盲跑 `npm audit fix`。
+
+**A. 运行时进包、外部输入可达（需要盯）**
+
+| 包 | 严重度 | 来源 / 攻击面 | npm 建议修复 | 判断 |
+|---|---|---|---|---|
+| `webdav@5.12.0` | high | 硬钉 `minimatch@11.0.3`（嵌套），命中 3 条 advisory（长 wildcard 二次编译 high + escape 失准 / 全局缓存内存耗尽 moderate）。输入是用户配的 WebDAV URL 与远端 PROPFIND 条目名，被攻陷的远端可控制 glob 串 | `fix=true`（但 5.12.0 已是 registry 最新，且硬钉 minimatch 11.0.3） | 真正可动的只有 override `minimatch` 到 ≥11.0.8；需回归备份/同步测试。触发前提：用户主动配 WebDAV |
+| `katex@0.16.47` | low | 原型污染 GHSA-238p-pmpm-9mq7（`>=0.11.0 <0.18.2`）；渲染用户/模型 Markdown 公式 | `katex@0.19.1` major 升 | 单独 override katex 到 ≥0.18.2，保留其余 unified 栈；回归公式渲染测试 |
+
+连带 low 4 项（`mermaid@11.17.2`、`rehype-katex@7.0.1`、`remark-math@6.0.0`、`micromark-extension-math@3.1.0`）根因同为 katex；mermaid 已 `securityLevel:'strict'` + DOMPurify 双层净化，风险进一步收敛。
+
+**B. 运行时进包、攻击路径不可达（可暂缓）**
+
+- `pptxgenjs@4.0.1` + `image-size@1.2.1`（high ×2）：image-size 的 JXL/HEIF/ICNS 死循环 DoS 只在解析用户图片时触发；`src/main/artifacts/generators/pptx.ts` 明确 v1 不支持图片、不调 `addImage`，路径不可达。npm 建议 `pptxgenjs@4.0.0` 是**降级**，且 4.0.0 仍依赖 `image-size ^1.1.1`（照样解析到 1.2.1），修不掉。等上游修复版再动。
+
+**C. 纯 dev/打包链，不进运行时产物（低优先级）**
+
+- electron-builder 链 5 项 moderate（`electron-builder` / `app-builder-lib` / `dmg-builder` / `electron-builder-squirrel-windows` / `@electron/universal`）：同一根因 `minimatch@10.2.6`（dev，经 app-builder-lib）的 globparts DoS + escape 失准。当前锁 26.18.1，npm 建议降到 24.13.3（major 回退两代），而 registry latest 是 26.18.0（比锁定版还旧）——属“假修复”。打包机处理本地受控文件，不是用户运行时攻击面。
+- `tar@7.5.24`（high，dev）：由 app-builder-lib + node-gyp 引入，src 无直接 import；`.mcpb` 安装与备份恢复走 `unzipper`。fix=true（升 8.x），随下次打包链升级顺带处理。
+
+**处置建议（供拍板，本批不动）**
+
+1. 值得动：`webdav` 的 minimatch override + `katex` 单独 override，各配一轮回归测试。
+2. 可暂缓：`pptxgenjs`/`image-size`（路径不可达）。
+3. 建议不动：electron-builder 链（npm 的“修复”是降级、registry 无更新版）；`tar` 跟随打包链升级。
+4. 硬约束：`npm audit fix` 的 4 个 fixAvailable 是 major 降级（pptxgenjs 4.0.0 / rehype-katex 1.2.0 / remark-math 3.0.1 / electron-builder 24.13.3），不能盲跑；katex 0.19.1、mermaid 12.4.1 是真升级。
+
+> 2026-12-04 落地（用户拍板只做 A 组两项，各配一轮回归）：`package.json` dependencies.katex `^0.16.47`→`^0.18.2`，新增 `overrides`：`katex: ^0.18.2`（连带 mermaid/rehype-katex/micromark-extension-math 的传递依赖统一提版本，避免多份 0.16.x 残留）+ `webdav.minimatch: ^11.0.8`（webdav 5.12.0 硬钉 11.0.3，只能 override）。`npm install --ignore-scripts` 更新 lockfile（常规 `npm install` 在 postinstall 的 `electron-builder install-app-deps` 处因本机缺 `make` 失败，与本次依赖改动无关；原生模块已由先前构建产出）。实际解析：顶层 katex 0.18.10、webdav 内嵌 minimatch 11.0.10、dev 链 minimatch 10.2.6 保持不动。audit 复核：全量 15→9（low 5→0、high 5→3、moderate 5→6），运行时 9→2（仅剩不可达的 pptxgenjs/image-size），webdav 与 katex 及其 4 项连带 low 全部清零。新增 `tests/npm-audit-overrides.test.ts` 钉住 override 声明 + lock 实际版本 + 无 0.16.x 残留 + katex 真实渲染与 trust 默认收紧。回归：webdav 客户端/备份 e2e 4 文件 45 例通过；Markdown/公式渲染 5 文件 26 例通过；新增闸门 6 例通过；`npm run typecheck` 通过。B/C 组维持不动。

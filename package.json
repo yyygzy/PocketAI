@@ -38,7 +38,7 @@
     "electron-store": "^8.2.0",
     "highlight.js": "^11.12.0",
     "html-to-image": "^1.11.13",
-    "katex": "^0.16.47",
+    "katex": "^0.18.2",
     "mammoth": "^1.13.0",
     "mermaid": "^11.17.2",
     "pdf-parse": "^2.4.5",
@@ -81,6 +81,12 @@
     "tailwindcss": "^3.4.15",
     "vite": "^7.3.6",
     "vitest": "^5.0.2"
+  },
+  "overrides": {
+    "katex": "^0.18.2",
+    "webdav": {
+      "minimatch": "^11.0.8"
+    }
   },
   "build": {
     "appId": "ai.pocket.desktop",
