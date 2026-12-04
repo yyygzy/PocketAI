@@ -103,6 +103,7 @@
 ### U-05 发布资产一致性与真机闸门（P0 / M / 待运维）
 
 > 2026-11-30 拍板：暂跳过（维持待运维）。
+> 2026-12-04 代码侧补强（未替代真机闸门）：`check-update-yml.cjs` 从只比 version 升级为逐资产核对 `files[].sha512/size` 与 `path` 指向，现有 dist 的 latest.yml / latest-linux.yml 均通过；`release-check.mjs` 修正 AppImage 文件名正则（兼容 x86_64），产物段现能识别并校验 AppImage 魔数。仍待运维：用当前 HEAD 重出 Linux 资产、macOS 截图授权 / 跨 DPI / WPS CSV 真机清单、U-01 转入的 OS 强制评估、HANDOVER 三项同步。
 
 - **现状**：Windows 包已按当前 HEAD 重建；Linux 资产仍停留在旧 HEAD。macOS 截图授权、跨 DPI 多屏、WPS 打开 CSV 等真机项未闭合。
 - **建议方向**：Linux 资产用当前 HEAD 重出并对齐 `latest-linux.yml`；按平台分组跑发布闸门，至少覆盖 macOS 截图授权、混合 DPI 多屏、WPS CSV；tag / Release 状态复核并回写 HANDOVER。
