@@ -553,3 +553,14 @@
 > - **真机**：`et data/tmp/wps-b241-sample.xlsx` 启动，X11 窗口树确认 `wps-b241-sample.xlsx * - WPS 表格`（`et`，2792×1842）；截图 `data/tmp/wps-b241-shot.png`（1396×921 逻辑像素）目视：① 无「需要修复」弹窗，打开即显示 30 与 0.333333333（非空白）；② 四类错误码逐格为 `#DIV/0!`／`#VALUE!`／`#NAME?`／`#REF!`，与缓存值一致；③ 跨表 `B13` 空白且顶部出现「此工作表已引用其他工作表数据，是否更新工作表以同步最新数据？」提示，符合「无缓存时 WPS 可能先空白」的已知边界；④ IF 与循环引用由 WPS 自行重算出 1 与 0，标题带 `*` 表示打开时发生重算/改标（未保存）；⑤ 中文列头与说明列完整无乱码。
 > - **未取到**：编辑栏逐字公式（XTEST 按键/点击未命中 WPS 表格焦点，与 B260 同一输入注入限制）；公式仍在文件中由读回 `f` 字段逐条证明，不把「编辑栏看到公式」写成已验。Google Sheets 导入仍列人工未验。
 > - **Windows WPS COM 三路**：新增 `scripts/wps-com-probe.ps1`（只读探针）——检查安装目录与卸载注册表项，逐路实例化 `KET.Application`／`KWPS.Application`／`WPS.Application`，可选 `-XlsxPath … -OpenWorkbook` 用 KET 真开 XLSX 并逐格读 `Formula`/`Value2`；结论行 `[VERDICT]`。**本机 Linux 无法执行，脚本未在 Windows 实跑，Windows 半边仍如实未验**。
+
+---
+
+## 十五、工作区被移入回收站事件（2026-12-04 17:13，已恢复）
+
+> **现象**：全量 `npm test`（17:11:21 启动、17:13:23 结束，退出 1）期间，工作区目录 `/run/media/cxl/AD05E2BDCB25117C/PocketAI-handover-1.3.0` 被整体移走；命令结束后该路径只剩一个空的 `node_modules/`（含 vitest 刚建的 `.vite/` 缓存），`.git` 与全部源码消失，`git status` 报「不是 Git 仓库」。该轮 20 文件 / 57 例失败中大量是 ENOENT 连带结果（如 `i18n-dead-keys.test.ts` 读不到 `src/renderer/src/i18n/zh.ts`、`export-family-gates-330` 收集到 0 test），**不能当作产品回归失败读数**。
+>
+> - **证据**：`/run/media/cxl/AD05E2BDCB25117C/.Trash-1000/info/PocketAI-handover-1.3.0.trashinfo` 记 `Path=/run/media/cxl/AD05E2BDCB25117C/PocketAI-handover-1.3.0`、`DeletionDate=2026-12-04T17:13:04`；完整副本在 `.Trash-1000/files/PocketAI-handover-1.3.0/`（含 `.git`、`src/`、`tests/`、`node_modules/`）。另有一条 `.2.trashinfo`（17:16:44）对应恢复过程中产生的嵌套目录。
+> - **恢复**：删残留 `node_modules/.vite` → 移回副本 → 把副本内容上移一层（第一次 `mv` 因目标目录仍存在而嵌套）→ `git rev-parse HEAD` 仍为 `45069fa`，当时 12 个未提交改动（7 文档 + 2 改测试 + 3 新测试）逐项仍在。恢复后 `tsc --noEmit` 0、本轮 5 文件 28 例复跑全过，随后提交 `1fa2f26` 并推 Gitee。
+> - **定位结论**：`src/` 全仓搜索 `trash` / `gio` / `trash-put` 零命中，测试侧也无调用 ⇒ 现有代码不存在主动把工作区丢进回收站的路径；触发源更像外部文件管理 / IDE 进程，**未定位到具体进程，不写成产品缺陷**。
+> - **防复发与应急**：① 跑全量前先 `git rev-parse --short HEAD` + `git status --short` 留底；② 全量期间若出现大面积 ENOENT / 目录消失，先查 `.Trash-1000/info/` 与 `files/` 再判失败，不要立刻重跑或重建；③ 恢复按上面四步，最后必须核对 HEAD 与 `git status` 的改动清单；④ 未提交改动较多时先临时提交或打包，再跑全量。
