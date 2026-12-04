@@ -104,17 +104,17 @@
 
 > 2026-11-30 拍板：暂跳过（维持待运维）。
 > 2026-12-04 代码侧补强（未替代真机闸门）：`check-update-yml.cjs` 从只比 version 升级为逐资产核对 `files[].sha512/size` 与 `path` 指向，现有 dist 的 latest.yml / latest-linux.yml 均通过；`release-check.mjs` 修正 AppImage 文件名正则（兼容 x86_64），产物段现能识别并校验 AppImage 魔数。
-> 2026-12-04 后续（详见第九/十/十一/十三节）：Linux 资产已按当前 HEAD 重出并通过 `check:update-yml`；Linux 真机启动与截图平台闸门已验、跨 DPI 只闭合单屏缩放口径；macOS 截图授权 CI 分支与四语上屏已补但真机仍列未验；**WPS CSV 已按 B260 口径在 Linux WPS 真机补验（中文/逗号/引号/内嵌换行同格未拆行、日期按数值解读；编辑栏逐字序列值未取到）**；HANDOVER 当前 HEAD/资产批次/未验项三项已同步。**仍待运维**：Windows 包按当前 HEAD 重出、macOS 真机授权 / 混合 DPI 多屏、U-01 转入的 OS 强制评估、tag/Release。
+> 2026-12-04 后续（详见第九/十/十一/十三/十四节）：Linux 资产已按当前 HEAD 重出并通过 `check:update-yml`；Linux 真机启动与截图平台闸门已验、跨 DPI 只闭合单屏缩放口径；macOS 截图授权 CI 分支与四语上屏已补但真机仍列未验；**WPS CSV 已按 B260 口径在 Linux WPS 真机补验（中文/逗号/引号/内嵌换行同格未拆行、日期按数值解读；编辑栏逐字序列值未取到）**；**B241 XLSX 公式也已按同口径在 Linux WPS 真机补验（缓存值显示、四类错误码逐格一致；跨表/IF/循环引用无缓存边界成立，编辑栏未取到）**；HANDOVER 当前 HEAD/资产批次/未验项三项已同步。**仍待运维**：Windows 包按当前 HEAD 重出、macOS 真机授权 / 混合 DPI 多屏、Windows WPS COM 三路（脚本已备、待 Windows 实跑）、U-01 转入的 OS 强制评估、tag/Release。
 
-- **现状**：Windows 包最近一次为 2026-12-02 U-06 批次（未含 12-04 U-11/U-12 改动）；Linux 资产已于 2026-12-04 按当前 HEAD 重出。WPS 打开 CSV 已于 2026-12-04 在 Linux WPS 真机补验（见第十三节）；macOS 截图授权真机、跨 DPI 多屏仍未闭合。
-- **建议方向**：Linux 资产已重出并对齐 `latest-linux.yml`；WPS CSV 已于 2026-12-04 在 Linux WPS 真机补验（B260 口径）；剩余按平台分组跑发布闸门——Windows 包按当前 HEAD 重出、macOS 截图授权真机、混合 DPI 多屏、Windows WPS（COM ProgID 三路）；tag / Release 状态复核。
+- **现状**：Windows 包最近一次为 2026-12-02 U-06 批次（未含 12-04 U-11/U-12 改动）；Linux 资产已于 2026-12-04 按当前 HEAD 重出。WPS 打开 CSV（B260）与带公式 XLSX（B241）均已于 2026-12-04 在 Linux WPS 真机补验（见第十三、十四节）；macOS 截图授权真机、跨 DPI 多屏、Windows WPS COM 三路仍未闭合。
+- **建议方向**：Linux 资产已重出并对齐 `latest-linux.yml`；WPS CSV 与 XLSX 公式已按 B260/B241 口径在 Linux WPS 真机补验；剩余按平台分组跑发布闸门——Windows 包按当前 HEAD 重出、macOS 截图授权真机、混合 DPI 多屏、Windows WPS COM 三路（在 Windows 跑 `scripts/wps-com-probe.ps1 -XlsxPath data\tmp\wps-b241-sample.xlsx -OpenWorkbook`）；tag / Release 状态复核。
 - **U-01 转入的 OS 强制评估（2026-11-30）**：在多台干净真机（无第三方安全软件 / 有腾讯管家或 360 等各一台）复跑 `scripts/u01-sandbox-probe/win-sandbox-probe.ps1`，回答两问：① `SECURITY_CAPABILITIES` 子进程（文件隔离 + stdio 管道）在无安全软件机器上是否可用；② 接受管理员权限的前提下防火墙 per-domain 规则是否可稳定下发。两问均通过才重新立项 OS 强制实现；任一不通过则维持「策略保存 + 透明留痕」收口口径。
 - **证据**：
   - 内部：`HANDOVER.md:259,326`；`docs/release-notes-1.3.0.md:10,153`；`docs/product-plan-2026-11.md:56,160`；`docs/agent-multi-role-plan.md:3`；`scripts/u01-sandbox-probe/win-sandbox-probe.ps1`（U-01 转入）。
 - **验收标准**：
   1. `git rev-parse HEAD` 与各平台 Release 资产批次一致。
   2. `check:update-yml` 对每个平台的 sha512/size 通过。
-  3. 真机清单中 macOS 授权、跨屏 DPI、WPS CSV 均有明确通过/失败记录；WPS CSV 于 2026-12-04 Linux WPS 真机有通过记录（B260），macOS 授权与跨屏 DPI 仍无记录。
+  3. 真机清单中 macOS 授权、跨屏 DPI、WPS CSV/XLSX 均有明确通过/失败记录；WPS CSV（B260）与 XLSX 公式（B241）于 2026-12-04 Linux WPS 真机有通过记录，macOS 授权、跨屏 DPI 与 Windows WPS COM 三路仍无记录。
   4. HANDOVER 当前 HEAD、资产批次、未验项三项同步更新。
   5. U-01 转入的 OS 强制评估有明确结论（可用 ⇒ 重新立项；不可用 ⇒ 维持收口口径）。
 
@@ -541,4 +541,15 @@
 > - **样本**：按 `src/main/export/approval-export.ts` 的 RFC4180 口径生成 `data/tmp/wps-b260-sample.csv`（575 字节），自校验全过——UTF-8 BOM `EF BB BF`、固定 12 列、表头＋3 行数据、物理行 5（第 2 行 `args_redacted` 内嵌 CRLF 换行）、逗号/双引号/换行转义正确、结尾 CRLF。生成脚本 `/tmp/gen-wps-csv.mjs`（临时，未入仓）。
 > - **真机**：`et data/tmp/wps-b260-sample.csv` 启动，X11 窗口树确认 `wps-b260-sample.csv - WPS 表格`（2792×1842）；截图 `data/tmp/wps-b260-shot.png`（1400×965 逻辑像素）目视四项：① 四行×12 列齐全；② 中文「你好」与 `{"command":"echo 你好","dir":"/tmp"}` 的逗号/双引号同格未拆行；③ `第一行/第二行` 内嵌换行同格显示未拆成两行；④ `say "hi", 中文` 双引号保留；⑤ 日期列 `requested_at/decided_at` 显示 `########`（右对齐、列宽不足截断，值未丢）。WPS 进程已按 PID 收手，无残留。
 > - **判定**：B260 的 WPS 半边按「中文/逗号/引号/内嵌换行同格未拆行、日期按数值解读」**通过**，截图为证；**未取到**编辑栏逐字日期序列值（XTEST 按键未命中表格焦点，本机无 xdotool，WPS Linux 无 headless/COM），故「日期序列 `46342.4166…` 逐字」这一子项仍以 Excel 实开为准。`verify-checklist.md` B260 与 B267 残留项 c 已同步；U-05 现状/建议/验收标准第 3 条同步。
-> - **仍列未验**：Windows WPS（COM ProgID 三路）、B241 XLSX 公式在 WPS 的打开（属另一条，本次未做）；macOS 授权与跨屏 DPI 仍无记录。
+> - **仍列未验**：Windows WPS（COM ProgID 三路）；macOS 授权与跨屏 DPI 仍无记录。B241 XLSX 公式已在 Linux WPS 真机补验，见第十四节。
+
+---
+
+## 十四、B241 带公式 XLSX 的 WPS 真机验收（2026-12-04，Linux WPS）
+
+> 用户「Windows WPS COM 三路、B241 XLSX 公式 WPS 打开」。当前为 Linux，Windows COM 无法在此实例化；B241 的 WPS 半边按 B260 同一口径用 Linux WPS GUI 真机补验，Windows 三路另备可运行脚本。
+>
+> - **样本**：用仓库真实生成器 `buildXlsx()`（`src/main/artifacts/generators/xlsx.ts`）生成 `data/tmp/wps-b241-sample.xlsx`（9,716 字节，1 张「公式」表、15 行×3 列）。生成用的临时 vitest 用例跑完即删、未入仓。读回自校验逐格确认：`B4=SUM(B2:B3)` 缓存 30、`B5=B2/$B$4` 缓存 0.333333333、`B6=1/0`→错误码 7 / `#DIV/0!`、`B7=A2*2`→15 / `#VALUE!`、`B8/B9/B10`→29 / `#NAME?`、`B11/B12`→23 / `#REF!`；`B13` 跨表、`B14` IF、`B15` 自引用只有 `<f>` 无 `<v>`（无缓存边界成立）。
+> - **真机**：`et data/tmp/wps-b241-sample.xlsx` 启动，X11 窗口树确认 `wps-b241-sample.xlsx * - WPS 表格`（`et`，2792×1842）；截图 `data/tmp/wps-b241-shot.png`（1396×921 逻辑像素）目视：① 无「需要修复」弹窗，打开即显示 30 与 0.333333333（非空白）；② 四类错误码逐格为 `#DIV/0!`／`#VALUE!`／`#NAME?`／`#REF!`，与缓存值一致；③ 跨表 `B13` 空白且顶部出现「此工作表已引用其他工作表数据，是否更新工作表以同步最新数据？」提示，符合「无缓存时 WPS 可能先空白」的已知边界；④ IF 与循环引用由 WPS 自行重算出 1 与 0，标题带 `*` 表示打开时发生重算/改标（未保存）；⑤ 中文列头与说明列完整无乱码。
+> - **未取到**：编辑栏逐字公式（XTEST 按键/点击未命中 WPS 表格焦点，与 B260 同一输入注入限制）；公式仍在文件中由读回 `f` 字段逐条证明，不把「编辑栏看到公式」写成已验。Google Sheets 导入仍列人工未验。
+> - **Windows WPS COM 三路**：新增 `scripts/wps-com-probe.ps1`（只读探针）——检查安装目录与卸载注册表项，逐路实例化 `KET.Application`／`KWPS.Application`／`WPS.Application`，可选 `-XlsxPath … -OpenWorkbook` 用 KET 真开 XLSX 并逐格读 `Formula`/`Value2`；结论行 `[VERDICT]`。**本机 Linux 无法执行，脚本未在 Windows 实跑，Windows 半边仍如实未验**。
