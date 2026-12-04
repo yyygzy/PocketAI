@@ -104,17 +104,17 @@
 
 > 2026-11-30 拍板：暂跳过（维持待运维）。
 > 2026-12-04 代码侧补强（未替代真机闸门）：`check-update-yml.cjs` 从只比 version 升级为逐资产核对 `files[].sha512/size` 与 `path` 指向，现有 dist 的 latest.yml / latest-linux.yml 均通过；`release-check.mjs` 修正 AppImage 文件名正则（兼容 x86_64），产物段现能识别并校验 AppImage 魔数。
-> 2026-12-04 后续（详见第九/十/十一节）：Linux 资产已按当前 HEAD 重出并通过 `check:update-yml`；Linux 真机启动与截图平台闸门已验、跨 DPI 只闭合单屏缩放口径；macOS 截图授权 CI 分支与四语上屏已补但真机仍列未验；HANDOVER 当前 HEAD/资产批次/未验项三项已同步。**仍待运维**：Windows 包按当前 HEAD 重出、macOS 真机授权 / 混合 DPI 多屏 / WPS CSV、U-01 转入的 OS 强制评估、tag/Release。
+> 2026-12-04 后续（详见第九/十/十一/十三节）：Linux 资产已按当前 HEAD 重出并通过 `check:update-yml`；Linux 真机启动与截图平台闸门已验、跨 DPI 只闭合单屏缩放口径；macOS 截图授权 CI 分支与四语上屏已补但真机仍列未验；**WPS CSV 已按 B260 口径在 Linux WPS 真机补验（中文/逗号/引号/内嵌换行同格未拆行、日期按数值解读；编辑栏逐字序列值未取到）**；HANDOVER 当前 HEAD/资产批次/未验项三项已同步。**仍待运维**：Windows 包按当前 HEAD 重出、macOS 真机授权 / 混合 DPI 多屏、U-01 转入的 OS 强制评估、tag/Release。
 
-- **现状**：Windows 包最近一次为 2026-12-02 U-06 批次（未含 12-04 U-11/U-12 改动）；Linux 资产已于 2026-12-04 按当前 HEAD 重出。macOS 截图授权真机、跨 DPI 多屏、WPS 打开 CSV 等真机项未闭合。
-- **建议方向**：Linux 资产已重出并对齐 `latest-linux.yml`；剩余按平台分组跑发布闸门——Windows 包按当前 HEAD 重出、macOS 截图授权真机、混合 DPI 多屏、WPS CSV；tag / Release 状态复核。
+- **现状**：Windows 包最近一次为 2026-12-02 U-06 批次（未含 12-04 U-11/U-12 改动）；Linux 资产已于 2026-12-04 按当前 HEAD 重出。WPS 打开 CSV 已于 2026-12-04 在 Linux WPS 真机补验（见第十三节）；macOS 截图授权真机、跨 DPI 多屏仍未闭合。
+- **建议方向**：Linux 资产已重出并对齐 `latest-linux.yml`；WPS CSV 已于 2026-12-04 在 Linux WPS 真机补验（B260 口径）；剩余按平台分组跑发布闸门——Windows 包按当前 HEAD 重出、macOS 截图授权真机、混合 DPI 多屏、Windows WPS（COM ProgID 三路）；tag / Release 状态复核。
 - **U-01 转入的 OS 强制评估（2026-11-30）**：在多台干净真机（无第三方安全软件 / 有腾讯管家或 360 等各一台）复跑 `scripts/u01-sandbox-probe/win-sandbox-probe.ps1`，回答两问：① `SECURITY_CAPABILITIES` 子进程（文件隔离 + stdio 管道）在无安全软件机器上是否可用；② 接受管理员权限的前提下防火墙 per-domain 规则是否可稳定下发。两问均通过才重新立项 OS 强制实现；任一不通过则维持「策略保存 + 透明留痕」收口口径。
 - **证据**：
   - 内部：`HANDOVER.md:259,326`；`docs/release-notes-1.3.0.md:10,153`；`docs/product-plan-2026-11.md:56,160`；`docs/agent-multi-role-plan.md:3`；`scripts/u01-sandbox-probe/win-sandbox-probe.ps1`（U-01 转入）。
 - **验收标准**：
   1. `git rev-parse HEAD` 与各平台 Release 资产批次一致。
   2. `check:update-yml` 对每个平台的 sha512/size 通过。
-  3. 真机清单中 macOS 授权、跨屏 DPI、WPS CSV 均有明确通过/失败记录。
+  3. 真机清单中 macOS 授权、跨屏 DPI、WPS CSV 均有明确通过/失败记录；WPS CSV 于 2026-12-04 Linux WPS 真机有通过记录（B260），macOS 授权与跨屏 DPI 仍无记录。
   4. HANDOVER 当前 HEAD、资产批次、未验项三项同步更新。
   5. U-01 转入的 OS 强制评估有明确结论（可用 ⇒ 重新立项；不可用 ⇒ 维持收口口径）。
 
@@ -531,3 +531,14 @@
 > - **B8 自愈日志（CI 补 ✅）**：`tests/master-password-kdf.test.ts` 桩 logger，逐字钉住「档位记录与库不符，已按实际生效档位固化：scrypt N=…」（自愈时有、档位正确时反向没有）；11 例过。
 > - **B29 残余尾巴（CI 补 ✅）**：新增 `tests/assistant-delete-preserves-fields-real-db.test.ts`（真库 + 真 repo 2 例）——删助手后消息星标、会话备注、未发送草稿逐项读回原样，标题/正文仍在、`assistant_id` 变 NULL；「用量视图落到自由会话」由 `tests/usage-service.test.ts:656` 既有哨兵用例覆盖，不重复。`verify-checklist.md` B8/B29 状态同步。
 > - 回归：4 文件 68 例全过，`npm run typecheck` 通过。
+
+---
+
+## 十三、WPS CSV 真机验收（2026-12-04，Linux WPS）
+
+> 用户「WPS 真机」。原口径 B260 的 WPS 那一半因「本机未装 WPS」记未验；本机现有 `wps-office 12.1.2.29183`（`/usr/bin/et`，`/opt/kingsoft/wps-office`），Linux 版无 COM ProgID 三路，也不提供 `--convert-to`/headless，故采用**真机 GUI 打开 + 窗口截图目视**取证。
+>
+> - **样本**：按 `src/main/export/approval-export.ts` 的 RFC4180 口径生成 `data/tmp/wps-b260-sample.csv`（575 字节），自校验全过——UTF-8 BOM `EF BB BF`、固定 12 列、表头＋3 行数据、物理行 5（第 2 行 `args_redacted` 内嵌 CRLF 换行）、逗号/双引号/换行转义正确、结尾 CRLF。生成脚本 `/tmp/gen-wps-csv.mjs`（临时，未入仓）。
+> - **真机**：`et data/tmp/wps-b260-sample.csv` 启动，X11 窗口树确认 `wps-b260-sample.csv - WPS 表格`（2792×1842）；截图 `data/tmp/wps-b260-shot.png`（1400×965 逻辑像素）目视四项：① 四行×12 列齐全；② 中文「你好」与 `{"command":"echo 你好","dir":"/tmp"}` 的逗号/双引号同格未拆行；③ `第一行/第二行` 内嵌换行同格显示未拆成两行；④ `say "hi", 中文` 双引号保留；⑤ 日期列 `requested_at/decided_at` 显示 `########`（右对齐、列宽不足截断，值未丢）。WPS 进程已按 PID 收手，无残留。
+> - **判定**：B260 的 WPS 半边按「中文/逗号/引号/内嵌换行同格未拆行、日期按数值解读」**通过**，截图为证；**未取到**编辑栏逐字日期序列值（XTEST 按键未命中表格焦点，本机无 xdotool，WPS Linux 无 headless/COM），故「日期序列 `46342.4166…` 逐字」这一子项仍以 Excel 实开为准。`verify-checklist.md` B260 与 B267 残留项 c 已同步；U-05 现状/建议/验收标准第 3 条同步。
+> - **仍列未验**：Windows WPS（COM ProgID 三路）、B241 XLSX 公式在 WPS 的打开（属另一条，本次未做）；macOS 授权与跨屏 DPI 仍无记录。
