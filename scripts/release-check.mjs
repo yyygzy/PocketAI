@@ -154,30 +154,51 @@ if (!hasDist) {
 
 // ── D. 加密与凭据安全 ────────────────────────────────────
 group('D. 加密与凭据安全')
-const keyPath = join(ROOT, 'build/license-private.pem')
-result(existsSync(keyPath) ? 'PASS' : 'FAIL', '签发私钥存在（build/license-private.pem）', existsSync(keyPath) ? '' : '签发台不可用，跑 scripts/generate-license-key.js 重新生成')
+const legacyKeyPath = join(ROOT, 'build/license-private.pem')
+const externalKeyPath = process.env.POCKETAI_LICENSE_PRIVATE_KEY_PATH || ''
+const keyFromEnv = Boolean(process.env.POCKETAI_LICENSE_PRIVATE_KEY?.trim())
+const keyOutsideRepo = keyFromEnv || (externalKeyPath !== '' && existsSync(externalKeyPath))
+result(
+  keyOutsideRepo ? 'PASS' : 'FAIL',
+  '签发私钥由仓库外注入（环境变量/外部路径）',
+  keyOutsideRepo
+    ? (keyFromEnv ? 'POCKETAI_LICENSE_PRIVATE_KEY' : externalKeyPath)
+    : '用 POCKETAI_LICENSE_PRIVATE_KEY 或 POCKETAI_LICENSE_PRIVATE_KEY_PATH 注入；不得放回交付树'
+)
+result(existsSync(legacyKeyPath) ? 'FAIL' : 'PASS', '交付树无签发私钥', existsSync(legacyKeyPath) ? 'build/license-private.pem 仍在交付目录，U-03 要求移出' : '')
 
 const tracked = git('ls-files build/license-private.pem')
 result(tracked === '' ? 'PASS' : 'FAIL', '私钥未被 git 追踪', tracked || '')
 const leaked = git('log --all --oneline -- build/license-private.pem')
-result(leaked === '' ? 'PASS' : 'FAIL', '私钥从未进入提交历史', leaked ? '发现历史记录！必须立即换钥（generate-license-key.js + 更新 public-key.ts）' : '')
+result(leaked === '' ? 'PASS' : 'FAIL', '私钥从未进入提交历史', leaked ? '发现历史记录！必须立即换钥并更新 public-key.ts' : '')
 result(git('check-ignore licenses') !== '' ? 'PASS' : 'WARN', 'licenses/ 签发台账已 gitignore', git('check-ignore licenses') ? '' : '签发产物含用户姓名，建议加入 .gitignore')
 
-// 签发 → 验签闭环（与应用主进程同算法：RSA-SHA256 over canonical payload）
+// 签发 → 验签闭环（按签名字段前缀走 RSA-SHA256 / Ed25519，与应用主进程同口径）
 try {
   const { issueLicense, canonicalize } = await import('./lib/issue-license.js')
   const tmp = mkdtempSync(join(tmpdir(), 'pocketai-rc-'))
-  const { licenseJson, payload } = issueLicense({ owner: '发布检查', plan: 'pro', days: 1, keyPath })
+  const { licenseJson, payload } = issueLicense({
+    owner: '发布检查',
+    plan: 'pro',
+    days: 1,
+    keyPath: externalKeyPath || undefined
+  })
   writeFileSync(join(tmp, 'test.lic'), licenseJson, 'utf8')
   const pub = readText('src/main/license/public-key.ts') || ''
-  const b64 = pub.match(/PUBLIC_KEY_DER_B64\s*=\s*'([^']+)'/)?.[1]
-  if (!b64) { result('FAIL', '公钥提取', 'public-key.ts 中未找到 PUBLIC_KEY_DER_B64') }
-  else {
+  // licenseJson = { ...payload, signature }；验签对象是不含 signature 的规范化字符串
+  const { signature } = JSON.parse(licenseJson)
+  const isEd25519 = typeof signature === 'string' && signature.startsWith('ed25519:')
+  const field = isEd25519 ? 'ED25519_PUBLIC_KEY_B64' : 'PUBLIC_KEY_DER_B64'
+  const b64 = pub.match(new RegExp(`${field}\\s*=\\s*'([^']+)'`))?.[1]
+  if (!b64) {
+    result('FAIL', '公钥提取', `public-key.ts 中未找到 ${field}`)
+  } else {
     const keyObj = createPublicKey({ key: Buffer.from(b64, 'base64'), format: 'der', type: 'spki' })
-    // licenseJson = { ...payload, signature }；验签对象是不含 signature 的规范化字符串
-    const { signature } = JSON.parse(licenseJson)
-    const ok = cryptoVerify('sha256', Buffer.from(canonicalize(payload), 'utf8'), keyObj, Buffer.from(signature, 'base64'))
-    result(ok ? 'PASS' : 'FAIL', '激活码签发 → 内置公钥验签闭环', ok ? '签名与主进程验签算法匹配' : '验签失败！签发与应用算法不一致')
+    const rawSig = isEd25519 ? signature.slice('ed25519:'.length) : signature
+    const ok = isEd25519
+      ? cryptoVerify(null, Buffer.from(canonicalize(payload), 'utf8'), keyObj, Buffer.from(rawSig, 'base64'))
+      : cryptoVerify('sha256', Buffer.from(canonicalize(payload), 'utf8'), keyObj, Buffer.from(rawSig, 'base64'))
+    result(ok ? 'PASS' : 'FAIL', `激活码签发 → 内置公钥验签闭环（${isEd25519 ? 'Ed25519' : 'RSA'}）`, ok ? '签名与主进程验签算法匹配' : '验签失败！签发与应用算法不一致')
   }
   rmSync(tmp, { recursive: true, force: true })
 } catch (e) {
