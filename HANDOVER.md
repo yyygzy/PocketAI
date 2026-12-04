@@ -256,7 +256,7 @@ npm run build        # electron-vite build，产物在 out/
 
 ## 6. 提交与推送状态
 
-> 当前复核（2026-12-04）：`main` HEAD 为 `d1ca9d5`（U-11 在线复核/席位宽限、U-12② 重嵌引导与 B 档脚手架、npm audit A 组两项 override 均已提交）；tracked 工作区干净，仅余未跟踪的 `.Trash-0/`、`.codebuddy/`、`.workbuddy/`、`dist-build-20261129/`、`pending-patches/`。`gitee/main` 与本地 HEAD 一致；`origin/main`（GitHub）仍停在 2026-11-29 的 `24514f6`，本地领先 11 个提交，缺凭据未推。知识库、技能、截图、P1-3、P2-2、出网 v2、冷 blob 引用计数、P2-3 v82 审计、SEC-16/PERF、chat-merge P0–P5 批次 1/2/3、workbuddy 收尾及上述 12-04 批次均已提交（Gitee 已推）；下方命令输出与 `[ahead 1]` 均为 2026-11-17 历史快照。Windows 安装包仍是 `dd386c4` 那批（**尚未按当前 HEAD 重出**），Linux 资产仍是 V4-Iter-508 按 `19743f3` 构建的那批；tag / Release 与 U-05 真机清单均待发布时复核。
+> 当前复核（2026-12-04）：`main` HEAD 为 `d1ca9d5`（U-11 在线复核/席位宽限、U-12② 重嵌引导与 B 档脚手架、npm audit A 组两项 override 均已提交）；tracked 工作区干净，仅余未跟踪的 `.Trash-0/`、`.codebuddy/`、`.workbuddy/`、`dist-build-20261129/`、`pending-patches/`。`gitee/main` 与本地 HEAD 一致；`origin/main`（GitHub）仍停在 2026-11-29 的 `24514f6`，本地领先 11 个提交，缺凭据未推。知识库、技能、截图、P1-3、P2-2、出网 v2、冷 blob 引用计数、P2-3 v82 审计、SEC-16/PERF、chat-merge P0–P5 批次 1/2/3、workbuddy 收尾及上述 12-04 批次均已提交（Gitee 已推）；下方命令输出与 `[ahead 1]` 均为 2026-11-17 历史快照。Windows 安装包仍是 `dd386c4` 那批（**尚未按当前 HEAD 重出**）；**Linux 资产已于 2026-12-04 按当前 HEAD `3064fc0` 重出**（AppImage 294M + deb 231M + `latest-linux.yml`，已收拢到 `artifacts/`；N-API 原生模块预编译产物经 Electron 实加载验证）；tag / Release 与 U-05 真机清单均待发布时复核。
 
 快照生成时的实际状态（`c:\PocketAI`）：
 

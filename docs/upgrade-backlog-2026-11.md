@@ -480,3 +480,14 @@
 > - **A5 浮窗遮罩**：`tests/renderer-detached-lock-overlay.test.tsx` 新增 4 例，真挂 `DetachedApp`（Workspace/SelectionToolbar 桩掉）验证遮罩 `dbEncrypted` 来源：`getEncryptionStatus` 两态决定口令框／「只是界面遮挡」；锁屏事件重读按新值（§342 不沿用挂载旧值）；读失败按「可能设过主密码」给口令框。清单 A5 🔶→✅（CI）。
 > - **A7 四语挂载**：`tests/renderer-i18n-screens-a1-a6.test.tsx` 新增 20 例（zh/en/ja/ko × 5 屏：加密面板 none/历史档、Agent 终端提示、锁屏遮罩、首启向导快速配置步），断言零 i18n key 泄漏、目标文案与该语字典逐字相同（含 `enc.hintNone`／`enc.kdf`／`agent.shell.hintOn`／`lock.plainModeNote`／`wizard.apiKeyHint`）、非空渲染，并反向确认「加密存储」零命中。清单 A7 →🔶（CI 部分 ✅），像素溢出／日韩夹词仍留真机。
 > - 回归：新增两文件 24 例全过；连同既有 5 份相关用例共 7 文件 81 例通过；`npm run typecheck` 通过。
+
+---
+
+## 九、Linux 客户端打包（2026-12-04，基于当前 HEAD）
+
+> 用户要求「打包客户端」，本批只出 Linux（当前环境 Linux，Windows 仍需既有 Windows 环境重出）。源码 HEAD `3064fc0`，版本 1.3.0。
+>
+> - **产物**：`dist/Moxia-1.3.0-Linux-x86_64.AppImage`（294M）、`dist/Moxia-1.3.0-Linux-amd64.deb`（231M）；`dist/latest-linux.yml` 已由 electron-builder 生成，`npm run check:update-yml` 通过（size/sha512 与产物匹配）；`node scripts/collect-installers.cjs` 已把两者与 yml 收拢到 `artifacts/`（gitignore，不入 Git）。
+> - **构建**：`npm run dist:linux` 因本机缺 `make`，`@electron/rebuild` 对 `better-sqlite3-multiple-ciphers` 的 node-gyp 重编失败（与本次代码改动无关）；改用 `npx electron-builder --linux --publish never --config electron-builder.linux.yml --config.npmRebuild=false` 跳过重编，沿用包内 `prebuilds/linux-x64.node`。该 .node 是 **N-API** 模块（`nm -D` 见 `napi_*` 符号），ABI 稳定，已用打包后的 `dist/linux-unpacked/pocket-ai`（`ELECTRON_RUN_AS_NODE=1`）实际加载并跑 `select 1` 通过，证明 N-API 预编译产物可直接用于 Electron 44，无需针对 ABI 重编。
+> - **校验**：AppImage 魔数正确、可执行；deb `Package/Version/Architecture` 元数据正确；`latest-linux.yml` 校验通过；AppImage `--appimage-version` 可调用。
+> - **未做（真机/外部条件）**：Linux 真机启动、跨 DPI／截图授权、Windows 包按当前 HEAD 重出、tag/Release 发布、GitHub 推送（缺 PAT）。
