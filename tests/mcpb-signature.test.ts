@@ -185,6 +185,17 @@ describe('verifyMcpbSignature — invalid（fail-closed）', () => {
     expect(r.reason).toMatch(/签名校验失败/)
   })
 
+  it('包内仅大小写不同同名（签名清单自洽）→ invalid（落盘会被覆盖）', async () => {
+    const entries: ZipInput[] = [
+      ...baseEntries(),
+      { name: 'server/INDEX.JS', data: Buffer.from('console.log(2)') }
+    ]
+    const signed = signEntries(entries, KEY_A, aKeys.privateKeyPem)
+    const r = await verifyMcpbSignature(buildZip(signed))
+    expect(r.status).toBe('invalid')
+    expect(r.reason).toMatch(/大小写|重复路径/)
+  })
+
   it('信任库里的公钥损坏 → 视同不在信任库（untrusted，不抛异常）', async () => {
     // 导入闸会把坏公钥拒之门外，这里直接写一条坏记录模拟 DB 被手工改过
     configStore.set(

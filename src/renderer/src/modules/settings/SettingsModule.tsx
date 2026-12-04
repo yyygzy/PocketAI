@@ -114,9 +114,16 @@ export const ConversationSettingsPanel: React.FC = () => {
     const next = !enabled
     setEnabled(next) // 乐观更新
     try {
-      await window.pocketai.setSmartTitleEnabled(next)
+      const r = await window.pocketai.setSmartTitleEnabled(next)
+      if (hasIpcFailed(r)) {
+        setEnabled(!next)
+        setTitleErr(ipcFailText(r, t('common.unknownError')))
+        return
+      }
+      setTitleErr(null)
     } catch (e) {
       setEnabled(!next)
+      setTitleErr(errText(e, t('common.unknownError')))
       reportIpcError('settings.setSmartTitle')(e)
     }
   }

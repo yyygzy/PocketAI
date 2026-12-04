@@ -498,7 +498,7 @@ export function buildReplanPrompt(executedSteps: number, extraSteps: number): st
   return `[系统提示] 已执行 ${executedSteps} 步，达到初始步数上限。请快速评估进度：哪些子任务已完成、哪些还未完成？聚焦最关键的剩余步骤继续执行（已追加 ${extraSteps} 步预算）；如果任务实质上已完成，请直接给出最终回答，不要再调用工具。`
 }
 
-// token 估算（CJK ≈ 1 token/字，其他 ≈ 4 字符/token）已拆到 ./token-estimate
+// token 估算（CJK ≈ 0.7 token/字，其他 ≈ 4 字符/token）已拆到 ./token-estimate
 // （U-07 第一步：探针与引擎的历史窗口预算必须用同一把尺子），此处保留导出兼容。
 const HISTORY_USER_TOKENS = 120 // 历史摘要单条 user 消息预算
 const HISTORY_ASSISTANT_TOKENS = 80 // 历史摘要单条 assistant 消息预算

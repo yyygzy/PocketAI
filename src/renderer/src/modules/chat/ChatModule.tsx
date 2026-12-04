@@ -1215,7 +1215,11 @@ export const ChatModule: React.FC = () => {
 
   const handleRenameConv = async (id: string, title: string) => {
     try {
-      await window.pocketai.renameConversation(id, title)
+      const r = await window.pocketai.renameConversation(id, title)
+      if (hasIpcFailed(r)) {
+        toast.error(t('common.opFailed', { msg: ipcFailText(r, t('common.unknownError')) }))
+        return
+      }
       await reloadConversations()
     } catch (e) {
       toast.error(t('common.opFailed', { msg: errText(e) }))
@@ -1266,7 +1270,11 @@ export const ChatModule: React.FC = () => {
 
   const handleTogglePin = async (id: string, pinned: boolean) => {
     try {
-      await window.pocketai.setConversationPinned(id, pinned)
+      const r = await window.pocketai.setConversationPinned(id, pinned)
+      if (hasIpcFailed(r)) {
+        toast.error(t('common.opFailed', { msg: ipcFailText(r, t('common.unknownError')) }))
+        return
+      }
       await reloadConversations()
     } catch (e) {
       toast.error(t('common.opFailed', { msg: errText(e) }))
@@ -1276,7 +1284,11 @@ export const ChatModule: React.FC = () => {
   // 归档：仅列表层面隐藏，内容区与视图不切换；取消归档即时回主列表
   const handleSetArchived = async (id: string, archived: boolean) => {
     try {
-      await window.pocketai.setConversationArchived(id, archived)
+      const r = await window.pocketai.setConversationArchived(id, archived)
+      if (hasIpcFailed(r)) {
+        toast.error(t('common.opFailed', { msg: ipcFailText(r, t('common.unknownError')) }))
+        return
+      }
       await reloadConversations()
       if (archived) toast.info(t('chat.archivedHint'))
     } catch (e) {
@@ -1688,7 +1700,11 @@ export const ChatModule: React.FC = () => {
   // 收藏星标：IPC 落库 + 本地 messages 同步（不 reload，零闪烁）；收藏列表内取消收藏也走这里
   const handleToggleStar = useCallback(async (id: string, starred: boolean) => {
     try {
-      await window.pocketai.setMessageStarred(id, starred)
+      const r = await window.pocketai.setMessageStarred(id, starred)
+      if (hasIpcFailed(r)) {
+        toast.error(t('common.opFailed', { msg: ipcFailText(r, t('common.unknownError')) }))
+        return
+      }
       setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, starred } : m)))
     } catch (e) {
       toast.error(t('common.opFailed', { msg: errText(e) }))
@@ -1698,16 +1714,31 @@ export const ChatModule: React.FC = () => {
   /** 批量收藏/取消收藏：逐条落库后一次本地 map；部分失败仍同步已成功者 */
   const handleBatchToggleStar = useCallback(async (ids: string[], starred: boolean) => {
     const ok = new Set<string>()
+    let firstFailure: { error?: string } | null = null
     await Promise.all(ids.map(async (id) => {
-      try { await window.pocketai.setMessageStarred(id, starred); ok.add(id) } catch { /* 单条失败静默跳过 */ }
+      try {
+        const r = await window.pocketai.setMessageStarred(id, starred)
+        if (hasIpcFailed(r)) {
+          if (!firstFailure) firstFailure = r
+          return
+        }
+        ok.add(id)
+      } catch { /* 单条失败静默跳过 */ }
     }))
     setMessages((prev) => prev.map((m) => (ok.has(m.id) ? { ...m, starred } : m)))
-  }, [])
+    if (firstFailure) {
+      toast.error(t('common.opFailed', { msg: ipcFailText(firstFailure, t('common.unknownError')) }))
+    }
+  }, [toast, t])
 
   // 消息置顶：IPC 落库 + 本地 messages 同步（不 reload，零闪烁）
   const handleToggleMessagePin = useCallback(async (id: string, pinned: boolean) => {
     try {
-      await window.pocketai.setMessagePinned(id, pinned)
+      const r = await window.pocketai.setMessagePinned(id, pinned)
+      if (hasIpcFailed(r)) {
+        toast.error(t('common.opFailed', { msg: ipcFailText(r, t('common.unknownError')) }))
+        return
+      }
       setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, pinned } : m)))
     } catch (e) {
       toast.error(t('common.opFailed', { msg: errText(e) }))
@@ -1789,7 +1820,11 @@ export const ChatModule: React.FC = () => {
 
   const handleRenameGroup = useCallback(async (id: string, name: string) => {
     try {
-      await window.pocketai.renameConversationGroup(id, name)
+      const r = await window.pocketai.renameConversationGroup(id, name)
+      if (hasIpcFailed(r)) {
+        toast.error(t('common.opFailed', { msg: ipcFailText(r, t('common.unknownError')) }))
+        return
+      }
       setGroups((prev) => prev.map((g) => (g.id === id ? { ...g, name } : g)))
     } catch (e) {
       toast.error(t('common.opFailed', { msg: errText(e) }))
@@ -1817,7 +1852,12 @@ export const ChatModule: React.FC = () => {
   const handleMoveConv = useCallback(async (convId: string, groupId: string | null) => {
     patchConvGroup(convId, groupId)
     try {
-      await window.pocketai.setConversationGroup(convId, groupId)
+      const r = await window.pocketai.setConversationGroup(convId, groupId)
+      if (hasIpcFailed(r)) {
+        toast.error(t('common.opFailed', { msg: ipcFailText(r, t('common.unknownError')) }))
+        void reloadConversations()
+        return
+      }
     } catch (e) {
       toast.error(t('common.opFailed', { msg: errText(e) }))
       void reloadConversations()
@@ -1849,7 +1889,12 @@ export const ChatModule: React.FC = () => {
     setConversations((prev) => patch(prev))
     setArchivedConversations((prev) => patch(prev))
     try {
-      await window.pocketai.setConversationNote(convId, note)
+      const r = await window.pocketai.setConversationNote(convId, note)
+      if (hasIpcFailed(r)) {
+        toast.error(t('common.opFailed', { msg: ipcFailText(r, t('common.unknownError')) }))
+        void reloadConversations()
+        return
+      }
     } catch (e) {
       toast.error(t('common.opFailed', { msg: errText(e) }))
       void reloadConversations()
@@ -1863,7 +1908,12 @@ export const ChatModule: React.FC = () => {
     setConversations((prev) => patch(prev))
     setArchivedConversations((prev) => patch(prev))
     try {
-      await window.pocketai.setConversationSystemPromptOverride(convId, text)
+      const r = await window.pocketai.setConversationSystemPromptOverride(convId, text)
+      if (hasIpcFailed(r)) {
+        toast.error(t('common.opFailed', { msg: ipcFailText(r, t('common.unknownError')) }))
+        void reloadConversations()
+        return
+      }
     } catch (e) {
       toast.error(t('common.opFailed', { msg: errText(e) }))
       void reloadConversations()

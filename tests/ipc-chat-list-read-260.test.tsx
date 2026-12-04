@@ -393,9 +393,9 @@ describe('④ 接线计数', () => {
     expect(count(CHAT, /archivedUnread=\{archivedUnread\}/g)).toBe(1)
     expect(count(CHAT, /groupsUnread=\{groupsUnread\}/g)).toBe(1)
     expect(count(LIST, /<LoadFailNotice/g), '三句各一块').toBe(3)
-    expect(count(LIST, /!listPending && !conversationsUnread && filteredConversations\.length === 0/g)).toBe(1)
-    expect(count(LIST, /!listPending && !conversationsUnread && topConversations\.length === 0/g)).toBe(1)
-    expect(count(LIST, /<SidebarSkeleton/g), '加载态骨架：普通列表与分组列表各一处').toBe(2)
+    // 行模型统一后空态/骨架各只剩一处：分组与普通态共用同一段渲染。
+    expect(count(LIST, /!listPending && !conversationsUnread && rows\.length === 0/g)).toBe(1)
+    expect(count(LIST, /<SidebarSkeleton/g), '加载态骨架统一一处').toBe(1)
   })
 
   it('ChatModule 只在「归属匹配且已就绪」时把 messages 交给 ChatView（A-1）', () => {

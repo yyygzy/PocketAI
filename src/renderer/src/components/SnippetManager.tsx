@@ -121,7 +121,11 @@ export const SnippetManager: React.FC<Props> = ({ onInsert }) => {
       return
     }
     try {
-      await window.pocketai.deletePromptSnippet(s.id)
+      const r = await window.pocketai.deletePromptSnippet(s.id)
+      if (hasIpcFailed(r)) {
+        toast.error(t('common.opFailed', { msg: ipcFailText(r, t('common.unknownError')) }))
+        return
+      }
       setConfirmingId(null)
       await refresh()
     } catch (e) {

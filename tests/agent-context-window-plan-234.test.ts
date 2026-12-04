@@ -147,7 +147,7 @@ describe('③ 按轮装：放开与收紧', () => {
   })
 
   it('声明很小 ⇒ 只带最新一轮，其余全进 early（收紧那一半）', () => {
-    // 每条 100 个 CJK ⇒ 一轮正好 200 token；预算给 250 ⇒ 装得下一轮、装不下两轮（这是确定值不是估计）
+    // 每条 100 个 CJK ⇒ 一轮 70 token（新估算口径）；预算给 250 ⇒ 装得下一轮、装不下两轮
     const all = turns(10, 100)
     const plan = planHistoryWindow({ allHistory: all, systemPrompt: SYSTEM, tools: NO_TOOLS, declaredTokens: 5850 })
     expect(plan.windowed.map((m) => m.id)).toEqual(['u10', 'a10'])
@@ -206,7 +206,7 @@ describe('⑤ 估算本身', () => {
     const a = estimateAdapterMessageTokens(small)
     const b = estimateAdapterMessageTokens(huge)
     expect(a).toBe(b)
-    // 文本那半照旧按 estimateTokens 算（CJK 1 字/token：「看图」=2），图片给固定额度
+    // 文本那半照旧按 estimateTokens 算（CJK 0.7 token/字：「看图」=2），图片给固定额度
     expect(a).toBe(estimateTokens('看图') + 1024)
   })
 

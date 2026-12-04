@@ -492,10 +492,10 @@ describe('buildReplanPrompt — 超步数重规划提示', () => {
 })
 
 describe('estimateTokens — CJK-aware token 估算', () => {
-  it('空串为 0；CJK ≈ 1 token/字', () => {
+  it('空串为 0；CJK ≈ 0.7 token/字（真机对照修正原 1.0 高估）', () => {
     expect(estimateTokens('')).toBe(0)
-    expect(estimateTokens('你好世界')).toBe(4)
-    expect(estimateTokens('汉'.repeat(20))).toBe(20)
+    expect(estimateTokens('你好世界')).toBe(3) // ceil(4 * 0.7)
+    expect(estimateTokens('汉'.repeat(20))).toBe(14)
   })
 
   it('拉丁/数字/符号 ≈ 4 字符/token（向上取整）', () => {
@@ -505,8 +505,12 @@ describe('estimateTokens — CJK-aware token 估算', () => {
   })
 
   it('混合文本按类别分别计数', () => {
-    // 4 CJK + 8 latin = 4 + 2 = 6
-    expect(estimateTokens('你好世界abcdefgh')).toBe(6)
+    // 4 CJK → 3 + 8 latin → 2 = 5
+    expect(estimateTokens('你好世界abcdefgh')).toBe(5)
+  })
+
+  it('中文长文本不再高估 43%：5364 字 ≈ 3755 token（真分词 3742）', () => {
+    expect(estimateTokens('汉'.repeat(5364))).toBe(3755)
   })
 })
 
@@ -523,8 +527,8 @@ describe('cutToTokens — token 预算截断', () => {
     expect(estimateTokens(out)).toBeLessThanOrEqual(6)
   })
 
-  it('中文按字数截断：20 汉字预算 10 → 保留 9 字 + …', () => {
-    expect(cutToTokens('汉'.repeat(20), 10)).toBe('汉'.repeat(9) + '…')
+  it('中文按 0.7 token/字截断：20 汉字预算 10 → 保留 12 字 + …', () => {
+    expect(cutToTokens('汉'.repeat(20), 10)).toBe('汉'.repeat(12) + '…')
   })
 
   it('预算单调性：预算越大结果不减', () => {

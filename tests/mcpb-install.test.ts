@@ -168,6 +168,18 @@ describe('installMcpbFile', () => {
     expect(fs.existsSync(path.resolve(dirs.root, '../evil.txt'))).toBe(false)
   })
 
+  it('大小写同名 entry 拒绝：哈希对账会双双通过，但 Windows 上后写的会覆盖先写的', async () => {
+    const p = await writePkg('case-collision.mcpb', [
+      { name: 'manifest.json', data: manifestBuffer({ name: 'case-bundle' }) },
+      { name: 'server/index.js', data: Buffer.from('first') },
+      { name: 'server/INDEX.JS', data: Buffer.from('second') }
+    ])
+    const r = await installMcpbFile(p, { apiKey: 'x' })
+    expect(r.ok).toBe(false)
+    if (r.ok) return
+    expect(r.error).toMatch(/大小写|重复路径/)
+  })
+
   it('command 越出解包目录拒绝（${__dirname}/../ 形态）', async () => {
     const p = await writePkg('escape.mcpb', [
       {

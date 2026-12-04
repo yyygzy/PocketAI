@@ -14,6 +14,7 @@ import { createHash, verify as cryptoVerify } from 'node:crypto'
 import {
   MCPB_SIGNATURE_FILE,
   MCPB_SIGNATURE_FORMAT,
+  assertNoCaseInsensitiveZipCollisions,
   mcpbSignatureEnvelopeSchema,
   mcpbSignatureSigningInput,
   safeZipEntryRelPath
@@ -58,6 +59,15 @@ export async function verifyMcpbSignature(fileBytes: Buffer): Promise<McpbSignat
     (f) => f.type !== 'Directory' && safeZipEntryRelPath(f.path) === MCPB_SIGNATURE_FILE
   )
   if (!sigEntry) return { status: 'unsigned' }
+
+  // 带信封的包还要独立复核一次路径唯一性：验签器可能被单独调用，不能只靠安装器的 openMcpb
+  try {
+    assertNoCaseInsensitiveZipCollisions(
+      zip.files.filter((f) => f.type !== 'Directory').map((f) => safeZipEntryRelPath(f.path))
+    )
+  } catch (e) {
+    return invalid(e instanceof Error ? e.message : String(e))
+  }
 
   // 形状校验
   let sigBytes: Buffer
@@ -119,6 +129,11 @@ export async function verifyMcpbSignature(fileBytes: Buffer): Promise<McpbSignat
     actualFiles.set(rel, createHash('sha256').update(data).digest('hex'))
   }
 
+  try {
+    assertNoCaseInsensitiveZipCollisions(envelope.payload.files.map((f) => f.path))
+  } catch (e) {
+    return invalid(e instanceof Error ? e.message : String(e))
+  }
   const signedFiles = new Map<string, string>()
   for (const item of envelope.payload.files) {
     if (item.path === MCPB_SIGNATURE_FILE || signedFiles.has(item.path)) {

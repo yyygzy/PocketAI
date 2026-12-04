@@ -7,9 +7,9 @@
 //      见 engine planHistoryWindow 的 staticTokens）
 //   3) 「本轮可用工具」提示段（buildAvailableToolsHint，每步随 prompt 重发）
 //
-// 口径声明：estimateTokens 对中文为主文本比真分词器**高估 15–20%**（M14 真机实测，
-// 见 docs/v4-iteration-ledger.md）。所以本探针只做两件事：量级对比 + 防回涨闸门，
-// 不当账单用；≤2048 的最终验收仍需真机复测。
+// 口径声明：2026-12-04 起 estimateTokens 的中文系数从 1.0 收到 0.7（原口径对中文为主
+// 文本高估约 43%，见 docs/audit-2026-12.md 三.5）。所以本探针只做两件事：量级对比 +
+// 防回涨闸门，不当账单用；≤2048 的最终验收仍需真机复测。
 //
 // 场景：full（云端默认全量）与 grouped（本地/小模型档）× 裸配（消息不命中任何
 // 可裁剪组）与满命中（net/file/schedule 全命中，取分数前 2 组）。
@@ -160,10 +160,11 @@ describe('U-07 静态开销探针（estimateTokens 代理口径，防回涨闸�
     expect(mMax.total).toBeLessThanOrEqual(9350)
   })
 
-  it('精简提示词有明显收益但不伪造达标：裸配从 5364 降到约 4350，离 2048 还差常驻组瘦身', () => {
-    expect(mCompact.total).toBeLessThan(mBare.total - 800)
+  it('精简提示词有明显收益但不伪造达标：新口径裸配 3936 → 3161，仍高于 2048', () => {
+    // 旧口径（CJK 1.0）是 5364 → 4350；中文系数收到 0.7 后绝对差额同比缩小，门槛从 800 调到 700。
+    expect(mCompact.total).toBeLessThan(mBare.total - 700)
     expect(mCompact.total).toBeLessThanOrEqual(4450)
-    // 剩余差额是常驻面工具 schema（3025）——那一步要动能力面，须单独决策
+    // 剩余差额是常驻面工具 schema（新口径 2230）——那一步要动能力面，须单独决策
     expect(mCompact.schema).toBeGreaterThan(2000)
   })
 

@@ -10,6 +10,7 @@ import {
   buildMcpbDraft,
   previewMcpbLaunch
 } from '../src/shared/mcpb'
+import { assertNoCaseInsensitiveZipCollisions } from '../src/shared/mcpb-signature'
 
 const BASE_MANIFEST = {
   manifest_version: '0.4',
@@ -210,5 +211,23 @@ describe('buildMcpbDraft / previewMcpbLaunch', () => {
     const s2 = previewMcpbLaunch(m, { ...CTX, userConfig: {} })
     expect(s2).toContain('${user_config.apiKey}')
     expect(s2).toContain('server/index.js')
+  })
+})
+
+describe('zip 路径唯一性（大小写不敏感文件系统）', () => {
+  it('仅大小写不同的两个路径 → 拒绝', () => {
+    expect(() => assertNoCaseInsensitiveZipCollisions(['server/index.js', 'server/INDEX.JS']))
+      .toThrow(/大小写不同/)
+  })
+
+  it('完全相同的路径重复 → 也拒绝', () => {
+    expect(() => assertNoCaseInsensitiveZipCollisions(['a.dll', 'a.dll']))
+      .toThrow(/重复路径/)
+  })
+
+  it('不同路径放行，反斜杠归一后仍按同一把尺比较', () => {
+    expect(() => assertNoCaseInsensitiveZipCollisions(['server\\index.js', 'server/util.js'])).not.toThrow()
+    expect(() => assertNoCaseInsensitiveZipCollisions(['server\\index.js', 'server/INDEX.js']))
+      .toThrow(/大小写不同/)
   })
 })

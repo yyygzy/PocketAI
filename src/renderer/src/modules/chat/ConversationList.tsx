@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react'
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
+import { useVirtualizer } from '@tanstack/react-virtual'
 import type { AssistantRecord, ConversationRecord, ConversationGroupRecord, MessageSearchResult, StarredMessageItem } from '../../../../shared/types'
 import { useI18n } from '../../i18n'
 import { assistantDisplayName } from '../../utils/assistant-display'
@@ -162,6 +163,39 @@ export const ConversationList: React.FC<Props> = ({
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
   }
+
+  // 行回调稳定化：ConvItem 用 React.memo 跳过无关重渲染，回调体从 ref 取最新 props/state，
+  // 不会因为 renderConv 每次新建闭包而把整列行全部重画。
+  const handlersRef = useRef({
+    onSelect, onDelete, onRename, onExport, onExportHtml, onExportPdf, onExportEncrypted,
+    onTogglePin, onSetArchived, toggleSelect, onSetNote, onSetAssistant, onMoveConv
+  })
+  handlersRef.current = {
+    onSelect, onDelete, onRename, onExport, onExportHtml, onExportPdf, onExportEncrypted,
+    onTogglePin, onSetArchived, toggleSelect, onSetNote, onSetAssistant, onMoveConv
+  }
+  const callSelect = useCallback((id: string) => handlersRef.current.onSelect(id), [])
+  const callDelete = useCallback((id: string) => handlersRef.current.onDelete(id), [])
+  const callRename = useCallback((id: string, title: string) => handlersRef.current.onRename?.(id, title), [])
+  const callTogglePin = useCallback((id: string, pinned: boolean) => handlersRef.current.onTogglePin?.(id, pinned), [])
+  const callSetArchived = useCallback((id: string, archived: boolean) => handlersRef.current.onSetArchived?.(id, archived), [])
+  const callToggleSelect = useCallback((id: string) => handlersRef.current.toggleSelect(id), [])
+  const callSetNote = useCallback((id: string, note: string | null) => handlersRef.current.onSetNote?.(id, note), [])
+  const callSetAssistant = useCallback((id: string, assistantId: string | null) => handlersRef.current.onSetAssistant?.(id, assistantId), [])
+  const callMoveConv = useCallback((id: string, groupId: string | null) => handlersRef.current.onMoveConv?.(id, groupId), [])
+
+  const scrollBoxRef = useRef<HTMLDivElement>(null)
+  const [viewportHeight, setViewportHeight] = useState(0)
+  useEffect(() => {
+    const el = scrollBoxRef.current
+    if (!el) return
+    const update = () => setViewportHeight(el.clientHeight)
+    update()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(update)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
 
   // 可见集：标题搜索与能力筛选 AND（筛选态不分组、全选与归档都跟随它）
   const filteredConversations = useMemo(
@@ -377,32 +411,174 @@ export const ConversationList: React.FC<Props> = ({
   }
 
   /** 渲染单个会话行：indented=文件夹内缩进；普通浏览态可拖拽入组（多选/归档不拖） */
-  const renderConv = (c: ConversationRecord, indented: boolean) => (
-    <ConvItem
+  const renderConv = (c: ConversationRecord, indented: boolean, inArchive = false) => (
+    <MemoConvItem
       key={c.id}
       conv={c}
       indented={indented}
+      inArchive={inArchive}
       isActive={currentId === c.id}
-      onSelect={() => onSelect(c.id)}
-      onDelete={() => onDelete(c.id)}
-      onRename={onRename ? (title) => onRename(c.id, title) : undefined}
+      onSelect={() => callSelect(c.id)}
+      onDelete={() => callDelete(c.id)}
+      onRename={onRename ? (title) => callRename(c.id, title) : undefined}
       onExport={onExport}
       onExportHtml={onExportHtml}
       onExportPdf={onExportPdf}
       onExportEncrypted={onExportEncrypted}
-      onTogglePin={onTogglePin}
-      onSetArchived={onSetArchived}
+      onTogglePin={onTogglePin ? (id, pinned) => callTogglePin(id, pinned) : undefined}
+      onSetArchived={onSetArchived ? (id, archived) => callSetArchived(id, archived) : undefined}
       selectMode={selectMode}
       checked={selectedIds.includes(c.id)}
-      onToggleSelect={() => toggleSelect(c.id)}
+      onToggleSelect={() => callToggleSelect(c.id)}
       groups={groups}
-      onMoveConv={groupedMode ? onMoveConv : undefined}
+      onMoveConv={groupedMode ? (id, groupId) => callMoveConv(id, groupId) : undefined}
       assistants={assistants}
-      onSetAssistant={onSetAssistant}
-      onSetNote={onSetNote}
+      onSetAssistant={onSetAssistant ? (id, assistantId) => callSetAssistant(id, assistantId) : undefined}
+      onSetNote={onSetNote ? (id, note) => callSetNote(id, note) : undefined}
       draggable={groupedMode && !selectMode}
     />
   )
+
+  // 列表拍平成行模型：普通/分组/归档三种区块共用一套渲染，长度过阈值才走窗口化。
+  type ListRow =
+    | { kind: 'conv'; conv: ConversationRecord; indented: boolean; inArchive: boolean }
+    | { kind: 'group'; group: ConversationGroupRecord; convs: ConversationRecord[]; collapsed: boolean; renaming: boolean }
+    | { kind: 'ungrouped' }
+    | { kind: 'archived' }
+
+  const rows = useMemo<ListRow[]>(() => {
+    const out: ListRow[] = []
+    if (groupedMode) {
+      if (groupViews.length > 0) out.push({ kind: 'ungrouped' })
+      for (const c of topConversations) out.push({ kind: 'conv', conv: c, indented: false, inArchive: false })
+      for (const { group, convs } of groupViews) {
+        const collapsed = collapsedGroups.has(group.id)
+        const renaming = renamingGroupId === group.id
+        out.push({ kind: 'group', group, convs, collapsed, renaming })
+        if (!collapsed && !renaming) {
+          for (const c of convs) out.push({ kind: 'conv', conv: c, indented: true, inArchive: false })
+        }
+      }
+    } else {
+      for (const c of filteredConversations) out.push({ kind: 'conv', conv: c, indented: false, inArchive: false })
+    }
+    if (visibleArchived.length > 0) {
+      out.push({ kind: 'archived' })
+      if (showArchived) {
+        for (const c of visibleArchived) out.push({ kind: 'conv', conv: c, indented: false, inArchive: true })
+      }
+    }
+    return out
+  }, [groupedMode, groupViews, topConversations, filteredConversations, visibleArchived, collapsedGroups, renamingGroupId, showArchived])
+
+  const rowKey = (row: ListRow, index: number) =>
+    row.kind === 'conv'
+      ? `conv:${row.conv.id}`
+      : row.kind === 'group'
+        ? `group:${row.group.id}`
+        : `${row.kind}:${index}`
+
+  // jsdom / 未挂载容器 clientHeight=0，保持全量渲染；真实侧栏高度可测且行数够多才开窗口化。
+  const useWindowing = rows.length >= 80 && viewportHeight > 0
+  const virtualizer = useVirtualizer({
+    count: useWindowing ? rows.length : 0,
+    getScrollElement: () => scrollBoxRef.current,
+    getItemKey: (index) => rowKey(rows[index]!, index),
+    estimateSize: (index) => (rows[index]?.kind === 'conv' ? 52 : 30),
+    overscan: 8,
+    measureElement: (el) => (el instanceof HTMLElement ? el.getBoundingClientRect().height : 52)
+  })
+
+  const renderRow = (row: ListRow): React.ReactNode => {
+    if (row.kind === 'conv') return renderConv(row.conv, row.indented, row.inArchive)
+    if (row.kind === 'ungrouped') {
+      return (
+        <div
+          onDragOver={(e) => { e.preventDefault(); setDragOverGroup('__none__') }}
+          onDragLeave={() => setDragOverGroup(null)}
+          onDrop={(e) => onGroupDrop(e, null)}
+          className={`px-2.5 py-1 text-[10px] uppercase tracking-wide text-[var(--color-text-muted)] rounded ${dragOverGroup === '__none__' ? 'bg-[var(--color-accent-soft)] ring-1 ring-[var(--color-accent)]' : ''}`}
+        >
+          {t('chat.groupUngrouped')}
+        </div>
+      )
+    }
+    if (row.kind === 'archived') {
+      return (
+        <button
+          type="button"
+          onClick={() => setShowArchived((v) => !v)}
+          className="w-full flex items-center gap-1 px-2.5 py-1.5 rounded text-xs text-[var(--color-text-muted)] hover:bg-[var(--color-hover-overlay)]"
+        >
+          <span className="text-[10px]">{showArchived ? '▼' : '▶'}</span>
+          <span>📦 {t('chat.archivedSection', { n: visibleArchived.length })}</span>
+        </button>
+      )
+    }
+    const { group, convs, collapsed, renaming } = row
+    return (
+      <div className="pt-0.5">
+        {renaming ? (
+          <div className="flex items-center gap-1 px-2 py-1">
+            <span className="text-xs">📁</span>
+            <input
+              ref={groupRenameRef}
+              className="flex-1 bg-[var(--color-bg-elevated)] border border-[var(--color-border)] rounded px-1.5 py-1 text-xs outline-none focus:border-[var(--color-accent)]"
+              value={groupRenameDraft}
+              maxLength={40}
+              onChange={(e) => setGroupRenameDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing) void submitRenameGroup()
+                if (e.key === 'Escape') setRenamingGroupId(null)
+              }}
+              onBlur={() => void submitRenameGroup()}
+            />
+          </div>
+        ) : (
+          <div
+            onClick={() => toggleGroupCollapse(group.id)}
+            onDragOver={(e) => { e.preventDefault(); setDragOverGroup(group.id) }}
+            onDragLeave={() => setDragOverGroup(null)}
+            onDrop={(e) => onGroupDrop(e, group.id)}
+            className={`group/folder flex items-center gap-1 px-2 py-1.5 rounded text-xs font-medium cursor-pointer select-none ${
+              dragOverGroup === group.id
+                ? 'bg-[var(--color-accent-soft)] ring-1 ring-[var(--color-accent)]'
+                : 'hover:bg-[var(--color-hover-overlay)]'
+            } text-[var(--color-text)]`}
+            title={t('chat.groupDropHint')}
+          >
+            <span className="text-[10px] w-3 text-[var(--color-text-muted)]">{collapsed ? '▶' : '▼'}</span>
+            <span>{collapsed ? '📁' : '📂'}</span>
+            <span className="flex-1 truncate">{group.name}</span>
+            <span className="text-[10px] text-[var(--color-text-muted)]">{convs.length}</span>
+            <span className="hidden group-hover/folder:flex items-center gap-1">
+              <button
+                type="button"
+                className="text-[var(--color-text-muted)] hover:text-[var(--color-accent)]"
+                title={t('chat.groupRename')}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  setGroupRenameDraft(group.name)
+                  setRenamingGroupId(group.id)
+                }}
+              >✏️</button>
+              <button
+                type="button"
+                className="text-[var(--color-text-muted)] hover:text-[var(--color-danger)]"
+                title={t('chat.groupDelete')}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  if (window.confirm(t('chat.groupDeleteConfirm', { name: group.name }))) {
+                    onDeleteGroup?.(group.id)
+                  }
+                }}
+              >🗑</button>
+            </span>
+          </div>
+        )}
+      </div>
+    )
+  }
 
   // 收藏列表：进入时拉取一次（上限 200）；退出清空状态回会话列表
   const loadStarred = async () => {
@@ -629,7 +805,7 @@ export const ConversationList: React.FC<Props> = ({
       </div>
 
       {/* 收藏列表 / 搜索结果区 / 会话列表 */}
-      <div className="flex-1 overflow-y-auto px-2 pb-2 space-y-0.5">
+      <div ref={scrollBoxRef} className="flex-1 overflow-y-auto px-2 pb-2 space-y-0.5">
         {starredMode ? (
           <StarredResults
             items={starredItems}
@@ -710,139 +886,44 @@ export const ConversationList: React.FC<Props> = ({
               </div>
             )}
 
-            {groupedMode ? (
-              <>
-                {listPending && conversations.length === 0 && <SidebarSkeleton />}
-                {!listPending && !conversationsUnread && topConversations.length === 0 && groupViews.length === 0 && (
-                  <EmptyState
-                    className="text-xs text-[var(--color-text-muted)] text-center mt-6 px-2"
-                    message={t('chat.noConversations')}
-                  />
-                )}
-                {/* 未分组区标题：同时是拖出文件夹的放置目标；无任何组时不占位 */}
-                {groupViews.length > 0 && (
-                  <div
-                    onDragOver={(e) => { e.preventDefault(); setDragOverGroup('__none__') }}
-                    onDragLeave={() => setDragOverGroup(null)}
-                    onDrop={(e) => onGroupDrop(e, null)}
-                    className={`px-2.5 py-1 text-[10px] uppercase tracking-wide text-[var(--color-text-muted)] rounded ${dragOverGroup === '__none__' ? 'bg-[var(--color-accent-soft)] ring-1 ring-[var(--color-accent)]' : ''}`}
-                  >
-                    {t('chat.groupUngrouped')}
-                  </div>
-                )}
-                {topConversations.map((c) => renderConv(c, false))}
-
-                {groupViews.map(({ group, convs }) => {
-                  const collapsed = collapsedGroups.has(group.id)
-                  const renaming = renamingGroupId === group.id
+            {listPending && conversations.length === 0 && <SidebarSkeleton />}
+            {!listPending && !conversationsUnread && rows.length === 0 && (
+              <EmptyState
+                className="text-xs text-[var(--color-text-muted)] text-center mt-6 px-2"
+                message={
+                  convFilter.trim() || toolsFilter !== 'all'
+                    ? t('chat.noFilteredConversations')
+                    : t('chat.noConversations')
+                }
+              />
+            )}
+            {useWindowing ? (
+              <div style={{ position: 'relative', height: virtualizer.getTotalSize(), width: '100%' }}>
+                {virtualizer.getVirtualItems().map((vi) => {
+                  const row = rows[vi.index]!
                   return (
-                    <div key={group.id} className="pt-0.5">
-                      {renaming ? (
-                        <div className="flex items-center gap-1 px-2 py-1">
-                          <span className="text-xs">📁</span>
-                          <input
-                            ref={groupRenameRef}
-                            className="flex-1 bg-[var(--color-bg-elevated)] border border-[var(--color-border)] rounded px-1.5 py-1 text-xs outline-none focus:border-[var(--color-accent)]"
-                            value={groupRenameDraft}
-                            maxLength={40}
-                            onChange={(e) => setGroupRenameDraft(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' && !e.nativeEvent.isComposing) void submitRenameGroup()
-                              if (e.key === 'Escape') setRenamingGroupId(null)
-                            }}
-                            onBlur={() => void submitRenameGroup()}
-                          />
-                        </div>
-                      ) : (
-                        <div
-                          onClick={() => toggleGroupCollapse(group.id)}
-                          onDragOver={(e) => { e.preventDefault(); setDragOverGroup(group.id) }}
-                          onDragLeave={() => setDragOverGroup(null)}
-                          onDrop={(e) => onGroupDrop(e, group.id)}
-                          className={`group/folder flex items-center gap-1 px-2 py-1.5 rounded text-xs font-medium cursor-pointer select-none ${
-                            dragOverGroup === group.id
-                              ? 'bg-[var(--color-accent-soft)] ring-1 ring-[var(--color-accent)]'
-                              : 'hover:bg-[var(--color-hover-overlay)]'
-                          } text-[var(--color-text)]`}
-                          title={t('chat.groupDropHint')}
-                        >
-                          <span className="text-[10px] w-3 text-[var(--color-text-muted)]">{collapsed ? '▶' : '▼'}</span>
-                          <span>{collapsed ? '📁' : '📂'}</span>
-                          <span className="flex-1 truncate">{group.name}</span>
-                          <span className="text-[10px] text-[var(--color-text-muted)]">{convs.length}</span>
-                          <span className="hidden group-hover/folder:flex items-center gap-1">
-                            <button
-                              type="button"
-                              className="text-[var(--color-text-muted)] hover:text-[var(--color-accent)]"
-                              title={t('chat.groupRename')}
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                setGroupRenameDraft(group.name)
-                                setRenamingGroupId(group.id)
-                              }}
-                            >✏️</button>
-                            <button
-                              type="button"
-                              className="text-[var(--color-text-muted)] hover:text-[var(--color-danger)]"
-                              title={t('chat.groupDelete')}
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                if (window.confirm(t('chat.groupDeleteConfirm', { name: group.name }))) {
-                                  onDeleteGroup?.(group.id)
-                                }
-                              }}
-                            >🗑</button>
-                          </span>
-                        </div>
-                      )}
-                      {!collapsed && !renaming && convs.map((c) => renderConv(c, true))}
+                    <div
+                      key={vi.key}
+                      data-index={vi.index}
+                      ref={virtualizer.measureElement}
+                      style={{
+                        position: 'absolute',
+                        top: 0,
+                        left: 0,
+                        transform: `translateY(${vi.start}px)`,
+                        width: '100%',
+                        paddingBottom: 2
+                      }}
+                    >
+                      {renderRow(row)}
                     </div>
                   )
                 })}
-              </>
-            ) : (
-              <>
-                {listPending && conversations.length === 0 && <SidebarSkeleton />}
-                {!listPending && !conversationsUnread && filteredConversations.length === 0 && visibleArchived.length === 0 && (
-                  <EmptyState
-                    className="text-xs text-[var(--color-text-muted)] text-center mt-6 px-2"
-                    message={
-                      convFilter.trim() || toolsFilter !== 'all'
-                        ? t('chat.noFilteredConversations')
-                        : t('chat.noConversations')
-                    }
-                  />
-                )}
-                {filteredConversations.map((c) => renderConv(c, false))}
-              </>
-            )}
-            {visibleArchived.length > 0 && (
-              <div className="pt-1">
-                <button
-                  type="button"
-                  onClick={() => setShowArchived((v) => !v)}
-                  className="w-full flex items-center gap-1 px-2.5 py-1.5 rounded text-xs text-[var(--color-text-muted)] hover:bg-[var(--color-hover-overlay)]"
-                >
-                  <span className="text-[10px]">{showArchived ? '▼' : '▶'}</span>
-                  <span>📦 {t('chat.archivedSection', { n: visibleArchived.length })}</span>
-                </button>
-                {showArchived && visibleArchived.map((c) => (
-                  <ConvItem
-                    key={c.id}
-                    conv={c}
-                    inArchive
-                    isActive={currentId === c.id}
-                    onSelect={() => onSelect(c.id)}
-                    onDelete={() => onDelete(c.id)}
-                    onRename={onRename ? (title) => onRename(c.id, title) : undefined}
-                    onExport={onExport}
-                    onExportHtml={onExportHtml}
-                    onExportPdf={onExportPdf}
-                    onExportEncrypted={onExportEncrypted}
-                    onSetArchived={onSetArchived}
-                  />
-                ))}
               </div>
+            ) : (
+              rows.map((row, index) => (
+                <React.Fragment key={rowKey(row, index)}>{renderRow(row)}</React.Fragment>
+              ))
             )}
           </>
         )}
@@ -1192,6 +1273,20 @@ const ConvItem: React.FC<{
     </div>
   )
 }
+
+// 行 memo：函数型 props 由父级的 ref 转发器保证「回调体永远读最新值」，因此比较时只看
+// 真正决定行 UI 的值；运行态/未读是 ConvItem 内部 store 订阅，会自己触发重渲染。
+const MemoConvItem = React.memo(ConvItem, (a, b) =>
+  a.conv === b.conv &&
+  a.isActive === b.isActive &&
+  a.checked === b.checked &&
+  a.selectMode === b.selectMode &&
+  a.inArchive === b.inArchive &&
+  a.indented === b.indented &&
+  a.draggable === b.draggable &&
+  a.groups === b.groups &&
+  a.assistants === b.assistants
+)
 
 /** 下拉小菜单（导出格式选择）：点外部/Esc 关闭；点击与菜单项均阻止冒泡防穿透到会话行 */
 export const ExportMenu: React.FC<{

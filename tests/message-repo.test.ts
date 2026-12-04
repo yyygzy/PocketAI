@@ -37,7 +37,7 @@ vi.mock('../src/main/db/database', () => ({
   }
 }))
 
-import { rowToRecord, messageRepo } from '../src/main/db/repositories/message.repo'
+import { rowToRecord, messageRepo, MAX_MESSAGE_CONTENT_CHARS } from '../src/main/db/repositories/message.repo'
 
 beforeEach(() => {
   state.lastSql = ''
@@ -208,6 +208,33 @@ describe('P0-2b：sources 列复用 envelope 存检索事实（无迁移）', ()
   it('updateContent 不带 retrieval 且无来源 → null（同旧行为）', () => {
     messageRepo.updateContent('m1', '答案', 'done')
     expect(state.lastParams[2]).toBeNull()
+  })
+})
+
+describe('消息正文落库上限（异常/恶意模型输出不能灌爆 app.db）', () => {
+  it('insert 超长正文 → 落库与返回记录都截断并留标记', () => {
+    const long = 'x'.repeat(MAX_MESSAGE_CONTENT_CHARS + 100)
+    const rec = messageRepo.insert({ conversationId: 'c1', role: 'assistant', content: long })
+    const written = state.lastParams[3] as string
+    expect(written).toBe(rec.content)
+    expect(written.length).toBeLessThan(MAX_MESSAGE_CONTENT_CHARS + 100)
+    expect(written.startsWith('x'.repeat(MAX_MESSAGE_CONTENT_CHARS))).toBe(true)
+    expect(written).toContain('已截断')
+  })
+
+  it('updateContent 超长正文 → 落库截断', () => {
+    const long = 'y'.repeat(MAX_MESSAGE_CONTENT_CHARS + 100)
+    messageRepo.updateContent('m1', long, 'done')
+    const written = state.lastParams[0] as string
+    expect(written.length).toBeLessThan(MAX_MESSAGE_CONTENT_CHARS + 100)
+    expect(written.startsWith('y'.repeat(MAX_MESSAGE_CONTENT_CHARS))).toBe(true)
+    expect(written).toContain('已截断')
+  })
+
+  it('未超限正文一字不动（既有行为不变）', () => {
+    const text = '正常答案'.repeat(100)
+    messageRepo.updateContent('m1', text, 'done')
+    expect(state.lastParams[0]).toBe(text)
   })
 })
 

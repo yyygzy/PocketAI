@@ -30,7 +30,7 @@ import {
   type McpbManifest,
   type McpbSubstitutionContext
 } from '../../shared/mcpb'
-import { MCPB_SIGNATURE_FILE, safeZipEntryRelPath } from '../../shared/mcpb-signature'
+import { MCPB_SIGNATURE_FILE, assertNoCaseInsensitiveZipCollisions, safeZipEntryRelPath } from '../../shared/mcpb-signature'
 import type { McpbSignatureResult } from './mcpb-signature'
 import { verifyMcpbSignature } from './mcpb-signature'
 import { readEntryBounded } from './zip-entry'
@@ -98,6 +98,11 @@ async function openMcpb(filePath: string): Promise<{ zip: unzipper.CentralDirect
   if (zip.files.length > MAX_MCPB_ENTRIES) {
     throw new Error(`包内文件数超过 ${MAX_MCPB_ENTRIES} 上限`)
   }
+  // Windows/macOS 不区分大小写：先拒绝重复路径（含仅大小写不同），否则哈希核对会双双通过、
+  // 解包时后写的覆盖先写的，签名/预览看到的不是真正落盘的内容。
+  assertNoCaseInsensitiveZipCollisions(
+    zip.files.filter((f) => f.type !== 'Directory').map((f) => safeZipEntryRelPath(f.path))
+  )
   const manifestEntry = zip.files.find(
     (f) => f.type !== 'Directory' && f.path.replace(/\\/g, '/') === 'manifest.json'
   )

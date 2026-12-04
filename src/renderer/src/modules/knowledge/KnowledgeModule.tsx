@@ -972,7 +972,11 @@ export const KbDetail: React.FC<{
   /** 文档级检索开关：停用后临时排除出检索范围（不删除、不重索引） */
   const handleToggleDoc = async (docId: string, enabled: boolean) => {
     try {
-      await window.pocketai.setKbDocEnabled(kb.id, docId, enabled)
+      const r = await window.pocketai.setKbDocEnabled(kb.id, docId, enabled)
+      if (hasIpcFailed(r)) {
+        toast.error(ipcFailText(r, t('common.unknownError')))
+        return
+      }
       await refresh()
     } catch (e) {
       toast.error(errText(e))

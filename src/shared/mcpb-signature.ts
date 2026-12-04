@@ -75,3 +75,25 @@ export function safeZipEntryRelPath(rawName: string): string {
   }
   return segments.filter((s) => s !== '').join('/')
 }
+
+/**
+ * 大小写不敏感文件系统（Windows / 默认 macOS）下，`a.dll` 与 `A.dll` 会落到同一个文件，
+ * 后写的覆盖先写的；而按区分大小写的 Map 做哈希对账时两者都能过。安装前统一拒绝重复路径
+ * （含完全相同与仅大小写不同两种），避免签名清单看起来自洽、实际解包内容被换掉。
+ */
+export function assertNoCaseInsensitiveZipCollisions(paths: Iterable<string>): void {
+  const seen = new Map<string, string>()
+  for (const raw of paths) {
+    const rel = raw.replace(/\\/g, '/')
+    const key = rel.toLowerCase()
+    const prev = seen.get(key)
+    if (prev !== undefined) {
+      throw new Error(
+        prev === rel
+          ? `包内出现重复路径，已拒绝: ${rel}`
+          : `包内存在仅大小写不同的重复路径，已拒绝: ${prev} / ${rel}`
+      )
+    }
+    seen.set(key, rel)
+  }
+}

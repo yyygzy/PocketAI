@@ -24,6 +24,17 @@ interface MessageRow {
   pinned: number
 }
 
+/** 单条消息正文落库上限：模型/工具/KDF 异常输出不能无限灌进 app.db 与 IPC。 */
+export const MAX_MESSAGE_CONTENT_CHARS = 1_000_000
+const CONTENT_TRUNCATED_NOTE = '\n\n…[内容超过 1,000,000 字符，已截断]'
+
+function capMessageContent(content: string | undefined): string {
+  const text = content ?? ''
+  return text.length <= MAX_MESSAGE_CONTENT_CHARS
+    ? text
+    : text.slice(0, MAX_MESSAGE_CONTENT_CHARS) + CONTENT_TRUNCATED_NOTE
+}
+
 export function rowToRecord(row: MessageRow): MessageRecord {
   let attachments: ChatAttachment[] | undefined
   if (row.attachments) {
@@ -129,6 +140,7 @@ export const messageRepo = {
   }): MessageRecord {
     const id = randomUUID()
     const now = Date.now()
+    const content = capMessageContent(input.content)
     const attachmentsJson = input.attachments && input.attachments.length > 0
       ? JSON.stringify(input.attachments)
       : null
@@ -142,7 +154,7 @@ export const messageRepo = {
         id,
         input.conversationId,
         input.role,
-        input.content ?? '',
+        content,
         input.provider ?? null,
         input.model ?? null,
         input.status ?? 'done',
@@ -157,7 +169,7 @@ export const messageRepo = {
       id,
       conversationId: input.conversationId,
       role: input.role,
-      content: input.content ?? '',
+      content,
       provider: input.provider ?? null,
       model: input.model ?? null,
       status: input.status ?? 'done',
@@ -189,7 +201,7 @@ export const messageRepo = {
     dbService
       .getHandle()
       .prepare('UPDATE messages SET content=?, status=?, sources=?, usage=? WHERE id=?')
-      .run(content, status, sourcesJson, usageJson, id)
+      .run(capMessageContent(content), status, sourcesJson, usageJson, id)
   },
 
   updateToolCalls(id: string, toolCalls: string | null): void {
