@@ -490,4 +490,15 @@
 > - **产物**：`dist/Moxia-1.3.0-Linux-x86_64.AppImage`（294M）、`dist/Moxia-1.3.0-Linux-amd64.deb`（231M）；`dist/latest-linux.yml` 已由 electron-builder 生成，`npm run check:update-yml` 通过（size/sha512 与产物匹配）；`node scripts/collect-installers.cjs` 已把两者与 yml 收拢到 `artifacts/`（gitignore，不入 Git）。
 > - **构建**：`npm run dist:linux` 因本机缺 `make`，`@electron/rebuild` 对 `better-sqlite3-multiple-ciphers` 的 node-gyp 重编失败（与本次代码改动无关）；改用 `npx electron-builder --linux --publish never --config electron-builder.linux.yml --config.npmRebuild=false` 跳过重编，沿用包内 `prebuilds/linux-x64.node`。该 .node 是 **N-API** 模块（`nm -D` 见 `napi_*` 符号），ABI 稳定，已用打包后的 `dist/linux-unpacked/pocket-ai`（`ELECTRON_RUN_AS_NODE=1`）实际加载并跑 `select 1` 通过，证明 N-API 预编译产物可直接用于 Electron 44，无需针对 ABI 重编。
 > - **校验**：AppImage 魔数正确、可执行；deb `Package/Version/Architecture` 元数据正确；`latest-linux.yml` 校验通过；AppImage `--appimage-version` 可调用。
-> - **未做（真机/外部条件）**：Linux 真机启动、跨 DPI／截图授权、Windows 包按当前 HEAD 重出、tag/Release 发布、GitHub 推送（缺 PAT）。
+> - **后续同日补做 Linux 真机三项**，见第十节；Windows 包按当前 HEAD 重出、tag/Release 发布、GitHub 推送（缺 PAT）仍未做。
+
+---
+
+## 十、Linux 真机启动 / 跨 DPI / 截图入口验收（2026-12-04）
+
+> 用户要求做这三项。先厘清口径：**Linux 没有「截图授权」**——屏幕录制授权仅 macOS 有（`screenshot-macos.ts` 的 `getMediaAccessStatus('screen')`），Linux 的预期行为是平台闸门直接给 `unsupported-platform`；**严格「跨 DPI」需两块不同缩放的屏**，本机只有单屏 `eDP-1` 3840×2160（Wayland/XWayland，XDPR 2），只能验单屏缩放口径，不得冒充多屏验收。全程用空 root 独立实例（`scripts/ui-verify-launch.mjs` 的 preflight 先 dry-run 确认无 app.db），未碰真库、未索要口令。
+>
+> - **真机启动（已完成 ✅）**：两种实例都起得来——① 源码实例 `node scripts/ui-verify-launch.mjs --root data/tmp/root-linux-20261204 --port 9394`（本机 `ELECTRON_DISABLE_SANDBOX=1` 绕过 SUID sandbox 配置问题，非产品问题）：Chrome/152 + Electron/44.12.1，CDP 可读，日志 `[boot] 主窗口已显示（渲染层首帧可见）`，首屏是「👋 欢迎使用墨匣」首启向导，**无解锁窗、无密码输入框**。② **打包产物实例** `POCKETAI_APP_ROOT=<空root> ELECTRON_DISABLE_SANDBOX=1 dist/linux-unpacked/pocket-ai --remote-debugging-port=9395`：同样首帧可见、主页面目标仅 1 个、无解锁窗（`app.asar` 里跑的那份得到实证）。两个实例均按精确 PID 收手，未留后台进程。
+> - **截图入口（Linux 口径已完成 ✅）**：CDP 真机调用 `window.pocketai.captureScreenshot('window')` 与 `('screen')`，两者都返回 `{ok:false, code:'unsupported-platform'}`（`src/main/screenshot.ts:217-218` 的平台闸门先于捕获）；对应四语上屏文案键 `popup.capture.err.unsupportedPlatform` =「当前系统暂不支持截图」。**未验**：macOS 屏幕录制授权/捕获（无 macOS 机）。
+> - **跨 DPI（部分完成 🔶）**：`tests/screenshot-p1-4.test.tsx` 的 `toPhysicalRect` / 区域框选换算 **20 例全过**（`Math.round(逻辑矩形 × scaleFactor)`、方向无关、夹取到 display 内）；CDP `Emulation.setDeviceMetricsOverride` 在真机页面模拟 DPR 1 / 1.25 / 1.5 / 2 四档，侧栏在、文本长度稳定、无横向溢出、无 `Runtime.exceptionThrown`；两个真机实例分别读到 DPR 1 与 DPR 2（XWayland 实际 scaleFactor 2）。**未验**：两块不同缩放屏把光标移到副屏时的取景/框选（`screen.getDisplayNearestPoint(cursor)` 那条多屏分支）——本机单屏，无法构造，不写成通过。
+> - **结论**：Linux 真机启动与 Linux 截图平台闸门闭合；跨 DPI 只闭合单屏缩放口径，混合 DPI 多屏仍列未验；macOS 截图授权仍列未验（需 macOS）。本次未改产品代码，未提交产物（artifacts 本就 gitignore）。
