@@ -318,7 +318,7 @@
   3. DCR 不可用时能回退已支持 CIMD 的服务；scope 增量同意有 UI。
   4. Token 不出现在日志、配置、模型上下文，且不转发给下游 API。
 
-### U-11 席位 / 宽限期 / 自助解绑 / v1→v2 兼容（P2 / L / 待决策）
+### U-11 席位 / 宽限期 / 自助解绑 / v1→v2 兼容（P2 / L / 已落地，2026-12-04 勘误）
 
 > **自助解绑落地（2026-12-01，U-11 第一档）**：
 > - 服务端：`POST /v1/unbind {code, fingerprint}`（handleSelfUnbind，server.js）——卡密 + 当前绑定指纹双因子，指纹不符 403 FINGERPRINT_MISMATCH 并计卡密失败次数（5 次锁 10 分钟，与 activate 同套爆破防护）；复用 unbindCode/限速/IP 限流；未绑定幂等 changed=false 不落盘。**关键闸门：无指纹匹配校验即越权解绑接口**。
@@ -364,7 +364,7 @@
 >
 > **内置模型按需下载（M；含完整降级/重试/离线 UX 靠 L）**：模型=bge-small-zh-v1.5 quantized 23MB+tokenizer，`local-embedding.ts` 懒加载且 `allowRemoteModels=false` 强制离线。可复用基建全齐：safeFetch 已支持 `sink.file + onProgress` 逐 MB 进度；python/node-runtime 钉版下载先例；`scripts/fetch-embedding-model.mjs` 本身已是 hf-mirror 优先双镜像+最小字节校验+原子改名，可整体平移为运行时版本；出网清单 outbound-registry 登记 + outbound-coverage 强制闸门。**代价**：直接冲击「便携离线开箱即用」卖点（HANDOVER 2.2）；下载失败时内置 KB 全链路不可用且无降级；保持模型 ID/文件不变则不触发 KB 重嵌。
 >
-> - 2026-12-03 用户改拍（**取代上面 2026-12-02「双发行物」方案**；当日再修正下载口径）：**保留内置模型随包，开箱即用不变**；不做 slim 包。改为让用户**自行下载其他本地 embedding 模型并在知识库里选择使用**，且**复用现有 Ollama「按名拉取」口径**（`ollama-runtime.ts:452-540` 的 `/api/pull` 流式进度 + 取消 + 白名单正则；`OllamaPanel.tsx:719-740` 自定义名拉取 UI；`ipc/handlers/ollama.ts:58-65` 拉取后自动注册 ollama provider），**不再另造 HF 下载器**。已具备的底座：KB 记录带 `embeddingProviderId`/`embeddingModel`（`src/shared/types.ts:884`），`reindex-detection.ts:32` 已把模型变更识别为重嵌条件；`embedding.ts:26-41` 对非 builtin 走 OpenAI 兼容 `/v1/embeddings`（Ollama provider 已走这条路），维度在首次入库时探测写回。待补：`OllamaPanel` 缺删除已装模型入口；换模型时重嵌提示的显式引导；v4-iteration-ledger 的 B 档（本地 Ollama embedding 的 recall@k/MRR 验收）仍未做，应随本项一并收口。**未开工，待确认具体范围。**
+> - 2026-12-03 用户改拍（**取代上面 2026-12-02「双发行物」方案**；当日再修正下载口径）：**保留内置模型随包，开箱即用不变**；不做 slim 包。改为让用户**自行下载其他本地 embedding 模型并在知识库里选择使用**，且**复用现有 Ollama「按名拉取」口径**（`ollama-runtime.ts:452-540` 的 `/api/pull` 流式进度 + 取消 + 白名单正则；`OllamaPanel.tsx:719-740` 自定义名拉取 UI；`ipc/handlers/ollama.ts:58-65` 拉取后自动注册 ollama provider），**不再另造 HF 下载器**。已具备的底座：KB 记录带 `embeddingProviderId`/`embeddingModel`（`src/shared/types.ts:884`），`reindex-detection.ts:32` 已把模型变更识别为重嵌条件；`embedding.ts:26-41` 对非 builtin 走 OpenAI 兼容 `/v1/embeddings`（Ollama provider 已走这条路），维度在首次入库时探测写回。待补：`OllamaPanel` 缺删除已装模型入口；换模型时重嵌提示的显式引导；v4-iteration-ledger 的 B 档（本地 Ollama embedding 的 recall@k/MRR 验收）**脚手架已建**：`tests/u12-embedding-acceptance.test.ts` 默认 skip、`scripts/u12-embedding-eval.mjs` 可跑真 Ollama + 真库评测；2026-12-03 已做 20 段 FAQ 小样本方向性初测（见下条），正式 B 档带固定语料与 bge-m3 实跑仍待执行。**范围已明确，不再写「未开工」。**
 >
 > - 2026-12-03 前缀调研 + B 档小样本初测（只读，未改代码）：官方口径——`bge-m3` **不需要**查询指令（模型卡明确说明与早期 BGE 不同），`nomic-embed-text` **强制** `search_document:` / `search_query:`，公开实测缺失前缀时 recall@1 0.875→0.500、MRR 0.927→0.698。本机 Ollama 已启动且缓存 `bge-m3:latest`，用 20 段中文办公 FAQ + 20 条改写问句实测：内置 bge-small(512, 带 bge 前缀) recall@1 0.95 / recall@3 1.00 / MRR 0.975；Ollama bge-m3(1024) 不加前缀 **1.00 / 1.00 / 1.00**，加 bge 中文前缀同样 1.00/1.00/1.00（对前缀无感，印证官方口径）。样本为合成小集，仅作方向性证据，不作正式benchmark；结论：**推荐路线 bge-m3 无前缀缺口，不需要为本项改代码**；若将来支持 nomic/e5 类模型，需文档侧 + 查询侧前缀并触发全库重嵌。
 > - 2026-12-04 实施（按用户本轮范围：**不做 OllamaPanel 删除入口**）：①换模型保存后新增显式确认「是否立即重建全部」，确认即走详情页既有 `handleBatchReindex`；提示条改走 embedding 专用文案，明确「维度分片失效 + 同维跨模型语义失配」。②B 档验收脚手架落地：固定 20 题中文 FAQ 卷子 `tests/fixtures/kb-eval-u12-embedding.json`（五个固定 docId：u12-refund/invoice/shipping/account/warranty），`npm run eval:u12` 入口 + `tests/u12-embedding-acceptance.test.ts` 默认 skip、只在 `U12_EVAL_KB_ID + U12_EVAL_DATA_DIR + U12_EVAL_OLLAMA=1` 全给齐时跑真库真检索，断言 recall@5≥0.9 / MRR≥0.85 / 零漏召回。CI 无 Ollama 不假绿；卷子绑定的知识库需先按固定 docId 建库并全量重嵌。前缀口径不变：bge-m3 不加前缀，nomic/e5 另案。

@@ -244,6 +244,9 @@ describe('ENCRYPTION_CHANGE_PASSWORD：改密 rekey 失败不得销毁旧 salt',
     const r = (await call(IPC.ENCRYPTION_CHANGE_PASSWORD, OLD_PW, NEW_PW)) as { ok: boolean; error?: string }
     expect(r.ok).toBe(false)
     expect(r.error).toContain('未写入配置')
+    // SEC-33 勘误：真抛错的 I/O 场景没造出来，不能把「旧密码仍可用」这种未证实保证写回文案
+    expect(r.error).not.toContain('旧密码仍然有效')
+    expect(r.error).not.toContain('数据库未能加密')
     expect(mocks.seq).not.toContain('setSalt')
     expect(mocks.seq).not.toContain('setKdf')
     expect(mocks.cfg.salt).toBe(saltBefore) // 旧盐没被覆盖 ⇒ 仍可继续用旧密码解锁
@@ -259,6 +262,32 @@ describe('ENCRYPTION_CHANGE_PASSWORD：改密 rekey 失败不得销毁旧 salt',
     expect(rekeyAt).toBeGreaterThanOrEqual(0)
     expect(seq.indexOf('setSalt')).toBeGreaterThan(rekeyAt)
     expect(seq.indexOf('setKdf')).toBeGreaterThan(rekeyAt)
+  })
+
+  // B5：此前两档边界只有 schema 单测，没人真把「旧 6 位 + 新 9 位」送进这条 IPC。
+  // 主进程这边 argsSchema(masterPasswordSchema, newMasterPasswordSchema) 必须挡住新密码，
+  // 且绝不触碰 rekey/salt/档位——否则渲染层闸门一漏就成了真改密。
+  it('B5：旧 6 位 + 新 9 位真调 CHANGE_PASSWORD，被主进程 schema 挡住', async () => {
+    const r = (await call(IPC.ENCRYPTION_CHANGE_PASSWORD, '123456', '123456789')) as {
+      ok: boolean
+      error?: string
+    }
+    expect(r.ok).toBe(false)
+    expect(r.error).toBeTruthy()
+    expect(mocks.seq).not.toContain('pragma:rekey')
+    expect(mocks.seq).not.toContain('setSalt')
+    expect(mocks.seq).not.toContain('setKdf')
+  })
+
+  it('B6：旧 6 位 + 新 10 位真走完整轮换，档位固化到现行 N=131072', async () => {
+    const r = (await call(IPC.ENCRYPTION_CHANGE_PASSWORD, '123456', '1234567890')) as {
+      ok: boolean
+      error?: string
+    }
+    expect(r.ok, r.error ?? '').toBe(true)
+    expect(mocks.seq).toContain('pragma:rekey')
+    expect(mocks.seq).toContain('setSalt')
+    expect(mocks.cfg.kdf).toEqual({ N: 131072, r: 8, p: 1 })
   })
 })
 

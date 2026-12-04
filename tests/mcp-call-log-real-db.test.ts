@@ -128,6 +128,31 @@ describe('MCP 调用记录真库往返（B32 / B33）', () => {
     expect(rows.some((r) => r.tool === 't0')).toBe(false)
   })
 
+  it('C6 真库读回：result_preview 一律 ≤1200 字符且不留结果原文', () => {
+    dbService.open()
+    dbService.runMigrations()
+    const marker = '这段正文只该留在工具结果里'.repeat(300)
+    for (let i = 0; i < 5; i++) {
+      mcpCallLogRepo.append({
+        serverId: 'srv-c6',
+        tool: `c6-${i}`,
+        source: 'agent',
+        ok: true,
+        durationMs: 1,
+        argsPreview: null,
+        resultPreview: summarizeMcpResult({ content: [{ type: 'text', text: marker }] }),
+        error: null
+      })
+    }
+    const rows = dbService
+      .getHandle()
+      .prepare("SELECT length(result_preview) AS n, result_preview AS v FROM mcp_call_log WHERE server_id = 'srv-c6'")
+      .all() as Array<{ n: number; v: string | null }>
+    expect(rows).toHaveLength(5)
+    expect(rows.every((r) => r.n <= 1200)).toBe(true)
+    expect(rows.some((r) => r.v?.includes('这段正文'))).toBe(false)
+  })
+
   it('按 server 清空只删自己那份（B34：另一个 server 的行必须原样还在）', () => {
     dbService.open()
     dbService.runMigrations()
