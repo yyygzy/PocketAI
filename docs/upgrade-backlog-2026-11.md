@@ -502,3 +502,18 @@
 > - **截图入口（Linux 口径已完成 ✅）**：CDP 真机调用 `window.pocketai.captureScreenshot('window')` 与 `('screen')`，两者都返回 `{ok:false, code:'unsupported-platform'}`（`src/main/screenshot.ts:217-218` 的平台闸门先于捕获）；对应四语上屏文案键 `popup.capture.err.unsupportedPlatform` =「当前系统暂不支持截图」。**未验**：macOS 屏幕录制授权/捕获（无 macOS 机）。
 > - **跨 DPI（部分完成 🔶）**：`tests/screenshot-p1-4.test.tsx` 的 `toPhysicalRect` / 区域框选换算 **20 例全过**（`Math.round(逻辑矩形 × scaleFactor)`、方向无关、夹取到 display 内）；CDP `Emulation.setDeviceMetricsOverride` 在真机页面模拟 DPR 1 / 1.25 / 1.5 / 2 四档，侧栏在、文本长度稳定、无横向溢出、无 `Runtime.exceptionThrown`；两个真机实例分别读到 DPR 1 与 DPR 2（XWayland 实际 scaleFactor 2）。**未验**：两块不同缩放屏把光标移到副屏时的取景/框选（`screen.getDisplayNearestPoint(cursor)` 那条多屏分支）——本机单屏，无法构造，不写成通过。
 > - **结论**：Linux 真机启动与 Linux 截图平台闸门闭合；跨 DPI 只闭合单屏缩放口径，混合 DPI 多屏仍列未验；macOS 截图授权仍列未验（需 macOS）。本次未改产品代码，未提交产物（artifacts 本就 gitignore）。
+
+---
+
+## 十一、macOS 截图授权：CI 侧收口 + 真机步骤（2026-12-04）
+
+> 用户要求做「macOS 截图授权」。**当前环境是 Linux（Ubuntu x86_64），无法做 macOS 真机授权**——屏幕录制授权必须在 macOS 系统设置里实际点选、并由 `desktopCapturer.getSources` 触发系统弹窗，Linux 上无此 API。本批把 CI 侧能证的分支全部补齐，**真机授权仍列未验**，不写成通过。
+>
+> - **CI 侧补强（已完成 ✅）**：`tests/screenshot-macos.test.ts` 从 4 例扩到 8 例，新增 `restricted` 状态给 `permission` 且不调 `getSources`、`not-determined` 首次不预判拦截而是交给 `desktopCapturer` 触发系统弹窗、`getMediaAccessStatus` 不可用时不崩、异常文本 `denied/permission/not authorized` → `permission` 而其他异常 → `failed`。新增 `tests/screenshot-permission-i18n.test.tsx` 4 例：zh/en/ja/ko 四种语言拿到 `permission` 码后都显示该语字典译文（非中文兜底、非裸码、非 key 泄漏）。回归：截图相关 4 文件 35 例全过，`npm run typecheck` 通过。
+> - **macOS 真机验收步骤（给有 Mac 的人照做，本批未执行）**：
+>   1. 用空 root 独立实例启动（照 `scripts/ui-verify-launch.mjs` 口径，root 在 `<repo>/data/` 下且无 `app.db`），**不要开真库、不要索要主密码**。
+>   2. 先到「系统设置 → 隐私与安全性 → 屏幕录制」，确认墨匣/Moxia **未勾选**：在浮窗点 📷 → 当前窗口 → 观察出现「系统拒绝了屏幕捕获权限」（四语各自对应 `popup.capture.err.permission`），且不产生任何附件、不留半张图。此步对应 `getMediaAccessStatus('screen') === 'denied'` 分支。
+>   3. 勾上墨匣的屏幕录制授权（系统可能要求退出重开应用再生效）：重启后用同一空 root 实例再点 📷 → 当前窗口，应拿到真实 PNG 附件（宽高按 `display.bounds × scaleFactor`），进 Composer 附件栏、可删、不自动发送。此步对应 `grabMacOSScreen` 成功分支与 `display.id` 精确选源。
+>   4. 在「系统设置 → 隐私与安全性」里把授权关掉（或选 restricted），重复第 2 步，确认仍给 `permission` 而非崩或空白图。
+>   5. 区域框选：在浮窗 📷 → 区域框选拖一个逻辑矩形，确认按 `scaleFactor` 裁剪出的附件物理像素尺寸正确（Windows 真机 V4-Iter-505 在 2.5 倍下已验；macOS 仍未验）。
+> - **仍列未验**：上述 1–5 全部（无 macOS 机）；混合 DPI 多屏（见第十节）。CI 侧只能证到「权限分支 + 上屏文案」，不能替代系统弹窗与真实授权。
