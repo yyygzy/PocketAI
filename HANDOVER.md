@@ -1,7 +1,7 @@
 # 墨匣（Moxia / PocketAI）交接说明
 
-> 快照生成时间：2026-11-17（Asia/Shanghai）；最近回写：2026-11-29
-> 源码版本：`package.json` 中 `version` 为 **1.3.0**；当前 `main` 分支 HEAD 为 `dd386c4`（快照生成时为 `6dbeff0`，2026-11-27 曾为 `19743f3`）
+> 快照生成时间：2026-11-17（Asia/Shanghai）；最近回写：2026-12-04
+> 源码版本：`package.json` 中 `version` 为 **1.3.0**；当前 `main` 分支 HEAD 为 `d1ca9d5`（2026-12-04：`fix(deps)` 收口 npm audit A 组；此前 2026-11-29 为 `dd386c4`，快照生成时为 `6dbeff0`，2026-11-27 曾为 `19743f3`）
 > 快照根目录：`E:\PocketAI-handover-1.3.0\`
 
 本文只描述仓库里已经存在的代码与文档事实。凡本次未实测、无法从代码/文档确认的内容，会明确写「待确认」，不当作结论使用。
@@ -187,7 +187,7 @@ npm run build        # electron-vite build，产物在 out/
 | `0ed5380` 起 | P1-3 续跑收口 | 成功后清理旧错误占位；`fc175c1` 增加 v81 内容指纹（同目录但文件内容变了不续跑）；`d75b0b0` 启动后只自动续可续的 interrupted，failed 仍手动；`agent.autoResume='0'` 为急停开关。 |
 | `cc5aa88` | `feat(import): 落库导入结果审计` | v82 `import_result_audits`；技能/MCP 导入动作只记来源、校验状态、计数、错误码，不存包正文或凭据值；写入 fail-open。 |
 
-> 上述后续升级之后，Windows 安装包已按 `dd386c4` 重建并同步到 `artifacts/`（Linux 资产仍为 `19743f3` 那批）；tag / Release 仍待发布时复核。
+> 上述后续升级之后，Windows 安装包曾按 `dd386c4` 重建并同步到 `artifacts/`（Linux 资产仍为 `19743f3` 那批）；tag / Release 仍待发布时复核。**2026-12-04 更新**：源码已前进到 `d1ca9d5`，安装包尚未按当前 HEAD 重出，Windows/Linux 资产均停留旧 HEAD（U-05 待运维项）。
 
 冷启动白屏的根因（`fe2669c` 提交说明与代码注释）：旧实现用同步 `execSync`/`execFileSync` 跑 PowerShell，Windows 上冷启动加 CIM 查询可占用主线程 15–30s，期间窗口导航、加载重试与显示兜底计时器都被推迟。现在启动路径只发起异步探测，主线程不再等待。
 
@@ -256,7 +256,7 @@ npm run build        # electron-vite build，产物在 out/
 
 ## 6. 提交与推送状态
 
-> 当前复核（2026-11-29）：`main` HEAD 为 `dd386c4`，工作区除未跟踪的 `.codebuddy/` 外干净；`origin/main`（GitHub）与 `gitee/main` 均与本地 HEAD 一致，无领先提交。知识库、技能、截图、P1-3、P2-2、出网 v2、冷 blob 引用计数、P2-3 v82 审计、SEC-16/PERF、chat-merge P0–P5 批次 1/2/3 与 workbuddy 收尾均已提交并推送；下方命令输出与 `[ahead 1]` 均为 2026-11-17 历史快照。Windows 安装包已按 `dd386c4` 重新构建并同步到 `artifacts/`（Linux 资产仍是 V4-Iter-508 按 `19743f3` 构建的那批）；tag / Release 状态仍待发布时复核。
+> 当前复核（2026-12-04）：`main` HEAD 为 `d1ca9d5`（U-11 在线复核/席位宽限、U-12② 重嵌引导与 B 档脚手架、npm audit A 组两项 override 均已提交）；tracked 工作区干净，仅余未跟踪的 `.Trash-0/`、`.codebuddy/`、`.workbuddy/`、`dist-build-20261129/`、`pending-patches/`。`gitee/main` 与本地 HEAD 一致；`origin/main`（GitHub）仍停在 2026-11-29 的 `24514f6`，本地领先 11 个提交，缺凭据未推。知识库、技能、截图、P1-3、P2-2、出网 v2、冷 blob 引用计数、P2-3 v82 审计、SEC-16/PERF、chat-merge P0–P5 批次 1/2/3、workbuddy 收尾及上述 12-04 批次均已提交（Gitee 已推）；下方命令输出与 `[ahead 1]` 均为 2026-11-17 历史快照。Windows 安装包仍是 `dd386c4` 那批（**尚未按当前 HEAD 重出**），Linux 资产仍是 V4-Iter-508 按 `19743f3` 构建的那批；tag / Release 与 U-05 真机清单均待发布时复核。
 
 快照生成时的实际状态（`c:\PocketAI`）：
 
@@ -352,7 +352,7 @@ Get-FileHash .\artifacts\Moxia-1.3.0-x64.exe -Algorithm SHA256
 - 服务端已新增管理员解绑通道 `POST /v1/admin/unbind`：请求头 `x-admin-token` 必须与 `LICENSE_ADMIN_TOKEN` 匹配（SHA-256 + `timingSafeEqual` 定长比较）；未配置 token 时返回 503，避免默认暴露。CLI `unbind` 与 HTTP 共用纯函数 `unbindCode`，解绑会清 `fingerprint` / `bound_at` / `license_id` / `license_json`，状态回 `unused`，并保留 owner/plan/days/updates_days/created_at。
 - 错误码：`ADMIN_DISABLED` / `UNAUTHORIZED` / `RATE_LIMITED` / `BAD_REQUEST` / `CODE_FORMAT_INVALID` / `CODE_NOT_FOUND`；未绑定卡密幂等返回 `changed:false` 且不写盘。服务端启动日志会显示该通道是否启用。该通道只在 `license-server/`，不进客户端安装包，不改变已发布包行为。
 - 解绑只让卡密重新可用于新机器；已签发旧 license 仍可在原指纹机器上离线使用至 `expires_at`，离线授权无法远程吊销。
-- 测试：`tests/license-server-unbind.test.ts` 10/10；连同 `tests/license.test.ts` 共 55/55 通过，`npm run typecheck` 通过。U-11 已补客户端自助解绑入口（服务端 `/v1/unbind` + 指纹校验 + IPC + 四语）；席位、宽限期与 v1→v2 默认切换仍未做。
+- 测试：`tests/license-server-unbind.test.ts` 10/10；连同 `tests/license.test.ts` 共 55/55 通过，`npm run typecheck` 通过。U-11 已补客户端自助解绑入口（服务端 `/v1/unbind` + 指纹校验 + IPC + 四语）。**2026-12-04 收口**：席位 / 宽限期 / 断网宽限 / 服务端在线状态票（`POST /v1/verify` + `online:` 票 + 缓存 fail-closed + UI 席位行）已重做落地，许可证默认签发切到 v2（`format:'v1'` 保留为老客户端迁移入口）；Ed25519 私钥已移出仓库、公钥已填，代码侧验签闭环通过，剩余为下一批安装包带出新公钥。详见 `docs/upgrade-backlog-2026-11.md` U-11 条。
 
 ### 7.6 安全台账收口（2026-11-25）
 

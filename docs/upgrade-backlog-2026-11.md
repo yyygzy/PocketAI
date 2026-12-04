@@ -458,3 +458,15 @@
 4. 硬约束：`npm audit fix` 的 4 个 fixAvailable 是 major 降级（pptxgenjs 4.0.0 / rehype-katex 1.2.0 / remark-math 3.0.1 / electron-builder 24.13.3），不能盲跑；katex 0.19.1、mermaid 12.4.1 是真升级。
 
 > 2026-12-04 落地（用户拍板只做 A 组两项，各配一轮回归）：`package.json` dependencies.katex `^0.16.47`→`^0.18.2`，新增 `overrides`：`katex: ^0.18.2`（连带 mermaid/rehype-katex/micromark-extension-math 的传递依赖统一提版本，避免多份 0.16.x 残留）+ `webdav.minimatch: ^11.0.8`（webdav 5.12.0 硬钉 11.0.3，只能 override）。`npm install --ignore-scripts` 更新 lockfile（常规 `npm install` 在 postinstall 的 `electron-builder install-app-deps` 处因本机缺 `make` 失败，与本次依赖改动无关；原生模块已由先前构建产出）。实际解析：顶层 katex 0.18.10、webdav 内嵌 minimatch 11.0.10、dev 链 minimatch 10.2.6 保持不动。audit 复核：全量 15→9（low 5→0、high 5→3、moderate 5→6），运行时 9→2（仅剩不可达的 pptxgenjs/image-size），webdav 与 katex 及其 4 项连带 low 全部清零。新增 `tests/npm-audit-overrides.test.ts` 钉住 override 声明 + lock 实际版本 + 无 0.16.x 残留 + katex 真实渲染与 trust 默认收紧。回归：webdav 客户端/备份 e2e 4 文件 45 例通过；Markdown/公式渲染 5 文件 26 例通过；新增闸门 6 例通过；`npm run typecheck` 通过。B/C 组维持不动。
+
+---
+
+## 七、文档同步（2026-12-04，纯回写，未改产品代码）
+
+> 本批回写三份交付文档，消除“文档说没做、代码其实做了”的误导；对应事实均已在本台账 U-07/U-11/U-12 与第六节登记，不复述细节。
+>
+> - `docs/audit-2026-12.md`：8.2 顶部加 12-04 勘误块（U-07 listChanged 已订阅、U-11 席位/宽限/v1→v2/公钥已闭合、U-12 DB 进度窗已接 IPC），8.3 漂移标“已消”，8.4 暂缓登记补更新注；**保留 12-02 快照原结论**，以勘误块为最新口径。
+> - `HANDOVER.md`：头部 HEAD 与最近回写日期刷到 `d1ca9d5`；§6 提交/推送状态改为 Gitee 同步、GitHub 领先 11 缺凭据；资产批次注明 Windows/Linux 均停留旧 HEAD 未重出；§7.5 的 U-11 商业化进度改写为已落地。
+> - `docs/product-plan-2026-11.md`：第 1、5、8 节共六处“席位/宽限零字段”“默认签 v1”“无自助解绑入口”改写为已落地；追加第 15 次回写记录；历史条目按惯例保留原貌，以本次为最新口径。**P2-4 仍不售**，销售页仍等发布流程/代码签名。
+>
+> 未做（需外部条件）：A5 浮窗遮罩挂载用例、A7 四语挂载 CI 覆盖（测试补强，另批）；GitHub 推送（缺 PAT）；U-05 安装包重出与真机项。
