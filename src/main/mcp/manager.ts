@@ -354,6 +354,10 @@ interface RuntimeEntry {
    */
   outputSchemaHashes: Record<string, string>
   stableTimer?: NodeJS.Timeout // 稳定运行 N 分钟后复位 autoRestarts 计数器
+  /** U-07：tools/list_changed 订阅取消函数；stop / 握手失败时摘掉，防旧连接通知落到新连接 */
+  toolsChangedUnsubscribe?: () => void
+  /** 通知抖动去重：同一连接并发的 list_changed 只跑一次 tools/list */
+  toolsRefreshing?: boolean
 }
 
 /** 稳定运行阈值：超过该时长未崩溃则视为稳定，复位 autoRestarts */
@@ -398,6 +402,87 @@ export class McpManager extends EventEmitter {
       // U-02 残余：面板横幅要靠它把"只有移除、没有定义变化"的 server 也带出确认入口
       toolsRemovedAwaitingAck: entry?.removedAwaitingAck ?? 0,
       pid: entry?.client?.pid
+    }
+  }
+
+  /**
+   * 把一次 tools/list 的结果完整落到运行时条目：规范化 + U-02 指纹对账 + 降级标记。
+   * 握手首拉与 notifications/tools/list_changed 后的刷新共用同一条路径，避免两边口径分叉。
+   */
+  private applyToolList(entry: RuntimeEntry, toolsResult: unknown, id: string): void {
+    const normalized = this.normalizeToolList(toolsResult, id, entry.record.trustReadOnly)
+
+    const currentFingerprints = Object.fromEntries(
+      normalized.tools.map((t) => [
+        t.remoteName ?? t.name,
+        mcpToolDefinitionFingerprint(t, normalized.outputSchemaHashes[t.remoteName ?? t.name])
+      ])
+    )
+    const baseline = mcpToolDefinitionRepo.getBaseline(id)
+    if (!baseline.hasBaseline) {
+      mcpToolDefinitionRepo.replaceBaseline(id, currentFingerprints)
+    } else {
+      const changedNames = new Set(
+        Object.keys(currentFingerprints).filter(
+          (n) => baseline.fingerprints[n] !== currentFingerprints[n]
+        )
+      )
+      const removedNames = Object.keys(baseline.fingerprints).filter(
+        (n) => !(n in currentFingerprints)
+      )
+      entry.removedAwaitingAck = removedNames.length
+      if (changedNames.size > 0 || removedNames.length > 0) {
+        const digests = [
+          ...Array.from(changedNames)
+            .sort()
+            .map(
+              (n) => (currentFingerprints[n] ?? '').replace(/^sha256:/, '').slice(0, 8) || 'unknown'
+            ),
+          ...removedNames
+            .sort()
+            .map(
+              (n) => (baseline.fingerprints[n] ?? '').replace(/^sha256:/, '').slice(0, 8) || 'unknown'
+            )
+        ]
+        log.warn(
+          `MCP Server ${id} 的工具定义有 ${changedNames.size} 处变化、${removedNames.length} 个工具从清单消失，变化已降级为逐次确认；摘要=${digests.join(',')}`
+        )
+        this.emit('definition-alert', {
+          at: Date.now(),
+          serverId: id,
+          changedCount: changedNames.size,
+          digests,
+          removedCount: removedNames.length
+        } satisfies McpDefinitionAlertEvent)
+        normalized.tools = applyDefinitionChangeState(normalized.tools, changedNames)
+      }
+    }
+    entry.tools = normalized.tools
+    entry.toolsTotal = normalized.total
+    entry.outputSchemaHashes = normalized.outputSchemaHashes
+  }
+
+  /** 收到 tools/list_changed：重拉工具面并走 emitStatus（渲染面板与 toolRegistry 都订阅它） */
+  private async refreshToolsOnListChanged(id: string): Promise<void> {
+    const entry = this.runtimes.get(id)
+    if (!entry || entry.status !== 'running' || !entry.client || entry.toolsRefreshing) return
+    const token = entry.startToken
+    entry.toolsRefreshing = true
+    try {
+      const result = await entry.client.request<unknown>(
+        'tools/list',
+        {},
+        entry.record.transport === 'http' ? INIT_TIMEOUT : STDIO_INIT_TIMEOUT
+      )
+      const current = this.runtimes.get(id)
+      if (current !== entry || current.startToken !== token || current.status !== 'running') return
+      this.applyToolList(entry, result, id)
+      this.emitStatus(id, 'running')
+      log.info(`MCP Server ${id} 收到 tools/list_changed，工具面已重建`)
+    } catch (e) {
+      log.warn(`MCP Server ${id} tools/list_changed 刷新失败: ${errMsg(e)}`)
+    } finally {
+      entry.toolsRefreshing = false
     }
   }
 
@@ -482,6 +567,15 @@ export class McpManager extends EventEmitter {
       await client.spawn()
       entry.client = client
 
+      // U-07 第 3 条：订阅 server 推送的 tools/list_changed。stdio 任意时刻可达；
+      // HTTP 目前只能从 request 的 SSE 响应体里收到通知（无独立 GET SSE 长连接），
+      // 故 HTTP 的推送要等下一次请求到达才处理，不能宣称实时。
+      entry.toolsChangedUnsubscribe = client.onNotification((n) => {
+        if (n.method === 'notifications/tools/list_changed') {
+          void this.refreshToolsOnListChanged(id)
+        }
+      })
+
       // initialize 握手（U-09 双栈协商：新 era 优先，被拒回退旧 era；中间年代如实放行）。
       // 协商出的版本留在这次连接的 entry 上随调用进审计；http 传输的协议版本头同步对齐，
       // 网关据此路由/计量。回包缺失/形状不对时按请求版本记（那是这条连接真正使用的版本）。
@@ -491,7 +585,8 @@ export class McpManager extends EventEmitter {
             'initialize',
             {
               protocolVersion: version,
-              capabilities: {},
+              // 明确声明本端接受 tools listChanged 通知；不声明的话合规 server 不会推。
+              capabilities: { tools: { listChanged: true } },
               clientInfo: { name: 'PocketAI', version: '0.1.0' }
             },
             handshakeTimeout
@@ -508,71 +603,13 @@ export class McpManager extends EventEmitter {
       client.notify('notifications/initialized')
 
       // 拉取工具列表（外部协议边界：形状/数量/字段大小全部收紧后才进入运行时）
+      // 与 list_changed 刷新共用 applyToolList，指纹对账/降级/告警口径不分叉。
       const toolsResult = await client.request<unknown>('tools/list', {}, handshakeTimeout)
-      const normalized = this.normalizeToolList(toolsResult, id, entry.record.trustReadOnly)
-
-      // U-02：工具定义指纹对账。第一次见到这台 server 先建立基线；此后只要描述/参数/注解变了，
-      // 或新增了工具，就在这一轮把对应工具降成逐次确认，并挂 definitionChanged 给界面如实说出来。
-      // U-02 残余：outputSchema 哈希一并进指纹（对账与 ack 必须同参，否则 ack 后基线
-      // 与下次对账失配 ⇒ 变更告警死循环）。
-      const currentFingerprints = Object.fromEntries(
-        normalized.tools.map((t) => [
-          t.remoteName ?? t.name,
-          mcpToolDefinitionFingerprint(t, normalized.outputSchemaHashes[t.remoteName ?? t.name])
-        ])
-      )
-      const baseline = mcpToolDefinitionRepo.getBaseline(id)
-      if (!baseline.hasBaseline) {
-        mcpToolDefinitionRepo.replaceBaseline(id, currentFingerprints)
-      } else {
-        const changedNames = new Set(
-          Object.keys(currentFingerprints).filter(
-            (n) => baseline.fingerprints[n] !== currentFingerprints[n]
-          )
-        )
-        // U-02 残余：工具「被移除」也是定义面变化——基线里有、本次清单没有（server 删了工具）。
-        // 它已不在 tools/list 里，没有对象可降级；处置与变更同口径：告警 + 需要用户确认后基线
-        // 才收窄（ack 用当前清单重建基线，消失的条目随之清掉）。确认前每次重连都会重复告警——
-        // 与「定义变化未确认前重复告警」同一口径，不是 bug。
-        const removedNames = Object.keys(baseline.fingerprints).filter(
-          (n) => !(n in currentFingerprints)
-        )
-        entry.removedAwaitingAck = removedNames.length
-        if (changedNames.size > 0 || removedNames.length > 0) {
-          // U-08 第三步：告警只写本地 id + 定义哈希摘要。
-          // 工具名/描述/schema 都是 server 自报的外部输入 —— 它们可能就是提示注入载荷本身，
-          // 写进日志等于把攻击文本再粘一遍（也污染审计检索）。排障用哈希前 8 位对账即可；
-          // 移除的条目没有"当前"指纹，摘要取基线里那份（它消失前最后被确认过的形状）。
-          const digests = [
-            ...Array.from(changedNames)
-              .sort()
-              .map(
-                (n) => (currentFingerprints[n] ?? '').replace(/^sha256:/, '').slice(0, 8) || 'unknown'
-              ),
-            ...removedNames
-              .sort()
-              .map(
-                (n) => (baseline.fingerprints[n] ?? '').replace(/^sha256:/, '').slice(0, 8) || 'unknown'
-              )
-          ]
-          log.warn(
-            `MCP Server ${id} 的工具定义有 ${changedNames.size} 处变化、${removedNames.length} 个工具从清单消失，变化已降级为逐次确认；摘要=${digests.join(',')}`
-          )
-          this.emit('definition-alert', {
-            at: Date.now(),
-            serverId: id,
-            changedCount: changedNames.size,
-            digests,
-            removedCount: removedNames.length
-          } satisfies McpDefinitionAlertEvent)
-          normalized.tools = applyDefinitionChangeState(normalized.tools, changedNames)
-        }
-      }
-      entry.tools = normalized.tools
-      entry.toolsTotal = normalized.total
-      entry.outputSchemaHashes = normalized.outputSchemaHashes
+      this.applyToolList(entry, toolsResult, id)
       // 握手期间用户已点停止：不要把状态翻回 running，关掉刚起的进程
       if (entry.status === 'stopped') {
+        entry.toolsChangedUnsubscribe?.()
+        entry.toolsChangedUnsubscribe = undefined
         client.shutdown().catch((e) => log.warn('shutdown 失败（握手期停止）:', errMsg(e)))
         return this.toRuntime(record)
       }
@@ -588,6 +625,8 @@ export class McpManager extends EventEmitter {
       return this.toRuntime(record)
     } catch (e) {
       entry.client = null
+      entry.toolsChangedUnsubscribe?.()
+      entry.toolsChangedUnsubscribe = undefined
       // 出错时关闭连接（如果已 spawn）
       client.shutdown().catch((e) => log.warn('shutdown 失败（启动异常清理）:', errMsg(e)))
       // 已被 stop 标记的不再回 error（保持 stopped），但异常仍抛给等待方。
@@ -781,6 +820,8 @@ export class McpManager extends EventEmitter {
     }
     const client = entry.client
     entry.client = null
+    entry.toolsChangedUnsubscribe?.()
+    entry.toolsChangedUnsubscribe = undefined
     entry.status = 'stopped'
     entry.tools = []
     entry.toolsTotal = 0
@@ -1175,6 +1216,8 @@ export class McpManager extends EventEmitter {
     if (entry.status === 'stopped') return // 主动停止导致的退出
 
     entry.client = null
+    entry.toolsChangedUnsubscribe?.()
+    entry.toolsChangedUnsubscribe = undefined
     entry.tools = []
     entry.toolsTotal = 0
     entry.outputSchemaHashes = {}

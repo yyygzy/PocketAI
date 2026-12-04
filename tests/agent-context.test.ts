@@ -395,6 +395,11 @@ describe('compressToolResult', () => {
     expect(compressToolResult('short', 100)).toBe('short')
   })
 
+  it('极小预算 tailLen 为负：直接截断，不让 slice(-tailLen) 取到错误尾部', () => {
+    expect(compressToolResult('ABCDEFGHIJ', 5)).toBe('ABCDE')
+    expect(compressToolResult('ABCDEFGHIJ', 0)).toBe('')
+  })
+
   it('deep 6 条清单（<2000）不被压缩层改写，来源 6 条与模型看到的一致', () => {
     const items = Array.from({ length: 6 }, (_, i) => ({
       title: `第${i + 1}条搜索结果标题`.padEnd(30, '标'),

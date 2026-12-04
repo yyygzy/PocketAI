@@ -944,7 +944,9 @@ export function compressToolResult(content: string, maxChars: number): string {
       // 非合法 JSON，走纯文本压缩
     }
   }
-  // 纯文本：保留首段 + 末段
+  // 纯文本：保留首段 + 末段。maxChars < 125 时扣除 50 字标记后 tailLen 为负，
+  // slice(-tailLen) 会变成从正数下标截取，拿到错误尾部；这种小预算直接截断即可。
+  if (maxChars < 125) return content.slice(0, Math.max(0, maxChars))
   const headLen = Math.floor(maxChars * 0.6)
   const tailLen = maxChars - headLen - 50
   const head = content.slice(0, headLen)

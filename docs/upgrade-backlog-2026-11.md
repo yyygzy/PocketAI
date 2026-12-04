@@ -228,6 +228,7 @@
 > - 对照组（同面、目录模式关、默认提示词）：首步 `promptTokens = 3742` —— 目录模式+精简提示词合计省 **1893（−50.6%）**。
 > - 估算 vs 真实：2036（estimateTokens）→ 1853（Qwen 真实分词）高估约 **9.9%**；对照面 5364 → 3742 高估约 43%（中文占比越高 `estimateTokens` 的 1 字/1 token 口径高估越多）。验收闸 `CATALOG_COMPACT_BARE_CEILING=2048` 保留不动（估算口径仍是对真实值的保守上界）。
 > - 方法注记：驱动脚本与取数都在渲染端桥（window.pocketai）上完成，无任何仓库外状态；DB 带主密码加密不可直读，故取数走应用 IPC 而非 SQLite 直连。两轮对照会话（「U-07 复测」「U-07 复测-目录模式」）留在用户应用内作凭证，可自行删除。
+> 2026-12-04 验收第 3 条补实现：`manager.ts` 在 initialize 声明 `capabilities.tools.listChanged: true`，启动后经 `client.onNotification` 订阅 `notifications/tools/list_changed`；通知到达后重拉 `tools/list`，复用 `applyToolList` 做指纹对账/降级，再 `emitStatus` 同时驱动 McpPanel 与 `toolRegistry.invalidate()`。stop / 握手失败 / 进程退出均摘订阅，通知抖动去重。测试 3 例（声明能力、通知刷新、stop 后不刷新）。**口径边界**：stdio 通知实时可达；HTTP 目前只能从 request 的 SSE 响应体收通知（无独立 GET SSE 长连接），请求间隙的 server 推送仍收不到，不宣称 HTTP 实时。
 
 - **现状**：已有“按需装载工具（省上下文）”开关，但内部实测单步静态开销 3851–4469 tokens，与小上下文同驻在算术上冲突。
 - **建议方向**：工具 schema 按助手实际授权面裁剪；加 `search_tools` 元工具，模型先搜工具名再取完整 schema；按 MCP 2026-07-28 的稳定顺序与 `ttlMs`/`cacheScope` 做缓存；常驻技能改为触发后注入；提升 prompt cache 命中率。

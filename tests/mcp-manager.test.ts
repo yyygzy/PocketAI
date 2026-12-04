@@ -24,6 +24,9 @@ interface FakeClient {
   request: ReturnType<typeof vi.fn>
   notify: ReturnType<typeof vi.fn>
   shutdown: ReturnType<typeof vi.fn>
+  onNotification: ReturnType<typeof vi.fn>
+  notificationHandlers: Array<(n: { jsonrpc: '2.0'; method: string; params?: unknown }) => void>
+  fireNotification: ReturnType<typeof vi.fn>
   callOnLog: (stream: 'stdout' | 'stderr', line: string) => void
   callOnExit: (code: number | null, signal: NodeJS.Signals | null) => void
 }
@@ -71,9 +74,21 @@ vi.mock('../src/main/mcp/json-rpc', () => ({
         request: vi.fn((...args: unknown[]) => mocks.requestImpl(...args)),
         notify: vi.fn(),
         shutdown: vi.fn(async () => {}),
+        onNotification: vi.fn(),
+        notificationHandlers: [],
+        fireNotification: vi.fn(),
         callOnLog: opts.onLog as (s: 'stdout' | 'stderr', l: string) => void,
         callOnExit: opts.onExit as (c: number | null, s: NodeJS.Signals | null) => void
       }
+      self.onNotification.mockImplementation((h) => {
+        self.notificationHandlers.push(h)
+        return vi.fn(() => {
+          self.notificationHandlers = self.notificationHandlers.filter((x) => x !== h)
+        })
+      })
+      self.fireNotification.mockImplementation((method: string) => {
+        for (const h of self.notificationHandlers.slice()) h({ jsonrpc: '2.0', method })
+      })
       mocks.clients.push(self)
       return self
     }
@@ -99,9 +114,21 @@ vi.mock('../src/main/mcp/http-transport', () => ({
         request: vi.fn((...args: unknown[]) => mocks.requestImpl(...args)),
         notify: vi.fn(),
         shutdown: vi.fn(async () => {}),
+        onNotification: vi.fn(),
+        notificationHandlers: [],
+        fireNotification: vi.fn(),
         callOnLog: () => {},
         callOnExit: () => {}
       }
+      self.onNotification.mockImplementation((h) => {
+        self.notificationHandlers.push(h)
+        return vi.fn(() => {
+          self.notificationHandlers = self.notificationHandlers.filter((x) => x !== h)
+        })
+      })
+      self.fireNotification.mockImplementation((method: string) => {
+        for (const h of self.notificationHandlers.slice()) h({ jsonrpc: '2.0', method })
+      })
       mocks.clients.push(self)
       return self
     }
@@ -300,6 +327,9 @@ describe('McpManager — start 基础校验', () => {
       request: vi.fn(),
       notify: vi.fn(),
       shutdown: vi.fn(),
+      onNotification: vi.fn(),
+      notificationHandlers: [],
+      fireNotification: vi.fn(),
       callOnLog: () => {},
       callOnExit: () => {}
     }
@@ -1815,5 +1845,59 @@ describe('McpManager — 工具定义指纹（U-02）', () => {
     }
     mocks.requestImpl = request([BIG])
     await expect(mgr.start('srv1')).rejects.toThrow(/outputSchema 超过/)
+  })
+})
+
+// ---------- U-07 第 3 条：tools/list_changed 订阅 ----------
+describe('McpManager — tools/list_changed（U-07 验收第 3 条）', () => {
+  const TOOL = {
+    name: 'get_user',
+    description: '获取用户',
+    inputSchema: { type: 'object', properties: { id: { type: 'string' } } }
+  }
+  const NEW_TOOL = {
+    name: 'new_tool',
+    description: '通知后新增的工具',
+    inputSchema: { type: 'object', properties: { q: { type: 'string' } } }
+  }
+  const request = (tools: unknown[]) => async (method: unknown) =>
+    method === 'tools/list' ? { tools } : {}
+  const flush = async () => {
+    for (let i = 0; i < 12; i++) await Promise.resolve()
+  }
+
+  it('initialize 向 server 声明 tools.listChanged', async () => {
+    mocks.repoList = [makeRecord({ trustReadOnly: true })]
+    mocks.requestImpl = request([TOOL])
+    await mgr.start('srv1')
+    const init = mocks.clients[0]!.request.mock.calls.find((c) => c[0] === 'initialize')
+    expect(init?.[1]).toMatchObject({ capabilities: { tools: { listChanged: true } } })
+    expect(mocks.clients[0]!.onNotification).toHaveBeenCalledTimes(1)
+  })
+
+  it('收到通知 → 重拉 tools/list、更新运行时并 emitStatus', async () => {
+    mocks.repoList = [makeRecord({ trustReadOnly: true })]
+    mocks.requestImpl = request([TOOL])
+    await mgr.start('srv1')
+    const statusBefore = events.length
+    mocks.requestImpl = request([NEW_TOOL])
+    ;(mocks.clients[0]!.fireNotification as unknown as (m: string) => void)('notifications/tools/list_changed')
+    await flush()
+    expect(mgr.listRuntimes()[0]!.tools.map((t) => t.name)).toEqual(['new_tool'])
+    expect(events.length).toBeGreaterThan(statusBefore)
+    expect(events.at(-1)?.tools?.[0]?.name).toBe('new_tool')
+  })
+
+  it('stop 后通知不再触发刷新（订阅已摘）', async () => {
+    mocks.repoList = [makeRecord({ trustReadOnly: true })]
+    mocks.requestImpl = request([TOOL])
+    await mgr.start('srv1')
+    await mgr.stop('srv1')
+    mocks.requestImpl = request([NEW_TOOL])
+    const before = mocks.clients[0]!.request.mock.calls.filter((c) => c[0] === 'tools/list').length
+    ;(mocks.clients[0]!.fireNotification as unknown as (m: string) => void)('notifications/tools/list_changed')
+    await flush()
+    const after = mocks.clients[0]!.request.mock.calls.filter((c) => c[0] === 'tools/list').length
+    expect(after).toBe(before)
   })
 })
