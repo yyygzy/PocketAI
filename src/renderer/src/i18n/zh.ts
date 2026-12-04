@@ -2035,6 +2035,8 @@ export const zh = {
   'kb.nameRequired': '名称不能为空',
   'kb.embRequired': '请选择 Embedding 服务商与模型',
   'kb.embeddingChanged': '向量模型已更换，需重建索引：旧向量维度不匹配，检索时不可见',
+  'kb.embeddingReindexConfirm': '更换 embedding 模型后必须重建全部索引，否则旧向量会按维度失效、同维度跨模型也会语义失配。{n} 篇文档受影响。是否立即重建？',
+  'kb.reindexNoticeEmbedding': '已更换 embedding 模型，{n} 篇文档需要重建。不重建会导致检索结果失真。',
   'kb.reindexNotice': '配置已变更：{n} 篇已索引文档需要重建，否则检索时可能看不到它们',
   'kb.reindexAll': '重建全部文档',
   'kb.dismissNotice': '稍后处理',

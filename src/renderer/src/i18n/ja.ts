@@ -1976,6 +1976,8 @@ export const ja = {
   'kb.nameRequired': '名前は必須です',
   'kb.embRequired': 'Embedding プロバイダーとモデルを選択してください',
   'kb.embeddingChanged': 'Embedding モデルが変更されました。インデックスの再構築が必要です：旧ベクトルは次元が一致せず、検索時に現れません',
+  'kb.embeddingReindexConfirm': 'Embedding モデル変更後は全インデックスの再構築が必要です。再構築しないと旧ベクトルが無効になったり、同次元でも意味がずれたりします。{n} 件のドキュメントが対象です。今すぐ再構築しますか？',
+  'kb.reindexNoticeEmbedding': 'Embedding モデルが変更されました。{n} 件のドキュメントを再構築してください。再構築しないと検索結果が歪みます。',
   'kb.reindexNotice': '設定が変更されました：インデックス済みの {n} 件を再構築しないと、検索に表示されない場合があります',
   'kb.reindexAll': 'すべて再構築',
   'kb.dismissNotice': '後で',

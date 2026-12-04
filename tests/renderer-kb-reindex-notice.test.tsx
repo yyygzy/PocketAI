@@ -67,7 +67,8 @@ describe('配置变更提示条', () => {
     )
 
     await waitFor(() => expect(screen.getByTestId('kb-reindex-notice')).toBeTruthy())
-    expect(screen.getByText(fill(L('kb.reindexNotice'), { n: 4 }))).toBeTruthy()
+    // U-12②：embeddingChanged 走专用文案，明确换模型后不重建会语义失配
+    expect(screen.getByText(fill(L('kb.reindexNoticeEmbedding'), { n: 4 }))).toBeTruthy()
     expect(screen.getByTestId('kb-reindex-all')).toBeTruthy()
     expect(screen.getByTestId('kb-reindex-dismiss')).toBeTruthy()
   })

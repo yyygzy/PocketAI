@@ -1976,6 +1976,8 @@ export const ko = {
   'kb.nameRequired': '이름은 필수입니다',
   'kb.embRequired': 'Embedding 공급자와 모델을 선택하세요',
   'kb.embeddingChanged': 'Embedding 모델이 변경되었습니다. 인덱스를 재구축해야 합니다: 기존 벡터는 차원이 맞지 않아 검색에 나타나지 않습니다',
+  'kb.embeddingReindexConfirm': 'Embedding 모델을 바꾼 뒤에는 모든 인덱스를 재구축해야 합니다. 그렇지 않으면 기존 벡터가 쓸 수 없게 되거나 같은 차원이라도 의미가 어긋납니다. {n}개 문서가 영향을 받습니다. 지금 재구축할까요?',
+  'kb.reindexNoticeEmbedding': 'Embedding 모델이 변경되었습니다. {n}개 문서를 재구축해야 합니다. 재구축하지 않으면 검색 결과가 왜곡됩니다.',
   'kb.reindexNotice': '설정이 변경되었습니다: 인덱싱된 문서 {n}개를 재구축해야 하며, 그렇지 않으면 검색에 나타나지 않을 수 있습니다',
   'kb.reindexAll': '모든 문서 재구축',
   'kb.dismissNotice': '나중에',

@@ -2034,6 +2034,8 @@ export const en = {
   'kb.nameRequired': 'Name is required',
   'kb.embRequired': 'Select an embedding provider and model',
   'kb.embeddingChanged': 'Embedding model changed; index rebuild required: old vectors have mismatched dimensions and will not appear in retrieval',
+  'kb.embeddingReindexConfirm': 'After changing the embedding model you must rebuild all indexes. Otherwise old vectors become unusable or semantically misaligned. {n} documents affected. Rebuild now?',
+  'kb.reindexNoticeEmbedding': 'Embedding model changed; {n} documents need a rebuild. Retrieval quality will be distorted until then.',
   'kb.reindexNotice': 'Configuration changed: {n} indexed documents need a rebuild, otherwise they may not appear in retrieval',
   'kb.reindexAll': 'Rebuild all documents',
   'kb.dismissNotice': 'Later',

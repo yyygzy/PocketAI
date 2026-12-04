@@ -216,10 +216,13 @@ const KbForm: React.FC<{
   onSaved: (kb: KbSaveResult) => void
   /** 配置变更导致旧索引失配时上抛提示，由详情页统一展示；不传则退回旧 toast */
   onNeedReindex?: (notice: KbReindexNotice) => void
+  /** 换模型确认后立即重建全部文档的回调（详情页才有权访问文档列表） */
+  onImmediateReindex?: () => Promise<void> | void
   onCancel: () => void
-}> = ({ kb, onSaved, onNeedReindex, onCancel }) => {
+}> = ({ kb, onSaved, onNeedReindex, onImmediateReindex, onCancel }) => {
   const { t } = useI18n()
   const toast = useToast()
+  const { confirm, dialog } = useConfirm()
   const [providers, setProviders] = useState<ProviderRecord[]>([])
   const [name, setName] = useState(kb?.name ?? '')
   const [description, setDescription] = useState(kb?.description ?? '')
@@ -307,12 +310,21 @@ const KbForm: React.FC<{
       // A9 / KB 升级阶段 1：配置变更 ⇒ 旧索引失配，交给详情页统一提示条；
       // 没有 onNeedReindex 的调用方仍走原来的 toast，行为不倒退。
       if (saved.needReindex) {
-        onNeedReindex?.({
+        const notice = {
           kbId: saved.id,
           docCount: saved.needReindexDocCount ?? 0,
           embeddingChanged: !!saved.embeddingChanged,
           chunkingChanged: !!saved.chunkingChanged
-        })
+        }
+        onNeedReindex?.(notice)
+        // U-12②：换模型不是普通配置变更——旧向量按 dim 分片失效，同维跨模型语义也会失真。
+        // 显式问一次是否立即重建；拒绝后仍保留提示条，不把用户选择吞掉。
+        if (saved.embeddingChanged && onImmediateReindex) {
+          const rebuild = await confirm({
+            message: t('kb.embeddingReindexConfirm', { n: notice.docCount })
+          })
+          if (rebuild) await onImmediateReindex()
+        }
       } else if (saved.embeddingChanged && !onNeedReindex) {
         toast.warning(t('kb.embeddingChanged'))
       }
@@ -632,6 +644,7 @@ const KbForm: React.FC<{
           {t('common.cancel')}
         </button>
       </div>
+      {dialog}
     </div>
   )
 }
@@ -1060,6 +1073,7 @@ export const KbDetail: React.FC<{
         kb={kb}
         onSaved={() => { setEditing(false); onChanged() }}
         onNeedReindex={(notice) => onReindexNoticeChange?.(notice)}
+        onImmediateReindex={() => handleBatchReindex(docs.map((d) => d.id))}
         onCancel={() => setEditing(false)}
       />
     )
@@ -1098,7 +1112,9 @@ export const KbDetail: React.FC<{
           className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-[var(--color-warning)] bg-[var(--color-warning-bg)] px-3 py-2 text-xs text-[var(--color-warning)]"
         >
           <span className="flex-1 min-w-0">
-            {t('kb.reindexNotice', { n: reindexNotice.docCount })}
+            {reindexNotice.embeddingChanged
+              ? t('kb.reindexNoticeEmbedding', { n: reindexNotice.docCount })
+              : t('kb.reindexNotice', { n: reindexNotice.docCount })}
           </span>
           <button
             data-testid="kb-reindex-all"

@@ -34,10 +34,6 @@ interface CacheFile {
 
 const STATE_PATH = path.join(DATA_DIR, 'license-online.json')
 
-function canonicalize(payload: Attestation): string {
-  return FIELDS.map((k) => `${k}=${String(payload[k])}`).join('&')
-}
-
 export function verifyAttestation(
   token: string,
   publicKeyB64: string = ED25519_PUBLIC_KEY_B64

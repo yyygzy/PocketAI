@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "kbId": "kb-u12-eval",
+  "name": "U-12② B 档：中文 FAQ 固定卷子（Ollama embedding）",
+  "cases": [
+    { "id": "refund-days", "query": "退款期限是几天", "expected": [{ "docId": "u12-refund" }], "note": "文档级期望：任一分块进前 k 即算召回" },
+    { "id": "refund-fresh", "query": "生鲜类商品能不能退", "expected": [{ "docId": "u12-refund" }] },
+    { "id": "refund-fee", "query": "退货运费谁承担", "expected": [{ "docId": "u12-refund" }] },
+    { "id": "refund-arrive", "query": "退款多久到账", "expected": [{ "docId": "u12-refund" }] },
+    { "id": "invoice-title", "query": "发票抬头填错了怎么改", "expected": [{ "docId": "u12-invoice" }] },
+    { "id": "invoice-special", "query": "能不能开增值税专用发票", "expected": [{ "docId": "u12-invoice" }] },
+    { "id": "invoice-reissue", "query": "电子发票怎么重开", "expected": [{ "docId": "u12-invoice" }] },
+    { "id": "invoice-email", "query": "发票会发到哪个邮箱", "expected": [{ "docId": "u12-invoice" }] },
+    { "id": "ship-time", "query": "下单后多久发货", "expected": [{ "docId": "u12-shipping" }] },
+    { "id": "ship-remote", "query": "偏远地区是否配送", "expected": [{ "docId": "u12-shipping" }] },
+    { "id": "ship-stuck", "query": "物流长时间不更新怎么办", "expected": [{ "docId": "u12-shipping" }] },
+    { "id": "ship-address", "query": "发货后还能改收货地址吗", "expected": [{ "docId": "u12-shipping" }] },
+    { "id": "account-phone", "query": "更换绑定手机号", "expected": [{ "docId": "u12-account" }] },
+    { "id": "account-password", "query": "忘记密码如何找回", "expected": [{ "docId": "u12-account" }] },
+    { "id": "account-cancel", "query": "怎么注销账号", "expected": [{ "docId": "u12-account" }] },
+    { "id": "account-login", "query": "登录一直提示验证码错误", "expected": [{ "docId": "u12-account" }] },
+    { "id": "warranty-period", "query": "保修期从什么时候开始算", "expected": [{ "docId": "u12-warranty" }] },
+    { "id": "warranty-repair", "query": "申请维修的流程是什么", "expected": [{ "docId": "u12-warranty" }] },
+    { "id": "warranty-exclude", "query": "哪些情况不保修", "expected": [{ "docId": "u12-warranty" }] },
+    { "id": "warranty-proof", "query": "保修需要提供什么凭证", "expected": [{ "docId": "u12-warranty" }] }
+  ]
+}
