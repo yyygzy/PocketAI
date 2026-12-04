@@ -263,6 +263,7 @@ describe('③ 三句"要应用开着才会做"，各按各自的真行为说', (
         otherBytes: 0, browserCacheBytes: 0, browserCacheFiles: 0
       },
       approvals: { rows: 0, writeFailures: 0 },
+  toolLoadStats: [],
       kb: {
         total: 0, errorDocs: [],
         integrity: { orphanVectors: 0, orphanChunks: 0, brokenDocs: [], duplicates: [], providerIssues: [] },

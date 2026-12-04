@@ -309,6 +309,8 @@ export const DataHealthPanel: React.FC = () => {
   }
 
   const { sizes, approvals, kb, tasks } = report
+  // 词表闭环是后加字段：旧报告/旧夹具可能没有（§436 同款降级口径），缺了就当没跑过目录模式
+  const toolLoadStats = report?.toolLoadStats ?? []
   // 任务名都是字面量取词（i18n 门禁口径：不把键名当实参）
   const kbTaskLabel = t('dh.task.kbHealthCheck')
   const verifyTaskLabel = t('dh.task.backupVerify')
@@ -554,6 +556,27 @@ export const DataHealthPanel: React.FC = () => {
             </table>
           )}
         </div>
+      )}
+
+      {/* 工具目录词表闭环（U-07 后续）：纯观测数据，目录模式没跑过就不出这张卡 */}
+      {toolLoadStats.length > 0 && (
+        <>
+          <div className="mt-4 mb-1 text-xs font-semibold text-[var(--color-text)]" data-testid="dh-toolload-title">
+            {t('dh.toolLoad.title')}
+          </div>
+          <div className="mb-1.5 text-[11px] text-[var(--color-text-muted)] leading-relaxed">
+            {t('dh.toolLoad.hint')}
+          </div>
+          <div className="space-y-1 mb-4" data-testid="dh-toolload-rows">
+            {toolLoadStats.map((s) => (
+              <Row
+                key={s.groupId}
+                label={s.groupId}
+                value={`${s.selfLoads.toLocaleString('en-US')} · ${t('dh.toolLoad.missed', { n: s.selfMisses })}`}
+              />
+            ))}
+          </div>
+        </>
       )}
 
       {/* 维护任务（备份状态三行已于本批下线：同页签上方的备份卡片才是可操作的那一处，

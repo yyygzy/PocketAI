@@ -15,11 +15,12 @@ import {
   buildToolCatalog,
   buildToolsLoadSchema,
   parseToolsLoadArgs,
+  pickMissedGroups,
   refreshCatalogInPrompt,
   TOOL_CATALOG_END,
   TOOL_CATALOG_START
 } from '../src/main/agent/tool-catalog'
-import { PRUNABLE_GROUPS, TOOL_GROUP_OF, selectToolSurface } from '../src/shared/tool-groups'
+import { PRUNABLE_GROUPS, TOOL_GROUP_OF, selectToolSurface, type ToolGroupId } from '../src/shared/tool-groups'
 import type { ToolSchema } from '../src/shared/types'
 
 function builtin(id: string): ToolSchema {
@@ -73,6 +74,20 @@ describe('parseToolsLoadArgs — 实参校验', () => {
     expect(parseToolsLoadArgs('{"groups":"net"}').ok).toBe(false)
     const bad = parseToolsLoadArgs('{"groups":["shell"]}')
     if (!bad.ok) expect(bad.error).toContain('shell')
+  })
+})
+
+describe('pickMissedGroups — 词表闭环漏判判定', () => {
+  it('命中集为空（full 面/兜底场景）→ 不算漏判', () => {
+    expect(pickMissedGroups(['net', 'file'], new Set())).toEqual([])
+  })
+
+  it('只挑出关键词没命中的组，命中组不误报', () => {
+    expect(pickMissedGroups(['net', 'file', 'skill'], new Set<ToolGroupId>(['file']))).toEqual(['net', 'skill'])
+  })
+
+  it('全部命中 → 空数组；重复装载组不影响判定', () => {
+    expect(pickMissedGroups(['file', 'file'], new Set<ToolGroupId>(['file']))).toEqual([])
   })
 })
 

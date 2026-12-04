@@ -20,6 +20,7 @@ import { kbDocRepo } from '../db/repositories/kb-doc.repo'
 import { kbRepo } from '../db/repositories/kb.repo'
 import { appConfigRepo } from '../db/repositories/app-config.repo'
 import { approvalEventRepo, getApprovalAuditFailureCount } from '../db/repositories/approval-event.repo'
+import { agentGroupLoadStatsRepo } from '../db/repositories/agent-group-load-stats.repo'
 import { readWebDAVConfig } from '../backup/backup-service'
 import { getBackupSchedule } from '../backup/backup-scheduler'
 import { getLastSourceSyncScan } from '../backup/task-scheduler'
@@ -316,6 +317,12 @@ export function getDataHealthReport(opts: { refresh?: boolean } = {}): DataHealt
   return {
     sizes,
     approvals,
+    // 工具目录模式词表闭环快照：纯观测数据，读失败按空处理（面板少一张卡，不影响整份报告）
+    toolLoadStats: agentGroupLoadStatsRepo.list().map((r) => ({
+      groupId: r.groupId,
+      selfLoads: r.selfLoads,
+      selfMisses: r.selfMisses
+    })),
     kb,
     backup,
     tasks,

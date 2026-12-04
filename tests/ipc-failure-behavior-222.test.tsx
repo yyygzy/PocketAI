@@ -46,6 +46,7 @@ const report = (): DataHealthReport => ({
     otherBytes: 0, browserCacheBytes: 0, browserCacheFiles: 0
   },
   approvals: { rows: 0, writeFailures: 0 },
+  toolLoadStats: [],
   kb: {
     total: 0,
     errorDocs: [],

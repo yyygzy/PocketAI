@@ -35,6 +35,7 @@ const report = (over: Partial<DataHealthReport['sizes']> = {}, approvalsRows = 0
     ...over
   },
   approvals: { rows: approvalsRows, writeFailures: 0 },
+  toolLoadStats: [],
   kb: {
     total: 0,
     errorDocs: [],

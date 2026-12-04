@@ -118,3 +118,16 @@ export function parseToolsLoadArgs(argsJson: string): { ok: true; groups: ToolGr
   }
   return { ok: true, groups }
 }
+
+/**
+ * 词表闭环漏判（U-07 后续）：tools_load 装载的组里，哪些不是本 run 关键词命中集里的。
+ * 命中集为空不算漏判——full 面/空集兜底场景没有词表可谈，全记漏判只会污染口径。
+ * 纯函数供测试直测；引擎在 handleToolsLoad 里拿结果落库。
+ */
+export function pickMissedGroups(
+  freshGroups: ToolGroupId[],
+  keywordGroups: ReadonlySet<ToolGroupId>
+): ToolGroupId[] {
+  if (keywordGroups.size === 0) return []
+  return freshGroups.filter((g) => !keywordGroups.has(g))
+}

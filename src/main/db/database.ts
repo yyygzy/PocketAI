@@ -2067,6 +2067,24 @@ const MIGRATIONS: Migration[] = [
             OR command LIKE '%/runtime\\python-%-%/python\\%'
           );
     `
+  },
+  {
+    // v92: 工具目录模式词表闭环统计（U-07 后续，2026-12-03）。
+    //
+    // 目录模式的漏判信号：模型自取（tools_load）了某组、而该 run 的关键词命中集没带上它——
+    // 说明触发词表对这类说法有盲区。按组原子自增落库（并发 run 各自 handleToolsLoad，
+    // 单条 upsert 免去读改写竞态），供数据健康面板看漏判率、后续按高频漏判补词表。
+    // 纯观测表：无外键、无清理需求（行数 ≤ 组数），统计缺失不影响任何行为。
+    version: 92,
+    name: 'agent_group_load_stats',
+    up: `
+      CREATE TABLE IF NOT EXISTS agent_group_load_stats (
+        group_id TEXT PRIMARY KEY,
+        self_loads INTEGER NOT NULL DEFAULT 0,
+        self_misses INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER NOT NULL
+      );
+    `
   }
 ]
 

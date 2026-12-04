@@ -47,6 +47,7 @@ const tasksOf = (over: Partial<DataHealthReport['tasks']>): DataHealthReport['ta
 const reportOf = (tasks: DataHealthReport['tasks']): DataHealthReport => ({
   sizes: zeroSizes,
   approvals: { rows: 0, writeFailures: 0 },
+  toolLoadStats: [],
   kb: {
     total: 0,
     errorDocs: [],

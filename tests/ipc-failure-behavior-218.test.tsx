@@ -66,6 +66,7 @@ const reportWith = (integrity: Partial<DataHealthReport['kb']['integrity']>): Da
     otherBytes: 0, browserCacheBytes: 1024, browserCacheFiles: 1
   },
   approvals: { rows: 0, writeFailures: 0 },
+  toolLoadStats: [],
   kb: {
     total: 1,
     errorDocs: [],

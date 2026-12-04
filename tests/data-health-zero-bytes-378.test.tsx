@@ -44,6 +44,7 @@ const zeroSizes: DataHealthReport['sizes'] = {
 const fullReport = (sizes: DataHealthReport['sizes']): DataHealthReport => ({
   sizes,
   approvals: { rows: 0, writeFailures: 0 },
+  toolLoadStats: [],
   kb: {
     total: 0,
     errorDocs: [],

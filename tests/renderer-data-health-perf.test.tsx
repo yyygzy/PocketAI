@@ -32,6 +32,7 @@ function report(
       ...sizesOver
     },
     approvals: { rows: 0, writeFailures: 0 },
+  toolLoadStats: [],
     kb: {
       total: 2,
       errorDocs: [],

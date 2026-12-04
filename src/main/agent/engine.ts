@@ -86,7 +86,8 @@ import { validateToolArguments } from './tool-args-validate'
 import { isTextProtocolForced } from './text-protocol-prefs'
 import { readToolSurfaceModePref } from './tool-surface-prefs'
 import { resolveToolSurfacePlan, selectToolSurface, TOOL_GROUP_OF, type ToolGroupId } from '../../shared/tool-groups'
-import { buildToolsLoadSchema, parseToolsLoadArgs, refreshCatalogInPrompt, TOOLS_LOAD_TOOL_NAME } from './tool-catalog'
+import { buildToolsLoadSchema, parseToolsLoadArgs, pickMissedGroups, refreshCatalogInPrompt, TOOLS_LOAD_TOOL_NAME } from './tool-catalog'
+import { agentGroupLoadStatsRepo } from '../db/repositories/agent-group-load-stats.repo'
 import { isToolCatalogEnabled } from './tool-catalog-prefs'
 import { shouldFallbackOnClaim, shouldFallbackOnEmptySurface } from '../../shared/tool-surface-fallback'
 import { resolveContextWindow } from './model-window-prefs'
@@ -401,6 +402,8 @@ interface AgentRunContext {
   // ---- U-07 目录模式（默认关；off 时下面三格保持空档形状） ----
   /** 本 run 已通过 tools_load 显式装载的组；关键词命中之外的模型自取通道 */
   loadedToolGroups: Set<ToolGroupId>
+  /** 本 run 开局关键词命中的组（词表闭环口径：tools_load 装载组里不在集合内的是漏判信号） */
+  keywordGroups: Set<ToolGroupId>
   /** 目录模式是否在本 run 生效（grouped 面 + 开关开 + 非文本协议 + 未走空集兜底） */
   catalogActive: boolean
   /** 当前仍在「可装载目录」里的工具；装载成功后同步收缩并回写提示词目录段 */
@@ -1846,6 +1849,8 @@ class AgentEngine {
         unattended: unattended ?? false,
         // U-07 目录模式：装载状态挂 run 级 ctx（ALS 只包工具执行段，主循环不在内）
         loadedToolGroups: runLoadedGroups,
+        // 词表闭环口径：开局的关键词命中集（full 面/兜底场景为空集 → 漏判不记，见 pickMissedGroups）
+        keywordGroups: new Set(surfaceSelection.groups),
         catalogActive,
         catalogHeldBack,
         // v73：续跑从断点编号（steps_done 是"这一步之前的边界"），工具步数原样接上
@@ -3334,6 +3339,12 @@ class AgentEngine {
     }
     for (const g of fresh) ctx.loadedToolGroups.add(g)
 
+    // 词表闭环（U-07 后续）：模型自取但关键词没命中的组 = 触发词表盲区信号，按组落库。
+    // 纯观测：统计失败只记日志，绝不影响装载语义；full 面/兜底场景命中集为空 → 不算漏判。
+    // 走到这里 fresh 必非空（空装载在上面已提前返回）。
+    const missed = ctx.catalogActive ? pickMissedGroups(fresh, ctx.keywordGroups) : []
+    agentGroupLoadStatsRepo.recordSelfLoads(fresh, missed)
+
     // 新进面的工具从全量授权面里捞：fullTools 里的 tools_load 自身（id=tools.load）没有
     // 分组登记，会被 group===undefined 过滤掉，不会被当成"新工具"重复追加
     const freshSet = new Set<ToolGroupId>(fresh)
@@ -3357,7 +3368,7 @@ class AgentEngine {
       sysMsg.content = refreshCatalogInPrompt(sysMsg.content, ctx.catalogHeldBack)
     }
     logger.info(
-      `[agent] tools_load groups=${fresh.join(',')} newTools=${newlyAvailable.length} requestId=${ctx.requestId}`
+      `[agent] tools_load groups=${fresh.join(',')} missed=${missed.join(',') || '-'} newTools=${newlyAvailable.length} requestId=${ctx.requestId}`
     )
     return {
       toolCallId: tc.id,

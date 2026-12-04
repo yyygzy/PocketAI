@@ -595,6 +595,8 @@ export interface DataHealthReport {
   }
   /** 审批审计账本（`approval_events`）：行数 + 本次进程内写失败次数 */
   approvals: { rows: number; writeFailures: number }
+  /** 工具目录模式词表闭环（`agent_group_load_stats`）：各组 tools_load 自取次数与其中关键词未命中次数；目录模式没跑过则空 */
+  toolLoadStats: { groupId: string; selfLoads: number; selfMisses: number }[]
   /** 知识库文档索引状态 + 失败文档清单（最多 10 条，创建时间倒序） */
   kb: {
     total: number

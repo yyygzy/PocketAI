@@ -177,6 +177,7 @@ const dataHealth: DataHealthReport = {
     browserCacheFiles: 0
   },
   approvals: { rows: 5, writeFailures: 0 },
+  toolLoadStats: [],
   kb: {
     total: 3,
     errorDocs: [],

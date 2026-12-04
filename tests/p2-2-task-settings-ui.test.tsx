@@ -37,6 +37,7 @@ const zeroSizes: DataHealthReport['sizes'] = {
 const reportOf: DataHealthReport = {
   sizes: zeroSizes,
   approvals: { rows: 0, writeFailures: 0 },
+  toolLoadStats: [],
   kb: {
     total: 0,
     errorDocs: [],
