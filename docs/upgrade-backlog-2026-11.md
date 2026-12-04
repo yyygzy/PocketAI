@@ -469,4 +469,14 @@
 > - `HANDOVER.md`：头部 HEAD 与最近回写日期刷到 `d1ca9d5`；§6 提交/推送状态改为 Gitee 同步、GitHub 领先 11 缺凭据；资产批次注明 Windows/Linux 均停留旧 HEAD 未重出；§7.5 的 U-11 商业化进度改写为已落地。
 > - `docs/product-plan-2026-11.md`：第 1、5、8 节共六处“席位/宽限零字段”“默认签 v1”“无自助解绑入口”改写为已落地；追加第 15 次回写记录；历史条目按惯例保留原貌，以本次为最新口径。**P2-4 仍不售**，销售页仍等发布流程/代码签名。
 >
-> 未做（需外部条件）：A5 浮窗遮罩挂载用例、A7 四语挂载 CI 覆盖（测试补强，另批）；GitHub 推送（缺 PAT）；U-05 安装包重出与真机项。
+> 未做（需外部条件）：A5 浮窗遮罩挂载用例、A7 四语挂载 CI 覆盖（测试补强，另批，已由下一节落地）；GitHub 推送（缺 PAT）；U-05 安装包重出与真机项。
+
+---
+
+## 八、验收清单 A5/A7 测试补强（2026-12-04）
+
+> 来源 `docs/verify-checklist.md:29,31` 的剩余缺口，纯测试补强，不动产品代码。
+>
+> - **A5 浮窗遮罩**：`tests/renderer-detached-lock-overlay.test.tsx` 新增 4 例，真挂 `DetachedApp`（Workspace/SelectionToolbar 桩掉）验证遮罩 `dbEncrypted` 来源：`getEncryptionStatus` 两态决定口令框／「只是界面遮挡」；锁屏事件重读按新值（§342 不沿用挂载旧值）；读失败按「可能设过主密码」给口令框。清单 A5 🔶→✅（CI）。
+> - **A7 四语挂载**：`tests/renderer-i18n-screens-a1-a6.test.tsx` 新增 20 例（zh/en/ja/ko × 5 屏：加密面板 none/历史档、Agent 终端提示、锁屏遮罩、首启向导快速配置步），断言零 i18n key 泄漏、目标文案与该语字典逐字相同（含 `enc.hintNone`／`enc.kdf`／`agent.shell.hintOn`／`lock.plainModeNote`／`wizard.apiKeyHint`）、非空渲染，并反向确认「加密存储」零命中。清单 A7 →🔶（CI 部分 ✅），像素溢出／日韩夹词仍留真机。
+> - 回归：新增两文件 24 例全过；连同既有 5 份相关用例共 7 文件 81 例通过；`npm run typecheck` 通过。
