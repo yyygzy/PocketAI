@@ -1,7 +1,7 @@
 # 墨匣（Moxia / PocketAI）交接说明
 
 > 快照生成时间：2026-11-17（Asia/Shanghai）；最近回写：2026-12-04
-> 源码版本：`package.json` 中 `version` 为 **1.3.0**；当前 `main` 分支 HEAD 为 `d1ca9d5`（2026-12-04：`fix(deps)` 收口 npm audit A 组；此前 2026-11-29 为 `dd386c4`，快照生成时为 `6dbeff0`，2026-11-27 曾为 `19743f3`）
+> 源码版本：`package.json` 中 `version` 为 **1.3.0**；当前 `main` 分支 HEAD 为 `83e1706`（2026-12-04：macOS 截图权限 CI 补强；同日依次有 `d1ca9d5` npm audit override、`45ede67` 文档勘误、`3064fc0` A5/A7 测试、`afa76ef` Linux 打包、`ad7c927` Linux 真机；此前 2026-11-29 为 `dd386c4`，快照生成时为 `6dbeff0`，2026-11-27 曾为 `19743f3`）
 > 快照根目录：`E:\PocketAI-handover-1.3.0\`
 
 本文只描述仓库里已经存在的代码与文档事实。凡本次未实测、无法从代码/文档确认的内容，会明确写「待确认」，不当作结论使用。
@@ -187,7 +187,7 @@ npm run build        # electron-vite build，产物在 out/
 | `0ed5380` 起 | P1-3 续跑收口 | 成功后清理旧错误占位；`fc175c1` 增加 v81 内容指纹（同目录但文件内容变了不续跑）；`d75b0b0` 启动后只自动续可续的 interrupted，failed 仍手动；`agent.autoResume='0'` 为急停开关。 |
 | `cc5aa88` | `feat(import): 落库导入结果审计` | v82 `import_result_audits`；技能/MCP 导入动作只记来源、校验状态、计数、错误码，不存包正文或凭据值；写入 fail-open。 |
 
-> 上述后续升级之后，Windows 安装包曾按 `dd386c4` 重建并同步到 `artifacts/`（Linux 资产仍为 `19743f3` 那批）；tag / Release 仍待发布时复核。**2026-12-04 更新**：源码已前进到 `d1ca9d5`，安装包尚未按当前 HEAD 重出，Windows/Linux 资产均停留旧 HEAD（U-05 待运维项）。
+> 上述后续升级之后，Windows 安装包曾按 `dd386c4` 重建并同步到 `artifacts/`（Linux 资产原为 `19743f3` 那批）；tag / Release 仍待发布时复核。**2026-12-04 更新**：源码已前进到 `83e1706`；**Linux 资产已按当前 HEAD `3064fc0` 重出**（AppImage/deb/`latest-linux.yml`，见 §6 与台账第九节）；Windows 包最近一次是 2026-12-02 U-06 批次（270M 量级，未含 12-04 U-11/U-12 改动），**尚未按当前 HEAD 重出**（U-05 待运维项）。
 
 冷启动白屏的根因（`fe2669c` 提交说明与代码注释）：旧实现用同步 `execSync`/`execFileSync` 跑 PowerShell，Windows 上冷启动加 CIM 查询可占用主线程 15–30s，期间窗口导航、加载重试与显示兜底计时器都被推迟。现在启动路径只发起异步探测，主线程不再等待。
 
@@ -256,7 +256,7 @@ npm run build        # electron-vite build，产物在 out/
 
 ## 6. 提交与推送状态
 
-> 当前复核（2026-12-04）：`main` HEAD 为 `d1ca9d5`（U-11 在线复核/席位宽限、U-12② 重嵌引导与 B 档脚手架、npm audit A 组两项 override 均已提交）；tracked 工作区干净，仅余未跟踪的 `.Trash-0/`、`.codebuddy/`、`.workbuddy/`、`dist-build-20261129/`、`pending-patches/`。`gitee/main` 与本地 HEAD 一致；`origin/main`（GitHub）仍停在 2026-11-29 的 `24514f6`，本地领先 11 个提交，缺凭据未推。知识库、技能、截图、P1-3、P2-2、出网 v2、冷 blob 引用计数、P2-3 v82 审计、SEC-16/PERF、chat-merge P0–P5 批次 1/2/3、workbuddy 收尾及上述 12-04 批次均已提交（Gitee 已推）；下方命令输出与 `[ahead 1]` 均为 2026-11-17 历史快照。Windows 安装包仍是 `dd386c4` 那批（**尚未按当前 HEAD 重出**）；**Linux 资产已于 2026-12-04 按当前 HEAD `3064fc0` 重出**（AppImage 294M + deb 231M + `latest-linux.yml`，已收拢到 `artifacts/`；N-API 原生模块预编译产物经 Electron 实加载验证）；tag / Release 仍待发布时复核。**U-05 的 Linux 三项已于 2026-12-04 补做**：空 root 源码实例与打包产物实例均真机启动成功（Electron/44.12.1，无解锁窗、首启向导正常）；Linux 截图入口 CDP 实测 `window`/`screen` 均返回 `unsupported-platform`（Linux 无截图授权概念，授权仅 macOS）；跨 DPI 只闭合单屏缩放口径（DPR 1/1.25/1.5/2 真机页面无溢出无异常 + 换算单测 20 例），**混合 DPI 多屏与 macOS 屏幕录制授权仍列未验**。详见台账第十节。**macOS 截图授权（2026-12-04 补）**：本机 Linux 无法做真机授权，CI 侧已补齐 `restricted`/`not-determined`/方法缺失/异常映射分支（`tests/screenshot-macos.test.ts` 8 例）与四语 permission 上屏（`tests/screenshot-permission-i18n.test.tsx` 4 例），截图相关 4 文件 35 例过、typecheck 过；**真机步骤（空 root 实例→未授权看 permission→勾选后看真 PNG→关授权复验→区域框选）已写入台账第十一节，待有 Mac 的人执行**，不写成通过。
+> 当前复核（2026-12-04）：`main` HEAD 为 `83e1706`（U-11 在线复核/席位宽限、U-12② 重嵌引导与 B 档脚手架、npm audit A 组两项 override、A5/A7 测试、Linux 打包与真机、macOS 权限 CI 均已提交）；tracked 工作区干净，仅余未跟踪的 `.Trash-0/`、`.codebuddy/`、`.workbuddy/`、`dist-build-20261129/`、`pending-patches/`。`gitee/main` 与本地 HEAD 一致；`origin/main`（GitHub）仍停在 2026-11-29 的 `24514f6`，本地领先 16 个提交，缺凭据未推。知识库、技能、截图、P1-3、P2-2、出网 v2、冷 blob 引用计数、P2-3 v82 审计、SEC-16/PERF、chat-merge P0–P5 批次 1/2/3、workbuddy 收尾及上述 12-04 批次均已提交（Gitee 已推）；下方命令输出与 `[ahead 1]` 均为 2026-11-17 历史快照。Windows 安装包仍是 `dd386c4` 那批（**尚未按当前 HEAD 重出**）；**Linux 资产已于 2026-12-04 按当前 HEAD `3064fc0` 重出**（AppImage 294M + deb 231M + `latest-linux.yml`，已收拢到 `artifacts/`；N-API 原生模块预编译产物经 Electron 实加载验证）；tag / Release 仍待发布时复核。**U-05 的 Linux 三项已于 2026-12-04 补做**：空 root 源码实例与打包产物实例均真机启动成功（Electron/44.12.1，无解锁窗、首启向导正常）；Linux 截图入口 CDP 实测 `window`/`screen` 均返回 `unsupported-platform`（Linux 无截图授权概念，授权仅 macOS）；跨 DPI 只闭合单屏缩放口径（DPR 1/1.25/1.5/2 真机页面无溢出无异常 + 换算单测 20 例），**混合 DPI 多屏与 macOS 屏幕录制授权仍列未验**。详见台账第十节。**macOS 截图授权（2026-12-04 补）**：本机 Linux 无法做真机授权，CI 侧已补齐 `restricted`/`not-determined`/方法缺失/异常映射分支（`tests/screenshot-macos.test.ts` 8 例）与四语 permission 上屏（`tests/screenshot-permission-i18n.test.tsx` 4 例），截图相关 4 文件 35 例过、typecheck 过；**真机步骤（空 root 实例→未授权看 permission→勾选后看真 PNG→关授权复验→区域框选）已写入台账第十一节，待有 Mac 的人执行**，不写成通过。
 
 快照生成时的实际状态（`c:\PocketAI`）：
 
@@ -315,15 +315,15 @@ git tag --list
 
 | 文件 | 字节数 | SHA-256（与 `dist/` 源文件一致） |
 |---|---:|---|
-| `Moxia-1.3.0-x64.exe` | 304,086,741 | `B854CFFE2CBBDE28C1A73F286099F0D8C6C89F9BA2E5B231D237406DC69A058F` |
-| `Moxia-1.3.0-Portable-x64.exe` | 303,852,312 | `FE2687D6F65607DD4D8CA5183C4C4351FC4BA33FE699DDE12D44E01F8E2BAC62` |
-| `Moxia-1.3.0-Linux-x86_64.AppImage` | 346,391,073 | `3BF4F7033F2E2763B9690D75A004DDB5C5A173CE1861748CF368779F9A4EE649` |
-| `Moxia-1.3.0-Linux-amd64.deb` | 264,994,632 | `B7A06929B0BCD42994E77B947C8100E6747C0F9F55741622C2F28C69F7E3F81F` |
-| `latest.yml` | 335 | `91D775DEBB0E8FE4F02B3E5E3BA528EF0818746A729157611B7A89C511439151` |
-| `latest-linux.yml` | 546 | `B922758526F25DEDB49A3612C497387D610C3CBCB7264E99B9175141B55A83BE` |
-| `Moxia-1.3.0-x64.exe.blockmap` | 310,550 | `32185F4A8CC85EFC77D9F1856DC5CB55559771140E2C2521649A13C32300D9FB` |
+| `Moxia-1.3.0-x64.exe` | 282,451,990 | `756433155D61B4D160E49E03BF9111B1C689F09DDA42A87EE9F23CD23DB6D503` |
+| `Moxia-1.3.0-Portable-x64.exe` | 282,217,573 | `93315456DB63891AF5590F4B8413B2E917A2FCBD3A74E0D6111FDF55831B9117` |
+| `Moxia-1.3.0-Linux-x86_64.AppImage` | 307,794,881 | `E13A81D712F60FD93AD957322BEEED07D7FEBE925BF366D01D8E8034ACA97C3B` |
+| `Moxia-1.3.0-Linux-amd64.deb` | 241,588,552 | `6F53E508F16642D9ECFB30DBE5B17527D708AAB95D9125DC155CAB1AB9EA7161` |
+| `latest.yml` | 335 | `906C1B27225F071AA7F452A307BAF61A92F02C3B0233AA1FFAEFA5FC6C8E68A8` |
+| `latest-linux.yml` | 546 | `F1158536BAFFEA3F590C9AF85607E3DC8B5AC974D6C9F8C8AE4070F7D97EABF7` |
+| `Moxia-1.3.0-x64.exe.blockmap` | 287,256 | `417E0A6B3AE6B4BC8772B3D886E07C616C0AB7096BB503D146BCABC39ED415AE` |
 
-合计 **7 个文件 / 1,219,636,189 字节**；Windows portable/NSIS 已按 `dd386c4` 重新构建并同步，Linux AppImage/deb 与 `latest-linux.yml` 仍是 V4-Iter-508 按 `19743f3` 构建的那一批；两块平台的 `latest*.yml` 与 Windows blockmap 均已更新。`dist/` 内其他旧版本文件（如 `Moxia-1.1.8-x64 (2).exe`、1.2.x 的包、`win-unpacked/`、`builder-debug.yml`）**未带入** `artifacts/`。
+合计 **7 个文件 / 1,114,341,133 字节**（2026-12-04 实测 `artifacts/`）。Windows portable/NSIS 是 2026-12-02 U-06 批次（未含 12-04 U-11/U-12 改动）；Linux AppImage/deb 与 `latest-linux.yml` 已于 2026-12-04 按当前 HEAD 重出；两块平台的 `latest*.yml` 与 Windows blockmap 均已更新。`dist/` 内其他旧版本文件（如 `Moxia-1.1.8-x64 (2).exe`、1.2.x 的包、`win-unpacked/`、`builder-debug.yml`）**未带入** `artifacts/`。
 
 自查命令（Windows PowerShell）：
 

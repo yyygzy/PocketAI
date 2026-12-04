@@ -1,7 +1,7 @@
 # 墨匣 1.3.0 发布说明
 
 > 状态：本文是 **1.3.0 历史发布说明**；当时代码已提交并推送至 `main`，Windows 安装包（NSIS / Portable）已构建，尚未打 `v1.3.0` 标签、尚未发布 Release。tag / Release 当前状态请另行复核。
-> 变更区间：`v1.2.8..1.3.0 基线`。当前源码 HEAD 为 `dd386c4`；1.3.0 之后的升级见下方“后续升级”指引。
+> 变更区间：`v1.2.8..1.3.0 基线`。当前源码 HEAD 为 `83e1706`（2026-12-04 复核）；1.3.0 之后的升级见下方“后续升级”指引。
 
 ## 1.3.0 后续升级（截至 2026-11-27）
 
@@ -9,7 +9,8 @@
 - 技能升级五阶段已完成（`67e675c` / `df6f60c` / `900d8f5` / `d173434`）：版本治理与回滚、SKILL.md 标准化、默认关闭的路由 + activation eval、`references/assets` 白名单只读、默认关闭且逐次确认的 JS 浏览器沙箱脚本执行。详见 `docs/skill-upgrade-plan-2026-11.md` 与 `docs/skill-script-sandbox-2026-11.md`。
 - 截图升级三刀已完成（`554f82c`）：macOS 整屏捕获、双平台浮窗区域框选、主窗 `+ → 截图` 的 window/screen 入口；Windows 真机验收与安装包重建已完成，macOS 授权/捕获与多显示器跨 DPI 仍未验。详见 `HANDOVER.md` 第 5.2 节。
 - 2026-11-27 追加：P2-2 第三支维护任务、流程模板从会话沉淀、出网清单 v2 allowlist 阻断、冷 blob 引用计数保护、P1-3 续跑 a–e、P2-3 v82 导入结果审计均已交付并推送；当时源码 HEAD 为 `19743f3`，Windows 与 Linux 安装包均按该 HEAD 重建并同步到 `artifacts/`。
-- 2026-11-29 追加：按 `dd386c4` 重建 Windows NSIS / portable 两个包并同步到 `artifacts/`（含折叠侧栏 logo 修复）；`latest.yml` 的 sha512/大小与新 NSIS 一致，asar 内已确认含新构建产物。Linux 资产仍为 `19743f3` 那一批；tag / Release 仍未发布，安装包未代码签名。
+- 2026-11-29 追加：按 `dd386c4` 重建 Windows NSIS / portable 两个包并同步到 `artifacts/`（含折叠侧栏 logo 修复）；`latest.yml` 的 sha512/大小与新 NSIS 一致，asar 内已确认含新构建产物。tag / Release 仍未发布，安装包未代码签名。
+- 2026-12-04 追加：Linux 资产按当前 HEAD `3064fc0` 重出（AppImage 307,794,881 字节 / deb 241,588,552 字节 / `latest-linux.yml`，已收拢到 `artifacts/`，`check:update-yml` 通过；空 root 源码实例与打包产物实例均真机启动成功、无解锁窗；Linux 截图入口实测 `unsupported-platform`）。Windows 包最近一次为 2026-12-02 U-06 批次，**尚未按当前 HEAD 重出**。macOS 截图授权/多显示器跨 DPI 仍列未验。详见 `docs/upgrade-backlog-2026-11.md` 第九、十、十一节。
 - 上述升级不是历史原始 1.3.0 发布包内容；工作区已按 `554f82c` 重新打包并补做 Windows 真机复核，但 tag / Release 尚未发布。
 
 ## 安装前请先看：安装包未签名
@@ -115,7 +116,7 @@ Get-FileHash .\Moxia-1.3.0-x64.exe -Algorithm SHA512
 - **升级前仍建议备份**：迁移是一次性整目录复制，大库/大附件会让升级/首次启动明显变慢（等待期间不要强杀进程）。
 - **便携版的数据语义**：替换或覆盖便携版 exe 本身不影响 `exe 同目录\data`；但删除/移动整个文件夹会连数据一起走，把 exe 拷到新文件夹等于开一份全新数据。便携版请继续用应用内备份兜底。
 - **卸载不删数据**：卸载程序只删程序文件，`%APPDATA%\Moxia\data` 里的数据会保留，卸载界面会写明该路径；重新安装后直接沿用。需要彻底清除时请手动删除该目录。
-- **迁移**：启动时自动执行数据库迁移（当前 `LATEST_SCHEMA_VERSION` 为 v82；历史 1.3.0 发布包为 v75），无需手动操作。
+- **迁移**：启动时自动执行数据库迁移（当前 `LATEST_SCHEMA_VERSION` 为 v92；历史 1.3.0 发布包为 v75），无需手动操作。
 - **更新通道**：安装版走 electron-updater 检查并下载；便携版在设置页直接检查、下载 Release 资产并校验 SHA-256，退出时由独立脚本替换原 exe，数据目录保持不变。
 
 ### 跨平台共享数据根（移动硬盘 / 双系统）

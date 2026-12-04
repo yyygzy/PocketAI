@@ -63,15 +63,15 @@
   3. 用例覆盖“定义未变静默通过”“定义变化阻断”“只改描述也阻断”。
   4. 安装/变更页同时给人话权限摘要和完整定义入口。
 
-### U-03 授权根收口（P0 / S–M / 待运维）
+### U-03 授权根收口（P0 / S–M / 代码侧已落地，待下一批安装包）
 
 > 2026-11-30 客户端侧复核：SEC-16-02/15 已闭合代码侧——交付树无私钥进 Git、`check-no-private-key.cjs` 挂五个 dist 脚本链、v1/v2 兼容矩阵测试齐备（旧 RSA 证/新 Ed25519 证 × 新客户端，公钥未配置时新证 fail-closed）、签发脚本私钥缺失守卫有测试钉住（`tests/license-key-version-sec16-15.test.ts`）。剩余全部是运维动作：私钥移出交付目录并轮换、离线生成 Ed25519 公钥填入 `ED25519_PUBLIC_KEY_B64`（`src/main/license/public-key.ts:18` 注释写明步骤）。2026-11-30 拍板：暂不动（维持待运维）。
 > 2026-12-04 收口：仓库外生成新 Ed25519 密钥对，私钥落在 `~/.local/share/pocketai-license/private.pem`（600），`env.sh` 注入 `POCKETAI_LICENSE_PRIVATE_KEY_PATH` 并由 `~/.bashrc` 载入，临时目录已删除；公钥填入 `ED25519_PUBLIC_KEY_B64`。`release-check.mjs` 改为要求仓库外私钥并按 `ed25519:` 前缀分流验签；D 段 6 项全 PASS，签发→验签闭环通过。旧 RSA 证路径未动。状态：代码侧已落地，待下一批安装包带出新公钥。
 
-- **现状**：`build/license-private.pem` 曾留在交付工作区；`ED25519_PUBLIC_KEY_B64` 为空字符串，版本化验签 fail-closed。拿到工作区的人理论上可签任意许可证。
-- **建议方向**：私钥移出交付目录并轮换密钥对；离线生成 Ed25519 公钥写入 `ED25519_PUBLIC_KEY_B64`；与下一批安装包同批上线；保留旧 RSA 证长期并存策略，并写清签发过渡矩阵。
+- **现状**：`build/license-private.pem` 曾留在交付工作区（历史）；**2026-12-04 已改**：私钥移出仓库并轮换，公钥已填入 `ED25519_PUBLIC_KEY_B64`，代码侧签发→验签闭环通过；仅剩下一批安装包带出新公钥。
+- **建议方向**：私钥已移出交付目录并轮换；公钥已写入 `ED25519_PUBLIC_KEY_B64`；下一批 Windows 安装包带出（Linux AppImage/deb 已于 12-04 重出，含新公钥）；保留旧 RSA 证长期并存策略，签发过渡矩阵见 U-11。
 - **证据**：
-  - 内部：`docs/perf-security-audit-2026-11.md:166-205`（SEC-16-02 状态“修复中”）；`docs/security-audit-ledger.md:225`（用户运维待办）；`src/main/license/public-key.ts:18`（公钥为空）；`HANDOVER.md:341-348`（私钥未进 Git 但留在磁盘）。
+  - 内部：`docs/perf-security-audit-2026-11.md:166-205`（SEC-16-02 状态“修复中”，历史）；`docs/security-audit-ledger.md:225`（用户运维待办，历史）；`src/main/license/public-key.ts:18`（现为非空公钥串 `MCowBQYDK2VwAyEAevJc…`）；本文件 2026-12-04 收口条。`HANDOVER.md:341-348` 的“私钥未进 Git 但留在磁盘”为历史快照，以本节为准。
 - **验收标准**：
   1. 交付树与安装包中均无 `build/license-private.pem`。
   2. 公钥常量非空，新证验签通过，伪造证被拒。
@@ -103,10 +103,11 @@
 ### U-05 发布资产一致性与真机闸门（P0 / M / 待运维）
 
 > 2026-11-30 拍板：暂跳过（维持待运维）。
-> 2026-12-04 代码侧补强（未替代真机闸门）：`check-update-yml.cjs` 从只比 version 升级为逐资产核对 `files[].sha512/size` 与 `path` 指向，现有 dist 的 latest.yml / latest-linux.yml 均通过；`release-check.mjs` 修正 AppImage 文件名正则（兼容 x86_64），产物段现能识别并校验 AppImage 魔数。仍待运维：用当前 HEAD 重出 Linux 资产、macOS 截图授权 / 跨 DPI / WPS CSV 真机清单、U-01 转入的 OS 强制评估、HANDOVER 三项同步。
+> 2026-12-04 代码侧补强（未替代真机闸门）：`check-update-yml.cjs` 从只比 version 升级为逐资产核对 `files[].sha512/size` 与 `path` 指向，现有 dist 的 latest.yml / latest-linux.yml 均通过；`release-check.mjs` 修正 AppImage 文件名正则（兼容 x86_64），产物段现能识别并校验 AppImage 魔数。
+> 2026-12-04 后续（详见第九/十/十一节）：Linux 资产已按当前 HEAD 重出并通过 `check:update-yml`；Linux 真机启动与截图平台闸门已验、跨 DPI 只闭合单屏缩放口径；macOS 截图授权 CI 分支与四语上屏已补但真机仍列未验；HANDOVER 当前 HEAD/资产批次/未验项三项已同步。**仍待运维**：Windows 包按当前 HEAD 重出、macOS 真机授权 / 混合 DPI 多屏 / WPS CSV、U-01 转入的 OS 强制评估、tag/Release。
 
-- **现状**：Windows 包已按当前 HEAD 重建；Linux 资产仍停留在旧 HEAD。macOS 截图授权、跨 DPI 多屏、WPS 打开 CSV 等真机项未闭合。
-- **建议方向**：Linux 资产用当前 HEAD 重出并对齐 `latest-linux.yml`；按平台分组跑发布闸门，至少覆盖 macOS 截图授权、混合 DPI 多屏、WPS CSV；tag / Release 状态复核并回写 HANDOVER。
+- **现状**：Windows 包最近一次为 2026-12-02 U-06 批次（未含 12-04 U-11/U-12 改动）；Linux 资产已于 2026-12-04 按当前 HEAD 重出。macOS 截图授权真机、跨 DPI 多屏、WPS 打开 CSV 等真机项未闭合。
+- **建议方向**：Linux 资产已重出并对齐 `latest-linux.yml`；剩余按平台分组跑发布闸门——Windows 包按当前 HEAD 重出、macOS 截图授权真机、混合 DPI 多屏、WPS CSV；tag / Release 状态复核。
 - **U-01 转入的 OS 强制评估（2026-11-30）**：在多台干净真机（无第三方安全软件 / 有腾讯管家或 360 等各一台）复跑 `scripts/u01-sandbox-probe/win-sandbox-probe.ps1`，回答两问：① `SECURITY_CAPABILITIES` 子进程（文件隔离 + stdio 管道）在无安全软件机器上是否可用；② 接受管理员权限的前提下防火墙 per-domain 规则是否可稳定下发。两问均通过才重新立项 OS 强制实现；任一不通过则维持「策略保存 + 透明留痕」收口口径。
 - **证据**：
   - 内部：`HANDOVER.md:259,326`；`docs/release-notes-1.3.0.md:10,153`；`docs/product-plan-2026-11.md:56,160`；`docs/agent-multi-role-plan.md:3`；`scripts/u01-sandbox-probe/win-sandbox-probe.ps1`（U-01 转入）。
@@ -340,8 +341,10 @@
 > **席位/宽限期（L–XL）**：字段必须进签名 payload ⇒ SIGN_FIELDS_V1/V2 → 实为签出 v3 字段集，再次触发新旧客户端矩阵问题；服务端台账+签发增参；判定落 applyVerified/getStatus/hasFeature + LicenseStatus 接口 + UI。核心冲突：席位上限需要服务端在线复核或重签发，与现有「一次激活、离线有效」模型相悖，非纯客户端可闭环。
 >
 > **工作量分解**：自助解绑 **S–M**；v1→v2 矩阵收口 **S**（代码双侧已镜像、测试已钉三格，剩余是运维/签发切换时机决策）；席位/宽限期 **L–XL**。风险：签名字段集改动必须 license.ts ↔ issue-license.js 双侧同步漏一即全挂；v3 切换默认签发前需铺存量客户端策略。
+>
+> **勘误（2026-12-04）**：上方三块是 2026-12-01 的实施评估原文，保留为历史；其后已按用户「U-11 重做」拍板全部落地——席位/宽限期/断网宽限/服务端在线状态票（`POST /v1/verify` + `online:` 票 + fail-closed + UI 席位行）、客户端自助解绑、许可证默认签发 v2（`format:'v1'` 保留迁移入口）、Ed25519 公钥已填。下方「现状/建议方向/证据」仍是历史快照，以本节落地条与 `HANDOVER.md:355` 为准。
 
-- **现状**：席位、宽限期无代码字段；客户端无自助解绑入口；服务端只有 `POST /v1/admin/unbind`。v2 许可证在 1.2.8 及更早客户端验签失败。
+- **现状（2026-12-01 评估快照）**：席位、宽限期无代码字段；客户端无自助解绑入口；服务端只有 `POST /v1/admin/unbind`。v2 许可证在 1.2.8 及更早客户端验签失败。**2026-12-04 已全落地，见上方勘误。**
 - **建议方向**：先做客户端自助解绑（复用 `unbindCode` 纯函数）和 v1→v2 兼容矩阵，再加席位/宽限期字段；默认签发切换前给旧客户端明确降级路径。
 - **证据**：
   - 内部：`docs/product-plan-2026-11.md:139-146`；`HANDOVER.md:352,355`；`docs/release-notes-1.3.0.md` 授权章节。
@@ -395,7 +398,7 @@
 > - **2026-12-03 P1 修复（本节功能引入的首装首启回归）**：真机探针发现全新空 app root 首启必弹「数据库损坏」并 exit(1)——`hasPendingChunkedMigrations()` 对全新库返回 true，`runChunkedMigrationsWithProgress` 跳过 v3 直接跑 v18，`CREATE TRIGGER ... ON kb_chunks` 对不存在的表报 `no such table: main.kb_chunks`（错误里的 `main.` 前缀即建触发器时 schema 解析失败的标志）。老库 v3 早已应用所以从未暴露；既有测试都直接调 `runMigrations()` 顺序应用，没走 boot 的「先预迁移」序列，故漏网。修复：`hasPendingChunkedMigrations` 在 `kb_chunks` 表不存在时返回 false，让 `runMigrations` 从 v1 顺序应用（分块迁移在其内部到点照跑，0 行回填瞬时）；老库（kb_chunks 必已存在）的进度窗路径不变。验证：新增 `tests/fresh-db-chunked-prepass.test.ts` 3 例（全新库判定 false / boot 序列复现全链应用 / 退 v18 版本行后仍 true 证明老库不误伤）；重建后全新空 root 真机首启 1.8s 到主窗、v18/v79/v84 在 `runMigrations` 内按序 0 行应用；全量回归 8366 过 / 1 失败（`skill-resource-stage4` 环境性，基线同）。
 > - 2026-12-03 补档（上面的「进度窗未接」范围注记已被本节取代）：DB 分块回填进度接上进度窗/IPC——`DataMigrationProgressStage` 增 `db` 并带 `label/version`；`database.ts` 把批循环抽成生成器，同步路径（所有既有调用点零变化）与 boot 异步路径共用同一份断点/批事务逻辑，后者每批上报并 `setImmediate` 让出事件循环（窗口才能重绘）；新增 `hasPendingChunkedMigrations()` / `runChunkedMigrationsWithProgress()`；`index.ts` 重排启动链，进度窗跨「文件搬迁 → DB 回填」两阶段存活（明文库在 tryOpen 内、加密库在解锁后各跑一次），db 进度经 `MIGRATION_PROGRESS` 广播；`migration-window.ts` 渲染 `vN + 迁移名 + 行数进度 + 回填索引 / Rebuilding indexes`（文案仍中英双份，原因同 U-12③）。测试：`fts-chunked-migration.test.ts` 新增 ⑥（真库 1100 chunk × 三条回填，逐批 version/label/done/total，终态一致/断点清空）；新增 `migration-window-progress.test.ts` 4 例（jsdom 环境真跑内联 render，copy/verify/done 旧口径不回退 + db 两口径）。typecheck 过；专项 3 文件全过；全量回归 8361 通过 / 1 失败（`skill-resource-stage4` 的 safe-delete shim ENOTEMPTY，HEAD 复跑同样失败，环境性）。
 
-- **现状**：Windows NSIS 约 304 MB、Portable 约 303 MB、AppImage 约 346 MB；内置 embedding 模型约 24 MB；大库/大附件升级迁移明显变慢。
+- **现状**：安装包体积（2026-12-04 实测 `artifacts/`）：Windows NSIS 282,451,990 字节（约 269 MiB）、Portable 282,217,573 字节（约 269 MiB）、AppImage 307,794,881 字节（约 294 MiB）、deb 241,588,552 字节（约 231 MiB）；内置 embedding 模型约 24 MB；大库/大附件升级迁移明显变慢。（原「304/303/346 MB」是 12-02 批次体积，已被 12-03 死重清理与 12-04 重出取代。）
 - **建议方向**：内置 embedding 模型改按需下载/可选安装；迁移改为后台分块 + 可恢复进度；硬件探测等重活继续推到窗口 `show` 之后；对目标机做冷启动专项复测，量化最近的非阻塞 i18n 预载和异步缓存扫描收益。
 - **证据**：
   - 内部：`HANDOVER.md:69,318-321`；`docs/verify-checklist.md:47`；`docs/release-notes-1.3.0.md:153`；`src/renderer/src/main.tsx:99-101`；`src/main/steward/stale-cache-sweep.ts:72,108,135,289`。
@@ -517,3 +520,14 @@
 >   4. 在「系统设置 → 隐私与安全性」里把授权关掉（或选 restricted），重复第 2 步，确认仍给 `permission` 而非崩或空白图。
 >   5. 区域框选：在浮窗 📷 → 区域框选拖一个逻辑矩形，确认按 `scaleFactor` 裁剪出的附件物理像素尺寸正确（Windows 真机 V4-Iter-505 在 2.5 倍下已验；macOS 仍未验）。
 > - **仍列未验**：上述 1–5 全部（无 macOS 机）；混合 DPI 多屏（见第十节）。CI 侧只能证到「权限分支 + 上屏文案」，不能替代系统弹窗与真实授权。
+
+---
+
+## 十二、文档口径收口 + B8/B29 测试尾巴（2026-12-04）
+
+> 用户「其他任务→做」后筛出的 11 项可直接闭合项，全部 S 档，不改产品逻辑。
+>
+> - **文档回写（9 项）**：`HANDOVER.md` 头部 HEAD→`83e1706`、§6 领先数→16、资产批次（Linux 已 12-04 重出、Windows 仍 12-02 批次）、§7.3 资产哈希表按 `artifacts/` 实测重算（7 文件 / 1,114,341,133 字节，SHA-256 逐项刷新）；`release-notes-1.3.0.md` HEAD→`83e1706`、追加 12-04 Linux 资产/真机段、`LATEST_SCHEMA_VERSION`→v92；台账 U-03 标题与现状/建议/证据（公钥已填、私钥已移出，只剩下一批 Windows 包带出）、U-05 现状/建议（Linux 已重出、HANDOVER 三项已同步）、U-11 加 12-04 勘误注（历史评估块保留，不冒充现状）、U-12 安装包体积改实测（269/269/294 MiB）。
+> - **B8 自愈日志（CI 补 ✅）**：`tests/master-password-kdf.test.ts` 桩 logger，逐字钉住「档位记录与库不符，已按实际生效档位固化：scrypt N=…」（自愈时有、档位正确时反向没有）；11 例过。
+> - **B29 残余尾巴（CI 补 ✅）**：新增 `tests/assistant-delete-preserves-fields-real-db.test.ts`（真库 + 真 repo 2 例）——删助手后消息星标、会话备注、未发送草稿逐项读回原样，标题/正文仍在、`assistant_id` 变 NULL；「用量视图落到自由会话」由 `tests/usage-service.test.ts:656` 既有哨兵用例覆盖，不重复。`verify-checklist.md` B8/B29 状态同步。
+> - 回归：4 文件 68 例全过，`npm run typecheck` 通过。

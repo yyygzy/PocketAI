@@ -6,6 +6,16 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { randomBytes } from 'node:crypto'
 
+// verify-checklist B8：档位自愈必须在日志里留一句可数的话（真机从 main.log 读），
+// 这里把 logger 桩出来，让"真机才看得见"的那行进入 CI。
+const logLines = vi.hoisted(() => ({ info: [] as string[] }))
+vi.mock('../src/main/logger', () => ({
+  createLogger: () => ({
+    info: (...args: unknown[]) => { logLines.info.push(args.map(String).join(' ')) },
+    warn: () => {}, error: () => {}, debug: () => {}
+  })
+}))
+
 // ---- 桩：appConfigRepo（只用到档位/salt 四个方法） ----
 const store = vi.hoisted(() => ({
   kdf: null as { N: number; r: number; p: number } | null,
@@ -65,6 +75,7 @@ beforeEach(() => {
   masterKeyManager.clear()
   // 195 起 commitNewMasterKeyState 会同步模式 ⇒ 每条用例都得从明文态起步，否则上一条的 'db' 漏下来
   masterKeyManager.setKey('')
+  logLines.info.length = 0
 })
 
 describe('kdfCandidates', () => {
@@ -97,6 +108,17 @@ describe('verifyAndOpenMasterKey', () => {
     expect(verifyAndOpenMasterKey(PW)).toEqual(KDF_CURRENT)
     expect(store.kdf).toEqual(KDF_CURRENT)
     expect(store.setKdfCalls).toEqual([KDF_CURRENT])
+    // verify-checklist B8：真机从 main.log 读的那句，CI 里也要逐字钉住
+    expect(logLines.info).toContain(`档位记录与库不符，已按实际生效档位固化：scrypt N=${KDF_CURRENT.N}`)
+  })
+
+  it('档位记录正确 ⇒ 不写"档位不符"那行日志（避免把自愈当常态）', () => {
+    store.salt = randomBytes(16)
+    db.expectedKey = deriveKeySync(PW, store.salt, KDF_LEGACY).key
+    store.kdf = KDF_LEGACY
+    logLines.info.length = 0
+    expect(verifyAndOpenMasterKey(PW)).toEqual(KDF_LEGACY)
+    expect(logLines.info.some((s) => s.includes('档位记录与库不符'))).toBe(false)
   })
 
   it('密码错误 ⇒ 返回 null，两个档位都试过，库保持关闭', () => {
