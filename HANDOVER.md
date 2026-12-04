@@ -316,14 +316,14 @@ git tag --list
 | 文件 | 字节数 | SHA-256（与 `dist/` 源文件一致） |
 |---|---:|---|
 | `Moxia-1.3.0-x64.exe` | 282,451,990 | `756433155D61B4D160E49E03BF9111B1C689F09DDA42A87EE9F23CD23DB6D503` |
-| `Moxia-1.3.0-Portable-x64.exe` | 282,217,573 | `93315456DB63891AF5590F4B8413B2E917A2FCBD3A74E0D6111FDF55831B9117` |
-| `Moxia-1.3.0-Linux-x86_64.AppImage` | 307,794,881 | `E13A81D712F60FD93AD957322BEEED07D7FEBE925BF366D01D8E8034ACA97C3B` |
-| `Moxia-1.3.0-Linux-amd64.deb` | 241,588,552 | `6F53E508F16642D9ECFB30DBE5B17527D708AAB95D9125DC155CAB1AB9EA7161` |
+| `Moxia-1.3.0-Portable-x64.exe` | 264,580,571 | `40BBF74EBDA98183153983079F84F060DFD4EFA005AF81637B24D5EE47D6B84A` |
+| `Moxia-1.3.0-Linux-x86_64.AppImage` | 307,794,859 | `A8994F77F86FA3CA3715613E301B8EF96D8C771B4DAFEDBCE8BB86511AED6551` |
+| `Moxia-1.3.0-Linux-amd64.deb` | 241,588,380 | `5D3793ECB126D6947B361ACF5A13142D82F689A68C2B48A132E0FEF66C07843E` |
 | `latest.yml` | 335 | `906C1B27225F071AA7F452A307BAF61A92F02C3B0233AA1FFAEFA5FC6C8E68A8` |
-| `latest-linux.yml` | 546 | `F1158536BAFFEA3F590C9AF85607E3DC8B5AC974D6C9F8C8AE4070F7D97EABF7` |
+| `latest-linux.yml` | 546 | `9545F7E6481E98550D0D3DCC71147595D890A7B2E5C1A447F7FEA9B781DEACDF` |
 | `Moxia-1.3.0-x64.exe.blockmap` | 287,256 | `417E0A6B3AE6B4BC8772B3D886E07C616C0AB7096BB503D146BCABC39ED415AE` |
 
-合计 **7 个文件 / 1,114,341,133 字节**（2026-12-04 实测 `artifacts/`；同日于 HEAD `45069fa` 复测，7 项文件大小与 SHA-256 逐项与上表一致，字节合计不变）。Windows portable/NSIS 是 2026-12-02 U-06 批次（未含 12-04 U-11/U-12 改动）；Linux AppImage/deb 与 `latest-linux.yml` 已于 2026-12-04 按当前 HEAD 重出；两块平台的 `latest*.yml` 与 Windows blockmap 均已更新。`dist/` 内其他旧版本文件（如 `Moxia-1.1.8-x64 (2).exe`、1.2.x 的包、`win-unpacked/`、`builder-debug.yml`）**未带入** `artifacts/`。
+合计 **7 个文件 / 1,096,703,937 字节**（2026-12-04 17:48 实测 `artifacts/`）。**批次**：Linux AppImage/deb + `latest-linux.yml` 与 Windows **Portable** 已于 2026-12-04 按 HEAD `2f07f35` 重出；Windows **NSIS 装机版仍是 2026-12-02 U-06 批次**（282,451,990 B，未含后续改动）——本机无 `wine`，`spawn wine ENOENT` 使 NSIS 目标失败， Portable 走 7z 路径成功；NSIS 失败时 `dist/Moxia-1.3.0-x64.exe` 曾被缩成 220,185 B 的残片，已从 `artifacts/` 完整复制恢复，`check:update-yml` 复验通过。因本机无 `make/gcc`，两次构建均以临时配置 `npmRebuild: false` 跳过源码重建，使用仓库内已真机验证过的 N-API prebuilds；Windows Portable 包内 `app-64.7z` 结构完整。两块平台 `latest*.yml` 与 Windows blockmap 均校验通过。`dist/` 内其他旧版本文件（如 `Moxia-1.1.8-x64 (2).exe`、1.2.x 的包、`win-unpacked/`、`builder-debug.yml`）**未带入** `artifacts/`。
 
 自查命令（Windows PowerShell）：
 

@@ -106,8 +106,8 @@
 > 2026-12-04 代码侧补强（未替代真机闸门）：`check-update-yml.cjs` 从只比 version 升级为逐资产核对 `files[].sha512/size` 与 `path` 指向，现有 dist 的 latest.yml / latest-linux.yml 均通过；`release-check.mjs` 修正 AppImage 文件名正则（兼容 x86_64），产物段现能识别并校验 AppImage 魔数。
 > 2026-12-04 后续（详见第九/十/十一/十三/十四节）：Linux 资产已按当前 HEAD 重出并通过 `check:update-yml`；Linux 真机启动与截图平台闸门已验、跨 DPI 只闭合单屏缩放口径；macOS 截图授权 CI 分支与四语上屏已补但真机仍列未验；**WPS CSV 已按 B260 口径在 Linux WPS 真机补验（中文/逗号/引号/内嵌换行同格未拆行、日期按数值解读；编辑栏逐字序列值未取到）**；**B241 XLSX 公式也已按同口径在 Linux WPS 真机补验（缓存值显示、四类错误码逐格一致；跨表/IF/循环引用无缓存边界成立，编辑栏未取到）**；HANDOVER 当前 HEAD/资产批次/未验项三项已同步。**仍待运维**：Windows 包按当前 HEAD 重出、macOS 真机授权 / 混合 DPI 多屏、Windows WPS COM 三路（脚本已备、待 Windows 实跑）、U-01 转入的 OS 强制评估、tag/Release。
 
-- **现状**：Windows 包最近一次为 2026-12-02 U-06 批次（未含 12-04 U-11/U-12 改动）；Linux 资产已于 2026-12-04 按当前 HEAD 重出。WPS 打开 CSV（B260）与带公式 XLSX（B241）均已于 2026-12-04 在 Linux WPS 真机补验（见第十三、十四节）；macOS 截图授权真机、跨 DPI 多屏、Windows WPS COM 三路仍未闭合。
-- **建议方向**：Linux 资产已重出并对齐 `latest-linux.yml`；WPS CSV 与 XLSX 公式已按 B260/B241 口径在 Linux WPS 真机补验；剩余按平台分组跑发布闸门——Windows 包按当前 HEAD 重出、macOS 截图授权真机、混合 DPI 多屏、Windows WPS COM 三路（在 Windows 跑 `scripts/wps-com-probe.ps1 -XlsxPath data\tmp\wps-b241-sample.xlsx -OpenWorkbook`）；tag / Release 状态复核。
+- **现状**：Linux 资产与 Windows **Portable** 已于 2026-12-04 按 HEAD `2f07f35` 重出；Windows **NSIS 装机版**仍是 2026-12-02 U-06 批次（本机无 `wine`，`spawn wine ENOENT`，`dist` 残片已恢复、yml 校验通过）。WPS 打开 CSV（B260）与带公式 XLSX（B241）均已于 2026-12-04 在 Linux WPS 真机补验（见第十三、十四节）；macOS 截图授权真机、跨 DPI 多屏、Windows WPS COM 三路仍未闭合。
+- **建议方向**：Linux 资产与 Windows Portable 已重出并对齐 `latest*.yml`；WPS CSV 与 XLSX 公式已按 B260/B241 口径在 Linux WPS 真机补验；剩余按平台分组跑发布闸门——**Windows NSIS 装机版按当前 HEAD 重出（需 Windows + NSIS/wine）**、macOS 截图授权真机、混合 DPI 多屏、Windows WPS COM 三路（在 Windows 跑 `scripts/wps-com-probe.ps1 -XlsxPath data\tmp\wps-b241-sample.xlsx -OpenWorkbook`）；tag / Release 状态复核。
 - **U-01 转入的 OS 强制评估（2026-11-30）**：在多台干净真机（无第三方安全软件 / 有腾讯管家或 360 等各一台）复跑 `scripts/u01-sandbox-probe/win-sandbox-probe.ps1`，回答两问：① `SECURITY_CAPABILITIES` 子进程（文件隔离 + stdio 管道）在无安全软件机器上是否可用；② 接受管理员权限的前提下防火墙 per-domain 规则是否可稳定下发。两问均通过才重新立项 OS 强制实现；任一不通过则维持「策略保存 + 透明留痕」收口口径。
 - **证据**：
   - 内部：`HANDOVER.md:259,326`；`docs/release-notes-1.3.0.md:10,153`；`docs/product-plan-2026-11.md:56,160`；`docs/agent-multi-role-plan.md:3`；`scripts/u01-sandbox-probe/win-sandbox-probe.ps1`（U-01 转入）。
@@ -493,7 +493,7 @@
 > - **产物**：`dist/Moxia-1.3.0-Linux-x86_64.AppImage`（294M）、`dist/Moxia-1.3.0-Linux-amd64.deb`（231M）；`dist/latest-linux.yml` 已由 electron-builder 生成，`npm run check:update-yml` 通过（size/sha512 与产物匹配）；`node scripts/collect-installers.cjs` 已把两者与 yml 收拢到 `artifacts/`（gitignore，不入 Git）。
 > - **构建**：`npm run dist:linux` 因本机缺 `make`，`@electron/rebuild` 对 `better-sqlite3-multiple-ciphers` 的 node-gyp 重编失败（与本次代码改动无关）；改用 `npx electron-builder --linux --publish never --config electron-builder.linux.yml --config.npmRebuild=false` 跳过重编，沿用包内 `prebuilds/linux-x64.node`。该 .node 是 **N-API** 模块（`nm -D` 见 `napi_*` 符号），ABI 稳定，已用打包后的 `dist/linux-unpacked/pocket-ai`（`ELECTRON_RUN_AS_NODE=1`）实际加载并跑 `select 1` 通过，证明 N-API 预编译产物可直接用于 Electron 44，无需针对 ABI 重编。
 > - **校验**：AppImage 魔数正确、可执行；deb `Package/Version/Architecture` 元数据正确；`latest-linux.yml` 校验通过；AppImage `--appimage-version` 可调用。
-> - **后续同日补做 Linux 真机三项**，见第十节；Windows 包按当前 HEAD 重出、tag/Release 发布、GitHub 推送（缺 PAT）仍未做。
+> - **后续同日补做 Linux 真机三项**，见第十节；2026-12-04 17:48 已按 HEAD `2f07f35` 重出 Linux AppImage/deb 与 Windows Portable；Windows NSIS 装机版、tag/Release 发布、GitHub 推送（缺 PAT）仍未做。
 
 ---
 
