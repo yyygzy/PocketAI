@@ -2214,9 +2214,10 @@ export const LicensePanel: React.FC<{ lic: LicenseStatus | null; err: string | n
   return (
     <div className="space-y-2 text-xs">
       {/* §345：许可证有两发读（挂载＋LicensePanel 动作后的 onChange，如激活成功后重拉）；
-          第二发失败时旧许可证照常在屏上，那一句"授权状态"就得说出它没能刷新 */}
+          第二发失败时旧许可证照常在屏上，那一句"授权状态"就得说出它没能刷新。
+          U-11 拍板：unknown 也是一档在线状态，显示「未复核」而不是整行隐藏 */}
       {err && <StaleValueNotice what={t('lic.status')} msg={err} onRetry={onChange} testid="lic-stale-retry" />}
-      {lic.online && lic.online.status !== 'unknown' && (
+      {lic.online && (
         <StatusRow
           label={t('lic.onlineStatus')}
           value={
@@ -2224,7 +2225,9 @@ export const LicensePanel: React.FC<{ lic: LicenseStatus | null; err: string | n
               ? t('lic.onlineActive')
               : lic.online.status === 'grace'
                 ? t('lic.onlineGrace')
-                : t('lic.onlineBlocked')) +
+                : lic.online.status === 'blocked'
+                  ? t('lic.onlineBlocked')
+                  : t('lic.onlineUnknown')) +
             (lic.online.seats && lic.online.seatIndex !== undefined
               ? ` · ${lic.online.seatIndex + 1}/${lic.online.seats}`
               : '')

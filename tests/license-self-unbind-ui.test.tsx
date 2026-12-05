@@ -91,3 +91,13 @@ describe('LicensePanel 自助解绑（U-11）', () => {
     expect(unbind).not.toHaveBeenCalled()
   })
 })
+
+describe('LicensePanel 在线状态显示（U-11「未复核」拍板）', () => {
+  it('unknown ⇒ 显示「在线授权 / 未复核」，不把未复核当成没有状态', () => {
+    stubPocketai({ getLicenseFingerprint: () => 'fp-1234' })
+    const onlineLic = { ...lic(), online: { status: 'unknown' } } as LicenseStatus
+    mountWithProviders(<LicensePanel lic={onlineLic} err={null} onChange={() => {}} />)
+    expect(screen.getByText(L('lic.onlineStatus'))).toBeTruthy()
+    expect(screen.getByText(L('lic.onlineUnknown'))).toBeTruthy()
+  })
+})
