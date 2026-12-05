@@ -1,7 +1,7 @@
 # 墨匣（Moxia / PocketAI）交接说明
 
-> 快照生成时间：2026-11-17（Asia/Shanghai）；最近回写：2026-12-04
-> 源码版本：`package.json` 中 `version` 为 **1.3.0**；当前 `main` 分支 HEAD 为 `83e1706`（2026-12-04：macOS 截图权限 CI 补强；同日依次有 `d1ca9d5` npm audit override、`45ede67` 文档勘误、`3064fc0` A5/A7 测试、`afa76ef` Linux 打包、`ad7c927` Linux 真机；此前 2026-11-29 为 `dd386c4`，快照生成时为 `6dbeff0`，2026-11-27 曾为 `19743f3`）
+> 快照生成时间：2026-11-17（Asia/Shanghai）；最近回写：2026-12-05
+> 源码版本：`package.json` 中 `version` 为 **1.3.0**；当前 `main` 分支 HEAD 为 `6f536bbb8a7d62b91c0b737a3f6dbd74f83922c3`（`6f536bbb`，`fix(release): 收口全量回归六处红项`）；前序 `8e22134e` 接通“未复核”上屏，`9eb0877` 为交付基线起点。三端 `main` 一致。
 > 快照根目录：`E:\PocketAI-handover-1.3.0\`
 
 本文只描述仓库里已经存在的代码与文档事实。凡本次未实测、无法从代码/文档确认的内容，会明确写「待确认」，不当作结论使用。
@@ -187,7 +187,9 @@ npm run build        # electron-vite build，产物在 out/
 | `0ed5380` 起 | P1-3 续跑收口 | 成功后清理旧错误占位；`fc175c1` 增加 v81 内容指纹（同目录但文件内容变了不续跑）；`d75b0b0` 启动后只自动续可续的 interrupted，failed 仍手动；`agent.autoResume='0'` 为急停开关。 |
 | `cc5aa88` | `feat(import): 落库导入结果审计` | v82 `import_result_audits`；技能/MCP 导入动作只记来源、校验状态、计数、错误码，不存包正文或凭据值；写入 fail-open。 |
 
-> 上述后续升级之后，Windows 安装包曾按 `dd386c4` 重建并同步到 `artifacts/`（Linux 资产原为 `19743f3` 那批）；tag / Release 仍待发布时复核。**2026-12-04 更新**：源码已前进到 `83e1706`；**Linux 资产已按当前 HEAD `3064fc0` 重出**（AppImage/deb/`latest-linux.yml`，见 §6 与台账第九节）；Windows 包最近一次是 2026-12-02 U-06 批次（270M 量级，未含 12-04 U-11/U-12 改动），**尚未按当前 HEAD 重出**（U-05 待运维项）。
+> 2026-12-05 状态：源码已前进到 `6f536bbb`，全量回归 816 文件/8488 用例全绿；Windows 安装包已按 `6f536bbb` 重出（NSIS + Portable + blockmap + `latest.yml`）。Linux AppImage/deb 仍是 `9eb0877` 批次；Windows 本机执行 `electron-builder --linux` 时 `node-gyp` 不支持交叉编译原生模块，需在 Linux 环境或 CI 重打。tag / Release 仍待发布时复核。
+
+> 历史记录（2026-12-04 及之前）：上述后续升级之后，Windows 安装包曾按 `dd386c4` 重建并同步到 `artifacts/`（Linux 资产原为 `19743f3` 那批）；tag / Release 仍待发布时复核。**2026-12-04 更新**：源码已前进到 `83e1706`；**Linux 资产已按当前 HEAD `3064fc0` 重出**（AppImage/deb/`latest-linux.yml`，见 §6 与台账第九节）；Windows 包最近一次是 2026-12-02 U-06 批次（270M 量级，未含 12-04 U-11/U-12 改动），**尚未按当前 HEAD 重出**（U-05 待运维项）。
 
 冷启动白屏的根因（`fe2669c` 提交说明与代码注释）：旧实现用同步 `execSync`/`execFileSync` 跑 PowerShell，Windows 上冷启动加 CIM 查询可占用主线程 15–30s，期间窗口导航、加载重试与显示兜底计时器都被推迟。现在启动路径只发起异步探测，主线程不再等待。
 
@@ -256,7 +258,9 @@ npm run build        # electron-vite build，产物在 out/
 
 ## 6. 提交与推送状态
 
-> 当前复核（2026-12-04）：`main` HEAD 为 `45069fa`（U-11 在线复核/席位宽限、U-12② 重嵌引导与 B 档脚手架、npm audit A 组两项 override、A5/A7 测试、Linux 打包与真机、macOS 权限 CI、B8/B29 尾巴、WPS CSV／B241 XLSX 真机与 COM 三路探针均已提交）；tracked 工作区干净，仅余未跟踪的 `.Trash-0/`、`.codebuddy/`、`.workbuddy/`、`dist-build-20261129/`、`pending-patches/`。`gitee/main` 与本地 HEAD 一致；`origin/main`（GitHub）仍停在 2026-11-29 的 `24514f6`，本地领先 19 个提交，缺凭据未推。知识库、技能、截图、P1-3、P2-2、出网 v2、冷 blob 引用计数、P2-3 v82 审计、SEC-16/PERF、chat-merge P0–P5 批次 1/2/3、workbuddy 收尾及上述 12-04 批次均已提交（Gitee 已推）；下方命令输出与 `[ahead 1]` 均为 2026-11-17 历史快照。Windows 安装包仍是 `dd386c4` 那批（**尚未按当前 HEAD 重出**）；**Linux 资产已于 2026-12-04 按当前 HEAD `3064fc0` 重出**（AppImage 294M + deb 231M + `latest-linux.yml`，已收拢到 `artifacts/`；N-API 原生模块预编译产物经 Electron 实加载验证）；tag / Release 仍待发布时复核。**U-05 的 Linux 三项已于 2026-12-04 补做**：空 root 源码实例与打包产物实例均真机启动成功（Electron/44.12.1，无解锁窗、首启向导正常）；Linux 截图入口 CDP 实测 `window`/`screen` 均返回 `unsupported-platform`（Linux 无截图授权概念，授权仅 macOS）；跨 DPI 只闭合单屏缩放口径（DPR 1/1.25/1.5/2 真机页面无溢出无异常 + 换算单测 20 例），**混合 DPI 多屏与 macOS 屏幕录制授权仍列未验**。**WPS CSV 已按 B260 口径于 2026-12-04 在 Linux WPS 真机补验**（4 行×12 列、UTF-8 BOM/CRLF、中文、逗号与双引号同格、内嵌 CRLF 换行同格未拆行、日期按数值解读显示 `########`；编辑栏逐字日期序列值未取到，如实记为未取到；样本 `data/tmp/wps-b260-sample.csv`、窗口标题 `wps-b260-sample.csv - WPS 表格`、截图 `data/tmp/wps-b260-shot.png`）；**B241 带公式 XLSX 亦于 2026-12-04 在 Linux WPS 真机补验**（无修复弹窗、30／0.333333333 缓存值显示、四类错误码逐格一致、跨表无缓存处空白并弹更新提示、IF/循环引用由 WPS 自算；样本 `data/tmp/wps-b241-sample.xlsx`、截图 `data/tmp/wps-b241-shot.png`；编辑栏逐字公式未取到）。**Windows WPS（COM ProgID 三路）仍未验，已备 `scripts/wps-com-probe.ps1` 待 Windows 实跑**。详见台账第十、十三、十四节。**macOS 截图授权（2026-12-04 补）**：本机 Linux 无法做真机授权，CI 侧已补齐 `restricted`/`not-determined`/方法缺失/异常映射分支（`tests/screenshot-macos.test.ts` 8 例）与四语 permission 上屏（`tests/screenshot-permission-i18n.test.tsx` 4 例），截图相关 4 文件 35 例过、typecheck 过；**真机步骤（空 root 实例→未授权看 permission→勾选后看真 PNG→关授权复验→区域框选）已写入台账第十一节，待有 Mac 的人执行**，不写成通过。**工作区误删事件（2026-12-04 17:13）**：全量测试期间整个目录被移入 `.Trash-1000`，已从回收站完整恢复（HEAD 与未提交改动逐项核对无丢失），该轮失败读数作废；触发源未定位、不写成产品缺陷，应急与防复发步骤见台账第十五节。
+> 当前复核（2026-12-05）：`main` HEAD 为 `6f536bbb8a7d62b91c0b737a3f6dbd74f83922c3`；`gitee/main`、`origin/main`（GitHub）与本地一致，工作区无 ahead/behind，仅余未跟踪的 `.Trash-0/`、`.codebuddy/`、`.workbuddy/`、`dist-build-20261129/`、`pending-patches/`。全量回归 816 文件/8488 用例 0 失败，`npm run typecheck` 零错误。Windows 安装包已按 `6f536bbb` 重出；Linux 产物仍为 `9eb0877` 批次（Windows 无法交叉编译原生模块，待 Linux/CI 重打）。标签未推送：Gitee 仅 `v1.3.0`，GitHub 22 个。
+
+> 历史快照（2026-12-04）— 当前复核（2026-12-04）：`main` HEAD 为 `45069fa`（U-11 在线复核/席位宽限、U-12② 重嵌引导与 B 档脚手架、npm audit A 组两项 override、A5/A7 测试、Linux 打包与真机、macOS 权限 CI、B8/B29 尾巴、WPS CSV／B241 XLSX 真机与 COM 三路探针均已提交）；tracked 工作区干净，仅余未跟踪的 `.Trash-0/`、`.codebuddy/`、`.workbuddy/`、`dist-build-20261129/`、`pending-patches/`。`gitee/main` 与本地 HEAD 一致；`origin/main`（GitHub）仍停在 2026-11-29 的 `24514f6`，本地领先 19 个提交，缺凭据未推。知识库、技能、截图、P1-3、P2-2、出网 v2、冷 blob 引用计数、P2-3 v82 审计、SEC-16/PERF、chat-merge P0–P5 批次 1/2/3、workbuddy 收尾及上述 12-04 批次均已提交（Gitee 已推）；下方命令输出与 `[ahead 1]` 均为 2026-11-17 历史快照。Windows 安装包仍是 `dd386c4` 那批（**尚未按当前 HEAD 重出**）；**Linux 资产已于 2026-12-04 按当前 HEAD `3064fc0` 重出**（AppImage 294M + deb 231M + `latest-linux.yml`，已收拢到 `artifacts/`；N-API 原生模块预编译产物经 Electron 实加载验证）；tag / Release 仍待发布时复核。**U-05 的 Linux 三项已于 2026-12-04 补做**：空 root 源码实例与打包产物实例均真机启动成功（Electron/44.12.1，无解锁窗、首启向导正常）；Linux 截图入口 CDP 实测 `window`/`screen` 均返回 `unsupported-platform`（Linux 无截图授权概念，授权仅 macOS）；跨 DPI 只闭合单屏缩放口径（DPR 1/1.25/1.5/2 真机页面无溢出无异常 + 换算单测 20 例），**混合 DPI 多屏与 macOS 屏幕录制授权仍列未验**。**WPS CSV 已按 B260 口径于 2026-12-04 在 Linux WPS 真机补验**（4 行×12 列、UTF-8 BOM/CRLF、中文、逗号与双引号同格、内嵌 CRLF 换行同格未拆行、日期按数值解读显示 `########`；编辑栏逐字日期序列值未取到，如实记为未取到；样本 `data/tmp/wps-b260-sample.csv`、窗口标题 `wps-b260-sample.csv - WPS 表格`、截图 `data/tmp/wps-b260-shot.png`）；**B241 带公式 XLSX 亦于 2026-12-04 在 Linux WPS 真机补验**（无修复弹窗、30／0.333333333 缓存值显示、四类错误码逐格一致、跨表无缓存处空白并弹更新提示、IF/循环引用由 WPS 自算；样本 `data/tmp/wps-b241-sample.xlsx`、截图 `data/tmp/wps-b241-shot.png`；编辑栏逐字公式未取到）。**Windows WPS（COM ProgID 三路）仍未验，已备 `scripts/wps-com-probe.ps1` 待 Windows 实跑**。详见台账第十、十三、十四节。**macOS 截图授权（2026-12-04 补）**：本机 Linux 无法做真机授权，CI 侧已补齐 `restricted`/`not-determined`/方法缺失/异常映射分支（`tests/screenshot-macos.test.ts` 8 例）与四语 permission 上屏（`tests/screenshot-permission-i18n.test.tsx` 4 例），截图相关 4 文件 35 例过、typecheck 过；**真机步骤（空 root 实例→未授权看 permission→勾选后看真 PNG→关授权复验→区域框选）已写入台账第十一节，待有 Mac 的人执行**，不写成通过。**工作区误删事件（2026-12-04 17:13）**：全量测试期间整个目录被移入 `.Trash-1000`，已从回收站完整恢复（HEAD 与未提交改动逐项核对无丢失），该轮失败读数作废；触发源未定位、不写成产品缺陷，应急与防复发步骤见台账第十五节。
 
 快照生成时的实际状态（`c:\PocketAI`）：
 
@@ -315,15 +319,17 @@ git tag --list
 
 | 文件 | 字节数 | SHA-256（与 `dist/` 源文件一致） |
 |---|---:|---|
-| `Moxia-1.3.0-x64.exe` | 282,451,990 | `756433155D61B4D160E49E03BF9111B1C689F09DDA42A87EE9F23CD23DB6D503` |
-| `Moxia-1.3.0-Portable-x64.exe` | 264,580,571 | `40BBF74EBDA98183153983079F84F060DFD4EFA005AF81637B24D5EE47D6B84A` |
+| `Moxia-1.3.0-x64.exe` | 326,794,430 | `A053BBC89EE5A3026E80BE4C54F7E2537ABBBDDD9D34A84C58895AE9DE622291E` |
+| `Moxia-1.3.0-Portable-x64.exe` | 269,422,068 | `59AA9F74B02E8CCD7BF4705F6A7AB4F991C1216EE77BB4D50D436FCCAD1E9CBD` |
 | `Moxia-1.3.0-Linux-x86_64.AppImage` | 307,794,859 | `A8994F77F86FA3CA3715613E301B8EF96D8C771B4DAFEDBCE8BB86511AED6551` |
 | `Moxia-1.3.0-Linux-amd64.deb` | 241,588,380 | `5D3793ECB126D6947B361ACF5A13142D82F689A68C2B48A132E0FEF66C07843E` |
-| `latest.yml` | 335 | `906C1B27225F071AA7F452A307BAF61A92F02C3B0233AA1FFAEFA5FC6C8E68A8` |
+| `latest.yml` | 335 | `62F31B6DB803B58003A3D4D70FA52A686A852E6AA9B45F9F12F0F7FB8DDE7287` |
 | `latest-linux.yml` | 546 | `9545F7E6481E98550D0D3DCC71147595D890A7B2E5C1A447F7FEA9B781DEACDF` |
-| `Moxia-1.3.0-x64.exe.blockmap` | 287,256 | `417E0A6B3AE6B4BC8772B3D886E07C616C0AB7096BB503D146BCABC39ED415AE` |
+| `Moxia-1.3.0-x64.exe.blockmap` | 332,119 | `22D3735E61CF5BF4A8B8BA8A34D79B8D14F4E85C7B30184DE87E1EC720962547` |
 
-合计 **7 个文件 / 1,096,703,937 字节**（2026-12-04 17:48 实测 `artifacts/`）。**批次**：Linux AppImage/deb + `latest-linux.yml` 与 Windows **Portable** 已于 2026-12-04 按 HEAD `2f07f35` 重出；Windows **NSIS 装机版仍是 2026-12-02 U-06 批次**（282,451,990 B，未含后续改动）——本机无 `wine`，`spawn wine ENOENT` 使 NSIS 目标失败， Portable 走 7z 路径成功；NSIS 失败时 `dist/Moxia-1.3.0-x64.exe` 曾被缩成 220,185 B 的残片，已从 `artifacts/` 完整复制恢复，`check:update-yml` 复验通过。因本机无 `make/gcc`，两次构建均以临时配置 `npmRebuild: false` 跳过源码重建，使用仓库内已真机验证过的 N-API prebuilds；Windows Portable 包内 `app-64.7z` 结构完整。两块平台 `latest*.yml` 与 Windows blockmap 均校验通过。`dist/` 内其他旧版本文件（如 `Moxia-1.1.8-x64 (2).exe`、1.2.x 的包、`win-unpacked/`、`builder-debug.yml`）**未带入** `artifacts/`。
+合计 **7 个文件 / 1,145,932,737 字节**（2026-12-05 15:31 实测 `artifacts/`）。**批次**：Windows NSIS/Portable + `latest.yml` + blockmap 已按 HEAD `6f536bbb` 重出；Linux AppImage/deb + `latest-linux.yml` 仍为 `9eb0877`/2026-12-04 批次（Windows 上 `node-gyp` 不支持交叉编译原生模块，需在 Linux 环境或 CI 重打）。Windows 打包沿用 `disableAsarIntegrity=true` 与 `win.signAndEditExecutable=false`，代码签名因无证书跳过；`check:update-yml` 对 Windows/Linux 两组清单均复验通过。`dist/` 内其他历史文件未带入 `artifacts/`。
+
+> 历史构建记录（2026-12-04）：合计 **7 个文件 / 1,096,703,937 字节**（2026-12-04 17:48 实测 `artifacts/`）。**批次**：Linux AppImage/deb + `latest-linux.yml` 与 Windows **Portable** 已于 2026-12-04 按 HEAD `2f07f35` 重出；Windows **NSIS 装机版仍是 2026-12-02 U-06 批次**（282,451,990 B，未含后续改动）——本机无 `wine`，`spawn wine ENOENT` 使 NSIS 目标失败， Portable 走 7z 路径成功；NSIS 失败时 `dist/Moxia-1.3.0-x64.exe` 曾被缩成 220,185 B 的残片，已从 `artifacts/` 完整复制恢复，`check:update-yml` 复验通过。因本机无 `make/gcc`，两次构建均以临时配置 `npmRebuild: false` 跳过源码重建，使用仓库内已真机验证过的 N-API prebuilds；Windows Portable 包内 `app-64.7z` 结构完整。两块平台 `latest*.yml` 与 Windows blockmap 均校验通过。`dist/` 内其他旧版本文件（如 `Moxia-1.1.8-x64 (2).exe`、1.2.x 的包、`win-unpacked/`、`builder-debug.yml`）**未带入** `artifacts/`。
 
 自查命令（Windows PowerShell）：
 
