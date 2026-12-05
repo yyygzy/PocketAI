@@ -7,8 +7,12 @@ import { DATA_DIR } from '../portable'
 import { ACTIVATION_BASE_URL } from './server-config'
 import { ED25519_PUBLIC_KEY_B64 } from './public-key'
 import { licenseService, type LicenseOnlineStatus, type LicensePayload } from './license'
+import { readTextLimited } from '../net/bounded-read'
+import { safeFetchResponse } from '../net/safe-fetch'
 
 const ONLINE_PREFIX = 'online:'
+const REQUEST_TIMEOUT_MS = 15_000
+const MAX_RESPONSE_BYTES = 64 * 1024
 const FIELDS = [
   'v', 'license_id', 'fingerprint', 'seats', 'seat_index',
   'grace_until', 'issued_at', 'valid_until', 'nonce'
@@ -130,9 +134,9 @@ export async function refreshOnlineState(
 ): Promise<LicenseOnlineStatus> {
   const nonce = `${Date.now()}-${Math.random().toString(36).slice(2)}`
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), 15000)
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
   try {
-    const res = await fetch(`${ACTIVATION_BASE_URL}/v1/verify`, {
+    const res = await safeFetchResponse(`${ACTIVATION_BASE_URL}/v1/verify`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -140,10 +144,14 @@ export async function refreshOnlineState(
         fingerprint,
         nonce
       }),
-      signal: controller.signal
+      signal: controller.signal,
+      // 绝不跟随跳转：3xx 可能把状态票请求转到内网或明文端点
+      maxRedirects: 0,
+      timeoutMs: REQUEST_TIMEOUT_MS,
+      maxBytes: MAX_RESPONSE_BYTES,
+      useProxy: true
     })
-    const raw = await res.text()
-    if (raw.length > 64 * 1024) throw new Error('响应体过大')
+    const raw = await readTextLimited(res, MAX_RESPONSE_BYTES, '在线复核响应')
     const body = JSON.parse(raw) as { ok?: boolean; attestation?: string; code?: string }
     if (!res.ok || !body.ok || typeof body.attestation !== 'string') {
       const code = body.code || 'ONLINE_VERIFY_FAILED'

@@ -606,9 +606,9 @@ export const OUTBOUND_ENTRIES: OutboundEntry[] = [
     configSource: '环境变量 POCKETAI_LICENSE_URL',
     endpoints: [ACTIVATION_BASE_URL],
     endpointEvidence: 'config',
-    // 体检-2026-12 S1：卡密/指纹请求改走 safeFetchResponse（禁跟随重定向）
+    // 体检-2026-12 S1：卡密/指纹与在线复核请求都走 safeFetchResponse（禁跟随重定向）
     transport: 'safeFetch',
-    files: ['license/activation-client.ts'],
+    files: ['license/activation-client.ts', 'license/online-state.ts'],
     resolve: async () => [{ label: '', value: ACTIVATION_BASE_URL }]
   },
   {

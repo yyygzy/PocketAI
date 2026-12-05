@@ -7,7 +7,8 @@ import path from 'node:path'
 const TMP = vi.hoisted(() => {
   const base = process.env.TEMP || process.env.TMP || '/tmp'
   const sep = base.indexOf(String.fromCharCode(92)) >= 0 ? String.fromCharCode(92) : '/'
-  return base + sep + 'pocketai-skill-resource-500'
+  // 每次运行独立目录：Windows 上 junction 残留会让上一轮遗留目录的递归删除卡在 ENOTEMPTY
+  return base + sep + `pocketai-skill-resource-500-${process.pid}-${Date.now()}`
 })
 
 vi.mock('../src/main/portable', () => ({

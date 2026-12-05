@@ -585,10 +585,16 @@ describe('§364 闸门：waitFor 的门不许等 A、断言却读 B（屏）', (
       'tests/renderer-assistant-editor-tool-groups.test.tsx': 1,
       'tests/renderer-channel-b3.test.tsx': 7,
       'tests/renderer-data-health-perf.test.tsx': 2,
+      // A5 浮窗遮罩（3064fc0）：5 颗门都等加密态/锁屏事件落到 DetachedApp 屏上再断言；
+      // 新增文件补登记，上限＝现数 5，不留余量。
+      'tests/renderer-detached-lock-overlay.test.tsx': 5,
       'tests/renderer-encryption-panel.test.tsx': 1,
       'tests/renderer-file-open-332.test.tsx': 25,
       'tests/renderer-first-run-wizard.test.tsx': 14,
       'tests/renderer-hint-title-410.test.tsx': 2,
+      // A7 各屏四语挂载（3064fc0）：6 颗门等动态字典 import 与各屏落地后按存在读屏；
+      // 上限＝现数 6，不留余量。
+      'tests/renderer-i18n-screens-a1-a6.test.tsx': 6,
       'tests/renderer-image-read-256.test.tsx': 11,
       'tests/renderer-kb-ask-search-332.test.tsx': 26,
       'tests/renderer-kb-ask-title-331.test.tsx': 8,
@@ -687,6 +693,9 @@ describe('§364 闸门：waitFor 的门不许等 A、断言却读 B（屏）', (
       // P1-4 截图进对话：载荷注入、缩略图、失败原因各自落地后断言。
       // §364 本轮把「等提示消失就断附件栏」那一发改成等图片实际上屏 ⇒ 4→3，上限＝现数 3。
       'tests/screenshot-p1-4.test.tsx': 3,
+      // 截图 permission 码四语上屏（83e1706）：2 颗门等权限文案落地再断言；
+      // 上限＝现数 2，不留余量。
+      'tests/screenshot-permission-i18n.test.tsx': 2,
       // 编辑后自动验证开关：乐观更新后必须等 IPC 回填 checked，才能断言真的写进设置。
       // 另三颗等 compact prompt / per-run grant 的开关回执上屏；上限＝现数 4，不留余量。
       'tests/renderer-appearance-panel.test.tsx': 4,
