@@ -197,8 +197,9 @@ export function parseGpuRows(text: string | null): GpuInfo[] {
     }))
 }
 
-function getGpusWin32(): GpuInfo[] {
-  return parseGpuRows(runPowerShell(GPU_PS_SCRIPT))
+async function getGpusWin32(): Promise<GpuInfo[]> {
+  const out = await runPowerShellAsync(GPU_PS_SCRIPT, 15000)
+  return parseGpuRows(out)
 }
 
 // ─── 实占显存（V4-Iter-140）────────────────────────────────────────
@@ -318,7 +319,8 @@ function attachUsedMemory(gpus: GpuInfo[]): GpuInfo[] {
 async function getGpus(): Promise<GpuInfo[]> {
   try {
     if (process.platform === 'win32') {
-      return attachUsedMemory(getGpusWin32())
+      const gpus = await getGpusWin32()
+      return attachUsedMemory(gpus)
     }
     if (process.platform === 'darwin') {
       const out = await new Promise<string>((resolve, reject) => {
