@@ -1,19 +1,15 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Sidebar, type ModuleId } from './components/Sidebar'
 import { Workspace } from './components/Workspace'
-import { LockOverlay } from './components/LockOverlay'
 import { ToolApprovalDialog } from './components/ToolApprovalDialog'
 import { SelectionToolbar } from './components/SelectionToolbar'
-import { CommandPalette } from './components/CommandPalette'
 import { ToastProvider } from './components/ToastProvider'
 import { ReminderListener } from './hooks/ReminderListener'
 import { BudgetWarningListener } from './hooks/BudgetWarningListener'
 import { ApprovalAuditListener } from './hooks/ApprovalAuditListener'
 import { McpDefinitionAlertListener } from './hooks/McpDefinitionAlertListener'
 import { McpCallRateAlertListener } from './hooks/McpCallRateAlertListener'
-import { RemindersModal } from './components/RemindersModal'
 import { useGlobalShortcuts } from './hooks/useGlobalShortcuts'
-import { FirstRunWizard } from './modules/wizard/FirstRunWizard'
 import { useI18n } from './i18n'
 import { hasIpcFailed, reportIpcError, ipcFailText } from './utils/ipc'
 import { createEncryptionFlagSyncer } from './utils/lock-flags'
@@ -25,6 +21,16 @@ import { startLongTaskObserver } from './utils/longtask'
 import { useAppStore } from './store/app-store'
 import { getChatFontLoadError } from './chat-font'
 import { getCodeCollapseLoadError } from './code-collapse'
+
+// 以下组件非首屏必需。CommandPalette 按 Ctrl/Cmd+K 才激活；
+// RemindersModal 只在 remindersOpen=true 时渲染；
+// FirstRunWizard 只在首次启动 wizard 非空时渲染；
+// LockOverlay 只在 locked=true 时渲染。
+// 全部改成 lazy import，条件渲染 + Suspense 包一层，让 Vite 拆成独立 chunk。
+const CommandPalette = lazy(() => import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette })))
+const RemindersModal = lazy(() => import('./components/RemindersModal').then((m) => ({ default: m.RemindersModal })))
+const FirstRunWizard = lazy(() => import('./modules/wizard/FirstRunWizard').then((m) => ({ default: m.FirstRunWizard })))
+const LockOverlay = lazy(() => import('./components/LockOverlay').then((m) => ({ default: m.LockOverlay })))
 
 export default function App() {
   const { t } = useI18n()
@@ -240,29 +246,41 @@ export default function App() {
         {!locked && <ToolApprovalDialog />}
 
         {/* 待发提醒中心（⏰ 入口在 Sidebar） */}
-        {!locked && remindersOpen && <RemindersModal onClose={() => setRemindersOpen(false)} />}
+        {!locked && remindersOpen && (
+          <Suspense fallback={null}>
+            <RemindersModal onClose={() => setRemindersOpen(false)} />
+          </Suspense>
+        )}
 
         {/* 全局命令面板（Ctrl/⌘+P；锁屏不挂载，中枢亦拦截快捷键） */}
-        {!locked && <CommandPalette />}
+        {!locked && (
+          <Suspense fallback={null}>
+            <CommandPalette />
+          </Suspense>
+        )}
 
         {/* 应用内划词浮条（选区助手；锁屏不挂载，杜绝敏感内容外泄） */}
         {!locked && <SelectionToolbar />}
 
         {!locked && wizard && (
-          <FirstRunWizard variant={wizard} onClose={() => setWizard(null)} />
+          <Suspense fallback={null}>
+            <FirstRunWizard variant={wizard} onClose={() => setWizard(null)} />
+          </Suspense>
         )}
 
         {locked && (
-          <LockOverlay
-            encKnown={dbEncKnown}
-            encPending={dbEncPending}
-            encErr={encReadErr}
-            dbEncrypted={dbEncrypted}
-            pwd={lockPwd}
-            onPwdChange={setLockPwd}
-            error={lockErr}
-            onUnlock={handleUnlock}
-          />
+          <Suspense fallback={null}>
+            <LockOverlay
+              encKnown={dbEncKnown}
+              encPending={dbEncPending}
+              encErr={encReadErr}
+              dbEncrypted={dbEncrypted}
+              pwd={lockPwd}
+              onPwdChange={setLockPwd}
+              error={lockErr}
+              onUnlock={handleUnlock}
+            />
+          </Suspense>
         )}
       </div>
     </ToastProvider>

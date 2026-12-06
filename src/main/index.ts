@@ -591,36 +591,51 @@ async function boot(): Promise<void> {
   createMainWindow()
   bootMark('主窗口已创建（渲染 bundle 开始加载）')
 
-  // 阶段 3：历史明文凭据一次性升级为字段加密（幂等；此时字段密钥在各模式均已可用）
-  try {
-    migrateKvSecrets()
-    migrateLegacyWebSearchKey()
-    providerRepo.migratePlaintextKeys()
-    mcpServerRepo.migratePlaintextSecrets()
-  } catch (e) {
-    cryptoLog.warn('凭据迁移失败（不阻塞启动）:', e)
-  }
+  // 阶段 3：全部挪到主窗口 show 之后 fire-and-forget，不阻塞启动主流程。
+  // 幂等性：migrateKvSecrets/migrateLegacyWebSearchKey/provider.deduplicate/migratePlaintextKeys
+  // /migratePlaintextSecrets 都是 INSERT OR REPLACE 或纯清理；
+  // syncBuiltinAssistants/syncBuiltinSkills 是 upsert（已存在则只更新非用户字段，不丢失自定义配置）。
+  // 这些活全部是纯 DB/文件 IO，无网络，冷启动成本极低（实测 ~20ms），挪后不影响用户感知。
+  const win = mainWindow
+  if (win) {
+    let deferredBootDone = false
+    win.once('show', () => {
+      if (deferredBootDone) return
+      deferredBootDone = true
+      bootMark('主窗口 show，延迟杂务开始')
 
-  // 阶段 3.1：合并同 (type, baseUrl) 的重复 provider（历史脏数据清理，幂等）
-  try {
-    providerRepo.deduplicate()
-  } catch (e) {
-    providerLog.warn('重复 provider 清理失败（不阻塞启动）:', e)
-  }
-  bootMark('凭据迁移 + provider 去重')
+      // 凭据一次性迁移（历史明文 → 字段加密；幂等）
+      try {
+        migrateKvSecrets()
+        migrateLegacyWebSearchKey()
+        providerRepo.migratePlaintextKeys()
+        mcpServerRepo.migratePlaintextSecrets()
+      } catch (e) {
+        cryptoLog.warn('凭据迁移失败（不阻塞启动）:', e)
+      }
 
-  // 同步助手 + 技能
-  const synced = syncBuiltinAssistants()
-  assistantsLog.info(
-    `内置助手同步完成: ${synced.count} 个` +
-      (synced.errors.length ? `，错误: ${synced.errors.join('; ')}` : '')
-  )
-  const syncedSkills = syncBuiltinSkills()
-  skillsLog.info(
-    `内置技能同步完成: ${syncedSkills.count} 个` +
-      (syncedSkills.errors.length ? `，错误: ${syncedSkills.errors.join('; ')}` : '')
-  )
-  bootMark('内置助手/技能同步')
+      // 重复 provider 清理（幂等）
+      try {
+        providerRepo.deduplicate()
+      } catch (e) {
+        providerLog.warn('重复 provider 清理失败（不阻塞启动）:', e)
+      }
+      bootMark('凭据迁移 + provider 去重')
+
+      // 内置助手 + 技能全量 upsert（幂等，保留用户自定义字段）
+      const synced = syncBuiltinAssistants()
+      assistantsLog.info(
+        `内置助手同步完成: ${synced.count} 个` +
+          (synced.errors.length ? `，错误: ${synced.errors.join('; ')}` : '')
+      )
+      const syncedSkills = syncBuiltinSkills()
+      skillsLog.info(
+        `内置技能同步完成: ${syncedSkills.count} 个` +
+          (syncedSkills.errors.length ? `，错误: ${syncedSkills.errors.join('; ')}` : '')
+      )
+      bootMark('内置助手/技能同步')
+    })
+  }
 
   // 快捷浮窗（快捷问答 / 选区助手）：全局快捷键 + IPC
   // （IPC 网关于 boot 开头安装，此处 initPopup 注册的通道同样受其保护）
