@@ -1,11 +1,14 @@
 import React, { Suspense, lazy } from 'react'
 import type { ModuleId } from './Sidebar'
-import { ChatModule } from '../modules/chat/ChatModule'
 import { useI18n } from '../i18n'
 import { useAppStore } from '../store/app-store'
 
-// 首屏核心模块直出（chat 是默认落地页，直出避免首屏 Suspense 闪烁）
-// 其余模块按需懒加载，减小首屏 chunk
+// 所有模块一律按需懒加载。chat 是默认落地页，但 chat 自己的依赖链（react-markdown
+// + remark-gfm + rehype + @tanstack/react-virtual + 数十个 chat 子组件）加起来 ~900KB，
+// 直出进主包 = 首屏必须把整棵依赖链全部求值一遍才能 render。改成 lazy 之后，主包可以只装
+// App + Sidebar + Workspace 这个壳，ChatModule 作为独立 chunk 异步加载；
+// 代价是首屏多一次 Suspense fallback（约 50ms 骨架屏闪烁），换来主包 -900KB。
+const ChatModule = lazy(() => import('../modules/chat/ChatModule').then((m) => ({ default: m.ChatModule })))
 const SettingsModule = lazy(() => import('../modules/settings/SettingsModule').then((m) => ({ default: m.SettingsModule })))
 const StewardModule = lazy(() => import('../modules/steward/StewardModule').then((m) => ({ default: m.StewardModule })))
 const KnowledgeModule = lazy(() => import('../modules/knowledge/KnowledgeModule').then((m) => ({ default: m.KnowledgeModule })))
@@ -32,7 +35,13 @@ const ModuleFallback: React.FC = () => (
 const ModuleBody: React.FC<{ id: ModuleId }> = ({ id }) => {
   const { t } = useI18n()
 
-  if (id === 'chat') return <ChatModule />
+  if (id === 'chat') {
+    return (
+      <Suspense fallback={<ModuleFallback />}>
+        <ChatModule />
+      </Suspense>
+    )
+  }
   if (id === 'settings') {
     return (
       <div className="flex-1 overflow-hidden p-5">
