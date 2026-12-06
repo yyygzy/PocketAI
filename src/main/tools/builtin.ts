@@ -38,6 +38,7 @@ import { delegateTaskTool } from './delegate-tool'
 import { convertFormat } from './format-convert'
 import { runImageProcess } from './image-process'
 import { mergePdf, splitPdf } from './pdf-process'
+import { formatCode, SUPPORTED_PARSERS } from './code-format'
 
 /** 工具安全判定结果（与 ToolSchema.permission 基线取更严） */
 export type ToolDecision = 'allow' | 'confirm' | 'deny'
@@ -442,6 +443,46 @@ const pdfSplitTool: BuiltinTool = {
   },
 }
 
+// ---- 代码格式化（prettier 本地执行，覆盖 JS/TS/JSON/CSS/HTML/Markdown/YAML/Vue/SVG/GraphQL） ----
+const codeFormatTool: BuiltinTool = {
+  schema: {
+    id: 'code.format',
+    name: 'code_format',
+    description:
+      '本地 prettier 代码格式化（零网络、零 API Key）。参数：code (string) 要格式化的源码；parser (string, 可选) prettier parser 名，支持 ' +
+      SUPPORTED_PARSERS.join('/') +
+      '；filepath (string, 可选) 源文件路径，不传则尝试从 parser 推断。输入上限 500KB；风格默认：无分号、单引号、无尾逗号、100 列宽。',
+    parameters: {
+      type: 'object',
+      properties: {
+        code: { type: 'string', description: '要格式化的源码（≤500KB）' },
+        parser: {
+          type: 'string',
+          enum: SUPPORTED_PARSERS as unknown as string[],
+          description: 'prettier parser：babel/typescript/json/css/html/markdown/yaml/graphql/xml/svg ...（可选，不传则从 filepath 扩展名推断或默认 babel）'
+        },
+        filepath: {
+          type: 'string',
+          description: '源文件路径（用于扩展名推断 + 支持 embedded parsers 如 Vue 的 CSS-in-JS）'
+        }
+      },
+      required: ['code'],
+      additionalProperties: false
+    },
+    source: 'builtin',
+    permission: 'auto',
+    timeoutMs: 30_000
+  },
+  async execute(args) {
+    const code = String(args?.code ?? '')
+    const parser = args?.parser ? String(args.parser) : undefined
+    const filepath = args?.filepath ? String(args.filepath) : undefined
+    const result = await formatCode({ code, parser, filepath })
+    // 有改动才返回格式化结果；否则直接回原文（避免 prettier 格式化导致的无意义替换）
+    return result.changed ? result.formatted : code
+  }
+}
+
 export const BUILTIN_TOOLS: BuiltinTool[] = [
   timeNowTool,
   calculatorTool,
@@ -453,6 +494,7 @@ export const BUILTIN_TOOLS: BuiltinTool[] = [
   imageProcessTool,
   pdfMergeTool,
   pdfSplitTool,
+  codeFormatTool,
   exchangeRateTool,
   ipLookupTool,
   cryptoPriceTool,
