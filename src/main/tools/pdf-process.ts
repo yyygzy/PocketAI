@@ -36,11 +36,11 @@ export interface PdfMergeError {
   error: string
 }
 
-function normalizePdfInput(p: string): string {
+async function normalizePdfInput(p: string): Promise<string> {
   if (!p || typeof p !== 'string') throw new Error(`无效路径: ${String(p)}`)
   const abs = path.isAbsolute(p) ? p : path.resolve(p)
-  if (!fs.existsSync(abs)) throw new Error(`文件不存在: ${abs}`)
-  const st = fs.statSync(abs)
+  const st = await fs.promises.stat(abs).catch(() => null)
+  if (!st) throw new Error(`文件不存在: ${abs}`)
   if (!st.isFile()) throw new Error(`不是文件: ${abs}`)
   if (st.size > MAX_INPUT_BYTES) throw new Error(`文件过大 (>100MB): ${abs}`)
   if (!abs.toLowerCase().endsWith('.pdf')) throw new Error(`不是 PDF: ${abs}`)
@@ -56,7 +56,7 @@ export async function mergePdf(input: PdfMergeInput): Promise<PdfMergeResult | P
       return { ok: false, error: `最多合并 ${MAX_MERGE_FILES} 个文件` }
     }
 
-    const validated = input.inputs.map(normalizePdfInput)
+    const validated = await Promise.all(input.inputs.map(normalizePdfInput))
     const output = input.output
       ? path.isAbsolute(input.output) ? input.output : path.resolve(input.output)
       : path.join(path.dirname(validated[0]!), '_merged.pdf')
@@ -145,7 +145,7 @@ function parseRange(range: string, maxPage: number): number[][] {
 
 export async function splitPdf(input: PdfSplitInput): Promise<PdfSplitResult | PdfSplitError> {
   try {
-    const file = normalizePdfInput(input.input)
+    const file = await normalizePdfInput(input.input)
     const outDir = input.outputDir
       ? path.isAbsolute(input.outputDir) ? input.outputDir : path.resolve(input.outputDir)
       : path.dirname(file)

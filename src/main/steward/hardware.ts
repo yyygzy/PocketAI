@@ -87,6 +87,16 @@ export function wslWindowsDrive(): string | null {
   }
 }
 
+/** 异步版：wslpath 快（毫秒级），但 async 化后不阻塞事件循环 */
+export async function wslWindowsDriveAsync(): Promise<string | null> {
+  const override = wslDiskOverride()
+  if (override) return override
+  const out = await new Promise<string | null>((resolve) => {
+    execFile('wslpath', ['-w', APP_ROOT], { encoding: 'utf8', timeout: 3000 }, (err, stdout) => resolve(err ? null : String(stdout)))
+  })
+  return out ? windowsDriveFromWslPath(out.trim()) : null
+}
+
 // ─── PowerShell 辅助（base64 EncodedCommand，规避引号转义问题） ──────
 
 function runPowerShellWith(exe: string, script: string): string | null {
@@ -238,29 +248,12 @@ export function parseNvidiaSmiCsv(text: string | null | undefined): NvidiaSmiRow
   return out
 }
 
-function queryNvidiaSmi(): NvidiaSmiRow[] {
-  if (process.platform === 'darwin') return []
-  // Windows 下 System32 里是 nvidia-smi.exe；先试带扩展名，PATH 解析失败再试裸名
-  const exes = process.platform === 'win32' ? ['nvidia-smi.exe', 'nvidia-smi'] : ['nvidia-smi']
-  for (const exe of exes) {
-    try {
-      const out = execFileSync(exe, NVIDIA_SMI_ARGS, { encoding: 'utf8', timeout: 3000 })
-      const rows = parseNvidiaSmiCsv(out)
-      if (rows.length > 0) return rows
-    } catch {
-      // 命令不存在 / 驱动不在场：当作"未测得"，交由调用方退回保守档
-    }
-  }
-  return []
-}
-
 /**
- * **异步**现采一次显存实占（V4-Iter-146 判据屏用；boot 那条走上面的同步版）。
- *
- * 为什么要单开一条异步的：`execFileSync` 最坏 3s 会把主进程事件循环钉住。boot 阶段付一次无所谓，
- * 但"进设置页那一屏就采一次"是用户随时会做的事，卡住的是一整条推理流 + 所有 IPC + 窗口消息。
- * 采不到（无独显 / 驱动不在 / Mac / 超时）一律返回空数组 ⇒ 界面画"采不到"，
- * **不许填估算值**（填了就会被当成测得的事实，这正是 V-0 之前犯过的错，见上面注释）。
+ * **异步**现采一次显存实占：
+ *  - 启动路径（attachUsedMemory）和设置页判据屏都走这条，不再区分 sync/async 版本；
+ *  - `execFileSync` 最坏 3s 会把主进程事件循环钉住，所以只留 execFile 这一条；
+ *  - 采不到（无独显 / 驱动不在 / Mac / 超时）一律返回空数组 ⇒ 界面画"采不到"，
+ *    **不许填估算值**（填了就会被当成测得的事实，这正是 V-0 之前犯过的错，见上面注释）。
  */
 export async function readGpuMemoryLive(): Promise<NvidiaSmiRow[]> {
   if (process.platform === 'darwin') return []
@@ -310,17 +303,19 @@ export function applyNvidiaRows(gpus: GpuInfo[], rows: NvidiaSmiRow[]): GpuInfo[
 /**
  * 只有 NVIDIA 卡在场才去探测：核显机器不必为一条注定失败的命令付进程创建开销。
  * Mac 走不到这里——统一内存不等于显存，留空比填估算值诚实。
+ * 异步版用 readGpuMemoryLive()（execFile），不阻塞启动路径事件循环。
  */
-function attachUsedMemory(gpus: GpuInfo[]): GpuInfo[] {
+async function attachUsedMemory(gpus: GpuInfo[]): Promise<GpuInfo[]> {
   if (!gpus.some((g) => g.cuda)) return gpus
-  return applyNvidiaRows(gpus, queryNvidiaSmi())
+  const rows = await readGpuMemoryLive()
+  return applyNvidiaRows(gpus, rows)
 }
 
 async function getGpus(): Promise<GpuInfo[]> {
   try {
     if (process.platform === 'win32') {
       const gpus = await getGpusWin32()
-      return attachUsedMemory(gpus)
+      return await attachUsedMemory(gpus)
     }
     if (process.platform === 'darwin') {
       const out = await new Promise<string>((resolve, reject) => {
@@ -346,7 +341,7 @@ async function getGpus(): Promise<GpuInfo[]> {
     for (const line of out.trim().split('\n')) {
       if (line) gpus.push({ name: line.trim(), cuda: /nvidia/i.test(line), mps: false })
     }
-    return attachUsedMemory(gpus)
+    return await attachUsedMemory(gpus)
   } catch {
     return []
   }
@@ -574,14 +569,18 @@ function emptyDisk(): DiskInfo {
 }
 
 /**
- * Linux 磁盘采集：df -T 拿容量/文件系统，lsblk 拿介质类型。
- * 两条都是毫秒级轻量 CLI（无需 root），符合 collectHardwareProbe 对非 win32「同步实现即可」的前提。
+ * Linux 磁盘采集（异步）：df -T 拿容量/文件系统，lsblk 拿介质类型。
+ * 两条都是毫秒级轻量 CLI（无需 root），异步后不阻塞事件循环；
+ * 与 getGpus() Promise.all 并行，collectHardwareProbe 非 win32 路径省一次串行等待。
  * §377 口径：采不到的字段保持 null，不推断。
  */
-function getDiskLinux(): DiskInfo {
+async function getDiskLinux(): Promise<DiskInfo> {
   const info = emptyDisk()
   // df -T -B1 <路径> 输出 7 列：Filesystem Type 1B-blocks Used Available Capacity Mounted-on
-  const out = execFileSync('df', ['-T', '-B1', APP_ROOT], { encoding: 'utf8' })
+  const out = await new Promise<string | null>((resolve) => {
+    execFile('df', ['-T', '-B1', APP_ROOT], { encoding: 'utf8' }, (err, stdout) => resolve(err ? null : String(stdout)))
+  })
+  if (!out) return info
   const line = out.trim().split('\n').at(-1) ?? ''
   const m = line.match(/^(\S+)\s+(\S+)\s+(\d+)\s+\d+\s+(\d+)\s+\d+%?\s+(.+)$/)
   if (!m) return info
@@ -596,23 +595,24 @@ function getDiskLinux(): DiskInfo {
   if (/^(nvme\d+n\d+|mmcblk\d+)p\d+$/.test(dev)) dev = dev.replace(/p\d+$/, '')
   else dev = dev.replace(/\d+$/, '')
   // lsblk -J：JSON 输出免列对齐（util-linux 新旧版本的 ROTA/RM 布尔形态不同，一并兼容）
-  try {
-    const lb = execFileSync('lsblk', ['-d', '-J', '-o', 'TRAN,ROTA,RM,LABEL', `/dev/${dev}`], { encoding: 'utf8' })
+  const lb = await new Promise<string | null>((resolve) => {
+    execFile('lsblk', ['-d', '-J', '-o', 'TRAN,ROTA,RM,LABEL', `/dev/${dev}`], { encoding: 'utf8' }, (err, stdout) => resolve(err ? null : String(stdout)))
+  })
+  if (lb) {
     const parsed = parseJsonSafe<{
       blockdevices?: Array<{ tran?: string | null; rota?: boolean | string | number | null; rm?: boolean | string | number | null; label?: string | null }>
     }>(lb)
     const d = parsed?.blockdevices?.[0]
-    if (!d) return info
-    if (d.label) info.volumeLabel = d.label
-    if (d.tran && d.tran !== 'null') {
-      const tran = d.tran.toLowerCase()
-      info.busType = tran === 'nvme' ? 'NVMe' : tran === 'sata' ? 'SATA' : tran === 'usb' ? 'USB' : d.tran.toUpperCase()
+    if (d) {
+      if (d.label) info.volumeLabel = d.label
+      if (d.tran && d.tran !== 'null') {
+        const tran = d.tran.toLowerCase()
+        info.busType = tran === 'nvme' ? 'NVMe' : tran === 'sata' ? 'SATA' : tran === 'usb' ? 'USB' : d.tran.toUpperCase()
+      }
+      info.removable = d.rm === true || d.rm === 1 || d.rm === '1' || d.tran === 'usb'
+      if (d.rota === false || d.rota === 0 || d.rota === '0') info.mediumType = 'SSD'
+      else if (d.rota === true || d.rota === 1 || d.rota === '1') info.mediumType = 'HDD'
     }
-    info.removable = d.rm === true || d.rm === 1 || d.rm === '1' || d.tran === 'usb'
-    if (d.rota === false || d.rota === 0 || d.rota === '0') info.mediumType = 'SSD'
-    else if (d.rota === true || d.rota === 1 || d.rota === '1') info.mediumType = 'HDD'
-  } catch {
-    // lsblk 不可用（极简发行版/容器）：容量与文件系统已拿到，介质/总线保持 null
   }
   if (info.removable) info.type = 'usb'
   else if (info.mediumType === 'SSD') info.type = 'ssd'
@@ -627,14 +627,18 @@ async function getDisk(): Promise<DiskInfo> {
       if (drive) return await getDiskWin32(drive)
       return emptyDisk()
     }
-    if (process.platform === 'linux') return getDiskLinux()
+    if (process.platform === 'linux') return await getDiskLinux()
     const info = emptyDisk()
     if (process.platform === 'darwin') {
-      // SEC-21：execFileSync + JS 侧过滤，替代 shell 字符串拼接与管道
-      const out = execFileSync('diskutil', ['info', APP_ROOT], { encoding: 'utf8' })
-      const line = out.split('\n').find((l) => l.includes('Removable Media')) ?? ''
-      info.removable = /Removable/i.test(line) && !/Fixed/i.test(line)
-      info.type = deriveDiskTypeDarwin(info.removable)
+      // SEC-21：execFile + JS 侧过滤，替代 shell 字符串拼接与管道；异步不阻塞事件循环
+      const out = await new Promise<string | null>((resolve) => {
+        execFile('diskutil', ['info', APP_ROOT], { encoding: 'utf8' }, (err, stdout) => resolve(err ? null : String(stdout)))
+      })
+      if (out) {
+        const line = out.split('\n').find((l) => l.includes('Removable Media')) ?? ''
+        info.removable = /Removable/i.test(line) && !/Fixed/i.test(line)
+        info.type = deriveDiskTypeDarwin(info.removable)
+      }
     }
     return info
   } catch {
@@ -737,7 +741,7 @@ async function probeHostSystem(exe: string, deadline: number): Promise<HostSyste
 async function collectHardwareProbeWsl(exe: string, budgetMs: number): Promise<ProbeSnapshot | null> {
   const base = provisionalHardware()
   const deadline = Date.now() + budgetMs
-  const drive = wslWindowsDrive()
+  const drive = await wslWindowsDriveAsync()
   const work = (async (): Promise<ProbeSnapshot | null> => {
     const [sys, gpu, disk] = await Promise.all([
       probeHostSystem(exe, deadline),
@@ -772,9 +776,8 @@ async function collectHardwareProbe(budgetMs: number): Promise<ProbeSnapshot> {
         if (host) return host
       }
     }
-    // Mac/原生 Linux：getGpus 改为 async(execFile),getDisk 改为 async(PowerShell execFile)
-    const gpus = await getGpus()
-    const disk = await getDisk()
+    // Mac/原生 Linux：getGpus + getDisk 全 async，Promise.all 并行省一次串行等待
+    const [gpus, disk] = await Promise.all([getGpus(), getDisk()])
     return { info: { ...base, gpus, disk }, got: { gpus: true, disk: true } }
   }
   const drive = APP_ROOT.match(/^([A-Za-z]):/)?.[1]?.toUpperCase()
@@ -964,26 +967,32 @@ function getDiskSerialWsl(): string | null {
 
 async function getDiskSerialWslAsync(): Promise<string | null> {
   const exe = wslPowerShellExe()
-  const drive = wslWindowsDrive()
+  const drive = await wslWindowsDriveAsync()
   if (!exe || !drive) return null
   const out = await runPowerShellAsyncWith(exe, diskSerialScript(drive), FINGERPRINT_PROBE_TIMEOUT_MS)
   return out && out.trim() ? out.trim() : null
 }
 
-function getDiskSerialDarwin(): string | null {
+async function getDiskSerialDarwin(): Promise<string | null> {
   try {
     // 1. 找到 APP_ROOT 所在卷的设备标识，如 disk2s1
-    //    SEC-21：一律 execFileSync + 参数数组，安装路径含引号/元字符也不参与 shell 解析
-    const info = execFileSync('diskutil', ['info', APP_ROOT], { encoding: 'utf8' })
+    //    SEC-21：execFile + 参数数组，安装路径含引号/元字符也不参与 shell 解析；异步不阻塞事件循环
+    const info = await new Promise<string | null>((resolve) => {
+      execFile('diskutil', ['info', APP_ROOT], { encoding: 'utf8' }, (err, stdout) => resolve(err ? null : String(stdout)))
+    })
+    if (!info) return null
     const devMatch = info.match(/Device Identifier:\s*(disk\d+)(?:s\d+)?/)
     if (!devMatch) return null
     const wholeDisk = devMatch[1] // disk2
 
     // 2. 从该物理盘的 IORegistry 中取序列号
     //    IOBlockStorageDriver 节点下有 BSD Name = disk2，其父节点 IOBlockStorageDevice 有 Serial Number
-    const ioreg = execFileSync('ioreg', ['-c', 'IOBlockStorageDriver', '-r', '-l', '-w', '0'], {
-      encoding: 'utf8'
+    const ioreg = await new Promise<string | null>((resolve) => {
+      execFile('ioreg', ['-c', 'IOBlockStorageDriver', '-r', '-l', '-w', '0'], {
+        encoding: 'utf8'
+      }, (err, stdout) => resolve(err ? null : String(stdout)))
     })
+    if (!ioreg) return null
     // 按 "+-o" 分割每个设备块
     const blocks = ioreg.split(/\+-o /)
     for (const block of blocks) {
@@ -998,10 +1007,36 @@ function getDiskSerialDarwin(): string | null {
   }
 }
 
-function getDiskSerialLinux(): string | null {
+/** 同步版 Darwin serial（仅供 getDiskFingerprint() 同步路径用） */
+function getDiskSerialDarwinSync(): string | null {
+  try {
+    const info = execFileSync('diskutil', ['info', APP_ROOT], { encoding: 'utf8' })
+    const devMatch = info.match(/Device Identifier:\s*(disk\d+)(?:s\d+)?/)
+    if (!devMatch) return null
+    const wholeDisk = devMatch[1]
+    const ioreg = execFileSync('ioreg', ['-c', 'IOBlockStorageDriver', '-r', '-l', '-w', '0'], {
+      encoding: 'utf8'
+    })
+    const blocks = ioreg.split(/\+-o /)
+    for (const block of blocks) {
+      if (new RegExp(`"BSD Name"\\s*=\\s*"${wholeDisk}"`).test(block)) {
+        const snMatch = block.match(/"Serial Number"\s*=\s*"([^"]+)"/)
+        if (snMatch) return snMatch[1]!.trim()
+      }
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+async function getDiskSerialLinux(): Promise<string | null> {
   try {
     // 找 APP_ROOT 所在设备（SEC-21：不再走 shell 管道，tail 在 JS 里取）
-    const stat = execFileSync('df', [APP_ROOT], { encoding: 'utf8' })
+    const stat = await new Promise<string | null>((resolve) => {
+      execFile('df', [APP_ROOT], { encoding: 'utf8' }, (err, stdout) => resolve(err ? null : String(stdout)))
+    })
+    if (!stat) return null
     const lastLine = stat.trim().split('\n').at(-1) ?? ''
     // 注意：设备名里字母数字交错（nvme0n1p4），不能按 [a-z]+\d* 截——
     // 那会把 /dev/nvme0n1p4 截成 /dev/nvme0，序列号路径必错（1.3.0 Linux 指纹恒 null 的根因）
@@ -1012,6 +1047,23 @@ function getDiskSerialLinux(): string | null {
     if (/^(nvme\d+n\d+|mmcblk\d+)p\d+$/.test(dev)) dev = dev.replace(/p\d+$/, '')
     else dev = dev.replace(/\d+$/, '')
     // 序列号统一在 /sys/block/<整盘>/device/serial（SATA/NVMe 都适用；拿不到返回 null）
+    const serial = await fs.promises.readFile(`/sys/block/${dev}/device/serial`, 'utf8')
+    return (serial || '').trim() || null
+  } catch {
+    return null
+  }
+}
+
+/** 同步版 Linux serial（仅供 getDiskFingerprint() 同步路径用） */
+function getDiskSerialLinuxSync(): string | null {
+  try {
+    const stat = execFileSync('df', [APP_ROOT], { encoding: 'utf8' })
+    const lastLine = stat.trim().split('\n').at(-1) ?? ''
+    const devMatch = lastLine.match(/^(\/dev\/[A-Za-z0-9]+)/)
+    if (!devMatch) return null
+    let dev = devMatch[1]!.replace('/dev/', '')
+    if (/^(nvme\d+n\d+|mmcblk\d+)p\d+$/.test(dev)) dev = dev.replace(/p\d+$/, '')
+    else dev = dev.replace(/\d+$/, '')
     const serial = fs.readFileSync(`/sys/block/${dev}/device/serial`, 'utf8').trim()
     return serial || null
   } catch {
@@ -1033,9 +1085,9 @@ export function getDiskFingerprint(): string | null {
   let serial: string | null = null
   try {
     if (process.platform === 'win32') serial = getDiskSerialWin32()
-    else if (process.platform === 'darwin') serial = getDiskSerialDarwin()
+    else if (process.platform === 'darwin') serial = getDiskSerialDarwinSync()
     else if (isWsl()) serial = getDiskSerialWsl()
-    else serial = getDiskSerialLinux()
+    else serial = getDiskSerialLinuxSync()
   } catch {
     serial = null
   }
@@ -1053,9 +1105,9 @@ export async function getDiskFingerprintAsync(): Promise<string | null> {
   let serial: string | null = null
   try {
     if (process.platform === 'win32') serial = await getDiskSerialWin32Async()
-    else if (process.platform === 'darwin') serial = getDiskSerialDarwin()
+    else if (process.platform === 'darwin') serial = await getDiskSerialDarwin()
     else if (isWsl()) serial = await getDiskSerialWslAsync()
-    else serial = getDiskSerialLinux()
+    else serial = await getDiskSerialLinux()
   } catch {
     serial = null
   }
