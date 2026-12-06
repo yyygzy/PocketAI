@@ -4,6 +4,26 @@
 // 失败时返回 null，由调用方降级为仅用原 query 检索。
 import { providerManager } from '../providers/manager'
 
+const CACHE_TTL_MS = 5 * 60 * 1000 // 5 分钟
+const CACHE_MAX_ENTRIES = 200
+interface CacheEntry<T> { value: T; ts: number }
+const mqCache = new Map<string, CacheEntry<string[] | null>>()
+
+function cacheGet<T>(map: Map<string, CacheEntry<T>>, key: string): T | undefined {
+  const e = map.get(key)
+  if (!e) return undefined
+  if (Date.now() - e.ts > CACHE_TTL_MS) { map.delete(key); return undefined }
+  return e.value
+}
+function cachePut<T>(map: Map<string, CacheEntry<T>>, key: string, value: T): void {
+  map.set(key, { value, ts: Date.now() })
+  if (map.size > CACHE_MAX_ENTRIES) {
+    const firstKey = map.keys().next().value
+    if (firstKey !== undefined) map.delete(firstKey)
+  }
+}
+export function clearMultiQueryCache(): void { mqCache.clear() }
+
 const MULTI_QUERY_SYSTEM_PROMPT = `你是检索查询改写助手。给定用户的检索问题，把它改写成 3-4 个不同视角、不同措辞的等价检索查询，覆盖同义词、相关术语、上下位概念，帮助从知识库中召回更多相关内容。
 要求：
 - 每行一个查询，共 3-4 行
@@ -46,11 +66,16 @@ export async function generateMultiQueries(
   providerId: string,
   model: string
 ): Promise<string[] | null> {
+  const cacheKey = `${providerId}::${model}::${query}`
+  const cached = cacheGet(mqCache, cacheKey)
+  if (cached !== undefined) return cached  // 包括 null
+
   const adapter = providerManager.getAdapter(providerId)
   if (!adapter) return null
 
+  let result: string[] | null
   try {
-    const result = await adapter.streamChat(
+    const r = await adapter.streamChat(
       [
         { role: 'system', content: MULTI_QUERY_SYSTEM_PROMPT },
         { role: 'user', content: query }
@@ -58,9 +83,12 @@ export async function generateMultiQueries(
       { model, temperature: 0.7, maxTokens: 400 },
       { onDelta: () => {} }
     )
-    const parsed = parseMultiQueries(result.content)
-    return parsed.length > 0 ? parsed : null
+    const parsed = parseMultiQueries(r.content)
+    result = parsed.length > 0 ? parsed : null
   } catch {
-    return null
+    result = null
   }
+
+  cachePut(mqCache, cacheKey, result)
+  return result
 }

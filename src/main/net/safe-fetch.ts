@@ -375,7 +375,7 @@ export function isPrivateHostname(hostname: string): boolean {
  * 主机名是字面 IP 时直接校验；域名则取 DNS 全部记录逐个校验。
  * allowPrivate=true 仅由 allowPrivateOrigin 精确匹配的调用方传入（默认仍拒绝私网）。
  */
-async function resolveAndValidate(
+export async function resolveAndValidate(
   u: URL,
   allowPrivate = false,
   dnsTimeoutMs = DEFAULT_DNS_TIMEOUT_MS,

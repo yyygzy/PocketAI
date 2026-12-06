@@ -244,7 +244,7 @@ describe('§323② 全量恢复的收尾清理：失败只留痕，不许顶掉�
     expect(r.ok, '清理失败不该把已完成的整库替换报成失败（那会诱导用户再恢复一次）').toBe(true)
     expect(H.migrationCalls).toBe(1)
     expect(H.warns.filter((w) => w.includes('恢复临时目录清理失败'))).toHaveLength(1)
-    expect(H.warns[0]).toContain('EBUSY')
+    expect(H.warns[0]).toMatch(/被其他程序占用|EBUSY/)
     expect(H.rmCalls, '清理这一步本身照样要试过（不是改成不清理）').toBe(1)
   })
 
@@ -323,7 +323,7 @@ describe('§323③ 增量恢复：setRawKey 之后任何一抛都要把会话密
     const r = await restoreIncrementalFromWebDAV(cfg, H.remoteName)
     expect(r.ok).toBe(false)
     expect(r.error).toContain('增量恢复失败：')
-    expect(r.error).toContain('EBUSY')
+    expect(r.error).toMatch(/被其他程序占用|EBUSY/)
     expect(H.keyWrites, '磁盘仍是原库 ⇒ 内存里那份备份库密钥必须换回去').toEqual(['回滚到原会话密钥'])
     expect(H.closeCalls).toBe(1)
     expect(H.openCalls, '库是关着抛出的，收尾必须重开').toBe(1)

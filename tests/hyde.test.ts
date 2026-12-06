@@ -8,7 +8,7 @@
 //
 // 策略：vi.mock providers/manager，adapter.streamChat 用可控实现
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { generateHypotheticalDoc } from '../src/main/knowledge/hyde'
+import { generateHypotheticalDoc, clearHydeCache } from '../src/main/knowledge/hyde'
 
 const mocks = vi.hoisted(() => ({
   adapter: null as
@@ -28,6 +28,7 @@ vi.mock('../src/main/providers/manager', () => ({
 }))
 
 beforeEach(() => {
+  clearHydeCache()
   mocks.reset()
   mocks.adapter = {
     streamChat: vi.fn(async () => ({ content: '  假设性答案段落  ' }))

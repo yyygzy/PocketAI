@@ -89,6 +89,16 @@ function markMigrationApplied(db: Database.Database, version: number, name: stri
   )
 }
 
+/** WAL checkpoint：把 WAL 文件的页合并回主库并截断 WAL，控制 WAL 文件膨胀。
+ *  静默忽略——checkpoint 失败（如只读文件系统、VFS 限制）不影响正常读写。 */
+export function checkpointWal(db: Database.Database): void {
+  try {
+    db.pragma('wal_checkpoint(TRUNCATE)')
+  } catch {
+    /* 静默忽略 */
+  }
+}
+
 /** 一个 FTS 回填目标：插入语句 + 内容变换（raw 原文 / cjk_spaced 短中文展开） */
 interface FtsBackfillTarget {
   /** 仅用于日志 */
@@ -202,8 +212,12 @@ function* backfillKbChunksFtsSteps(
       const pct = Math.min(100, Math.round((done / total) * 100))
       logger.info(`[migration] v${opts.version}（${opts.label}）回填进度 ${done}/${total}（${pct}%）`)
     }
+    // 每 10 批 checkpoint 一次，控制 WAL 文件膨胀
+    if (batches % 10 === 0) checkpointWal(db)
     yield { version: opts.version, label: opts.label, done, total }
   }
+  // 回填完成后再 checkpoint 一次，确保 WAL 完全收缩
+  checkpointWal(db)
   clearResumeRowid(db, opts.version)
   logger.info(
     `[migration] v${opts.version}（${opts.label}）回填完成：${total} 条 / ${batches} 批 / ${Date.now() - startedAt}ms`
@@ -2144,6 +2158,7 @@ export class DatabaseService {
 
     // WAL 在加密/无加密模式下都可用
     this.db.pragma('journal_mode = WAL')
+    this.db.pragma('wal_autocheckpoint = 1000')
     this.db.pragma('foreign_keys = ON')
 
     // v79 短中文辅助 FTS 表的触发器/回填要用 cjk_spaced；必须早于 runMigrations 注册。
@@ -2343,6 +2358,7 @@ export class DatabaseService {
 
   close(): void {
     if (this.db) {
+      checkpointWal(this.db)
       this.db.close()
       this.db = null
     }

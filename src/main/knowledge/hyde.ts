@@ -3,6 +3,26 @@
 // 失败时返回 null，由调用方降级用原 query 检索。
 import { providerManager } from '../providers/manager'
 
+const CACHE_TTL_MS = 5 * 60 * 1000 // 5 分钟
+const CACHE_MAX_ENTRIES = 200
+interface CacheEntry<T> { value: T; ts: number }
+const hydeCache = new Map<string, CacheEntry<string | null>>()
+
+function cacheGet<T>(map: Map<string, CacheEntry<T>>, key: string): T | undefined {
+  const e = map.get(key)
+  if (!e) return undefined
+  if (Date.now() - e.ts > CACHE_TTL_MS) { map.delete(key); return undefined }
+  return e.value
+}
+function cachePut<T>(map: Map<string, CacheEntry<T>>, key: string, value: T): void {
+  map.set(key, { value, ts: Date.now() })
+  if (map.size > CACHE_MAX_ENTRIES) {
+    const firstKey = map.keys().next().value
+    if (firstKey !== undefined) map.delete(firstKey)
+  }
+}
+export function clearHydeCache(): void { hydeCache.clear() }
+
 const HYDE_SYSTEM_PROMPT = `你是一个知识库内容生成助手。给定用户的问题，写一段大约 100-200 字的假设性答案段落。
 这段文字应当像是从该主题的技术文档/百科条目中摘录的，风格平实、信息密集、包含相关术语。
 不要解释，不要加标题，直接输出段落正文。`
@@ -15,11 +35,16 @@ export async function generateHypotheticalDoc(
   providerId: string,
   model: string
 ): Promise<string | null> {
+  const cacheKey = `${providerId}::${model}::${query}`
+  const cached = cacheGet(hydeCache, cacheKey)
+  if (cached !== undefined) return cached  // 包括 null
+
   const adapter = providerManager.getAdapter(providerId)
   if (!adapter) return null
 
+  let result: string | null
   try {
-    const result = await adapter.streamChat(
+    const r = await adapter.streamChat(
       [
         { role: 'system', content: HYDE_SYSTEM_PROMPT },
         { role: 'user', content: query }
@@ -27,9 +52,12 @@ export async function generateHypotheticalDoc(
       { model, temperature: 0.7, maxTokens: 400 },
       { onDelta: () => {} }
     )
-    const text = result.content.trim()
-    return text.length > 0 ? text : null
+    const text = r.content.trim()
+    result = text.length > 0 ? text : null
   } catch {
-    return null
+    result = null
   }
+
+  cachePut(hydeCache, cacheKey, result)
+  return result
 }

@@ -3,14 +3,60 @@
 //   （throw 字符串/非 Error 值时断言取到 undefined，错误信息直达用户或日志丢失）。
 // isAbortError：AbortController 中止在 Node 与 fetch（undici）里抛出的错误
 //   名字可能是 AbortError / TimeoutError / DOMException，统一判定。
-/** unknown 异常 → 可展示的错误文本：Error 取 message，原始字符串直接用，其余走 fallback */
+/** fs 系统错误码 → 人话文案（key 为 Node fs 错误码） */
+const CODE_MAP: Record<string, string> = {
+  ENOSPC: '磁盘空间不足，请清理后再试',
+  EPERM: '没有权限访问这个文件或目录',
+  EACCES: '没有权限访问这个文件或目录',
+  EBUSY: '文件被其他程序占用，请关闭后再试',
+  ENOENT: '文件或目录不存在',
+  EISDIR: '这是一个目录，不是文件',
+}
+
+/** SQLite message 关键词 → 人话文案（在 message 字符串里 includes 匹配） */
+const SQLITE_MSG_MAP: Array<[string, string]> = [
+  ['database is locked', '数据库忙，请稍后重试'],
+  ['database disk image is malformed', '数据库文件已损坏'],
+  ['file is not a database', '文件不是有效的数据库（可能加密方式不对）'],
+]
+
+/** 可选 path 截断：超过 80 字符砍尾部 */
+function truncatePath(p: string): string {
+  return p.length > 80 ? p.slice(0, 80) + '…' : p
+}
+
+/** unknown 异常 → 可展示的错误文本：Error 取 message，原始字符串直接用，其余走 fallback。
+ * 两层人话翻译：① fs/code → 文案；② SQLite 关键词 → 文案。Error 可能是 SqliteError
+ * 等跨 realm 对象（非 instanceof Error 但有 code/message/path 属性），也一并处理。 */
 export function errMsg(e: unknown, fallback = '未知错误'): string {
-  if (e instanceof Error) return e.message
-  // 跨 VM 域的异常 instanceof 本域 Error 不成立（vmThreads 池下 better-sqlite3 的
-  // SqliteError 等原生包装类可能诞生于另一个 realm，全量跑批时把真错误文案吞成「未知错误」）——
-  // 有非空字符串 message 就如实取
-  const msg = (e as { message?: unknown } | null | undefined)?.message
-  if (typeof msg === 'string' && msg) return msg
+  // 不管是不是 Error 实例，统一把 code / path / message 取出来，覆盖原生 SqliteError
+  // 跨 realm、普通 Error、以及 vmThreads 池里诞生的任何带这几个属性的错误对象。
+  const any = e as {
+    code?: unknown
+    path?: unknown
+    message?: unknown
+  } | null | undefined
+
+  const code = typeof any?.code === 'string' ? any.code : undefined
+  const path = typeof any?.path === 'string' ? any.path : undefined
+  const msg = typeof any?.message === 'string' && any.message ? any.message : undefined
+
+  // 1) fs 错误码优先命中（ENOSPC 附带 path，其余仅人话文案）
+  if (code && CODE_MAP[code]) {
+    const human = CODE_MAP[code]
+    if (code === 'ENOSPC' && path) return `${human}: ${truncatePath(path)}`
+    return human
+  }
+
+  // 2) SQLite message 关键词匹配
+  if (msg) {
+    for (const [keyword, human] of SQLITE_MSG_MAP) {
+      if (msg.includes(keyword)) return human
+    }
+    return msg
+  }
+
+  // 3) 兜底：原始字符串 / fallback
   if (typeof e === 'string' && e) return e
   return fallback
 }

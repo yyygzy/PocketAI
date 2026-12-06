@@ -82,3 +82,13 @@ export function disposeLocalEmbedding(): void {
   extractor = null
   initPromise = null
 }
+
+/** 预载本地 embedding 模型：启动后台预热，让首次真实查询时不再有初始化延迟。
+ *  静默忽略——预热失败不影响正常流程（getExtractor 自己带重试）。 */
+export async function preloadLocalEmbedding(): Promise<void> {
+  try {
+    await getExtractor()
+  } catch {
+    /* 静默忽略 */
+  }
+}

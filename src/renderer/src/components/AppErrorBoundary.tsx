@@ -13,10 +13,26 @@
 //  · 只提供"重新加载"一个动作，不自动重试渲染：自动重试要清状态，那是另一套口径，容易把真问题藏起来。
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { useI18n } from '../i18n'
+import { useAppStore } from '../store/app-store'
+
+interface Props {
+  children: ReactNode
+  /**
+   * 场景级 reset key：区分"主窗口 / 分体窗口 / 快捷浮窗"等不同入口。
+   * 各入口的稳定标识（'main' / `detached-${id}` / 'popup'）变化时 ErrorBoundary 重置——
+   * 比如用户从主窗口点击侧栏模块弹出一个独立窗口，新窗口会以全新的 ErrorBoundary 渲染，
+   * 不会把主窗口可能残留的白屏带过来。
+   */
+  resetKey?: unknown
+}
 
 interface State {
   /** null = 没有崩溃过；字符串（哪怕是空串）= 抓到了错误，要显示兜底屏 */
   message: string | null
+  /** 上一次收到的 resetKey（props 传入） */
+  lastResetKey?: unknown
+  /** 上一次感知到的 activeModule（store 订阅）：模块切换时也触发重置 */
+  lastActiveModule?: string
 }
 
 /**
@@ -54,8 +70,39 @@ function CrashScreen({ message }: { message: string }): React.JSX.Element {
   )
 }
 
-export class AppErrorBoundary extends Component<{ children: ReactNode }, State> {
+export class AppErrorBoundary extends Component<Props, State> {
   override state: State = { message: null }
+
+  /** zustand 订阅句柄：模块切换时触发 ErrorBoundary 重置 */
+  private unsubscribeStore?: () => void
+
+  override componentDidMount(): void {
+    // 订阅 store 的 activeModule：当用户在侧栏切换模块时，即使 props.resetKey 没变（比如主窗口内部），
+    // 也把 message 重置为 null，让新模块以干净的状态重新挂载。
+    try {
+      // zustand 5.x 的 subscribe 签名只接受 (listener)，selector 在 options 对象里。
+      // 这里直接从 getState 取初始值，listener 里每次重新取 activeModule 做对比。
+      const store = useAppStore
+      const initialModule = store.getState().activeModule
+      this.setState({ lastActiveModule: initialModule, lastResetKey: this.props.resetKey })
+      this.unsubscribeStore = store.subscribe(() => {
+        const current = store.getState().activeModule
+        this.setState((prev) => {
+          if (prev.lastActiveModule !== current) {
+            return { message: null, lastActiveModule: current }
+          }
+          return prev
+        })
+      })
+    } catch (e) {
+      // store 可能在某些单元测试环境下未初始化，静默跳过订阅
+      console.warn('[renderer] AppErrorBoundary 无法订阅 store:', e)
+    }
+  }
+
+  override componentWillUnmount(): void {
+    this.unsubscribeStore?.()
+  }
 
   static getDerivedStateFromError(err: unknown): State {
     const message = err instanceof Error ? String(err.message ?? '').split('\n')[0] ?? '' : String(err)
@@ -65,6 +112,17 @@ export class AppErrorBoundary extends Component<{ children: ReactNode }, State> 
   override componentDidCatch(err: unknown, info: ErrorInfo): void {
     // 完整堆栈只进 DevTools：这一层没有可信的上报通道，写库反而会把"渲染崩溃"变成"写库崩溃"
     console.error('[renderer] 渲染崩溃', err, info.componentStack)
+  }
+
+  /**
+   * props.resetKey 变化时清空错误状态 —— 典型场景：主窗口 ↔ 分体窗口切换入口（resetKey 分别是 'main'
+   * 和 'detached-xxx'），不应该把 A 窗口的白屏带到 B 窗口。模块内部切换由 componentDidMount 里的 store
+   * 订阅负责，两者互补。
+   */
+  override componentDidUpdate(prevProps: Props): void {
+    if (prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ message: null, lastResetKey: this.props.resetKey })
+    }
   }
 
   override render(): ReactNode {

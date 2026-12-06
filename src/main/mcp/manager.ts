@@ -356,6 +356,8 @@ interface RuntimeEntry {
   stableTimer?: NodeJS.Timeout // 稳定运行 N 分钟后复位 autoRestarts 计数器
   /** U-07：tools/list_changed 订阅取消函数；stop / 握手失败时摘掉，防旧连接通知落到新连接 */
   toolsChangedUnsubscribe?: () => void
+  /** HTTP 持久 SSE endpoint 通道订阅取消函数（stdio 传输无此字段） */
+  sseEndpointUnsubscribe?: () => void
   /** 通知抖动去重：同一连接并发的 list_changed 只跑一次 tools/list */
   toolsRefreshing?: boolean
 }
@@ -568,13 +570,23 @@ export class McpManager extends EventEmitter {
       entry.client = client
 
       // U-07 第 3 条：订阅 server 推送的 tools/list_changed。stdio 任意时刻可达；
-      // HTTP 目前只能从 request 的 SSE 响应体里收到通知（无独立 GET SSE 长连接），
-      // 故 HTTP 的推送要等下一次请求到达才处理，不能宣称实时。
+      // HTTP transport 现在有持久 SSE 通道，收到 endpoint 事件后主动发 tools/list 刷新工具面。
       entry.toolsChangedUnsubscribe = client.onNotification((n) => {
         if (n.method === 'notifications/tools/list_changed') {
           void this.refreshToolsOnListChanged(id)
         }
       })
+      // HTTP 持久 SSE endpoint 通道（initialize 响应带 Mcp-Endpoint 头时自动连上）：
+      // server 在通道上推 endpoint 事件表示能力/工具面有变，主动拉 tools/list。
+      const clientWithEp = client as unknown as {
+        onEndpoint?: (h: (url: string) => void) => () => void
+      }
+      entry.sseEndpointUnsubscribe =
+        typeof clientWithEp.onEndpoint === 'function'
+          ? clientWithEp.onEndpoint(() => {
+              void this.refreshToolsOnListChanged(id)
+            })
+          : undefined
 
       // initialize 握手（U-09 双栈协商：新 era 优先，被拒回退旧 era；中间年代如实放行）。
       // 协商出的版本留在这次连接的 entry 上随调用进审计；http 传输的协议版本头同步对齐，
@@ -610,6 +622,8 @@ export class McpManager extends EventEmitter {
       if (entry.status === 'stopped') {
         entry.toolsChangedUnsubscribe?.()
         entry.toolsChangedUnsubscribe = undefined
+        entry.sseEndpointUnsubscribe?.()
+        entry.sseEndpointUnsubscribe = undefined
         client.shutdown().catch((e) => log.warn('shutdown 失败（握手期停止）:', errMsg(e)))
         return this.toRuntime(record)
       }
@@ -627,6 +641,8 @@ export class McpManager extends EventEmitter {
       entry.client = null
       entry.toolsChangedUnsubscribe?.()
       entry.toolsChangedUnsubscribe = undefined
+      entry.sseEndpointUnsubscribe?.()
+      entry.sseEndpointUnsubscribe = undefined
       // 出错时关闭连接（如果已 spawn）
       client.shutdown().catch((e) => log.warn('shutdown 失败（启动异常清理）:', errMsg(e)))
       // 已被 stop 标记的不再回 error（保持 stopped），但异常仍抛给等待方。
@@ -822,6 +838,8 @@ export class McpManager extends EventEmitter {
     entry.client = null
     entry.toolsChangedUnsubscribe?.()
     entry.toolsChangedUnsubscribe = undefined
+    entry.sseEndpointUnsubscribe?.()
+    entry.sseEndpointUnsubscribe = undefined
     entry.status = 'stopped'
     entry.tools = []
     entry.toolsTotal = 0
@@ -1218,6 +1236,8 @@ export class McpManager extends EventEmitter {
     entry.client = null
     entry.toolsChangedUnsubscribe?.()
     entry.toolsChangedUnsubscribe = undefined
+    entry.sseEndpointUnsubscribe?.()
+    entry.sseEndpointUnsubscribe = undefined
     entry.tools = []
     entry.toolsTotal = 0
     entry.outputSchemaHashes = {}

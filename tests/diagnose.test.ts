@@ -300,7 +300,7 @@ describe('runAudit 安全检测', () => {
     const r = runAudit()
     const item = findAudit(r.checks, 'integrity')
     expect(item?.level).toBe('danger')
-    expect(item?.detail).toContain('database is locked')
+    expect(item?.detail).toMatch(/数据库忙|database is locked/)
   })
 
   it('backup 无 WebDAV 配置：backup-cloud warn，无 backup-freshness', () => {

@@ -79,6 +79,10 @@ export function saveConvMap(type: ChannelType, map: Record<string, string>): voi
 
 type StatusListener = (evt: ChannelStatusEvent) => void
 
+const throttleMap = new Map<string, number[]>()
+const THROTTLE_WINDOW_MS = 60_000
+const THROTTLE_MAX_PER_WINDOW = 10
+
 export class ChannelService {
   /** 同一 chat 串行处理：处理中新消息直接提示（key: type:chatId） */
   private busyChats = new Set<string>()
@@ -133,6 +137,7 @@ export class ChannelService {
    * 单个网关 stop 抛错不带走其余（与 autoStart 的逐条 try 同口径）。
    */
   stopAll(): void {
+    throttleMap.clear()
     for (const type of CHANNEL_TYPES) {
       try {
         GATEWAYS[type].stop()
@@ -158,7 +163,18 @@ export class ChannelService {
       return
     }
 
-    const busyKey = `${type}:${msg.chatId}`
+    const throttleKey = `${type}:${msg.chatId}:${msg.userId ?? 'anon'}`
+    const now = Date.now()
+    const timestamps = (throttleMap.get(throttleKey) ?? []).filter(t => now - t < THROTTLE_WINDOW_MS)
+    timestamps.push(now)
+    throttleMap.set(throttleKey, timestamps)
+    if (timestamps.length > THROTTLE_MAX_PER_WINDOW) {
+      log.warn(`[channels] throttle triggered: ${throttleKey} (${timestamps.length} in window)`)
+      await GATEWAYS[type].sendText(msg.chatId, '发送太频繁了，请稍后再试～')
+      return
+    }
+
+    const busyKey = `${type}:${msg.chatId}:${msg.userId ?? 'anon'}`
     if (this.busyChats.has(busyKey)) {
       await GATEWAYS[type].sendText(msg.chatId, '正在处理上一条消息，请稍候…')
       return
@@ -184,7 +200,7 @@ export class ChannelService {
       return
     }
 
-    const conversationId = this.ensureConversation(type, msg.chatId, msg.firstName, cfg.assistantId)
+    const conversationId = this.ensureConversation(type, msg.chatId, msg.userId, msg.firstName, cfg.assistantId)
     const payload: SendMessagePayload = {
       requestId: randomUUID(),
       conversationId,
@@ -208,20 +224,32 @@ export class ChannelService {
   private ensureConversation(
     type: ChannelType,
     chatId: string,
+    userId: string | undefined,
     firstName: string,
     assistantId: string
   ): string {
     const map = loadConvMap(type)
-    const existing = map[chatId]
+    const newKey = `${chatId}:${userId ?? 'anon'}`
+    const existing = map[newKey]
     if (existing) {
       const conv = conversationRepo.get(existing)
       if (conv) return existing
+    }
+    // 惰性迁移：新 key 未命中，尝试老 key `${chatId}` 兜底（历史数据沿用，老 key 不删）
+    const legacy = map[chatId]
+    if (legacy) {
+      const conv = conversationRepo.get(legacy)
+      if (conv) {
+        map[newKey] = legacy
+        saveConvMap(type, map)
+        return legacy
+      }
     }
     const conv = conversationRepo.create({
       assistantId: assistantId || null,
       title: `${type}:${firstName || chatId}`.slice(0, 30)
     })
-    map[chatId] = conv.id
+    map[newKey] = conv.id
     saveConvMap(type, map)
     return conv.id
   }

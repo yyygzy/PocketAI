@@ -16,7 +16,7 @@
 
 import { EventEmitter } from 'node:events'
 import { errMsg, isAbortError } from '../error'
-import { safeFetch, SafeFetchError } from '../net/safe-fetch'
+import { resolveAndValidate, safeFetch, SafeFetchError } from '../net/safe-fetch'
 import { noteMcpHttpRequest } from './outbound-metrics'
 import { LATEST_PROTOCOL_VERSION } from './protocol'
 import {
@@ -75,6 +75,11 @@ export const DEFAULT_MAX_BYTES = 32 * 1024 * 1024
 
 /** 单次 POST 请求体最大字节数（防巨型请求撑爆内存/网络） */
 const MAX_REQUEST_BODY_BYTES = 32 * 1024 * 1024
+
+/** SSE 持久通道重连初始退避（ms） */
+const SSE_RECONNECT_INITIAL_MS = 1_000
+/** SSE 持久通道重连退避上限（ms） */
+const SSE_RECONNECT_MAX_MS = 30_000
 
 /**
  * 解析 SSE 流的异步生成器：从 ReadableStream 按 \n\n 切分事件，
@@ -190,6 +195,16 @@ export class HttpJsonRpcClient implements McpTransportClient {
   private emitter = new EventEmitter()
   /** 当前正在进行的请求的 AbortController（shutdown 时统一中止） */
   private inflight = new Set<AbortController>()
+
+  // ---------- SSE 持久 endpoint 通知通道 ----------
+  /** SSE 持久连接的 AbortController */
+  private sseAbortController?: AbortController
+  /** 重连定时器（指数退避，1s → 2s → ... → 30s） */
+  private sseReconnectTimer?: ReturnType<typeof setTimeout>
+  /** 上次成功连接到的 endpoint URL（避免重复连接同一个 URL） */
+  private sseLastEndpoint?: string
+  /** 下次重连延迟（ms） */
+  private sseReconnectDelay = SSE_RECONNECT_INITIAL_MS
 
   constructor(private readonly opts: HttpTransportOptions) {}
 
@@ -322,6 +337,11 @@ export class HttpJsonRpcClient implements McpTransportClient {
         const sid = res.headers['mcp-session-id']
         if (sid) this.sessionId = sid
 
+        // Mcp-Endpoint 头：server 宣告持久 SSE 通知通道（initialize 响应最常见，但后续请求
+        // 也可能返回——每次都更新，让 transport 自适应 endpoint 迁移）
+        const endpointHeader = res.headers['mcp-endpoint']?.trim()
+        if (endpointHeader) this.maybeConnectSseEndpoint(endpointHeader)
+
         const contentType = res.headers['content-type'] ?? ''
 
         // 形态 1：直接 JSON 响应（有界读取）
@@ -347,7 +367,14 @@ export class HttpJsonRpcClient implements McpTransportClient {
                 // 通知解析失败忽略，不影响请求响应
               }
             }
-            // 其他 event（endpoint 等）v2 暂不处理
+            // server 在单次请求 SSE 里直接推 endpoint：emit 给 manager + 尝试连持久通道
+            if (evt.event === 'endpoint') {
+              const url = this.handleEndpointEvent(evt.data)
+              if (url) {
+                this.emitter.emit('endpoint', url)
+                this.maybeConnectSseEndpoint(url)
+              }
+            }
           }
           throw new McpTransportError('protocol', 'SSE 流结束未收到 result 事件')
         }
@@ -448,10 +475,198 @@ export class HttpJsonRpcClient implements McpTransportClient {
       // 服务器未响应/不支持无关紧要：HTTP 无本地进程需要回收
     }
 
+    // 先断开 SSE 持久通道（它不参与 inflight，需要单独清理）
+    this.disconnectSseEndpoint()
+
     this.closed = true
     for (const c of this.inflight) {
       try { c.abort() } catch {}
     }
     this.inflight.clear()
+  }
+
+  // ========================================================================
+  // SSE 持久 endpoint 通知通道
+  // ========================================================================
+
+  /**
+   * 订阅 server 通过持久 SSE 推送的 endpoint 事件。
+   * 收到时 url 字符串参数就是新的 endpoint 地址。manager 通常在此时
+   * 触发 tools/list 主动刷新工具面（无需等下一次 POST 请求）。
+   */
+  onEndpoint(handler: (url: string) => void): () => void {
+    this.emitter.on('endpoint', handler)
+    return () => this.emitter.off('endpoint', handler)
+  }
+
+  /**
+   * 解析 SSE 事件里的 endpoint 数据：JSON 格式 `{ endpoint: "https://..." }`，
+   * 也接受裸 URL 字符串。非法格式返回 undefined（静默忽略，不破坏流程）。
+   */
+  private handleEndpointEvent(data: unknown): string | undefined {
+    let url: unknown
+    if (typeof data === 'string') {
+      // 尝试当 JSON 解析；失败也接受裸字符串 URL
+      try {
+        const parsed = JSON.parse(data) as Record<string, unknown>
+        url = parsed?.endpoint
+        if (!url && typeof parsed === 'string') url = parsed
+      } catch {
+        url = data.trim() || undefined
+      }
+    } else if (data && typeof data === 'object') {
+      url = (data as Record<string, unknown>).endpoint
+    }
+    if (typeof url !== 'string' || !url.trim()) return undefined
+    return url.trim()
+  }
+
+  /** 判断并建立/切换 SSE 持久通道：同一个 endpoint 不重复连，新 endpoint 则先断旧再连新 */
+  private maybeConnectSseEndpoint(url: string): void {
+    if (this.closed) return
+    try {
+      const u = new URL(url)
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') return
+    } catch {
+      return
+    }
+    if (url === this.sseLastEndpoint) return
+    // 新 endpoint：先断开旧连接（如果有），再连新的
+    this.disconnectSseEndpoint()
+    this.connectSseEndpoint(url)
+  }
+
+  /**
+   * 建立到 endpoint URL 的持久 SSE GET 长连接。
+   * 安全边界：
+   *  - 先用 resolveAndValidate 做 DNS 实 IP 校验（与 safeFetch 同口径防 SSRF/重绑定）
+   *  - checkHostAllowed 站点策略必须放行
+   *  - fetch 只带协议头（MCP-Protocol-Version / Mcp-Session-Id / Accept），不带任何凭据头
+   *  - parseSseStream 按 DEFAULT_MAX_BYTES（32MB）上限截断
+   *  - redirect:'error' 防跨 host 跳转
+   */
+  private connectSseEndpoint(url: string): void {
+    this.sseLastEndpoint = url
+    this.sseReconnectDelay = SSE_RECONNECT_INITIAL_MS
+    const ac = new AbortController()
+    this.sseAbortController = ac
+
+    void (async () => {
+      let res: Response
+      try {
+        // 站点策略（与 POST 请求同口径：Mcp-Endpoint 头可能来自任何 server，
+        // 必须再次判站点策略，防止恶意 server 把端点指向白名单外的 host）
+        let allowPrivateOrigin: string | undefined
+        try {
+          allowPrivateOrigin = this.checkHostAllowed()
+        } catch {
+          // 策略直接拒绝：不重连、不重试——需要用户先把 host 加入白名单
+          this.sseLastEndpoint = undefined
+          this.sseAbortController = undefined
+          return
+        }
+
+        // DNS 实 IP 校验（resolveAndValidate 会逐次解析并校验地址不落私网/环回）
+        const u = new URL(url)
+        try {
+          await resolveAndValidate(u, !!allowPrivateOrigin)
+        } catch {
+          // DNS 校验失败：断 SSE 通道；指数退避重连
+          this.sseLastEndpoint = undefined
+          this.sseAbortController = undefined
+          this.scheduleSseReconnect(url)
+          return
+        }
+
+        const headers: Record<string, string> = {
+          Accept: 'text/event-stream',
+          'MCP-Protocol-Version': this.protocolVersion
+        }
+        if (this.sessionId) headers['Mcp-Session-Id'] = this.sessionId
+
+        res = await fetch(url, {
+          method: 'GET',
+          headers,
+          signal: ac.signal,
+          redirect: 'error',
+          cache: 'no-store'
+        })
+      } catch (e) {
+        if (isAbortError(e)) return // disconnectSseEndpoint 主动中止，正常退出
+        // 网络/DNS 失败：指数退避重连
+        this.sseLastEndpoint = undefined
+        this.sseAbortController = undefined
+        this.scheduleSseReconnect(url)
+        return
+      }
+
+      if (!res.ok || !res.body) {
+        // 非 2xx 或无 body：指数退避重连
+        this.sseLastEndpoint = undefined
+        this.sseAbortController = undefined
+        this.scheduleSseReconnect(url)
+        return
+      }
+
+      // 成功连上：消费 SSE 流
+      try {
+        for await (const evt of parseSseStream(res.body, DEFAULT_MAX_BYTES)) {
+          if (evt.event === 'endpoint') {
+            const newUrl = this.handleEndpointEvent(evt.data)
+            if (newUrl) {
+              // 先 emit 给 manager（它可能据此触发 tools/list 或切 endpoint）
+              this.emitter.emit('endpoint', newUrl)
+              if (newUrl !== this.sseLastEndpoint) {
+                // server 要求切换 endpoint：断开当前连接、连新地址
+                this.disconnectSseEndpoint()
+                this.connectSseEndpoint(newUrl)
+                return
+              }
+            }
+          }
+          // 其他 event（notification 等）暂不在此通道处理——单次 POST 的 SSE 响应已覆盖
+        }
+        // 流干净结束（server 主动关）：指数退避重连
+      } catch (e) {
+        if (isAbortError(e)) return
+        // 解析错误或传输中断：指数退避重连
+      }
+
+      // 断开后指数退避重连
+      this.sseLastEndpoint = undefined
+      this.sseAbortController = undefined
+      if (!this.closed) this.scheduleSseReconnect(url)
+    })()
+  }
+
+  /** 断开 SSE 持久通道：中止 AbortController、清掉定时器、重置状态 */
+  private disconnectSseEndpoint(): void {
+    if (this.sseReconnectTimer) {
+      clearTimeout(this.sseReconnectTimer)
+      this.sseReconnectTimer = undefined
+    }
+    if (this.sseAbortController) {
+      try { this.sseAbortController.abort() } catch {}
+      this.sseAbortController = undefined
+    }
+    this.sseLastEndpoint = undefined
+    this.sseReconnectDelay = SSE_RECONNECT_INITIAL_MS
+  }
+
+  /**
+   * 指数退避重连定时器：1s → 2s → 4s → ... → 30s 上限，
+   * 每次重新从 url 开始连（可能在连接过程中被新的 endpoint 头覆盖）。
+   */
+  private scheduleSseReconnect(url: string): void {
+    if (this.closed) return
+    if (this.sseReconnectTimer) clearTimeout(this.sseReconnectTimer)
+    const delay = Math.min(this.sseReconnectDelay, SSE_RECONNECT_MAX_MS)
+    this.sseReconnectDelay = Math.min(this.sseReconnectDelay * 2, SSE_RECONNECT_MAX_MS)
+    this.sseReconnectTimer = setTimeout(() => {
+      this.sseReconnectTimer = undefined
+      if (!this.closed && !this.sseAbortController) {
+        this.connectSseEndpoint(url)
+      }
+    }, delay)
   }
 }

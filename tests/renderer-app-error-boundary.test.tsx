@@ -91,7 +91,8 @@ describe('挂载位置（源码 scan：这类"接错位置"只有整进程才暴
 
   it('AppErrorBoundary 在 I18nProvider **之内**（否则兜底文案走不到字典）', () => {
     const i18n = src.indexOf('<I18nProvider>')
-    const boundary = src.indexOf('<AppErrorBoundary>')
+    const boundaryMatch = src.match(/<AppErrorBoundary(\s[^>]*)?>/)
+    const boundary = boundaryMatch ? boundaryMatch.index! : -1
     expect(i18n).toBeGreaterThan(-1)
     expect(boundary, 'main.tsx 没挂根错误边界').toBeGreaterThan(-1)
     expect(boundary).toBeGreaterThan(i18n)

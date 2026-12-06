@@ -39,6 +39,16 @@ const isDetached = detachedModule !== null
 // 在挂载前先认这一种环境异常，给一屏说得清"是这个窗口没加载到 preload"的提示。
 const bridgeMissing = typeof window.pocketai === 'undefined'
 
+// ErrorBoundary 的场景级稳定 key：区分主窗口 / 分体窗口 / 快捷浮窗 / preload 缺失等入口。
+// 不同入口的 ErrorBoundary 天然隔离，避免 A 入口残留的白屏状态被带到 B 入口。
+const boundaryResetKey = bridgeMissing
+  ? 'bridge-missing'
+  : isPopup
+    ? 'popup'
+    : isDetached
+      ? `detached-${detachedModule}`
+      : 'main'
+
 function BridgeMissingScreen(): React.JSX.Element {
   const { t } = useI18n()
   return (
@@ -77,7 +87,7 @@ function renderApp(): void {
             React 把整棵 root 卸载 ⇒ 全站白屏（144 的自测就这么撞到过一次）。
             刻意放在 I18nProvider **里面**：兜底屏的文案要走四语字典。代价是 i18n 自身崩了兜不住，
             这条取舍写进台账，不假装全覆盖。 */}
-        <AppErrorBoundary>
+        <AppErrorBoundary resetKey={boundaryResetKey}>
           {bridgeMissing ? (
             <BridgeMissingScreen />
           ) : isPopup ? (

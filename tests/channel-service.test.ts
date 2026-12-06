@@ -353,6 +353,7 @@ describe('handleMessage 路由（白名单 / 串行锁 / 收口复查）', () =>
   let onMessage: (msg: IncomingMessage) => Promise<void>
 
   beforeEach(async () => {
+    new ChannelService().stopAll() // 清模块级 throttleMap，防跨测试累积
     mocks.reset()
     svc = new ChannelService()
     // 默认 telegram 启用、白名单含 u1、模型已配置
@@ -429,6 +430,7 @@ describe('processMessage 分支（模型配置 / 会话映射 / 结果分流）'
   let onMessage: (msg: IncomingMessage) => Promise<void>
 
   beforeEach(async () => {
+    new ChannelService().stopAll() // 清模块级 throttleMap，防跨测试累积
     mocks.reset()
     svc = new ChannelService()
     setChannelKv('telegram', {
@@ -490,8 +492,8 @@ describe('processMessage 分支（模型配置 / 会话映射 / 结果分流）'
       emit(IPC.CHAT_DONE_EVENT, { fullContent: 'reply' })
     }
     await onMessage({ chatId: 'chatX', userId: 'u1', text: 'hi', firstName: 'Alice' })
-    // 写回的 KV 应是 { "chatX": "conv-1" }
-    expect(loadConvMap('telegram')).toEqual({ chatX: 'conv-1' })
+    // 写回的 KV 应是 { "chatX:u1": "conv-1" }
+    expect(loadConvMap('telegram')).toEqual({ 'chatX:u1': 'conv-1' })
     expect(mocks.gatewayStub.sendText).toHaveBeenCalledWith('chatX', 'reply')
   })
 
@@ -528,8 +530,10 @@ describe('processMessage 分支（模型配置 / 会话映射 / 结果分流）'
     }
     await onMessage({ chatId: 'chatX', userId: 'u1', text: 'hi', firstName: 'A' })
     expect(mocks.conversationRepo.create).toHaveBeenCalledTimes(1)
-    // KV 应被新 id 覆盖
-    expect(loadConvMap('telegram')).toEqual({ chatX: 'conv-1' })
+    // 新 key（chatX:u1）指向新会话，老 key（chatX）保留原值
+    const map = loadConvMap('telegram')
+    expect(map['chatX']).toBe('conv-stale')
+    expect(map['chatX:u1']).toBe('conv-1')
   })
 
   it('结果 ok 且 content 非空 → 发送 content', async () => {
@@ -581,6 +585,7 @@ describe('runChat 事件收集器（IM 场景聚合后回复）', () => {
   let onMessage: (msg: IncomingMessage) => Promise<void>
 
   beforeEach(async () => {
+    new ChannelService().stopAll() // 清模块级 throttleMap，防跨测试累积
     mocks.reset()
     svc = new ChannelService()
     setChannelKv('telegram', {
