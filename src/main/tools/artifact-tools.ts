@@ -9,6 +9,7 @@ import type { BuiltinTool } from './builtin'
 import { buildPptx, formatSpecError } from '../artifacts/generators/pptx'
 import { buildDocx } from '../artifacts/generators/docx'
 import { buildXlsx } from '../artifacts/generators/xlsx'
+import { buildPdf } from '../artifacts/generators/pdf'
 import type { ArtifactMeta } from '../../shared/types'
 
 // 注意：**不要在模块顶层 import `artifact-service`**。它 → `portable` → 导入期读 `app.isPackaged`，
@@ -18,7 +19,7 @@ import type { ArtifactMeta } from '../../shared/types'
 const MAX_MARKDOWN_BYTES = 2 * 1024 * 1024
 
 const argsSchema = z.object({
-  kind: z.enum(['pptx', 'docx', 'xlsx', 'md']),
+  kind: z.enum(['pptx', 'docx', 'xlsx', 'md', 'pdf']),
   title: z.string().trim().min(1).max(120),
   subtitle: z.string().trim().max(200).optional(),
   header: z.string().trim().max(80).optional(),
@@ -57,11 +58,13 @@ const artifactCreateTool: BuiltinTool = {
       'kind=pptx：用 slides 给出每页标题与要点（也可给 table 表格），主进程会排版成**可编辑的 PowerPoint**；' +
       'kind=docx：用 sections 给出章节（标题、段落、有序/无序列表、表格），生成**可编辑的 Word 文档**；' +
       'kind=xlsx：用 sheets 给出工作表（表名、表头、数据行，可选列宽/数字格式/合并区域），生成**可编辑的 Excel 表格**；' +
-      'kind=md：用 markdown 给正文，生成 Markdown 文件。' +
-      '只在用户明确要「做一份 PPT / 演示文稿 / 文档文件 / Excel 表格」时调用；普通聊天回答不要调用。' +
+      'kind=md：用 markdown 给正文，生成 Markdown 文件；' +
+      'kind=pdf：用 sections 给出章节（结构同 docx），生成**可打开的 PDF**（A4 纸、带页码）。' +
+      '只在用户明确要「做一份 PPT / 演示文稿 / 文档文件 / Excel 表格 / PDF」时调用；普通聊天回答不要调用。' +
       'pptx 一页放 3~4 条要点、每条不超过 60 字；上限是每页 6 条、每条 160 字，超出会自动续页。' +
-      'docx 一章放 1~3 段；上限是 30 章、每章 6 段（每段 ≤600 字）、列表 ≤10 条（每条 ≤160 字）、' +
+      'docx / pdf 一章放 1~3 段；上限是 30 章、每章 6 段（每段 ≤600 字）、列表 ≤10 条（每条 ≤160 字）、' +
       '表格 ≤5 列 × 15 行（单元格 ≤80 字）、全文合计 ≤4 万字——**超了会被拒绝，不会自动压缩**，请自行拆分。' +
+      'pdf 走 Electron 内置 printToPDF，不支持图片（模型给的图片路径不可信），页眉/页脚由系统统一处理。' +
       'xlsx 上限：≤10 张表、每张 ≤30 列 × 200 数据行、单元格 ≤200 字、表头 ≤80 字、合并区域 ≤20 个、' +
       '全簿 ≤20000 个单元格、文件 ≤5MB；sheet 名 ≤31 字符且不能重复；**不做单元格字体/底色/边框**' +
       '（SheetJS CE 不支持，不要承诺报表级样式）；数字格式只对数值/公式列生效。' +
@@ -76,8 +79,8 @@ const artifactCreateTool: BuiltinTool = {
       properties: {
         kind: {
           type: 'string',
-          enum: ['pptx', 'docx', 'xlsx', 'md'],
-          description: '产物类型：pptx=PowerPoint；docx=Word；xlsx=Excel 表格；md=Markdown 文档'
+          enum: ['pptx', 'docx', 'xlsx', 'md', 'pdf'],
+          description: '产物类型：pptx=PowerPoint；docx=Word；xlsx=Excel 表格；md=Markdown 文档；pdf=PDF 文档'
         },
         title: {
           type: 'string',
@@ -126,10 +129,11 @@ const artifactCreateTool: BuiltinTool = {
         },
         header: { type: 'string', description: 'docx 页眉（可选，≤80 字）' },
         footer: { type: 'string', description: 'docx 页脚（可选，≤80 字）' },
-        pageNumbers: { type: 'boolean', description: 'docx 页码：默认开；传 false 才关' },
+        pageNumbers: { type: 'boolean', description: 'docx / pdf 页码：默认开；传 false 才关' },
         sections: {
           type: 'array',
-          description: 'kind=docx 必填：1~30 章。每章一个对象，至少给 paragraphs / bullets / numbered / table 之一。',
+          description:
+            'kind=docx / kind=pdf 必填：1~30 章。每章一个对象，至少给 paragraphs / bullets / numbered / table 之一。',
           items: {
             type: 'object',
             properties: {
@@ -329,6 +333,26 @@ const artifactCreateTool: BuiltinTool = {
         sheetCount,
         styleNote: 'SheetJS CE 不支持单元格字体/底色/边框，本文件不含单元格样式。'
       })
+    }
+
+    if (input.kind === 'pdf') {
+      if (!input.sections) throw badSpec('kind=pdf 时必须提供 sections 数组')
+      const bytes = await buildPdf({
+        title: input.title,
+        ...(input.subtitle ? { subtitle: input.subtitle } : {}),
+        ...(typeof input.pageNumbers === 'boolean' ? { pageNumbers: input.pageNumbers } : {}),
+        sections: input.sections
+      })
+      const meta = saveArtifact({
+        kind: 'pdf',
+        title,
+        bytes,
+        conversationId: agent?.conversationId ?? null,
+        requestId,
+        stepIndex
+      })
+      const sectionCount = Array.isArray(input.sections) ? input.sections.length : 0
+      return summarize(ARTIFACTS_DIR, meta, { sectionCount })
     }
 
     const markdown = input.markdown ?? ''

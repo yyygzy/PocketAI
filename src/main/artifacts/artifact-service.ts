@@ -30,7 +30,8 @@ const EXT_BY_KIND: Readonly<Record<ArtifactKind, string>> = {
   pptx: 'pptx',
   docx: 'docx',
   xlsx: 'xlsx',
-  md: 'md'
+  md: 'md',
+  pdf: 'pdf'
 }
 
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i

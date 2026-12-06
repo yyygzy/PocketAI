@@ -1704,8 +1704,12 @@ export interface SandboxFileMeta {
 }
 
 // ---------- 成品文件（v67 artifacts 表；文件本体存 data/generated/） ----------
-/** 目前做 PPTX / DOCX / XLSX / Markdown；xlsx 由 SheetJS CE 生成（不做单元格样式） */
-export type ArtifactKind = 'pptx' | 'docx' | 'xlsx' | 'md'
+/**
+ * PPTX / DOCX / XLSX / Markdown / PDF
+ * - xlsx 由 SheetJS CE 生成（不做单元格样式）
+ * - pdf 由 Electron printToPDF 生成（复用 htmlToPdf 队列，A4/带页码）
+ */
+export type ArtifactKind = 'pptx' | 'docx' | 'xlsx' | 'md' | 'pdf'
 
 export interface ArtifactMeta {
   id: string
