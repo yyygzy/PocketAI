@@ -44,7 +44,7 @@ export async function parseDocument(
     case 'csv':
       return parseCsv(source)
     case 'html':
-      return parseHtml(fs.readFileSync(source, 'utf8'), path.basename(source))
+      return parseHtml(await fs.promises.readFile(source, 'utf8'), path.basename(source))
     case 'url':
       return parseUrl(source)
     case 'image':
@@ -59,7 +59,7 @@ export async function parseDocument(
 
 /** 纯文本 / Markdown */
 async function parseText(filePath: string): Promise<ParseResult> {
-  const text = fs.readFileSync(filePath, 'utf8')
+  const text = await fs.promises.readFile(filePath, 'utf8')
   return { text, title: path.basename(filePath) }
 }
 
@@ -84,7 +84,7 @@ async function parsePdfBytes(data: Uint8Array, fallbackTitle: string): Promise<P
 }
 
 async function parsePdf(filePath: string): Promise<ParseResult> {
-  return parsePdfBytes(new Uint8Array(fs.readFileSync(filePath)), path.basename(filePath))
+  return parsePdfBytes(new Uint8Array(await fs.promises.readFile(filePath)), path.basename(filePath))
 }
 
 /** DOCX → 文本（mammoth 转 HTML 再去标签）；buffer 版供聊天附件复用 */
@@ -95,7 +95,7 @@ async function parseDocxBytes(bytes: Uint8Array, fallbackTitle: string): Promise
 }
 
 async function parseDocx(filePath: string): Promise<ParseResult> {
-  return parseDocxBytes(fs.readFileSync(filePath), path.basename(filePath))
+  return parseDocxBytes(new Uint8Array(await fs.promises.readFile(filePath)), path.basename(filePath))
 }
 
 /** XLSX/XLS → 行式「列名: 值」文本（每 sheet 带 # 标题）；字节版供聊天附件复用 */
@@ -118,7 +118,7 @@ async function parseXlsxBytes(bytes: Uint8Array, fallbackTitle: string): Promise
 }
 
 async function parseXlsx(filePath: string): Promise<ParseResult> {
-  return parseXlsxBytes(fs.readFileSync(filePath), path.basename(filePath))
+  return parseXlsxBytes(new Uint8Array(await fs.promises.readFile(filePath)), path.basename(filePath))
 }
 
 /**
@@ -134,7 +134,7 @@ async function parseCsvBytes(bytes: Uint8Array, fallbackTitle: string): Promise<
 }
 
 async function parseCsv(filePath: string): Promise<ParseResult> {
-  return parseCsvBytes(new Uint8Array(fs.readFileSync(filePath)), path.basename(filePath))
+  return parseCsvBytes(new Uint8Array(await fs.promises.readFile(filePath)), path.basename(filePath))
 }
 
 /** 支持引号包裹、引号内逗号与双引号转义的 CSV 行解析；空行丢弃 */

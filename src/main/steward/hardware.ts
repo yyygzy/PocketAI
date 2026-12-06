@@ -5,7 +5,7 @@
 // 故从注册表 HardwareInformation.qwMemorySize 读取真实显存。
 import os from 'node:os'
 import fs from 'node:fs'
-import { execSync, execFileSync, execFile } from 'node:child_process'
+import { execFileSync, execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import type { HardwareInfo, GpuInfo, DiskInfo, HardwareProbeState } from '../../shared/types'
 import { APP_ROOT } from '../portable'
@@ -315,13 +315,17 @@ function attachUsedMemory(gpus: GpuInfo[]): GpuInfo[] {
   return applyNvidiaRows(gpus, queryNvidiaSmi())
 }
 
-function getGpus(): GpuInfo[] {
+async function getGpus(): Promise<GpuInfo[]> {
   try {
     if (process.platform === 'win32') {
       return attachUsedMemory(getGpusWin32())
     }
     if (process.platform === 'darwin') {
-      const out = execSync('system_profiler SPDisplaysDataType', { encoding: 'utf8' })
+      const out = await new Promise<string>((resolve, reject) => {
+        execFile('/usr/sbin/system_profiler', ['SPDisplaysDataType'], { encoding: 'utf8' }, (err, stdout) => {
+          if (err) reject(err); else resolve(stdout as string)
+        })
+      })
       const gpus: GpuInfo[] = []
       const re = /Chipset Model:\s*(.+)/g
       let m: RegExpExecArray | null
@@ -331,12 +335,15 @@ function getGpus(): GpuInfo[] {
       return gpus
     }
     // linux
-    const out = execSync('lspci 2>/dev/null | grep -i vga', { encoding: 'utf8' })
+    const out = await new Promise<string>((resolve, reject) => {
+      execFile('/bin/sh', ['-c', 'lspci 2>/dev/null | grep -i vga'], { encoding: 'utf8' }, (err, stdout) => {
+        if (err) reject(err); else resolve(stdout as string)
+      })
+    })
     const gpus: GpuInfo[] = []
     for (const line of out.trim().split('\n')) {
       if (line) gpus.push({ name: line.trim(), cuda: /nvidia/i.test(line), mps: false })
     }
-    // lspci 的名字与 nvidia-smi 不同形，单卡时靠"一对一"兜底；多卡对不上就不填（见 applyNvidiaRows）
     return attachUsedMemory(gpus)
   } catch {
     return []
@@ -762,8 +769,9 @@ async function collectHardwareProbe(budgetMs: number): Promise<ProbeSnapshot> {
         if (host) return host
       }
     }
-    // Mac/原生 Linux 那几条命令都是轻量 CLI（system_profiler / lspci / diskutil），沿用同步实现即可
-    return { info: { ...base, gpus: getGpus(), disk: getDisk() }, got: { gpus: true, disk: true } }
+    // Mac/原生 Linux：getGpus 改为 async(execFile),getDisk 仍是同步(df/diskutil 是毫秒级轻量 CLI)
+    const gpus = await getGpus()
+    return { info: { ...base, gpus, disk: getDisk() }, got: { gpus: true, disk: true } }
   }
   const drive = APP_ROOT.match(/^([A-Za-z]):/)?.[1]?.toUpperCase()
   const deadline = Date.now() + budgetMs
