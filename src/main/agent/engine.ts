@@ -557,7 +557,7 @@ export function buildHistorySummary(earlyMsgs: MessageRecord[]): string {
         // 最后一条工具结果保留较完整内容（HISTORY_LAST_TOOL_TOKENS），其余截断
         const limit = i === lastToolIdx ? HISTORY_LAST_TOOL_TOKENS : HISTORY_TOOL_TOKENS
         lines.push(`工具[${tr.name}]: ${cutToTokens(tr.content.replace(/\n+/g, ' '), limit)}`)
-      } catch { /* skip */ }
+      } catch (e) { logger.debug('[buildHistorySummary] tool_result JSON.parse skip:', e) }
     }
   }
   // 限制摘要总 token 预算
@@ -628,8 +628,9 @@ async function summarizeHistoryWithLLM(
     recordSideCallUsage('summary', meta, meta.providerId, model, result.usage)
     const summary = (result.content || '').trim()
     return summary || buildHistorySummary(earlyMsgs)
-  } catch {
+  } catch (e) {
     // LLM 摘要失败（网络/离线/超时）：降级为规则摘要
+    logger.debug('[summarizeHistoryWithLLM] LLM 摘要降级:', e)
     return buildHistorySummary(earlyMsgs)
   }
 }
@@ -648,7 +649,7 @@ export function buildContext(history: MessageRecord[], systemPrompt?: string): A
     try {
       const tr = JSON.parse(m.content) as ToolResult
       if (tr?.toolCallId) answeredToolCallIds.add(tr.toolCallId)
-    } catch { /* 老消息格式，跳过 */ }
+    } catch (e) { logger.debug('[buildContext] tool_result 老格式跳过:', e) }
   }
   // 找到最后一条带图片的 user 消息索引：只有它需要携带 base64，
   // 更早的图片已在对应 assistant 回复中被 LLM 处理过，用文本占位避免多轮重复消耗 token。
@@ -699,8 +700,8 @@ export function buildContext(history: MessageRecord[], systemPrompt?: string): A
               assistantMsg.tool_calls = answered
             }
           }
-        } catch {
-          // tool_calls 解析失败，忽略
+        } catch (e) {
+          logger.debug('[buildContext] tool_calls JSON.parse skip:', e)
         }
       }
       out.push(assistantMsg)
@@ -722,8 +723,8 @@ export function buildContext(history: MessageRecord[], systemPrompt?: string): A
           tool_call_id: tr.toolCallId,
           name: tr.name
         })
-      } catch {
-        // 老消息格式，跳过
+      } catch (e) {
+        logger.debug('[buildContext] tool_msg 老格式跳过:', e)
       }
     }
   }
@@ -940,7 +941,8 @@ export function compressToolResult(content: string, maxChars: number): string {
         const head = JSON.stringify(parsed, null, 2).slice(0, Math.floor(maxChars * 0.7))
         return `${head}\n…（${summary}，完整 ${content.length} 字符）`
       }
-    } catch {
+    } catch (e) {
+      logger.debug('[compressToolResult] 非合法 JSON 降级:', e)
       // 非合法 JSON，走纯文本压缩
     }
   }
@@ -973,7 +975,8 @@ function buildApprovalDisplay(
   let parsed: Record<string, unknown> = {}
   try {
     parsed = tc.function.arguments ? (JSON.parse(tc.function.arguments) as Record<string, unknown>) : {}
-  } catch {
+  } catch (e) {
+    logger.debug('[buildApprovalDisplay] arguments JSON.parse 失败:', e)
     parsed = {}
   }
 
@@ -983,7 +986,8 @@ function buildApprovalDisplay(
     let cwdAbs = getWorkspaceDir() ?? undefined
     try {
       cwdAbs = resolveWorkspacePath(String(parsed.cwd ?? '.'))
-    } catch {
+    } catch (e) {
+      logger.debug('[buildApprovalDisplay] resolveWorkspacePath 跳过:', e)
       /* 保持工作目录根；执行阶段会再次校验 */
     }
 
@@ -1127,7 +1131,8 @@ export function extractWebSearchSources(
       if (source) out.push(source)
     }
     return out
-  } catch {
+  } catch (e) {
+    logger.debug('[extractWebSearchSources] deep JSON.parse 降级:', e)
     // deep 文本清单：逐行抽出全部条目（http(s) 过滤交给 webSource，去重/12 条上限交给 mergeSources）
     const out: MessageSource[] = []
     for (const item of parseDeepTextSources(resultContent)) {

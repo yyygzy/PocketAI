@@ -358,7 +358,8 @@ export class StdioJsonRpcClient implements McpTransportClient {
       try {
         await this.requestRaw('shutdown', undefined, timeoutMs, proc)
         this.notifyRaw('exit', undefined, proc)
-      } catch {
+      } catch (e) {
+        console.debug('[stdio.shutdown] shutdown 请求超时/失败:', e)
         // 超时/失败走强杀
       }
     }
@@ -370,13 +371,13 @@ export class StdioJsonRpcClient implements McpTransportClient {
       } else {
         try {
           proc.kill('SIGTERM')
-        } catch {}
+        } catch (e) { console.debug('[stdio.shutdown] SIGTERM kill 失败:', e) }
         // 再给 500ms 退出，否则 SIGKILL
         await new Promise<void>((resolve) => {
           const timer = setTimeout(() => {
             try {
               proc.kill('SIGKILL')
-            } catch {}
+            } catch (e) { console.debug('[stdio.shutdown] SIGKILL kill 失败:', e) }
             resolve()
           }, 500)
           proc.once('exit', () => {
@@ -439,6 +440,6 @@ export class StdioJsonRpcClient implements McpTransportClient {
     const notif: JsonRpcNotification = { jsonrpc: '2.0', method, params }
     try {
       proc.stdin.write(JSON.stringify(notif) + '\n')
-    } catch {}
+    } catch (e) { console.debug('[stdio.notifyRaw] stdin.write 失败:', e) }
   }
 }

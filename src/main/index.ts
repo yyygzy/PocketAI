@@ -183,7 +183,7 @@ async function tryOpenDbNoPassword(
     if (code === 'SQLITE_NOTADB' || msg.includes('not a database')) {
       // 关掉无 key 的死连接：dbService.open() 对已开连接幂等返回，
       // 死连接不关掉，后续带 key 重开和 salt 读取都会撞上它
-      try { dbService.close() } catch { /* ignore */ }
+      try { dbService.close() } catch (e) { dbLog.debug('[openDatabase] dbService.close ignore:', e) }
       return false
     }
     // 其他错误：未知 DB 损坏
@@ -296,12 +296,12 @@ function createMainWindow(): void {
   // SEC-16-04：隐藏即杀终端会话（即使未开自动锁屏，终端子进程也不在前台之外继续跑）；
   // 与锁屏钩子的 killAllTerminals 是同一入口，重复调用幂等。
   mainWindow.on('hide', () => {
-    try { killAllTerminals() } catch { /* 清理失败不阻断隐藏 */ }
+    try { killAllTerminals() } catch (e) { log.debug('[mainWindow.hide] killAllTerminals 跳过:', e) }
     lockService.onAppHidden()
   })
   mainWindow.on('show', () => lockService.onAppShown())
   mainWindow.on('minimize', () => {
-    try { killAllTerminals() } catch { /* 同上 */ }
+    try { killAllTerminals() } catch (e) { log.debug('[mainWindow.minimize] killAllTerminals 跳过:', e) }
     lockService.onAppHidden()
   })
   mainWindow.on('restore', () => lockService.onAppShown())
@@ -650,7 +650,7 @@ async function boot(): Promise<void> {
       licenseService.setOnlineState(loadCachedOnlineState(payload.license_id, fp))
       void refreshOnlineState(payload, fp)
         .then((state) => licenseService.setOnlineState(state))
-        .catch(() => {})
+        .catch((e) => licenseLog.debug('[refreshOnlineState] 静默刷新失败:', e))
     } catch (e) {
       licenseLog.warn('在线状态票加载跳过:', errMsg(e))
     }
@@ -726,7 +726,7 @@ async function boot(): Promise<void> {
 
   // 本地 embedding 后台预热：首启后台懒加载 bge-small-zh-v1.5，让用户首次知识库检索/向量化时
   // 不再等模型初始化那 1-2s。失败静默忽略（getExtractor 自己带重试，用户真用时会再初始化）。
-  void preloadLocalEmbedding().catch(() => {})
+  void preloadLocalEmbedding().catch((e) => log.debug('[boot] preloadLocalEmbedding 跳过:', e))
 }
 
 // ─── 单实例锁 ───────────────────────────────────────────────────
@@ -761,7 +761,7 @@ if (!gotLock) {
   // 终端 Ctrl+C 只杀 node/vite 不杀 electron 子进程树）
   try {
     dialog.showErrorBox('墨匣已在运行', '应用已有一个实例正在运行（可能最小化或在后台）。\n如无响应，请在任务管理器结束 electron.exe 后重试。')
-  } catch { /* dialog 不可用时保持静默退出 */ }
+  } catch (e) { log.debug('[singleInstance] dialog.showErrorBox 失败:', e) }
   app.quit()
 } else {
   // 后台保活（1/2）：窗口最小化/被遮挡/失焦时禁用 Chromium 渲染节流，
@@ -839,6 +839,6 @@ app.on('window-all-closed', () => {
 })
 
 app.on('will-quit', () => {
-  try { destroyTray() } catch { /* ignore */ }
+  try { destroyTray() } catch (e) { quitLog.debug('[will-quit] destroyTray ignore:', e) }
   runFallbackCleanup()
 })

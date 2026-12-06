@@ -14,7 +14,7 @@ export function readEntryBounded(entry: unzipper.File, maxBytes: number): Promis
       settled = true
       try {
         stream.destroy()
-      } catch {}
+      } catch (e) { console.debug('[readEntryBounded] stream.destroy 失败:', e) }
       reject(e)
     }
     stream.on('data', (c: Buffer) => {

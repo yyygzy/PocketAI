@@ -471,7 +471,8 @@ export class HttpJsonRpcClient implements McpTransportClient {
     // shutdown 请求自带 timeoutMs，完成/超时后其 controller 已从 inflight 移除
     try {
       await this.request('shutdown', undefined, timeoutMs)
-    } catch {
+    } catch (e) {
+      console.debug('[http.shutdown] shutdown 请求失败:', e)
       // 服务器未响应/不支持无关紧要：HTTP 无本地进程需要回收
     }
 
@@ -480,7 +481,7 @@ export class HttpJsonRpcClient implements McpTransportClient {
 
     this.closed = true
     for (const c of this.inflight) {
-      try { c.abort() } catch {}
+      try { c.abort() } catch (e) { console.debug('[http.shutdown] inflight abort 失败:', e) }
     }
     this.inflight.clear()
   }
@@ -646,7 +647,7 @@ export class HttpJsonRpcClient implements McpTransportClient {
       this.sseReconnectTimer = undefined
     }
     if (this.sseAbortController) {
-      try { this.sseAbortController.abort() } catch {}
+      try { this.sseAbortController.abort() } catch (e) { console.debug('[disconnectSseEndpoint] sseAbort 失败:', e) }
       this.sseAbortController = undefined
     }
     this.sseLastEndpoint = undefined
