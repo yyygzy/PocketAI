@@ -720,13 +720,11 @@ async function boot(): Promise<void> {
   powerMonitor.on('lock-screen', () => lockService.lock('os-sleep'))
   powerMonitor.on('unlock-screen', () => { /* 保持锁定，等用户在应用内解锁 */ })
   bootMark('锁/备份/任务/提醒调度器启动完成')
-  // 遗留浏览器缓存清扫（V4-Iter-193）：只删"7 天内没被写过"的那两棵缓存子树，闸门保证被删的不是当前
-  // 运行时在用的那一棵，所以不必抢在解锁窗之前；放在这里是为了不往启动关键路径上加 IO。失败绝不影响启动。
-  void sweepStaleProfileCaches().catch((e) => log.warn('遗留浏览器缓存清扫异常（不影响启动）:', errMsg(e)))
-
-  // 本地 embedding 后台预热：首启后台懒加载 bge-small-zh-v1.5，让用户首次知识库检索/向量化时
-  // 不再等模型初始化那 1-2s。失败静默忽略（getExtractor 自己带重试，用户真用时会再初始化）。
-  void preloadLocalEmbedding().catch((e) => log.debug('[boot] preloadLocalEmbedding 跳过:', e))
+  // 遗留浏览器缓存清扫 + 本地 embedding 后台预热：两个独立的非阻塞任务并行跑
+  Promise.allSettled([
+    sweepStaleProfileCaches().catch((e) => log.warn('遗留浏览器缓存清扫异常（不影响启动）:', errMsg(e))),
+    preloadLocalEmbedding().catch((e) => log.debug('[boot] preloadLocalEmbedding 跳过:', e)),
+  ])
 }
 
 // ─── 单实例锁 ───────────────────────────────────────────────────
