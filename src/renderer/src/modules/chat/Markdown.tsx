@@ -4,7 +4,7 @@ import type { Components } from 'react-markdown'
 import type { PluggableList } from 'unified'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
-import rehypeHighlight from 'rehype-highlight'
+import { rehypeHighlightLite } from '../../rehype-highlight-lite'
 import { MermaidBlock } from './MermaidBlock'
 import { remarkCitations } from './remark-citations'
 import { useI18n } from '../../i18n'
@@ -142,14 +142,9 @@ const BASE_COMPONENTS_NO_COPY: Components = {
   pre: PRE_PLAIN
 }
 
-// PERF-02：关掉 highlightAuto 的 37 语言嗅探（实测慢 18 倍）；
-// detect:false 下无语言标注的围栏块由 rehype-highlight 直接跳过 → 纯文本展示（不报错）。
-// 注意 ignoreMissing 不是 v7 的有效选项（已移除；未知语言默认降级为警告不抛错），不传。
-const HIGHLIGHT_OPTIONS = {
-  detect: false,
-  subset: ['ts', 'tsx', 'js', 'jsx', 'python', 'json', 'html', 'css', 'sql', 'sh', 'yaml', 'md']
-}
-const REHYPE_PLUGINS_BASE: PluggableList = [[rehypeHighlight, HIGHLIGHT_OPTIONS]]
+// highlight.js 已改为按需加载 12 种语言（见 highlight-languages.ts + rehype-highlight-lite.ts），
+// 未知语言在 KNOWN_LANGS 检查阶段就跳过，detect:false 效果内置，无需额外 options。
+const REHYPE_PLUGINS_BASE: PluggableList = [rehypeHighlightLite]
 const REMARK_PLUGINS_BASE: PluggableList = [remarkGfm, remarkMath]
 const REMARK_PLUGINS_CITATIONS: PluggableList = [remarkGfm, remarkMath, remarkCitations]
 
