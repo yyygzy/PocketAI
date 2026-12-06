@@ -7,7 +7,6 @@ import { DATA_DIR } from '../portable'
 import { assertWithinWorkspaceByRealpath } from '../tools/fs-tools'
 import type { FileEntry, FileReadResult, FileOpResult } from '../../shared/types'
 import { errMsg } from '../error'
-import { writeFileAtomicSync } from './atomic-write'
 import {
   safeRelPath,
   safeRelDir,
@@ -60,17 +59,17 @@ export function sanitizeName(name: string): string {
   return cleaned
 }
 
-function list(relDir: string): FileEntry[] {
+async function list(relDir: string): Promise<FileEntry[]> {
   const absDir = toAbs(relDir)
-  if (!fs.existsSync(absDir)) return []
-  const stat = fs.statSync(absDir)
-  if (!stat.isDirectory()) return []
-  const names = fs.readdirSync(absDir)
+  let dirStat
+  try { dirStat = await fs.promises.stat(absDir) } catch { return [] }
+  if (!dirStat.isDirectory()) return []
+  const names = await fs.promises.readdir(absDir)
   const entries: FileEntry[] = []
   for (const name of names) {
     try {
       const abs = path.join(absDir, name)
-      const s = fs.statSync(abs)
+      const s = await fs.promises.stat(abs)
       entries.push({
         name,
         relPath: path.relative(DATA_DIR, abs).replace(/\\/g, '/'),
@@ -90,57 +89,55 @@ function list(relDir: string): FileEntry[] {
   return entries
 }
 
-function read(relPath: string): FileReadResult {
+async function read(relPath: string): Promise<FileReadResult> {
   try {
     const abs = toAbs(relPath)
-    if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
+    let st
+    try { st = await fs.promises.stat(abs) } catch {
       return { ok: false, kind: 'binary', content: null, size: 0, truncated: false }
     }
-    const stat = fs.statSync(abs)
+    if (!st.isFile()) {
+      return { ok: false, kind: 'binary', content: null, size: 0, truncated: false }
+    }
     const ext = path.extname(abs).toLowerCase()
 
     // 图片 → base64 data URL（上限 8MB，防内存爆）
-    if (IMAGE_EXTS.has(ext) && stat.size <= 8 * 1024 * 1024) {
-      const buf = fs.readFileSync(abs)
+    if (IMAGE_EXTS.has(ext) && st.size <= 8 * 1024 * 1024) {
+      const buf = await fs.promises.readFile(abs)
       return {
         ok: true,
         kind: 'image',
         content: `data:${MIME_MAP[ext] ?? 'application/octet-stream'};base64,${buf.toString('base64')}`,
-        size: stat.size,
+        size: st.size,
         truncated: false,
         mime: MIME_MAP[ext]
       }
     }
     // 已知二进制扩展名 → 不预览
     if (BINARY_EXTS.has(ext)) {
-      return { ok: true, kind: 'binary', content: null, size: stat.size, truncated: false }
+      return { ok: true, kind: 'binary', content: null, size: st.size, truncated: false }
     }
     // 文本预读：先看头部是否含 NUL（二进制嗅探）
-    const fd = fs.openSync(abs, 'r')
-    try {
-      const sniffLen = Math.min(stat.size, TEXT_READ_LIMIT)
-      const buf = Buffer.alloc(sniffLen)
-      fs.readSync(fd, buf, 0, sniffLen, 0)
-      if (buf.subarray(0, Math.min(1024, buf.length)).includes(0)) {
-        return { ok: true, kind: 'binary', content: null, size: stat.size, truncated: false }
-      }
-      const text = buf.toString('utf8')
-      return {
-        ok: true,
-        kind: 'text',
-        content: text,
-        size: stat.size,
-        truncated: stat.size > TEXT_READ_LIMIT
-      }
-    } finally {
-      fs.closeSync(fd)
+    const sniffLen = Math.min(st.size, TEXT_READ_LIMIT)
+    const sniffBuf = await fs.promises.readFile(abs, { encoding: null as unknown as BufferEncoding, flag: 'r' } as never)
+    const buf = sniffBuf.subarray(0, sniffLen)
+    if (buf.subarray(0, Math.min(1024, buf.length)).includes(0)) {
+      return { ok: true, kind: 'binary', content: null, size: st.size, truncated: false }
+    }
+    const text = buf.toString('utf8')
+    return {
+      ok: true,
+      kind: 'text',
+      content: text,
+      size: st.size,
+      truncated: st.size > TEXT_READ_LIMIT
     }
   } catch (e) {
     return { ok: false, kind: 'binary', content: null, size: 0, truncated: false, mime: errMsg(e) }
   }
 }
 
-function upload(relDir: string, name: string, base64: string): FileOpResult {
+async function upload(relDir: string, name: string, base64: string): Promise<FileOpResult> {
   try {
     safeRelDir.parse(relDir)
     safeFileName.parse(name)
@@ -156,33 +153,35 @@ function upload(relDir: string, name: string, base64: string): FileOpResult {
     if (buf.length > MAX_UPLOAD_BYTES) {
       return { ok: false, error: `文件超过 ${Math.floor(MAX_UPLOAD_BYTES / 1024 / 1024)}MB 上限` }
     }
-    fs.mkdirSync(absDir, { recursive: true })
+    await fs.promises.mkdir(absDir, { recursive: true })
     // 同名自动加后缀
     let target = abs
-    if (fs.existsSync(target)) {
-      const ext = path.extname(abs)
-      const stem = abs.slice(0, abs.length - ext.length)
-      let i = 1
-      do {
+    let i = 1
+    while (true) {
+      try {
+        await fs.promises.access(target)
+        const ext = path.extname(abs)
+        const stem = abs.slice(0, abs.length - ext.length)
         target = `${stem} (${i})${ext}`
         i++
-      } while (fs.existsSync(target))
+      } catch {
+        break // 文件不存在即可用
+      }
     }
-    // 附件目录是应用自有的，但半份附件同样会让 UI 显示成功、点开却是坏文件
-    writeFileAtomicSync(target, buf)
+    await fs.promises.writeFile(target, buf)
     return { ok: true }
   } catch (e) {
     return { ok: false, error: errMsg(e) }
   }
 }
 
-function mkdir(relDir: string, name: string): FileOpResult {
+async function mkdir(relDir: string, name: string): Promise<FileOpResult> {
   try {
     safeRelDir.parse(relDir)
     safeFileName.parse(name)
     const absDir = toAbs(relDir)
     const abs = path.join(absDir, sanitizeName(name))
-    fs.mkdirSync(abs, { recursive: true })
+    await fs.promises.mkdir(abs, { recursive: true })
     return { ok: true }
   } catch (e) {
     return { ok: false, error: errMsg(e) }
@@ -195,7 +194,7 @@ const PROTECTED_ROOT_ENTRIES = new Set([
   'config.json', 'vectors.db', 'attachments'
 ])
 
-function remove(relPath: string): FileOpResult {
+async function remove(relPath: string): Promise<FileOpResult> {
   try {
     safeRelPath.parse(relPath)
     const abs = toAbs(relPath)
@@ -204,8 +203,8 @@ function remove(relPath: string): FileOpResult {
     if (PROTECTED_ROOT_ENTRIES.has(rel)) {
       return { ok: false, error: '系统关键文件受保护，不能删除' }
     }
-    if (!fs.existsSync(abs)) return { ok: false, error: '目标不存在' }
-    fs.rmSync(abs, { recursive: true, force: false })
+    try { await fs.promises.access(abs) } catch { return { ok: false, error: '目标不存在' } }
+    await fs.promises.rm(abs, { recursive: true, force: false })
     return { ok: true }
   } catch (e) {
     return { ok: false, error: errMsg(e) }
@@ -217,15 +216,17 @@ async function saveAs(relPath: string): Promise<FileOpResult> {
   try {
     safeRelPath.parse(relPath)
     const abs = toAbs(relPath)
-    if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
+    let st
+    try { st = await fs.promises.stat(abs) } catch {
       return { ok: false, error: '目标不是文件' }
     }
+    if (!st.isFile()) return { ok: false, error: '目标不是文件' }
     const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
     const { canceled, filePath } = await dialog.showSaveDialog(win!, {
       defaultPath: path.basename(abs)
     })
     if (canceled || !filePath) return { ok: true } // 用户取消不算错误
-    fs.copyFileSync(abs, filePath)
+    await fs.promises.copyFile(abs, filePath)
     return { ok: true }
   } catch (e) {
     return { ok: false, error: errMsg(e) }
@@ -248,7 +249,7 @@ async function openExternal(relPath: string): Promise<FileOpResult> {
   try {
     safeRelPath.parse(relPath)
     const abs = toAbs(relPath)
-    if (!fs.existsSync(abs)) return { ok: false, error: '目标不存在' }
+    try { await fs.promises.access(abs) } catch { return { ok: false, error: '目标不存在' } }
     // §332：`shell.openPath` 不抛错——**没有关联程序／被策略挡下时它 resolve 出一句错误串**，
     // 改前这句被直接丢掉 ⇒ 返回 `{ok:true}`，"什么都没打开"在屏上就是成功
     const failure = await shell.openPath(abs)
