@@ -513,9 +513,10 @@ function applyDiskRaw(info: DiskInfo, raw: RawDisk | null): DiskInfo {
   return info
 }
 
-function getDiskWin32(driveLetter: string): DiskInfo {
+async function getDiskWin32(driveLetter: string): Promise<DiskInfo> {
   // 同步兜底只取快段：慢段（Get-Partition/Get-PhysicalDisk）同步跑能钉住主线程 20s+
-  return applyDiskRaw(emptyDiskWin32(driveLetter), parseDiskRaw(runPowerShell(logicalDiskPsScript(driveLetter))))
+  const out = await runPowerShellAsync(logicalDiskPsScript(driveLetter), 15000)
+  return applyDiskRaw(emptyDiskWin32(driveLetter), parseDiskRaw(out))
 }
 
 /**
@@ -619,11 +620,11 @@ function getDiskLinux(): DiskInfo {
   return info
 }
 
-function getDisk(): DiskInfo {
+async function getDisk(): Promise<DiskInfo> {
   try {
     if (process.platform === 'win32') {
       const drive = APP_ROOT.match(/^([A-Za-z]):/)?.[1]?.toUpperCase()
-      if (drive) return getDiskWin32(drive)
+      if (drive) return await getDiskWin32(drive)
       return emptyDisk()
     }
     if (process.platform === 'linux') return getDiskLinux()
@@ -771,9 +772,10 @@ async function collectHardwareProbe(budgetMs: number): Promise<ProbeSnapshot> {
         if (host) return host
       }
     }
-    // Mac/原生 Linux：getGpus 改为 async(execFile),getDisk 仍是同步(df/diskutil 是毫秒级轻量 CLI)
+    // Mac/原生 Linux：getGpus 改为 async(execFile),getDisk 改为 async(PowerShell execFile)
     const gpus = await getGpus()
-    return { info: { ...base, gpus, disk: getDisk() }, got: { gpus: true, disk: true } }
+    const disk = await getDisk()
+    return { info: { ...base, gpus, disk }, got: { gpus: true, disk: true } }
   }
   const drive = APP_ROOT.match(/^([A-Za-z]):/)?.[1]?.toUpperCase()
   const deadline = Date.now() + budgetMs
