@@ -585,11 +585,11 @@ export const PopupApp: React.FC = () => {
   }
 
   // ─── 选区动作 ─────────────────────────────────────────────────────
-  const runSelectionAction = (action: SelectionAction) => {
+  const runSelectionAction = useCallback((action: SelectionAction) => {
     const text = selection.trim()
     if (!text || streaming) return
     void send(composeSelectionPrompt(action, text))
-  }
+  }, [selection, streaming, send])
 
   // 划词浮条唤起（payload 带 action）：provider/model/助手就绪且非流式时自动跑一次。
   // 快捷键取词入口不带 action，保持「显示芯片等用户选」的旧行为。
@@ -599,8 +599,7 @@ export const PopupApp: React.FC = () => {
     if (!selection.trim() || !assistant || !providerId || !model) return
     pendingActionRef.current = null
     runSelectionAction(pending)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, selection, assistant, providerId, model, streaming])
+  }, [mode, selection, assistant, providerId, model, streaming, runSelectionAction])
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {

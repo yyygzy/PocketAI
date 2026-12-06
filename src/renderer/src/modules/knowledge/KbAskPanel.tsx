@@ -310,7 +310,7 @@ const KbAskPanel: React.FC<{
       offDone()
       offError()
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 主进程 IPC 订阅只挂载一次；回调里的 requestId/msgs/persist 全通过 ref 桥接最新值，加 deps 会导致监听器反复销毁重建
   }, [])
 
   // 消息变化自动滚底
