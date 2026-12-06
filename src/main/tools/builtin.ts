@@ -39,6 +39,7 @@ import { convertFormat } from './format-convert'
 import { runImageProcess } from './image-process'
 import { mergePdf, splitPdf } from './pdf-process'
 import { formatCode, SUPPORTED_PARSERS } from './code-format'
+import { createZip, extractZip } from './archive-process'
 
 /** 工具安全判定结果（与 ToolSchema.permission 基线取更严） */
 export type ToolDecision = 'allow' | 'confirm' | 'deny'
@@ -483,6 +484,66 @@ const codeFormatTool: BuiltinTool = {
   }
 }
 
+// ---- ZIP 打包（archiver 纯本地，零网络） ----
+const archiveCreateTool: BuiltinTool = {
+  schema: {
+    id: 'archive.create',
+    name: 'archive_create',
+    description:
+      '将多个文件/目录打包成一个 ZIP。纯本地（archiver），零网络。参数：inputs (string[]) 要打包的文件或目录绝对路径数组；output (string, 可选) 输出 zip 绝对路径；rootName (string, 可选) 归档内的根目录名，不填则平铺。上限 100 个输入 / 200MB 总大小。',
+    parameters: {
+      type: 'object',
+      properties: {
+        inputs: { type: 'array', items: { type: 'string' }, description: '文件/目录绝对路径数组' },
+        output: { type: 'string', description: '可选，输出 zip 绝对路径（省略则在第一个输入旁生成 archive_时间戳.zip）' },
+        rootName: { type: 'string', description: '可选，归档根目录名（不填则平铺）' },
+      },
+      required: ['inputs'],
+      additionalProperties: false,
+    },
+    source: 'builtin',
+    permission: 'auto',
+    timeoutMs: 60_000,
+  },
+  async execute(args) {
+    const inputs = args.inputs as string[]
+    const output = args.output as string | undefined
+    const rootName = args.rootName as string | undefined
+    const result = await createZip({ inputs, output, rootName })
+    return JSON.stringify(result, null, 2)
+  },
+}
+
+// ---- ZIP 解压（unzipper 纯本地，零网络；防 zip slip + 防 zip bomb） ----
+const archiveExtractTool: BuiltinTool = {
+  schema: {
+    id: 'archive.extract',
+    name: 'archive_extract',
+    description:
+      '解压 ZIP 到指定目录。纯本地（unzipper），零网络。参数：input (string) zip 文件绝对路径；outputDir (string, 可选) 输出目录（省略则用 zip 同名目录）；overwrite (boolean, 可选) 是否覆盖已存在文件，默认 false。内置防 zip slip（路径穿越）+ 防 zip bomb（单文件 200MB / 总量 500MB）。',
+    parameters: {
+      type: 'object',
+      properties: {
+        input: { type: 'string', description: 'zip 文件绝对路径' },
+        outputDir: { type: 'string', description: '可选，输出目录（省略则用 zip 同名去掉 .zip 的目录）' },
+        overwrite: { type: 'boolean', description: '可选，是否覆盖已存在文件，默认 false' },
+      },
+      required: ['input'],
+      additionalProperties: false,
+    },
+    source: 'builtin',
+    permission: 'auto',
+    timeoutMs: 60_000,
+  },
+  async execute(args) {
+    const input = args.input as string
+    const outputDir = args.outputDir as string | undefined
+    const overwrite = args.overwrite as boolean | undefined
+    const result = await extractZip({ input, outputDir, overwrite })
+    return JSON.stringify(result, null, 2)
+  },
+}
+
 export const BUILTIN_TOOLS: BuiltinTool[] = [
   timeNowTool,
   calculatorTool,
@@ -495,6 +556,8 @@ export const BUILTIN_TOOLS: BuiltinTool[] = [
   pdfMergeTool,
   pdfSplitTool,
   codeFormatTool,
+  archiveCreateTool,
+  archiveExtractTool,
   exchangeRateTool,
   ipLookupTool,
   cryptoPriceTool,

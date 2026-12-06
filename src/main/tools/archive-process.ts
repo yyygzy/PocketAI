@@ -1,0 +1,248 @@
+// ZIP 本地处理工具：打包 / 解压
+//
+// 设计口径：
+//   - 纯本地（archiver ^6 + unzipper ^0.12，均已装），零网络依赖，permission='auto'
+//   - 输入输出都是本地文件路径
+//   - 安全上限：打包 100 文件 / 200MB；解压单文件 200MB / 防 zip bomb
+//   - 默认不覆盖；同名输出文件自动加 .1 / .2 后缀
+
+import { ZipArchive } from 'archiver'
+import unzipper from 'unzipper'
+import * as fs from 'node:fs'
+import * as path from 'node:path'
+
+const MAX_CREATE_FILES = 100
+const MAX_CREATE_TOTAL_BYTES = 200 * 1024 * 1024 // 200 MB
+const MAX_EXTRACT_BYTES_PER_FILE = 200 * 1024 * 1024
+const MAX_EXTRACT_TOTAL_BYTES = 500 * 1024 * 1024 // 解压总上限 500MB
+
+// ─── 打包 ──────────────────────────────────────────────────────
+
+export interface ArchiveCreateInput {
+  /** 要打包的文件/目录绝对路径数组。目录会递归加入其全部内容。 */
+  inputs: string[]
+  /** 输出 .zip 绝对路径。省略则在第一个输入文件旁生成 archive_<timestamp>.zip */
+  output?: string
+  /** 可选，归档内的根目录名（默认直接将文件平铺进 zip 根） */
+  rootName?: string
+}
+
+export interface ArchiveCreateResult {
+  ok: true
+  output: string
+  totalFiles: number
+  totalBytes: number
+  sources: Array<{ path: string; files: number; bytes: number }>
+}
+
+export interface ArchiveCreateError {
+  ok: false
+  error: string
+}
+
+function resolveOutputZip(p: string | undefined, firstInput: string): string {
+  if (p) return p
+  const dir = path.dirname(path.resolve(firstInput))
+  const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
+  return path.join(dir, `archive_${ts}.zip`)
+}
+
+function findNonConflictingOutput(output: string): string {
+  if (!fs.existsSync(output)) return output
+  const ext = path.extname(output) // .zip
+  const base = output.slice(0, -ext.length)
+  for (let i = 1; i <= 100; i++) {
+    const candidate = `${base}.${i}${ext}`
+    if (!fs.existsSync(candidate)) return candidate
+  }
+  throw new Error(`无法为输出文件找到可用名字：${output}`)
+}
+
+interface WalkResult {
+  files: Array<{ abs: string; arcname: string; bytes: number }>
+  totalBytes: number
+}
+
+function walkTree(absPath: string, arcPrefix: string): WalkResult {
+  const stat = fs.statSync(absPath)
+  const files: WalkResult['files'] = []
+  let totalBytes = 0
+
+  if (stat.isFile()) {
+    files.push({ abs: absPath, arcname: path.posix.join(arcPrefix, path.basename(absPath)), bytes: stat.size })
+    totalBytes += stat.size
+    return { files, totalBytes }
+  }
+
+  if (stat.isDirectory()) {
+    const stack: Array<{ abs: string; arc: string }> = [{ abs: absPath, arc: arcPrefix }]
+    while (stack.length > 0) {
+      const cur = stack.pop()!
+      const entries = fs.readdirSync(cur.abs, { withFileTypes: true })
+      for (const ent of entries) {
+        const abs = path.join(cur.abs, ent.name)
+        const arc = path.posix.join(cur.arc, ent.name)
+        if (ent.isDirectory()) {
+          stack.push({ abs, arc })
+        } else if (ent.isFile()) {
+          const sz = fs.statSync(abs).size
+          files.push({ abs, arcname: arc, bytes: sz })
+          totalBytes += sz
+        }
+      }
+    }
+  }
+  return { files, totalBytes }
+}
+
+export async function createZip(input: ArchiveCreateInput): Promise<ArchiveCreateResult | ArchiveCreateError> {
+  try {
+    if (!input.inputs || input.inputs.length === 0) throw new Error('至少指定一个 input 路径')
+    if (input.inputs.length > MAX_CREATE_FILES) throw new Error(`最多支持 ${MAX_CREATE_FILES} 个输入项`)
+
+    // 1. 展开文件
+    const allFiles: WalkResult['files'] = []
+    const sources: ArchiveCreateResult['sources'] = []
+    let grandTotal = 0
+
+    for (const raw of input.inputs) {
+      const abs = path.resolve(raw)
+      if (!fs.existsSync(abs)) throw new Error(`输入路径不存在: ${raw}`)
+      const stat = fs.statSync(abs)
+      const arcPrefix = input.rootName ?? (stat.isDirectory() ? path.basename(abs) : '')
+      const walked = walkTree(abs, arcPrefix)
+      allFiles.push(...walked.files)
+      grandTotal += walked.totalBytes
+      sources.push({ path: raw, files: walked.files.length, bytes: walked.totalBytes })
+    }
+
+    if (allFiles.length === 0) throw new Error('没有可打包的文件')
+    if (allFiles.length > MAX_CREATE_FILES) throw new Error(`展开后文件数超过上限 ${MAX_CREATE_FILES}（实际 ${allFiles.length}）`)
+    if (grandTotal > MAX_CREATE_TOTAL_BYTES) throw new Error(`总大小超过上限 200MB（实际 ${(grandTotal / 1024 / 1024).toFixed(1)}MB）`)
+
+    // 2. 写出 zip
+    const outRaw = resolveOutputZip(input.output, input.inputs[0]!)
+    const outPath = findNonConflictingOutput(path.resolve(outRaw!))
+
+    await new Promise<void>((resolve, reject) => {
+      const output = fs.createWriteStream(outPath)
+      const archive = new ZipArchive({ zlib: { level: 9 } })
+      output.on('close', () => resolve())
+      archive.on('error', (e: any) => reject(e))
+      archive.on('warning', (e: any) => {
+        if (e.code !== 'ENOENT') reject(e)
+      })
+      archive.pipe(output)
+      for (const f of allFiles) {
+        archive.file(f.abs, { name: f.arcname })
+      }
+      archive.finalize()
+    })
+
+    return {
+      ok: true,
+      output: outPath,
+      totalFiles: allFiles.length,
+      totalBytes: grandTotal,
+      sources,
+    }
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) }
+  }
+}
+
+// ─── 解压 ──────────────────────────────────────────────────────
+
+export interface ArchiveExtractInput {
+  /** 要解压的 .zip 绝对路径 */
+  input: string
+  /** 输出目录绝对路径。省略则用 input 同级、去掉 .zip 后缀的目录 */
+  outputDir?: string
+  /** 是否允许覆盖已存在文件（默认 false，存在即报错） */
+  overwrite?: boolean
+}
+
+export interface ArchiveExtractResult {
+  ok: true
+  outputDir: string
+  totalFiles: number
+  totalBytes: number
+}
+
+export interface ArchiveExtractError {
+  ok: false
+  error: string
+}
+
+/** 防 zip slip：条目绝对路径必须在 outputDir 内 */
+function isWithinDir(entryAbs: string, dir: string): boolean {
+  const rel = path.relative(dir, entryAbs)
+  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel)
+}
+
+export async function extractZip(input: ArchiveExtractInput): Promise<ArchiveExtractResult | ArchiveExtractError> {
+  try {
+    const absInput = path.resolve(input.input)
+    if (!fs.existsSync(absInput)) throw new Error(`zip 文件不存在: ${input.input}`)
+    const stat = fs.statSync(absInput)
+    if (stat.size > MAX_CREATE_TOTAL_BYTES) throw new Error(`zip 文件过大（上限 200MB，实际 ${(stat.size / 1024 / 1024).toFixed(1)}MB）`)
+
+    const outRaw = input.outputDir
+      ? path.resolve(input.outputDir)
+      : absInput.replace(/\.zip$/i, '')
+    fs.mkdirSync(outRaw, { recursive: true })
+
+    const overwrite = input.overwrite === true
+    let totalFiles = 0
+    let totalBytes = 0
+    const seen = new Set<string>()
+
+    const directory = await unzipper.Open.file(absInput)
+    for (const entry of directory.files) {
+      // 跳过目录条目
+      if (entry.type === 'Directory') continue
+      if (entry.type !== 'File') continue
+      if (entry.path.startsWith('__MACOSX/')) continue // macOS 冗余元数据
+      if (seen.has(entry.path)) continue // 防重复条目
+      seen.add(entry.path)
+
+      // 单文件大小先过粗筛（zip bomb：header 里声明的 uncompressed size）
+      if ((entry as any).uncompressedSize > MAX_EXTRACT_BYTES_PER_FILE) {
+        throw new Error(`条目过大（上限 200MB）：${entry.path}`)
+      }
+      if (totalBytes + (entry as any).uncompressedSize > MAX_EXTRACT_TOTAL_BYTES) {
+        throw new Error(`解压总量超过上限 500MB`)
+      }
+
+      const targetAbs = path.resolve(outRaw, entry.path)
+      if (!isWithinDir(targetAbs, outRaw)) {
+        throw new Error(`非法路径（zip slip）：${entry.path}`)
+      }
+
+      // 同名冲突
+      if (fs.existsSync(targetAbs) && !overwrite) {
+        throw new Error(`目标文件已存在（置 overwrite=true 可覆盖）：${targetAbs}`)
+      }
+
+      fs.mkdirSync(path.dirname(targetAbs), { recursive: true })
+      await new Promise<void>((resolve, reject) => {
+        const out = fs.createWriteStream(targetAbs)
+        entry.stream().pipe(out)
+        out.on('finish', () => {
+          out.close()
+          resolve()
+        })
+        out.on('error', reject)
+      })
+
+      totalFiles++
+      const sz = fs.statSync(targetAbs).size
+      totalBytes += sz
+      if (totalFiles > 10000) throw new Error('zip 条目过多（上限 10000）')
+    }
+
+    return { ok: true, outputDir: outRaw, totalFiles, totalBytes }
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) }
+  }
+}

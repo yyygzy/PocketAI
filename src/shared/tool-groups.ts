@@ -107,6 +107,9 @@ export const TOOL_GROUP_OF: Readonly<Record<string, ToolGroupId>> = {
   'pdf.split': 'core',
   // 代码格式化：纯本地 prettier，覆盖 JS/TS/JSON/CSS/HTML/Markdown/YAML/Vue/SVG/GraphQL
   'code.format': 'core',
+  // ZIP 打包/解压：纯本地 archiver + unzipper，防 zip slip + 防 zip bomb
+  'archive.create': 'core',
+  'archive.extract': 'core',
   // 常用工具：天气查询按用户要求常驻，不依赖消息是否命中 net 关键词。
   // 仍受助手 toolPermissions 与本轮 toolGrant 约束，只是不再被分组裁剪。
   'weather.query': 'core',
