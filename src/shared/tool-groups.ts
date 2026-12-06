@@ -101,6 +101,8 @@ export const TOOL_GROUP_OF: Readonly<Record<string, ToolGroupId>> = {
   'mcp.symbol': 'core',
   // 格式转换：纯本地、体量小、高频（"把这段 JSON 转成 YAML"）
   'format.convert': 'core',
+  // 图片本地处理：纯本地、高频（压缩缩放格式互转）
+  'image.process': 'core',
   // 常用工具：天气查询按用户要求常驻，不依赖消息是否命中 net 关键词。
   // 仍受助手 toolPermissions 与本轮 toolGrant 约束，只是不再被分组裁剪。
   'weather.query': 'core',

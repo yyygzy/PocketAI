@@ -57,7 +57,8 @@ describe('BUILTIN_TOOLS 聚合', () => {
     // v77 加的是第 15-22 个：8 枚免 Key 免费公共 API 工具（free-api.ts，全部 permission=auto）；
     // v79 加的是第 23-27 个：世界银行/链上费率/金银/地震/日出日落（同一文件）；
     // v80 加的是第 28 个：format.convert（本地格式转换，permission=auto）
-    expect(BUILTIN_TOOLS).toHaveLength(28)
+    // v81 加的是第 29 个：image.process（本地图片处理，permission=auto）
+    expect(BUILTIN_TOOLS).toHaveLength(29)
   })
 
   it('id 集合包含全部预期工具', () => {

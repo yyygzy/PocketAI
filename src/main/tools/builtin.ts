@@ -36,6 +36,7 @@ import { memorySaveTool } from './memory-save'
 import { reminderSetTool, reminderListTool, reminderCancelTool } from './reminder'
 import { delegateTaskTool } from './delegate-tool'
 import { convertFormat } from './format-convert'
+import { runImageProcess } from './image-process'
 
 /** 工具安全判定结果（与 ToolSchema.permission 基线取更严） */
 export type ToolDecision = 'allow' | 'confirm' | 'deny'
@@ -309,6 +310,79 @@ const formatConvertTool: BuiltinTool = {
   }
 }
 
+// ---- 图片本地处理（压缩 / 缩放 / 格式互转 / 批量；sharp 原生模块，零网络零 API Key） ----
+const imageProcessTool: BuiltinTool = {
+  schema: {
+    id: 'image.process',
+    name: 'image_process',
+    description:
+      '本地图片处理：压缩（调质量）、缩放（指定宽高）、格式互转（JPG/PNG/WebP/AVIF/HEIF/TIFF/GIF），支持批量。纯本地，零网络。输入必须是绝对路径，默认不覆盖源文件。上限：50MB 输入 / 30MB 输出 / 4096 像素。参数：input (string, 绝对路径) / operations (array) / batch (array, 可选批量)。',
+    parameters: {
+      type: 'object',
+      properties: {
+        input: { type: 'string', description: '输入图片的绝对路径（JPG/PNG/WebP/HEIF/TIFF/GIF）' },
+        output: { type: 'string', description: '可选输出绝对路径；省略则在源文件旁生成 *_optimized.*' },
+        operations: {
+          type: 'array',
+          description: '操作链，按顺序依次执行。每个元素是一个操作对象',
+          items: {
+            type: 'object',
+            properties: {
+              type: { type: 'string', enum: ['resize', 'compress', 'convert'], description: '操作类型' },
+              width: { type: 'number', description: 'resize 宽度（像素，1-4096）' },
+              height: { type: 'number', description: 'resize 高度（像素，1-4096）' },
+              fit: { type: 'string', enum: ['inside', 'cover', 'contain'], description: 'resize 裁剪策略，默认 inside（不放大）' },
+              quality: { type: 'number', description: 'compress/convert 质量 1-100（默认 80）' },
+              format: { type: 'string', enum: ['jpeg', 'png', 'webp', 'avif', 'heif', 'tiff', 'gif'], description: 'convert 目标格式' }
+            },
+            required: ['type'],
+            additionalProperties: false
+          }
+        },
+        batch: {
+          type: 'array',
+          description: '批量模式：多组 input + operations 同时处理',
+          items: {
+            type: 'object',
+            properties: {
+              input: { type: 'string' },
+              output: { type: 'string' },
+              operations: { type: 'array' }
+            },
+            required: ['input', 'operations']
+          }
+        }
+      },
+      required: ['input', 'operations'],
+      additionalProperties: false
+    },
+    source: 'builtin',
+    permission: 'auto',
+    timeoutMs: 30_000 // 图片处理可能较慢，单图最多 30s
+  },
+  async execute(args) {
+    const input = String(args?.input ?? '')
+    const output = args?.output ? String(args.output) : undefined
+    const operations = Array.isArray(args?.operations) ? args.operations : []
+    const batch = Array.isArray(args?.batch)
+      ? args.batch.map((b: Record<string, unknown>) => ({
+          input: String(b.input ?? ''),
+          output: b.output ? String(b.output) : undefined,
+          operations: Array.isArray(b.operations) ? b.operations : []
+        }))
+      : undefined
+
+    // 兼容批量
+    if (batch !== undefined && batch.length > 0) {
+      const results = await runImageProcess({ input: '', operations: [], batch })
+      return JSON.stringify(results, null, 2)
+    }
+
+    const result = await runImageProcess({ input, output, operations })
+    return JSON.stringify(result, null, 2)
+  }
+}
+
 export const BUILTIN_TOOLS: BuiltinTool[] = [
   timeNowTool,
   calculatorTool,
@@ -317,6 +391,7 @@ export const BUILTIN_TOOLS: BuiltinTool[] = [
   jsEvalTool,
   weatherTool,
   formatConvertTool,
+  imageProcessTool,
   exchangeRateTool,
   ipLookupTool,
   cryptoPriceTool,
