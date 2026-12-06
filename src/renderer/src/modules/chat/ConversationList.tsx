@@ -340,13 +340,15 @@ export const ConversationList: React.FC<Props> = ({
   const groupedMode = !isSearching && !starredMode && !selectMode && !convFilter.trim() && toolsFilter === 'all' && !!onMoveConv
 
   // 置顶优先，其次最近更新
-  const convCmp = (a: ConversationRecord, b: ConversationRecord) =>
-    Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt
+  const convCmp = useCallback(
+    (a: ConversationRecord, b: ConversationRecord) =>
+      Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt,
+    []
+  )
 
   const topConversations = useMemo(
     () => (groupedMode ? filteredConversations.filter((c) => !c.groupId).sort(convCmp) : filteredConversations),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [groupedMode, filteredConversations]
+    [groupedMode, filteredConversations, convCmp]
   )
   const groupViews = useMemo(() => {
     if (!groupedMode) return []
@@ -361,8 +363,7 @@ export const ConversationList: React.FC<Props> = ({
       .filter((v) => v.convs.length > 0)
       // 组按组内最近会话排，最近用的在上；无 sort_order 维护
       .sort((a, b) => b.convs[0]!.updatedAt - a.convs[0]!.updatedAt)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [groupedMode, filteredConversations, groups])
+  }, [groupedMode, filteredConversations, groups, convCmp])
 
   // 当前会话所在组自动展开（切会话/移动后保持可见）
   useEffect(() => {

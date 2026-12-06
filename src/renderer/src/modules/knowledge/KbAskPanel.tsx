@@ -101,7 +101,7 @@ const KbAskPanel: React.FC<{
   // 会把新关键词的列表顶掉，而空态那句按**当前**关键词取 ⇒ 屏上挂着不匹配的条目却说「无匹配」；
   // 旧那一发若是失败还会把当前屏的「读不到」挂上去。代次只看"这是不是最近发起的那一发"。
   const sessionsReqRef = useRef(0)
-  const refreshSessions = (kw = searchKeyword) => {
+  const refreshSessions = useCallback((kw = searchKeyword) => {
     const k = kw.trim()
     const seq = ++sessionsReqRef.current
     const p = k
@@ -128,7 +128,7 @@ const KbAskPanel: React.FC<{
         setSessionsUnread({ error: errText(e, '') })
         logIpcError('kb.searchKbAskSessions', e)
       })
-  }
+  }, [searchKeyword, kb.id])
 
   /** 搜索输入：200ms 防抖后查询 */
   const onSearchInput = (kw: string) => {
@@ -147,8 +147,7 @@ const KbAskPanel: React.FC<{
   // 挂载即拉取历史（「历史」按钮上展示数量）与保留策略
   useEffect(() => {
     refreshSessions()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kb.id])
+  }, [kb.id, refreshSessions])
 
   const loadRetention = useCallback(() => {
     window.pocketai
@@ -231,8 +230,7 @@ const KbAskPanel: React.FC<{
     return () => {
       providersAliveRef.current = false
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [loadProviders])
 
   const selectProvider = (id: string) => {
     setProviderId(id)
@@ -400,7 +398,7 @@ const KbAskPanel: React.FC<{
   }
 
   /** 加载历史会话：中止进行中的请求，回放全部消息，可继续追问 */
-  const loadSession = (id: string) => {
+  const loadSession = useCallback((id: string) => {
     if (requestRef.current) {
       void window.pocketai.kbAskAbort(requestRef.current)
       requestRef.current = null
@@ -435,7 +433,7 @@ const KbAskPanel: React.FC<{
         if (openedSessionRef.current !== id) return
         toast.error(errText(e))
       })
-  }
+  }, [refreshSessions, toast, t])
 
   // 跨库漫游跳转：外部传入会话 id → 展开历史面板并回放，随后通知父级清空
   useEffect(() => {
@@ -443,8 +441,7 @@ const KbAskPanel: React.FC<{
     setShowHistory(true)
     loadSession(openSessionId)
     onSessionOpened?.()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [openSessionId])
+  }, [openSessionId, loadSession, onSessionOpened])
 
   /** 删除历史会话；删的是当前会话则回到新对话态 */
   const removeSession = (id: string) => {

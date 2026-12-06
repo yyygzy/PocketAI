@@ -226,9 +226,7 @@ export const FirstRunWizard: React.FC<{ variant: WizardVariant; onClose: () => v
     // （`provider.repo.ts`，`tests/provider-save-models-preserve.test.ts` 守着）⇒ 判设计内静默、继续计数，不为清零改产品码。
     window.pocketai.listProviders().then((v) => { if (!hasIpcFailed(v)) setProviders(v) }).catch(reportIpcError('wizard.listProviders'))
     loadAssistants()
-    // 依赖照旧 `[]`（原文如此；`loadAssistants` 是组件里的普通函数，进了依赖会让整段 effect 逐渲染重跑＝§347 那档缺陷）
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [loadAssistants])
 
   async function finish() {
     // U-01：安全选择是不可跳过的显式步骤；「跳过向导」只能跳过配置页，不能跳过保护方式。

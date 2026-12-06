@@ -398,7 +398,7 @@ export const CapabilityCenter: React.FC<Props> = ({ onClose, onChanged, onTrialR
     [t, toast]
   )
 
-  const importErrorText = (code: string | undefined): string => {
+  const importErrorText = useCallback((code: string | undefined): string => {
     switch (code) {
       case 'NOT_SKILL_FILE':
         return t('skill.market.notSkillFile')
@@ -415,9 +415,9 @@ export const CapabilityCenter: React.FC<Props> = ({ onClose, onChanged, onTrialR
       default:
         return t('skill.market.importFailed')
     }
-  }
+  }, [t])
 
-  const folderErrorText = (code: string | undefined): string => {
+  const folderErrorText = useCallback((code: string | undefined): string => {
     switch (code) {
       case 'NO_SKILL_MD':
         return t('skill.market.noSkillMd')
@@ -430,7 +430,7 @@ export const CapabilityCenter: React.FC<Props> = ({ onClose, onChanged, onTrialR
       default:
         return t('skill.market.importFailed')
     }
-  }
+  }, [t])
 
   /** 扫描结论是事实视图，不阻断导入；none 时不弹窗，不写「暂无风险」 */
   const showScanReport = useCallback((skillName: string, scan?: SkillScanResult) => {
@@ -462,8 +462,7 @@ export const CapabilityCenter: React.FC<Props> = ({ onClose, onChanged, onTrialR
       toast.success([base, ...notes].join(' '))
       showScanReport(r.skill.name, r.scan)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refreshSkills, showScanReport, licenseNote, t, toast])
+  }, [refreshSkills, showScanReport, licenseNote, importErrorText, t, toast])
 
   const handleImportFolder = useCallback(async () => {
     const r = await window.pocketai.importSkillFolder()
@@ -486,8 +485,7 @@ export const CapabilityCenter: React.FC<Props> = ({ onClose, onChanged, onTrialR
       toast.success([t('skill.market.importFolderDone'), ...notes].filter(Boolean).join(' '))
       showScanReport(r.skill.name, r.scan)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refreshSkills, showScanReport, licenseNote, t, toast])
+  }, [refreshSkills, showScanReport, licenseNote, folderErrorText, t, toast])
 
   /** MCP 配置包导入：校验和、同名并存、凭据清空都由主进程执行，这里只把结果说清楚 */
   const handleImportMcp = useCallback(async () => {
