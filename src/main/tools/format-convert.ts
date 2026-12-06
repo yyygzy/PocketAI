@@ -1,0 +1,242 @@
+// 格式转换工具：JSON ↔ YAML ↔ CSV + JSON 美化/压缩
+//
+// 设计口径：
+//   - 纯本地转换，零网络依赖，零权限要求（permission='auto'）；
+//   - 所有输入走"文本 → 中间值 → 文本"三阶段，中间值是 JS 对象/数组/字符串；
+//   - 上限 200KB 输入 / 2MB 中间值，防超长卡死；
+//   - CSV 只支持"二维表格"（数组 of 数组），对象数组（数组 of 对象）也接受，按表头展开。
+import * as yaml from 'js-yaml'
+
+/** 输入/输出文本最大字节数（200KB） */
+const MAX_INPUT_BYTES = 200 * 1024
+/** 中间值（JS 对象）序列化后最大字节数（2MB） */
+const MAX_INTERMEDIATE_BYTES = 2 * 1024 * 1024
+
+type Format = 'json' | 'yaml' | 'csv'
+
+const FORMATS: ReadonlySet<Format> = new Set(['json', 'yaml', 'csv'])
+
+function bad(msg: string): Error {
+  return new Error(`[FORMAT_INVALID] ${msg}`)
+}
+
+/** 读文本并校验大小 */
+function readText(input: unknown, name: string): string {
+  const s = String(input ?? '')
+  const bytes = Buffer.byteLength(s, 'utf8')
+  if (bytes === 0) throw bad(`${name} 不能为空`)
+  if (bytes > MAX_INPUT_BYTES) {
+    throw bad(`${name} ${Math.ceil(bytes / 1024)}KB 超过 ${MAX_INPUT_BYTES / 1024}KB 上限`)
+  }
+  return s
+}
+
+/** 中间值（JS 对象）序列化后大小校验 */
+function checkIntermediateSize(value: unknown): void {
+  const str = JSON.stringify(value)
+  if (str) {
+    const bytes = Buffer.byteLength(str, 'utf8')
+    if (bytes > MAX_INTERMEDIATE_BYTES) {
+      throw bad(`中间数据 ${Math.ceil(bytes / 1024 / 1024)}MB 超过 ${MAX_INTERMEDIATE_BYTES / 1024 / 1024}MB 上限`)
+    }
+  }
+}
+
+// ─── CSV ↔ 中间值 ────────────────────────────────
+
+/** 字段 → CSV 单元格：双引号包裹 + 内嵌双引号翻倍 */
+function csvEscape(v: unknown): string {
+  if (v === null || v === undefined) return ''
+  const s = typeof v === 'string' ? v : String(v)
+  // 含逗号/双引号/换行 → 必须包裹引号
+  if (/[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`
+  return s
+}
+
+/** 中间值（数组 of 数组 / 数组 of 对象）→ CSV 文本 */
+function toCsv(value: unknown): string {
+  if (!Array.isArray(value)) throw bad('CSV 输出只支持数组（数组 of 数组 或 数组 of 对象）')
+  if (value.length === 0) return ''
+
+  // 数组 of 对象 → 收集全量表头
+  if (value.every((row) => row !== null && typeof row === 'object' && !Array.isArray(row))) {
+    const headers: string[] = []
+    const seen = new Set<string>()
+    for (const row of value as Record<string, unknown>[]) {
+      for (const k of Object.keys(row)) {
+        if (!seen.has(k)) {
+          seen.add(k)
+          headers.push(k)
+        }
+      }
+    }
+    const lines: string[] = [headers.map(csvEscape).join(',')]
+    for (const row of value as Record<string, unknown>[]) {
+      lines.push(headers.map((h) => csvEscape(row[h])).join(','))
+    }
+    return lines.join('\n')
+  }
+
+  // 数组 of 数组
+  if (value.every((row) => Array.isArray(row))) {
+    return (value as unknown[][]).map((row) => row.map(csvEscape).join(',')).join('\n')
+  }
+
+  throw bad('CSV 输出要求每一行都是数组，或每一行都是同名键的对象')
+}
+
+/** CSV 文本 → 中间值（数组 of 数组；首行是表头时展开成对象数组） */
+function fromCsv(text: string, asObject: boolean): unknown {
+  // 朴素 CSV 解析器：只处理双引号包裹的字段和 "→ "" 转义
+  const rows: string[][] = []
+  let curRow: string[] = []
+  let curField = ''
+  let inQuotes = false
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if (inQuotes) {
+      if (ch === '"') {
+        // "" → 转义引号；" 后跟非 " → 引号结束
+        if (text[i + 1] === '"') {
+          curField += '"'
+          i++ // 跳过多一个引号
+        } else {
+          inQuotes = false
+        }
+      } else {
+        curField += ch
+      }
+    } else {
+      if (ch === '"') {
+        inQuotes = true
+      } else if (ch === ',') {
+        curRow.push(curField)
+        curField = ''
+      } else if (ch === '\r') {
+        // \r\n 或单独 \r：跳过
+      } else if (ch === '\n') {
+        curRow.push(curField)
+        curField = ''
+        rows.push(curRow)
+        curRow = []
+      } else {
+        curField += ch
+      }
+    }
+  }
+  // 文件末尾没有换行时，最后一个字段和行也要收
+  if (curField.length > 0 || curRow.length > 0) {
+    curRow.push(curField)
+    rows.push(curRow)
+  }
+  // 去掉完全空的尾行
+  while (rows.length > 0 && rows[rows.length - 1]!.every((c) => c === '')) rows.pop()
+  if (rows.length === 0) return []
+
+  if (!asObject) return rows
+
+  // 展开成对象数组
+  const headers = rows[0]!
+  const result: Record<string, unknown>[] = []
+  for (let r = 1; r < rows.length; r++) {
+    const row: Record<string, unknown> = {}
+    for (let c = 0; c < headers.length; c++) {
+      row[headers[c]!] = rows[r]![c] ?? ''
+    }
+    result.push(row)
+  }
+  return result
+}
+
+// ─── JSON ↔ 中间值 ───────────────────────────────
+
+function fromJson(text: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch (e) {
+    throw bad(`JSON 解析失败: ${e instanceof Error ? e.message : String(e)}`)
+  }
+}
+
+function toJson(value: unknown, pretty: boolean): string {
+  try {
+    return pretty ? JSON.stringify(value, null, 2) : JSON.stringify(value)
+  } catch (e) {
+    if (e instanceof TypeError && e.message.includes('circular')) {
+      throw bad('JSON 序列化失败：输入包含循环引用')
+    }
+    throw bad(`JSON 序列化失败: ${e instanceof Error ? e.message : String(e)}`)
+  }
+}
+
+// ─── YAML ↔ 中间值 ───────────────────────────────
+
+function fromYaml(text: string): unknown {
+  try {
+    return yaml.load(text, { schema: yaml.JSON_SCHEMA })
+  } catch (e) {
+    throw bad(`YAML 解析失败: ${e instanceof Error ? e.message : String(e)}`)
+  }
+}
+
+function toYaml(value: unknown): string {
+  try {
+    return yaml.dump(value, {
+      schema: yaml.JSON_SCHEMA,
+      lineWidth: 120,
+      noRefs: true
+    })
+  } catch (e) {
+    throw bad(`YAML 序列化失败: ${e instanceof Error ? e.message : String(e)}`)
+  }
+}
+
+// ─── 主转换函数 ────────────────────────────────
+
+export interface ConvertInput {
+  /** 源格式：json / yaml / csv */
+  from: Format
+  /** 目标格式：json / yaml / csv */
+  to: Format
+  /** 要转换的文本 */
+  input: string
+  /** JSON 美化（pretty=true，默认压缩）——仅 from=json 或 to=json 时有效 */
+  pretty?: boolean
+  /** CSV 输入展开为对象数组（默认 true；false=保留二维数组）——仅 from=csv 时有效 */
+  csvAsObject?: boolean
+}
+
+export interface ConvertOutput {
+  from: Format
+  to: Format
+  inputBytes: number
+  outputBytes: number
+  output: string
+}
+
+/** 三阶段格式转换：文本 → 中间值 → 文本 */
+export function convertFormat(input: ConvertInput): ConvertOutput {
+  const { from, to } = input
+  if (!FORMATS.has(from)) throw bad(`不支持的源格式: ${String(from)}`)
+  if (!FORMATS.has(to)) throw bad(`不支持的目标格式: ${String(to)}`)
+  if (from === to) throw bad('源格式与目标格式相同，无需转换')
+
+  const text = readText(input.input, 'input')
+  const inputBytes = Buffer.byteLength(text, 'utf8')
+
+  // 阶段一：文本 → 中间值
+  let value: unknown
+  if (from === 'json') value = fromJson(text)
+  else if (from === 'yaml') value = fromYaml(text)
+  else value = fromCsv(text, input.csvAsObject !== false) // 默认 true（展开成对象）
+  checkIntermediateSize(value)
+
+  // 阶段二：中间值 → 目标文本
+  let outText: string
+  if (to === 'json') outText = toJson(value, input.pretty === true || from !== 'json')
+  else if (to === 'yaml') outText = toYaml(value)
+  else outText = toCsv(value)
+
+  const outputBytes = Buffer.byteLength(outText, 'utf8')
+  return { from, to, inputBytes, outputBytes, output: outText }
+}

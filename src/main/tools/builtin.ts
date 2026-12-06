@@ -35,6 +35,7 @@ import { todoWriteTool } from './todo-write'
 import { memorySaveTool } from './memory-save'
 import { reminderSetTool, reminderListTool, reminderCancelTool } from './reminder'
 import { delegateTaskTool } from './delegate-tool'
+import { convertFormat } from './format-convert'
 
 /** 工具安全判定结果（与 ToolSchema.permission 基线取更严） */
 export type ToolDecision = 'allow' | 'confirm' | 'deny'
@@ -262,6 +263,52 @@ const jsEvalTool: BuiltinTool = {
   }
 }
 
+// ---- 格式转换（v80 本地三件套：JSON/YAML/CSV 互转 + JSON 美化压缩） ----
+const formatConvertTool: BuiltinTool = {
+  schema: {
+    id: 'format.convert',
+    name: 'format_convert',
+    description:
+      'JSON / YAML / CSV 格式互转，以及 JSON 美化或压缩（纯本地、零网络、零 API Key）。参数：from (json|yaml|csv) 源格式；to (json|yaml|csv) 目标格式；input (string) 要转换的文本；pretty (boolean, 可选, 默认 true) 输出 JSON 时是否美化；csvAsObject (boolean, 可选, 默认 true) CSV 解析后是否展开为对象数组（首行当表头）。输入上限 200KB。',
+    parameters: {
+      type: 'object',
+      properties: {
+        from: {
+          type: 'string',
+          enum: ['json', 'yaml', 'csv'],
+          description: '源格式：json / yaml / csv'
+        },
+        to: {
+          type: 'string',
+          enum: ['json', 'yaml', 'csv'],
+          description: '目标格式：json / yaml / csv'
+        },
+        input: { type: 'string', description: '要转换的文本（≤200KB）' },
+        pretty: { type: 'boolean', description: '输出 JSON 时是否美化（默认 true）' },
+        csvAsObject: {
+          type: 'boolean',
+          description: 'CSV 解析后是否展开为对象数组（默认 true；false 保留二维数组）'
+        }
+      },
+      required: ['from', 'to', 'input'],
+      additionalProperties: false
+    },
+    source: 'builtin',
+    permission: 'auto',
+    timeoutMs: 5_000 // 纯本地字符串处理，5s 足够
+  },
+  async execute(args) {
+    const from = String(args?.from ?? '').toLowerCase() as 'json' | 'yaml' | 'csv'
+    const to = String(args?.to ?? '').toLowerCase() as 'json' | 'yaml' | 'csv'
+    const input = String(args?.input ?? '')
+    const pretty = args?.pretty !== false // 默认 true
+    const csvAsObject = args?.csvAsObject !== false // 默认 true
+
+    const result = convertFormat({ from, to, input, pretty, csvAsObject })
+    return result.output
+  }
+}
+
 export const BUILTIN_TOOLS: BuiltinTool[] = [
   timeNowTool,
   calculatorTool,
@@ -269,6 +316,7 @@ export const BUILTIN_TOOLS: BuiltinTool[] = [
   webSearchTool,
   jsEvalTool,
   weatherTool,
+  formatConvertTool,
   exchangeRateTool,
   ipLookupTool,
   cryptoPriceTool,
