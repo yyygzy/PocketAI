@@ -135,10 +135,13 @@ const fsListTool: BuiltinTool = {
   async execute(args) {
     const rel = String(args?.path ?? '.')
     const abs = resolveWorkspacePath(rel)
-    if (!fs.existsSync(abs) || !fs.statSync(abs).isDirectory()) {
+    try {
+      const st = await fs.promises.stat(abs)
+      if (!st.isDirectory()) throw new Error(`目录不存在: ${rel}`)
+    } catch (e) {
       throw new Error(`目录不存在: ${rel}`)
     }
-    const names = fs.readdirSync(abs)
+    const names = await fs.promises.readdir(abs)
     const entries: Array<{ name: string; isDir: boolean; size: number; mtime: number }> = []
     let truncated = false
     for (const name of names) {
@@ -147,7 +150,7 @@ const fsListTool: BuiltinTool = {
         break
       }
       try {
-        const s = fs.statSync(path.join(abs, name))
+        const s = await fs.promises.stat(path.join(abs, name))
         entries.push({
           name,
           isDir: s.isDirectory(),
@@ -191,25 +194,20 @@ const fsReadTool: BuiltinTool = {
     const abs = rel.startsWith(OFFLOAD_PREFIX)
       ? resolveOffloadPath(defaultOffloadRoot(), rel)
       : resolveWorkspacePath(rel)
-    if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
+    let size = 0
+    try {
+      const st = await fs.promises.stat(abs)
+      if (!st.isFile()) throw new Error(`文件不存在: ${rel}`)
+      size = st.size
+    } catch {
       throw new Error(`文件不存在: ${rel}`)
     }
-    const size = fs.statSync(abs).size
-    const fh = fs.openSync(abs, 'r')
-    let text = ''
-    let truncated = false
-    try {
-      const probe = Buffer.alloc(Math.min(BINARY_PROBE_BYTES, size))
-      fs.readSync(fh, probe, 0, probe.length, 0)
-      if (probe.includes(0)) throw new Error('疑似二进制文件，不支持按文本读取')
-      const len = Math.min(size, READ_LIMIT_BYTES)
-      const buf = Buffer.alloc(len)
-      fs.readSync(fh, buf, 0, len, 0)
-      text = buf.toString('utf-8')
-      truncated = size > len
-    } finally {
-      fs.closeSync(fh)
-    }
+    const fullBuf = await fs.promises.readFile(abs)
+    const probe = fullBuf.subarray(0, Math.min(BINARY_PROBE_BYTES, size))
+    if (probe.includes(0)) throw new Error('疑似二进制文件，不支持按文本读取')
+    const len = Math.min(size, READ_LIMIT_BYTES)
+    const text = fullBuf.subarray(0, len).toString('utf-8')
+    const truncated = size > len
     return JSON.stringify({ path: rel, size, truncated, content: text })
   }
 }
@@ -255,7 +253,7 @@ const fsWriteTool: BuiltinTool = {
             prevContent: typeof prev === 'string' ? prev : '',
             wroteContent: content
           })
-    fs.writeFileSync(abs, content, 'utf-8')
+    await fs.promises.writeFile(abs, content, 'utf-8')
     return JSON.stringify({
       path: rel,
       bytes: Buffer.byteLength(content, 'utf-8'),
