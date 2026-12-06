@@ -25,9 +25,10 @@
     "dist:linux": "node scripts/check-license-url.cjs && node scripts/check-no-private-key.cjs && node scripts/fetch-embedding-model.mjs && electron-vite build && electron-builder --linux --publish never --config electron-builder.linux.yml && node scripts/collect-installers.cjs",
     "dist:linux:rpm": "node scripts/check-license-url.cjs && node scripts/check-no-private-key.cjs && node scripts/fetch-embedding-model.mjs && electron-vite build && electron-builder --linux rpm --publish never --config electron-builder.linux.yml && node scripts/collect-installers.cjs",
     "fetch:model": "node scripts/fetch-embedding-model.mjs",
-    "license": "node scripts/license-studio.js",
+    "license": "node scripts/license-studio.cjs",
     "postinstall": "electron-builder install-app-deps"
   },
+  "type": "module",
   "dependencies": {
     "@huggingface/transformers": "^4.3.0",
     "archiver": "^6.0.2",
