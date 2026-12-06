@@ -1,11 +1,14 @@
 // U-12⑤ 冷启动打点：本 import 必须保持在首位——T0 早于 App 等大模块求值，
 // 第一个 mark 的差值才包含渲染 bundle 的模块求值耗时
 import { markRendererBoot } from './utils/boot-perf'
-import React from 'react'
+import React, { Suspense, lazy } from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App'
-import { PopupApp } from './popup/PopupApp'
-import { DetachedApp } from './detached/DetachedApp'
+// PopupApp / DetachedApp 通过 hash 分流（#/popup、#/detached），
+// 绝大多数用户走不到这两个入口。改成 lazy 让它们作为独立 chunk 按需加载，
+// 主包只保留 App（主窗口）+ I18nProvider + ErrorBoundary 这个核心壳。
+const PopupApp = lazy(() => import('./popup/PopupApp').then((m) => ({ default: m.PopupApp })))
+const DetachedApp = lazy(() => import('./detached/DetachedApp').then((m) => ({ default: m.DetachedApp })))
 import type { ModuleId } from './components/Sidebar'
 import { DETACHABLE_MODULE_IDS } from '../../shared/types'
 import { I18nProvider, preloadInitialLang, useI18n } from './i18n'
@@ -92,10 +95,14 @@ function renderApp(): void {
             <BridgeMissingScreen />
           ) : isPopup ? (
             <ToastProvider>
-              <PopupApp />
+              <Suspense fallback={null}>
+                <PopupApp />
+              </Suspense>
             </ToastProvider>
           ) : isDetached ? (
-            <DetachedApp moduleId={detachedModule!} />
+            <Suspense fallback={null}>
+              <DetachedApp moduleId={detachedModule!} />
+            </Suspense>
           ) : (
             <App />
           )}
