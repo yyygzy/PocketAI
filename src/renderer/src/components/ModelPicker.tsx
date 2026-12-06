@@ -6,7 +6,7 @@
 //  · 不做模型系列品牌推导，不设「其他」兜底分组（定稿决策 4）
 //  · 键盘：↑/↓ 在型号列表移动，←/→ 切来源，Enter 选中，Esc 先清搜索再关闭
 //  · `up`：浮窗内面板向上展开；点击外部关闭，关闭后焦点回触发器
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ProviderRecord } from '../../../shared/types'
 import { enabledModelsOf } from '../../../shared/provider-models'
 import { useI18n } from '../i18n'
@@ -146,15 +146,15 @@ export const ModelPicker: React.FC<Props> = ({ providers, value, disabled, onCha
     })
   }
 
-  const closePanel = (refocus = true) => {
+  const closePanel = useCallback((refocus = true) => {
     setOpen(false)
     if (refocus) triggerRef.current?.focus()
-  }
+  }, [setOpen])
 
-  const select = (row: ModelRow) => {
+  const select = useCallback((row: ModelRow) => {
     onChange(row.providerId, row.model)
     closePanel()
-  }
+  }, [onChange, closePanel])
 
   // 点击外部关闭
   useEffect(() => {
@@ -164,8 +164,7 @@ export const ModelPicker: React.FC<Props> = ({ providers, value, disabled, onCha
     }
     document.addEventListener('mousedown', onDown)
     return () => document.removeEventListener('mousedown', onDown)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open])
+  }, [open, closePanel])
 
   // 有查询但当前来源无命中 → 自动切到第一个有命中的来源，避免右栏空白（§4.5）
   useEffect(() => {

@@ -191,9 +191,7 @@ export const TranslateModule: React.FC = () => {
     loadProviders()
     loadHistory()
     loadGlossary()
-    // 三发都是挂载那一次的读；三根 loader 都是 useCallback([]) ⇒ 依赖恒稳
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [loadProviders, loadHistory, loadGlossary])
 
   // ---------- 流式增量订阅（rAF 合批） ----------
   useEffect(() => {

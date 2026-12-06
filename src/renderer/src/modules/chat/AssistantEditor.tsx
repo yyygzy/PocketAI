@@ -120,9 +120,7 @@ export const AssistantEditor: React.FC<Props> = ({ initial, providers, onCancel,
     loadKbs()
     loadTools()
     loadSkills()
-    // 三发都是挂载那一次的读；三根 loader 都是 useCallback([]) ⇒ 依赖恒稳
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [loadKbs, loadTools, loadSkills])
 
   /** §270：三份清单共用那句一键的形状。键放在 alert 盒子**外面**（§268：盒子里的话会被算进句子的 textContent） */
   const listFailLine = (what: string, fail: { error?: string }, testid: string, retry: () => void): React.ReactNode => (

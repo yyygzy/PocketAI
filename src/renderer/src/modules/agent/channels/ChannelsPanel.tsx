@@ -75,18 +75,7 @@ export const ChannelsPanel: React.FC = () => {
       })
   }, [])
 
-  useEffect(() => {
-    void loadAllConfigs()
-    loadProviders()
-    loadAssistants()
-    return window.pocketai.onChannelStatus((evt) =>
-      setStatuses((prev) => ({ ...prev, [evt.type]: evt }))
-    )
-    // 三发都是挂载那一次的读；两根 loader 是 useCallback([]) ⇒ 依赖恒稳
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  const loadAllConfigs = async (): Promise<void> => {
+  const loadAllConfigs = useCallback(async (): Promise<void> => {
     const next: Partial<Record<ChannelType, ChannelConfig>> = {}
     const failed: Partial<Record<ChannelType, { error?: string }>> = {}
     for (const type of CHANNEL_TYPES) {
@@ -123,7 +112,16 @@ export const ChannelsPanel: React.FC = () => {
     } catch (e) {
       logIpcError('channels.listStatus', e)
     }
-  }
+  }, [t])
+
+  useEffect(() => {
+    void loadAllConfigs()
+    loadProviders()
+    loadAssistants()
+    return window.pocketai.onChannelStatus((evt) =>
+      setStatuses((prev) => ({ ...prev, [evt.type]: evt }))
+    )
+  }, [loadAllConfigs, loadProviders, loadAssistants])
 
   const cfg = cfgs[activeType] ?? {
     type: activeType,

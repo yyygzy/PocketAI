@@ -1892,62 +1892,41 @@ class AgentEngine {
         let state: AgentState = 'llm'
         let replanned = false
         while (state !== 'final') {
-          if (ctx.master.signal.aborted) throw new Error('Agent 运行已中止')
-          if (ctx.stepCount >= ctx.maxSteps) {
-            if (replanned) break
-            replanned = true
-            // v66：重规划也是一次模型调用，检查点先落到"第 N 步之后、正在思考"
-            checkpoint('model', ctx.stepCount)
-            this.runReplanStep(ctx)
-            continue
-          }
+          // ── 闸门 1：中止（throw 让外层 catch 清理） ──
+          this.checkAbort(ctx)
+          // ── 闸门 2：maxSteps + 重规划（首次触顶 replan 后 continue；再次触顶 break） ──
+          const replanDecision = this.checkMaxSteps(ctx, replanned, checkpoint)
+          if (replanDecision.replanned) replanned = true
+          if (replanDecision.action === 'continue') continue
+          if (replanDecision.action === 'break') break
+
           /**
-           * 预算闸（方案 §144：本轮编排的总 LLM 调用数）。**只掐子 run**，不掐父 run——
+           * 闸门 3：预算闸（方案 §144：本轮编排的总 LLM 调用数）。**只掐子 run**，不掐父 run——
            * 父 run 一直由 maxSteps/重规划管着，把它也纳入新闸门等于给既有单代理路径引入回归
            * （同 140 那条纪律："不把没数据实现成变慢"）。子 run 触顶就带着已做到的步骤进降级收敛，
            * 而不是抛错让整次编排失败：宁可拿到半份结果，也不要用户等了一场空。
            */
-          if (ctx.asChild && budgetExhausted(ctx.budget)) {
-            logger.warn(`[agent] 委派预算触顶（${ctx.budget.used}/${ctx.budget.max}），子 run 提前收敛`)
-            break
-          }
+          if (this.checkRunBudget(ctx)) break
 
           /**
-           * 金额预算闸（与上面那条 RunBudget 是**两层**，不混在一层）：
-           * - RunBudget 数的是"本轮还能调几次模型 / 开几条子会话"，按整棵编排树共享，触顶只掐子 run；
+           * 闸门 4：金额预算闸（与 RunBudget 是**两层**，不混在一层）：
+           * - RunBudget 数的是"本轮还能调几次模型 / 开几条子会话"，触顶只掐子 run；
            * - 这里看的是"按本机单价估算的钱是否已到日/月上限"，触顶则**整轮**收尾停止（主/子 run 同口径）。
-           * 两者互不替代，谁先触顶按谁的语义停：RunBudget 触顶带着已做步骤收敛，金额触顶写固定收尾文案后停。
            *
            * 检查放在每个循环节点之前（llm 与 tools 都覆盖）：一旦超限，本轮不再发 LLM、也不再执行工具。
            * **普通工具执行前不查**（web.search / kb.search 等语义不变），预算只拦"发模型"这个动作；
            * 委派例外：delegate_task 会再开一条子 run（更多 LLM 调用），所以在 prepareDelegation 里单独再查一次。
            */
-          const overBudget = usageService.getHardBlockExceeded()
-          if (overBudget) {
-            logger.warn(`[agent] 金额预算触顶（${overBudget.scope} ${overBudget.cost}/${overBudget.limit}），本轮收尾停止`)
-            ctx.stepCount++
-            // v66：收尾步也是"正在做的事"——停下时若没这条，会把它误读成"停在模型步"
-            checkpoint('final', ctx.stepCount)
-            this.runBudgetStopStep(ctx, ctx.stepCount, overBudget)
+          const budgetFinal = this.checkHardBudget(ctx, checkpoint)
+          if (budgetFinal) {
             state = 'final'
             break
           }
 
+          // ── 分发：stepCount++ 后走 llm / tools 分支 ──
           ctx.stepCount++
           const stepIndex = ctx.stepCount
-
-          if (state === 'llm') {
-            // 步与步之间的唯一安全插入点：见 drainInterjections 上方那条消息顺序约束
-            this.drainInterjections(ctx)
-            // v66：检查点写在**执行之前**——进程在这步里倒下时，库里记的就是"正在做的事"
-            checkpoint('model', stepIndex - 1)
-            state = await this.runLLMStep(ctx, stepIndex)
-          } else {
-            // 进工具步就先记一笔：工具可能改文件/发请求，没有幂等时"进过"就等于"可能发生过"
-            ctx.toolStepsDone += 1
-            checkpoint('tools', stepIndex - 1)
-            state = await this.runToolsStep(ctx, stepIndex)
-          }
+          state = await this.dispatchStep(ctx, stepIndex, state, checkpoint)
         }
 
         // 超步数降级：再调一次 LLM（不带 tools）强制生成最终回答
@@ -3090,6 +3069,86 @@ class AgentEngine {
       durationMs: 0,
       status: 'success'
     })
+  }
+
+  // ─── run() 循环体闸门（从 while 循环机械提取，控制流完全不变） ───
+
+  /** 闸门 1：中止检查。aborted 时抛 Agent 运行已中止，否则静默返回。 */
+  private checkAbort(ctx: AgentRunContext): void {
+    if (ctx.master.signal.aborted) throw new Error('Agent 运行已中止')
+  }
+
+  /**
+   * 闸门 2：maxSteps + 重规划。控制流与内联代码完全对齐：
+   *  - 未过闸门 → { action: 'none', replanned: false }
+   *  - 首次触顶 → replan 后返回 { action: 'continue', replanned: true }（while 上层 continue）
+   *  - 再次触顶 → 返回 { action: 'break', replanned: true }（while 上层 break 进 degrade）
+   */
+  private checkMaxSteps(
+    ctx: AgentRunContext,
+    replanned: boolean,
+    checkpoint: (stage: ChatRunStage, stepsDone: number) => void
+  ): { action: 'none' | 'continue' | 'break'; replanned: boolean } {
+    if (ctx.stepCount < ctx.maxSteps) return { action: 'none', replanned: false }
+    if (replanned) return { action: 'break', replanned: true }
+    // v66：重规划也是一次模型调用，检查点先落到"第 N 步之后、正在思考"
+    checkpoint('model', ctx.stepCount)
+    this.runReplanStep(ctx)
+    return { action: 'continue', replanned: true }
+  }
+
+  /**
+   * 闸门 3：runBudget（整棵编排树共享 LLM 调用计数器）。**只掐子 run**，不掐父 run。
+   * 返回 true 表示 break（子 run 带着已做步骤收敛进 degrade），false 继续。
+   */
+  private checkRunBudget(ctx: AgentRunContext): boolean {
+    if (!ctx.asChild) return false
+    if (!budgetExhausted(ctx.budget)) return false
+    logger.warn(`[agent] 委派预算触顶（${ctx.budget.used}/${ctx.budget.max}），子 run 提前收敛`)
+    return true
+  }
+
+  /**
+   * 闸门 4：金额预算触顶（硬停）。返回 null 表示没过闸门；
+   * 否则 ctx.stepCount++ + checkpoint('final') + runBudgetStopStep 收尾后返回 final 标志。
+   * 控制流与内联完全一致——**整轮**（主/子 run 同口径）停止，不再发 LLM、不再执行工具。
+   */
+  private checkHardBudget(
+    ctx: AgentRunContext,
+    checkpoint: (stage: ChatRunStage, stepsDone: number) => void
+  ): boolean {
+    const overBudget = usageService.getHardBlockExceeded()
+    if (!overBudget) return false
+    logger.warn(`[agent] 金额预算触顶（${overBudget.scope} ${overBudget.cost}/${overBudget.limit}），本轮收尾停止`)
+    ctx.stepCount++
+    // v66：收尾步也是"正在做的事"——停下时若没这条，会把它误读成"停在模型步"
+    checkpoint('final', ctx.stepCount)
+    this.runBudgetStopStep(ctx, ctx.stepCount, overBudget)
+    return true
+  }
+
+  /**
+   * 分发：stepCount++ 之后、进入 stepIndex 所在轮的实际执行。
+   * 控制流与内联完全一致——llm 步先 drainInterjections 再跑 runLLMStep；
+   * tools 步先记 toolStepsDone++ 再跑 runToolsStep。checkpoint('model'/'tools')
+   * 仍写在**执行之前**（v66 纪律：进程倒下时库里记的就是"正在做的事"）。
+   */
+  private async dispatchStep(
+    ctx: AgentRunContext,
+    stepIndex: number,
+    state: AgentState,
+    checkpoint: (stage: ChatRunStage, stepsDone: number) => void
+  ): Promise<AgentState> {
+    if (state === 'llm') {
+      // 步与步之间的唯一安全插入点：见 drainInterjections 上方那条消息顺序约束
+      this.drainInterjections(ctx)
+      checkpoint('model', stepIndex - 1)
+      return this.runLLMStep(ctx, stepIndex)
+    }
+    // 进工具步就先记一笔：工具可能改文件/发请求，没有幂等时"进过"就等于"可能发生过"
+    ctx.toolStepsDone += 1
+    checkpoint('tools', stepIndex - 1)
+    return this.runToolsStep(ctx, stepIndex)
   }
 
   /**

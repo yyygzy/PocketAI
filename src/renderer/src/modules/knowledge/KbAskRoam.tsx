@@ -57,8 +57,7 @@ export const KbAskRoam: React.FC<{
     return () => {
       if (timerRef.current) clearTimeout(timerRef.current)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [refresh])
 
   /** 搜索输入：200ms 防抖（与单库历史搜索同模式） */
   const onInput = (kw: string) => {
