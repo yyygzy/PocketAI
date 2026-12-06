@@ -37,6 +37,7 @@ import { reminderSetTool, reminderListTool, reminderCancelTool } from './reminde
 import { delegateTaskTool } from './delegate-tool'
 import { convertFormat } from './format-convert'
 import { runImageProcess } from './image-process'
+import { mergePdf, splitPdf } from './pdf-process'
 
 /** 工具安全判定结果（与 ToolSchema.permission 基线取更严） */
 export type ToolDecision = 'allow' | 'confirm' | 'deny'
@@ -383,6 +384,64 @@ const imageProcessTool: BuiltinTool = {
   }
 }
 
+// ---- PDF 合并（pdf-lib，纯 JS，零网络） ----
+const pdfMergeTool: BuiltinTool = {
+  schema: {
+    id: 'pdf.merge',
+    name: 'pdf_merge',
+    description:
+      '本地合并多个 PDF 文件为一个大 PDF，按 inputs 数组的顺序合并。纯本地，零网络。上限：单文件 100MB / 最多 20 个。参数：inputs (string[], 绝对路径数组) / output (string, 可选输出路径)。',
+    parameters: {
+      type: 'object',
+      properties: {
+        inputs: { type: 'array', items: { type: 'string' }, description: '要合并的 PDF 绝对路径数组，按顺序排列' },
+        output: { type: 'string', description: '可选，合并后输出路径（省略则在第一个输入旁生成 _merged.pdf）' },
+      },
+      required: ['inputs'],
+      additionalProperties: false,
+    },
+    source: 'builtin',
+    permission: 'auto',
+    timeoutMs: 60000,
+  },
+  async execute(args) {
+    const inputs = args.inputs as string[]
+    const output = args.output as string | undefined
+    const result = await mergePdf({ inputs, output })
+    return JSON.stringify(result, null, 2)
+  },
+}
+
+// ---- PDF 拆分（pdf-lib，纯 JS，零网络） ----
+const pdfSplitTool: BuiltinTool = {
+  schema: {
+    id: 'pdf.split',
+    name: 'pdf_split',
+    description:
+      '按页码范围拆分 PDF 为多个文件。range 格式："1-3"（第 1 到 3 页）/ "5"（单页）/ "7-"（第 7 页到结尾）/ "1-3, 5, 7-"（多段）。纯本地，零网络。上限：最多拆出 50 个文件 / 单文件 100MB。参数：input (string, 绝对路径) / range (string) / outputDir (string, 可选输出目录)。',
+    parameters: {
+      type: 'object',
+      properties: {
+        input: { type: 'string', description: '要拆分的 PDF 绝对路径' },
+        range: { type: 'string', description: '页码范围，比如 "1-3, 5, 7-"' },
+        outputDir: { type: 'string', description: '可选，输出目录（省略则在输入文件旁生成 split_*.pdf）' },
+      },
+      required: ['input', 'range'],
+      additionalProperties: false,
+    },
+    source: 'builtin',
+    permission: 'auto',
+    timeoutMs: 60000,
+  },
+  async execute(args) {
+    const input = args.input as string
+    const range = args.range as string
+    const outputDir = args.outputDir as string | undefined
+    const result = await splitPdf({ input, range, outputDir })
+    return JSON.stringify(result, null, 2)
+  },
+}
+
 export const BUILTIN_TOOLS: BuiltinTool[] = [
   timeNowTool,
   calculatorTool,
@@ -392,6 +451,8 @@ export const BUILTIN_TOOLS: BuiltinTool[] = [
   weatherTool,
   formatConvertTool,
   imageProcessTool,
+  pdfMergeTool,
+  pdfSplitTool,
   exchangeRateTool,
   ipLookupTool,
   cryptoPriceTool,

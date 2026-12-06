@@ -103,6 +103,8 @@ export const TOOL_GROUP_OF: Readonly<Record<string, ToolGroupId>> = {
   'format.convert': 'core',
   // 图片本地处理：纯本地、高频（压缩缩放格式互转）
   'image.process': 'core',
+  'pdf.merge': 'core',
+  'pdf.split': 'core',
   // 常用工具：天气查询按用户要求常驻，不依赖消息是否命中 net 关键词。
   // 仍受助手 toolPermissions 与本轮 toolGrant 约束，只是不再被分组裁剪。
   'weather.query': 'core',
