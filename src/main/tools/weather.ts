@@ -17,6 +17,72 @@ function requestTimeout(deadline: number): number {
 }
 
 /**
+ * 生成候选地理编码查询词：原始 + strip 行政后缀 + 常见中文→英文拼音映射。
+ * open-meteo 的免费地理编码对中文城市名识别能力有限（"郑州市" 直接返回空），
+ * 对英文城市名稳定命中。因此多策略重试是必要的。
+ */
+function buildGeocodeCandidates(raw: string): string[] {
+  const candidates: string[] = []
+  const trimmed = raw.trim()
+  candidates.push(trimmed)
+  // strip 常见行政后缀：市/省/自治区/特别行政区/自治州/地区/盟
+  const stripped = trimmed.replace(/(市|省|自治区|特别行政区|自治州|地区|盟|县)$/u, '').trim()
+  if (stripped && stripped !== trimmed) candidates.push(stripped)
+  // 常见中文→英文拼音映射（覆盖中国 TOP 城市）
+  const CN_TO_EN: Record<string, string> = {
+    '北京': 'Beijing',
+    '上海': 'Shanghai',
+    '广州': 'Guangzhou',
+    '深圳': 'Shenzhen',
+    '成都': 'Chengdu',
+    '杭州': 'Hangzhou',
+    '南京': 'Nanjing',
+    '武汉': 'Wuhan',
+    '西安': 'Xian',
+    '郑州': 'Zhengzhou',
+    '长沙': 'Changsha',
+    '重庆': 'Chongqing',
+    '天津': 'Tianjin',
+    '苏州': 'Suzhou',
+    '青岛': 'Qingdao',
+    '大连': 'Dalian',
+    '厦门': 'Xiamen',
+    '福州': 'Fuzhou',
+    '宁波': 'Ningbo',
+    '济南': 'Jinan',
+    '沈阳': 'Shenyang',
+    '哈尔滨': 'Harbin',
+    '长春': 'Changchun',
+    '石家庄': 'Shijiazhuang',
+    '太原': 'Taiyuan',
+    '合肥': 'Hefei',
+    '南昌': 'Nanchang',
+    '贵阳': 'Guiyang',
+    '昆明': 'Kunming',
+    '南宁': 'Nanning',
+    '海口': 'Haikou',
+    '三亚': 'Sanya',
+    '兰州': 'Lanzhou',
+    '西宁': 'Xining',
+    '银川': 'Yinchuan',
+    '乌鲁木齐': 'Urumqi',
+    '拉萨': 'Lhasa',
+    '呼和浩特': 'Hohhot',
+    '香港': 'Hong Kong',
+    '澳门': 'Macau',
+    '台北': 'Taipei',
+    '高雄': 'Kaohsiung'
+  }
+  for (const [zh, en] of Object.entries(CN_TO_EN)) {
+    if (trimmed.includes(zh) || stripped.includes(zh)) {
+      candidates.push(en)
+    }
+  }
+  // 去重保序
+  return [...new Set(candidates)]
+}
+
+/**
  * 网络类失败补一层「服务/阶段」上下文；safeFetch 已给出可行动原因（超时/连接被重置等），
  * 这里只做定位，不再重复「连接失败」之类的外层结论。SSRF/HTTP 状态/JSON 等原有语义原样透传。
  */
@@ -76,11 +142,27 @@ export interface GeocodeHit {
 
 /** 导出供 air_quality（free-api.ts）复用同一套 open-meteo 地理编码 */
 export async function geocode(location: string, deadline: number, signal?: AbortSignal): Promise<GeocodeHit> {
+  const candidates = buildGeocodeCandidates(location)
+  let lastError: Error | undefined
+  for (const candidate of candidates) {
+    try {
+      const hit = await geocodeOnce(candidate, deadline, signal)
+      return hit
+    } catch (e: unknown) {
+      lastError = e instanceof Error ? e : new Error(String(e))
+      // 继续试下一个候选
+    }
+  }
+  // 所有候选都失败，抛出最末一个错误
+  throw lastError ?? new Error(`未找到地点「${location}」`)
+}
+
+/** 单次地理编码请求（内部函数，由 geocode() 的重试循环调用） */
+async function geocodeOnce(location: string, deadline: number, signal?: AbortSignal): Promise<GeocodeHit> {
   const url =
     `${OUTBOUND_FIXED_ENDPOINTS.weatherGeocoding}/v1/search?name=` +
     encodeURIComponent(location) +
     '&count=1&language=zh&format=json'
-  // 固定域名公共服务：允许复用用户在设置里配置的 HTTP 代理（未配置时代码路径等同直连）
   const res = await safeFetch(url, {
     signal,
     timeoutMs: requestTimeout(deadline),
@@ -95,7 +177,7 @@ export async function geocode(location: string, deadline: number, signal?: Abort
     throw new Error('地理编码服务返回了无效的 JSON 响应')
   }
   const hit = data.results?.[0]
-  if (!hit) throw new Error(`未找到地点「${location}」，请尝试更大的城市名`)
+  if (!hit) throw new Error(`未找到地点「${location}」`)
   return hit
 }
 
