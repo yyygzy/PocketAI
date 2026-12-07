@@ -101,6 +101,31 @@ class ProviderManager {
     if (id) this.adapters.delete(id)
     else this.adapters.clear()
   }
+
+  /**
+   * 轻量可达性探测：给跟进推荐 / 摘要 / 规划这类独立调用加一道前置守卫。
+   * - ollama 类型：GET /api/tags 超时 1.5s，2xx 即算可达
+   * - 云端类型：假设可达（有网就行；API key 错了会在实际调用时报，别在这探测）
+   * 纯静默：失败不抛、不写日志，上游据此决定要不要跳过该 provider 的调用。
+   */
+  async isProviderReachable(id: string): Promise<boolean> {
+    try {
+      const record = providerRepo.get(id)
+      if (!record) return false
+      if (record.type !== 'ollama') return true
+      const url = normalizeBaseUrl(record.baseUrl).replace(/\/$/, '') + '/api/tags'
+      const ctrl = new AbortController()
+      const timer = setTimeout(() => ctrl.abort(), 1500)
+      try {
+        const res = await fetch(url, { method: 'GET', signal: ctrl.signal })
+        return res.status >= 200 && res.status < 300
+      } finally {
+        clearTimeout(timer)
+      }
+    } catch {
+      return false
+    }
+  }
 }
 
 export const providerManager = new ProviderManager()

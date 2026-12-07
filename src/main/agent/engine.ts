@@ -98,6 +98,7 @@ import { isProviderAllowedUnderPrivacy } from './privacy-prefs'
 import { isPostEditValidationEnabled } from './post-edit-validation-prefs'
 import { collectEditedPaths, runPostEditValidation } from './post-edit-validation'
 import { providerRepo } from '../db/repositories/provider.repo'
+import { appConfigRepo } from '../db/repositories/app-config.repo'
 import { DEFAULT_AGENT_OUTPUT_TOKENS, DEFAULT_MESSAGES_WHEN_WINDOW_UNSET, resolveAgentOutputTokens } from '../../shared/model-window'
 import { isContextOverflowError, trimOldestConversationTurn } from './context-overflow'
 import { isDelegationEnabledFor } from './delegate-prefs'
@@ -674,6 +675,9 @@ async function generateSuggestions(
 
   // 金额预算闸：与 summarizeHistoryWithLLM 同口径——hard block 时不发这一发
   if (usageService.getHardBlockExceeded()) return
+
+  // 健康探测闸：Ollama 没启动就省这发网络请求——云端 provider 默认可达
+  if (!(await providerManager.isProviderReachable(target.providerId))) return
 
   const prompt = [
     '根据这一轮对话，给出 2-3 个用户接下来可能想问的跟进问题。',
@@ -2059,10 +2063,20 @@ class AgentEngine {
         // 跟进推荐：fire-and-forget——done 事件先发出让用户看到回答，
         // 建议异步生成后再单独 emit 一个 AGENT_SUGGESTIONS_EVENT。
         // 失败静默吞掉，不影响任何既有流程。
+        // 优先用用户独立配置的 suggestionsTarget（主对话走云端时可让建议走本地 Ollama），
+        // 没配就跟主对话 ctx.target 走。
         if (!asChild && !unattended) {
+          let sugTarget: ChatTarget = ctx.target
+          const sugRaw = appConfigRepo.get('suggestions_target')
+          if (sugRaw) {
+            try {
+              const parsed = JSON.parse(sugRaw) as ChatTarget
+              if (parsed?.providerId && parsed?.model) sugTarget = parsed
+            } catch { /* 坏 JSON 就忽略，跟主 target 走 */ }
+          }
           void generateSuggestions(
             ctx.messages,
-            ctx.target,
+            sugTarget,
             ctx.finalMessageId,
             conversationId,
             requestId,
