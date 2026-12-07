@@ -81,6 +81,8 @@ export const ChatModule: React.FC = () => {
   const [assistantsUnread, setAssistantsUnread] = useState<{ error: string } | null>(null)
   const [currentAssistantId, setCurrentAssistantId] = useState<string>('asst-default')
   const [currentConvId, setCurrentConvId] = useState<string | null>(null)
+  // 模式 4 降级提示：记录哪些 assistant 消息是 Ollama 明确失败后自动切云端的
+  const [fromFallbackIds, setFromFallbackIds] = useState<Set<string>>(new Set())
   /** U-04③：当前会话的直接子会话（委派返回卡按 8 位前缀在这里唯一命中后给入口）。会话切换即重拉，读失败按空处理。 */
   const [childConversations, setChildConversations] = useState<ConversationRecord[]>([])
   useEffect(() => {
@@ -423,6 +425,15 @@ export const ChatModule: React.FC = () => {
         e.mcpHeldBack,
         messagesRef.current.some((m) => m.role === 'tool')
       )
+      // 模式 4 降级提示：routeMeta.fromFallback = true → finalMessageId 那条消息要显示提示
+      if (e.routeMeta?.fromFallback && e.finalMessageId) {
+        setFromFallbackIds(prev => {
+          if (prev.has(e.finalMessageId as string)) return prev
+          const next = new Set(prev)
+          next.add(e.finalMessageId as string)
+          return next
+        })
+      }
     },
     // 回复完成通知：仅窗口不可见或失焦时弹（前台不打扰）；开关关闭/异常一律静默
     onStreamsSettled: (convId, outcome, requestId) => {
@@ -2287,6 +2298,7 @@ export const ChatModule: React.FC = () => {
         onSetSystemPromptOverride={currentConvId ? (text) => handleSetSystemPromptOverride(currentConvId, text) : undefined}
         onRemind={handleRemind}
         onTogglePin={handleToggleMessagePin}
+        fromFallbackIds={fromFallbackIds}
       />
 
       {marketOpen && (

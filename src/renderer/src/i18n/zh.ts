@@ -1060,6 +1060,7 @@ export const zh = {
   'agent.supersededRetryHide': '收起',
   'agent.copyReasoning': '复制思考过程',
   'agent.unknownError': '未知错误',
+  'agent.fallbackFromLocalOllama': '本地 Ollama 未响应，已自动切换云端模型继续',
   'agent.privacyBlocked': '隐私模式已开启，禁止向云端模型发送数据，请选择本地模型或先关闭隐私模式',
   'agent.todoTitle': '任务清单',
   'agent.todoProgress': '{done}/{total} 已完成',

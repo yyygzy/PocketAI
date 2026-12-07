@@ -310,6 +310,8 @@ interface Props {
   onRemind?: (messageId: string, fireAt: number, repeatRule?: ReminderRepeatRule) => void
   /** 切换消息置顶（IPC 落库由父级负责） */
   onTogglePin?: (id: string, pinned: boolean) => void
+  /** 模式 4 降级提示：这些 messageId 是 Ollama 明确失败后自动切云端的，要在气泡上显示灰色提示 */
+  fromFallbackIds?: Set<string>
 }
 
 export const ChatView: React.FC<Props> = ({
@@ -383,7 +385,8 @@ export const ChatView: React.FC<Props> = ({
   systemPromptOverride,
   onSetSystemPromptOverride,
   onRemind,
-  onTogglePin
+  onTogglePin,
+  fromFallbackIds
 }) => {
   const { t } = useI18n()
   const toast = useToast()
@@ -1435,6 +1438,7 @@ export const ChatView: React.FC<Props> = ({
                         onToggleStar={onToggleStar}
                         pinned={turn.user.pinned}
                         onTogglePin={onTogglePin}
+                        fromFallback={fromFallbackIds?.has(msg.id) ?? false}
                         selectMode={selectedIds.size > 0}
                         onRemind={onRemind}
                       />
@@ -1494,6 +1498,7 @@ export const ChatView: React.FC<Props> = ({
                         onToggleStar={onToggleStar}
                         pinned={msg.pinned}
                         onTogglePin={onTogglePin}
+                        fromFallback={fromFallbackIds?.has(msg.id) ?? false}
                         selectMode={selectedIds.size > 0}
                         onRemind={onRemind}
                       />

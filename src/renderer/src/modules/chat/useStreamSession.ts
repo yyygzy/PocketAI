@@ -49,6 +49,10 @@ export interface UseStreamSessionOptions {
     conversationId: string
     usedTools?: boolean
     mcpHeldBack?: number
+    /** done 事件里的 assistant 消息 id（用于关联气泡显示路由提示） */
+    finalMessageId?: string
+    /** 路由来源元数据（模式 4 降级时 fromFallback = true） */
+    routeMeta?: { fromFallback?: boolean }
   }) => void
   /** Agent 步骤 error 事件缺 error 文案时的兜底句（随界面语言） */
   unknownErrorText?: string
@@ -299,7 +303,9 @@ export function useStreamSession(opts: UseStreamSessionOptions): UseStreamSessio
       optsRef.current.onAgentDoneMeta?.({
         conversationId: e.conversationId,
         usedTools: e.usedTools,
-        mcpHeldBack: e.mcpHeldBack
+        mcpHeldBack: e.mcpHeldBack,
+        finalMessageId: e.finalMessageId,
+        routeMeta: e.routeMeta
       })
       finalizeAgent(e.conversationId, 'done')
     })

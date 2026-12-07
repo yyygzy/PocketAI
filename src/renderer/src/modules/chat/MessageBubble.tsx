@@ -62,6 +62,8 @@ interface Props {
   pinned?: boolean
   /** 切换消息置顶 */
   onTogglePin?: (id: string, pinned: boolean) => void
+  /** 模式 4 降级提示：这条是 Ollama 明确失败后自动切云端的 assistant 消息 */
+  fromFallback?: boolean
   /** 多选模式：禁用右键菜单（与点选操作冲突） */
   selectMode?: boolean
   /** 基于本条消息创建定时提醒（右键「提醒我」；ChatModule 提供，Agent 侧不传） */
@@ -100,6 +102,7 @@ const MessageBubbleImpl: React.FC<Props> = ({
   sessionTokensUpTo,
   pinned,
   onTogglePin,
+  fromFallback,
   selectMode,
   onRemind
 }) => {
@@ -266,6 +269,12 @@ const MessageBubbleImpl: React.FC<Props> = ({
                 {provider.toLowerCase().includes('ollama') ? '🦙 本地' : '☁️ 云端'}
               </span>
             )}
+          </div>
+        )}
+        {/* 模式 4 降级提示：灰色小字，仅 assistant 消息显示 */}
+        {!isUser && fromFallback && (
+          <div className="mb-1 text-[10px] text-[var(--color-text-muted)]/70 italic">
+            ↩️ {t('agent.fallbackFromLocalOllama')}
           </div>
         )}
         {/* 引用条：本条消息引用的被引用消息预览，点击跳转 */}

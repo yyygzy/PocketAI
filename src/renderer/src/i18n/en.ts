@@ -1059,6 +1059,7 @@ export const en = {
   'agent.supersededRetryHide': 'Collapse',
   'agent.copyReasoning': 'Copy reasoning',
   'agent.unknownError': 'Unknown error',
+  'agent.fallbackFromLocalOllama': 'Local Ollama unresponsive, auto-switched to cloud model',
   'agent.privacyBlocked': 'Privacy mode is on. Data cannot be sent to cloud models. Choose a local model or turn off privacy mode first.',
   'agent.todoTitle': 'Task list',
   'agent.todoProgress': '{done}/{total} completed',

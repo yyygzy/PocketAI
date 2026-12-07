@@ -1032,6 +1032,7 @@ export const ja = {
   'agent.supersededRetryHide': '折りたたむ',
   'agent.copyReasoning': '思考プロセスをコピー',
   'agent.unknownError': '不明なエラー',
+  'agent.fallbackFromLocalOllama': 'ローカル Ollama が応答しないため、クラウドモデルに自動切替',
   'agent.privacyBlocked': 'プライバシーモードがオンです。クラウドモデルへデータを送信できません。ローカルモデルを選択するか、プライバシーモードをオフにしてください',
   'agent.todoTitle': 'タスクリスト',
   'agent.todoProgress': '{done}/{total} 完了',

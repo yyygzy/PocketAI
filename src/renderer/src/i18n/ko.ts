@@ -1032,6 +1032,7 @@ export const ko = {
   'agent.supersededRetryHide': '접기',
   'agent.copyReasoning': '사고 과정 복사',
   'agent.unknownError': '알 수 없는 오류',
+  'agent.fallbackFromLocalOllama': '로컬 Ollama 응답 없음, 클라우드 모델로 자동 전환',
   'agent.privacyBlocked': '개인정보 보호 모드가 켜져 있어 클라우드 모델로 데이터를 보낼 수 없습니다. 로컬 모델을 선택하거나 개인정보 보호 모드를 먼저 끄세요.',
   'agent.todoTitle': '작업 목록',
   'agent.todoProgress': '{done}/{total} 완료',
