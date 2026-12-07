@@ -1411,7 +1411,8 @@ class AgentEngine {
   ): Promise<void> {
     const { requestId, conversationId, content, assistantId, targets, unattended } = payload
     if (!targets || targets.length === 0) throw new Error('CHAT_NO_TARGET:未选择模型')
-    const target: ChatTarget = targets[0]! // Agent 模式只取第一个目标（length 已校验）
+    let target: ChatTarget = targets[0]! // Agent 模式只取第一个目标（length 已校验）；后续模型策略路由可能替换它
+    let runCloudFallback: ChatTarget | undefined // 模式 4 降级目标（localPrimary 时由路由决策提前写入）
     // 隐私模式（缺省开/fail-safe）：在任何消息落库、adapter 创建、状态登记之前拒绝云端目标。
     // 放在 busy guard 之前——被拒的 run 不动会话状态（见下方 §307 的顺序注释）。
     if (!isProviderAllowedUnderPrivacy(target.providerId)) {
@@ -1666,6 +1667,28 @@ class AgentEngine {
               t.name === DELEGATE_TOOL_NAME ? withDelegateModelParam(t, roleModelOptions) : t
             )
           : fullBaseTools
+
+      // ── 模型策略路由：根据 app_config.model_strategy 替换 target（纯同步，不阻塞 run 入口） ──
+      // 放在 tools/fullTools 之后：agentMode 判断需要 tools.length；放在 forcedTextProtocol/window 估算之前：
+      // 让后续所有 setup（文本协议判断、窗口估算、摘要、规划）都用 finalTarget。
+      {
+        const routeCtx: RouteContext = {
+          userInput: typeof content === 'string' ? content : '',
+          hasAttachments: !!(payload.attachments && payload.attachments.length > 0),
+          agentMode: tools.length > 0 && !asChild,
+          estTokens: Math.floor((typeof content === 'string' ? content.length : 0) / 2),
+        }
+        const routeDecision: RouteDecision = decideRoute(target, readStrategyConfig(), routeCtx)
+        if (routeDecision.target.providerId !== target.providerId || routeDecision.target.model !== target.model) {
+          logger.info(`[route] ${routeDecision.strategy}: ${routeDecision.reason}`)
+        } else if (routeDecision.strategy !== 'cloudOnly') {
+          logger.debug(`[route] strategy=${routeDecision.strategy} kept original: ${target.providerId}/${target.model}`)
+        }
+        target = routeDecision.target
+        // 模式 4 降级目标也要尽早存好：后面 ctx 创建时直接引用
+        runCloudFallback = routeDecision.cloudFallbackTarget
+      }
+
       /**
        * 用户点名为"走文本协议"的模型（§4.4-⑦）：首轮就不传 tools，改由 system prompt 里的协议段
        * 承载工具清单。与"端点报 400 才自动降级"是两条独立入口，共用同一个注入 helper。
@@ -1923,24 +1946,6 @@ class AgentEngine {
       // 点名走文本协议的模型：先抹掉跨轮历史里还原回来的 assistant.tool_calls（见 helper 注释）
       if (forcedTextProtocol) stripToolCallsFromContext(messages)
 
-      // ── 模型策略路由：根据 app_config.model_strategy 替换 target（纯同步，不阻塞 run 入口） ──
-      // 组装 RouteContext：userInput / attachments / agentMode / estTokens
-      const routeCtx: RouteContext = {
-        userInput: typeof content === 'string' ? content : '',
-        hasAttachments: !!(payload.attachments && payload.attachments.length > 0),
-        agentMode: catalogTools.length > 0 && !asChild, // 有工具 + 非子 run = Agent 模式
-        // 估算 tokens：简单按 content 字符数 / 2（英文 4 chars=1 token，中文 2 chars=1 token，折中）
-        // messages 还没构建好 → 只能用用户输入估；真正上下文长度门禁在 routeDecision reason 里已考虑
-        estTokens: Math.floor((typeof content === 'string' ? content.length : 0) / 2),
-      }
-      const routeDecision: RouteDecision = decideRoute(target, readStrategyConfig(), routeCtx)
-      if (routeDecision.target !== target) {
-        logger.info(`[route] ${routeDecision.strategy}: ${routeDecision.reason}`)
-      } else if (routeDecision.strategy !== 'cloudOnly') {
-        logger.debug(`[route] strategy=${routeDecision.strategy} kept original: ${target.providerId}/${target.model}`)
-      }
-      const finalTarget = routeDecision.target
-
       // 状态机上下文：封装所有跨节点共享的可变状态
       const ctx: AgentRunContext = {
         requestId,
@@ -1951,8 +1956,8 @@ class AgentEngine {
         asChild,
         childUsesRetrieval,
         retrievalHitsLocalEndpoint: hitsLocalEmbeddingEndpoint,
-        target: finalTarget,
-        cloudFallbackTarget: routeDecision.cloudFallbackTarget,
+        target,
+        cloudFallbackTarget: runCloudFallback,
         fallbackTried: false,
         messages,
         master,
