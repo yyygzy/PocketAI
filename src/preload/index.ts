@@ -533,14 +533,6 @@ const api = {
     ipcRenderer.invoke(IPC.MESSAGE_LIST_STARRED, limit),
   setMessagePinned: (id: string, pinned: boolean): Promise<{ ok: boolean }> =>
     ipcRenderer.invoke(IPC.MESSAGE_SET_PINNED, id, pinned),
-  forwardMessage: (input: {
-    targetConvId: string | null
-    sourceConvId: string | null
-    role: 'user' | 'assistant'
-    content: string
-    model: string | null
-  }): Promise<{ ok: boolean; convId: string; messageId: string }> =>
-    ipcRenderer.invoke(IPC.MESSAGE_FORWARD, input),
   getUsageSummary: (days?: number): Promise<UsageSummary> =>
     ipcRenderer.invoke(IPC.USAGE_GET, days),
   getUsageConversations: (days?: number, limit?: number): Promise<UsageConversationItem[]> =>

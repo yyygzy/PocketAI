@@ -48,15 +48,12 @@ interface Props {
   onToggleSelect?: (id: string, range?: boolean) => void
   onDelete?: (id: string) => void
   onRegenerate?: (id: string) => void
-  onResend?: (id: string, newContent?: string) => void
   /** 本条消息引用的被引用消息（用于顶部引用条） */
   replyTo?: MessageRecord | null
   /** 点击引用条跳转到被引用消息 */
   onJumpToReply?: (id: string) => void
   /** 引用本条消息（设置 Composer 引用状态）；父级通过 id 查找完整消息 */
   onReply?: (id: string) => void
-  /** 转发本条消息到其他会话；父级通过 id 查找完整消息 */
-  onForward?: (id: string) => void
   /** 收藏星标状态（starred 时常显 ⭐，不依赖 hover） */
   starred?: boolean
   /** 切换收藏星标 */
@@ -95,7 +92,6 @@ const MessageBubbleImpl: React.FC<Props> = ({
   onToggleSelect,
   onDelete,
   onRegenerate,
-  onResend,
   replyTo,
   onJumpToReply,
   onReply,
@@ -126,8 +122,6 @@ const MessageBubbleImpl: React.FC<Props> = ({
     }
   })()
   const [hovered, setHovered] = useState(false)
-  const [editing, setEditing] = useState(false)
-  const [editText, setEditText] = useState(content)
   const [showSources, setShowSources] = useState(false)
   const selectable = !!messageId && !streaming
   // 右键菜单：点项即执行，点击外部/Esc 关闭
@@ -233,7 +227,7 @@ const MessageBubbleImpl: React.FC<Props> = ({
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       onContextMenu={(e) => {
-        if (!selectable || editing || selectMode) return
+        if (!selectable || selectMode) return
         e.preventDefault()
         e.stopPropagation()
         setCtxMenu({ x: e.clientX, y: e.clientY })
@@ -287,49 +281,7 @@ const MessageBubbleImpl: React.FC<Props> = ({
             highlight ? 'ring-2 ring-[var(--color-warning)] animate-pulse' : ''
           }`}
         >
-          {editing && isUser ? (
-            <div className="flex flex-col gap-2">
-              <textarea
-                className="w-full bg-transparent border border-white/30 rounded-lg px-2 py-1.5 text-[14px] leading-relaxed resize-none outline-none min-h-[60px] max-h-[200px]"
-                value={editText}
-                onChange={(e) => setEditText(e.target.value)}
-                autoFocus
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.nativeEvent.isComposing && !e.shiftKey) {
-                    e.preventDefault()
-                    if (editText.trim() && editText.trim() !== content) {
-                      setEditing(false)
-                      onResend?.(messageId, editText.trim())
-                    }
-                  }
-                  if (e.key === 'Escape') {
-                    setEditing(false)
-                  }
-                }}
-              />
-              <div className="flex gap-1.5 justify-end">
-                <button
-                  onClick={() => setEditing(false)}
-                  className="text-[11px] px-2 py-1 rounded bg-white/10 hover:bg-white/20 transition-colors"
-                >
-                  {t('common.cancel')}
-                </button>
-                <button
-                  onClick={() => {
-                    if (editText.trim() && editText.trim() !== content) {
-                      setEditing(false)
-                      onResend?.(messageId, editText.trim())
-                    } else {
-                      setEditing(false)
-                    }
-                  }}
-                  className="text-[11px] px-2 py-1 rounded bg-white/20 hover:bg-white/30 transition-colors"
-                >
-                  {t('chatview.resend')}
-                </button>
-              </div>
-            </div>
-          ) : isUser ? (
+          {isUser ? (
             <div className="whitespace-pre-wrap text-[var(--chat-font-size)] leading-relaxed select-text">{content}</div>
           ) : content ? (
             <div className="select-text">
@@ -463,12 +415,12 @@ const MessageBubbleImpl: React.FC<Props> = ({
         )}
 
         {/* 附件渲染 */}
-        {isUser && attachments && attachments.length > 0 && !editing && (
+        {isUser && attachments && attachments.length > 0 && (
           <AttachmentGrid attachments={attachments} align="end" />
         )}
 
         {/* 操作按钮：复制 / 引用 / 重新生成 / 删除 / 收藏星标（已收藏常显）/ 置顶（已置顶常显） */}
-        {selectable && (hovered || selected || starred || pinned || speaking) && !editing && (
+        {selectable && (hovered || selected || starred || pinned || speaking) && (
           <div className={`flex gap-1 mt-1 ${isUser ? 'justify-end' : 'justify-start'}`}>
             {(hovered || selected) && (
               <>

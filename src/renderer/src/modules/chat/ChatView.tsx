@@ -247,7 +247,6 @@ interface Props {
   onSend: (text: string, attachments?: ChatAttachment[]) => void
   onStop: () => void
   onRegenerate: (messageId: string) => void
-  onResend: (messageId: string, newContent?: string) => void
   /**
    * P1-3a：续跑入口（顶部 banner）。
    * 候选来自主进程只读 DB 查询，不来自 runtime 镜像（打开会话时镜像会被清掉）。
@@ -295,8 +294,6 @@ interface Props {
   onExportMessages?: (ids: string[]) => void
   /** 导出拖拽准备：pointerdown 预构建 Markdown 并写临时文件，返回拖拽用路径（失败/未就绪为 null） */
   onPrepareMessagesDrag?: (ids: string[]) => Promise<string | null>
-  /** 转发消息到其他会话（弹窗由父级 ChatModule 负责） */
-  onForward?: (msg: MessageRecord) => void
   /** 草稿归属会话 id（切换时 Composer 提交旧会话+回填新会话） */
   draftKey?: string
   /** 当前会话已保存草稿 */
@@ -360,7 +357,6 @@ export const ChatView: React.FC<Props> = ({
   onSend,
   onStop,
   onRegenerate,
-  onResend,
   resumeCandidate,
   resumeBusy,
   onResume,
@@ -380,7 +376,6 @@ export const ChatView: React.FC<Props> = ({
   onBatchToggleStar,
   onExportMessages,
   onPrepareMessagesDrag,
-  onForward,
   draftKey,
   draft,
   onDraftChange,
@@ -405,11 +400,6 @@ export const ChatView: React.FC<Props> = ({
     const m = msgById.get(id)
     if (m) onReply?.(m)
   }, [msgById, onReply])
-  // 转发同理：MessageBubble 只持有 messageId，查全量记录后交父级弹窗
-  const handleForward = useCallback((id: string) => {
-    const m = msgById.get(id)
-    if (m) onForward?.(m)
-  }, [msgById, onForward])
   // U-04③：委派返回卡上的子会话解析——8 位前缀在直接子会话里**唯一命中**才给入口
   // （0 个或 ≥2 个都不给，宁可不给也不赌是哪一趟；与 AgentTraceList 同一口径）
   const resolveDelegateSubSessions = useCallback(
@@ -1440,9 +1430,7 @@ export const ChatView: React.FC<Props> = ({
                         highlight={highlightMsgId === turn.user.id}
                         onToggleSelect={toggleSelect}
                         onDelete={handleDeleteOne}
-                        onResend={onResend}
                         onReply={handleReply}
-                        onForward={handleForward}
                         starred={turn.user.starred}
                         onToggleStar={onToggleStar}
                         pinned={turn.user.pinned}
@@ -1502,7 +1490,6 @@ export const ChatView: React.FC<Props> = ({
                         onDelete={handleDeleteOne}
                         onRegenerate={onRegenerate}
                         onReply={handleReply}
-                        onForward={handleForward}
                         starred={msg.starred}
                         onToggleStar={onToggleStar}
                         pinned={msg.pinned}

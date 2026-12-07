@@ -136,7 +136,6 @@ describe('② 全仓现数与两桶身份证', () => {
       'modules/chat/ConversationList.tsx::commitNote,setNoteEditing',
       'modules/chat/ConversationList.tsx::setCreatingGroup,setNewGroupName,submitCreateGroup',
       'modules/chat/ConversationList.tsx::setRenamingGroupId,submitRenameGroup',
-      'modules/chat/MessageBubble.tsx::onResend,setEditing',
       'modules/files/FilesModule.tsx::submit',
       'modules/knowledge/KbAskPanel.tsx::commitRename,setRenamingId',
       'modules/knowledge/KbAskPanel.tsx::send',

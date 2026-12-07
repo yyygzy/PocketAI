@@ -32,7 +32,6 @@ function mount(over: Partial<React.ComponentProps<typeof ChatView>> = {}) {
       onSend={() => { /* 同上 */ }}
       onStop={() => { /* 同上 */ }}
       onRegenerate={() => { /* 同上 */ }}
-      onResend={() => { /* 同上 */ }}
       onDeleteMessage={() => { /* 同上 */ }}
       onDeleteMessages={() => { /* 同上 */ }}
       {...over}

@@ -1509,9 +1509,6 @@ export const ChatModule: React.FC = () => {
 
   // ---------- 加密导出/导入 ----------
   const [cryptoPrompt, setCryptoPrompt] = useState<null | { kind: 'export' | 'import'; id?: string }>(null)
-  // 消息跨会话转发：待转发的消息（弹窗选择目标会话/新会话）
-  const [forwardSource, setForwardSource] = useState<MessageRecord | null>(null)
-  const [forwarding, setForwarding] = useState(false)
   const [cryptoPwd, setCryptoPwd] = useState('')
 
   const handleExportEncrypted = (id: string) => {
@@ -1920,35 +1917,6 @@ export const ChatModule: React.FC = () => {
     }
   }, [reloadConversations, toast, t])
 
-  /** 转发消息：targetConvId=null 时主进程按源会话助手维度新建会话；成功后跳过去 */
-  const handleForwardPick = useCallback(async (targetConvId: string | null) => {
-    const src = forwardSource
-    if (!src || forwarding) return
-    setForwarding(true)
-    try {
-      const r = await window.pocketai.forwardMessage({
-        targetConvId,
-        sourceConvId: src.conversationId,
-        role: src.role === 'assistant' ? 'assistant' : 'user',
-        content: src.content,
-        model: src.model ?? null
-      })
-      // 失败不判 ⇒ 关选择窗、报「已转发」，再用 undefined 的 convId/messageId 去定位消息
-      if (hasIpcFailed(r)) {
-        toast.error(t('common.opFailed', { msg: ipcFailText(r, t('common.unknownError')) }))
-        return
-      }
-      setForwardSource(null)
-      toast.success(t('chat.forwarded'))
-      await reloadConversations()
-      handleSelectMessage(r.convId, r.messageId)
-    } catch (e) {
-      toast.error(t('common.opFailed', { msg: errText(e) }))
-    } finally {
-      setForwarding(false)
-    }
-  }, [forwardSource, forwarding, reloadConversations, handleSelectMessage, toast, t])
-
   /**
    * 切换 Agent 模式（P0-4b-1）：先写库再留本地乐观值。
    * 已有会话：`conversation:set-agent-mode` 落库；失败就把乐观值撤回并报出来，
@@ -2034,36 +2002,6 @@ export const ChatModule: React.FC = () => {
       })
       .catch((e) => onChatSendFailed(requestId, currentConvId, errText(e)))
   }, [targets, currentConvId, currentAssistantId, messages, isStreaming, beginStream, focusNewBranch, failStream])
-
-  /** 改参重跑 / 编辑用户消息后重发：旧回复保留为分支，追加新批次 */
-  const handleResend = useCallback(async (messageId: string, newContent?: string) => {
-    if (isStreaming()) return // 正在流式中
-    const validTargets = targets.filter((t) => t.providerId && t.model)
-    if (validTargets.length === 0 || !currentConvId) return
-
-    const requestId = beginStream(currentConvId, validTargets)
-    if (!requestId) return
-
-    // 本地乐观更新用户消息内容；旧回复保留为分支，由 liveColumns 以虚拟批次显示
-    if (newContent !== undefined) {
-      setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, content: newContent } : m)))
-    }
-    focusNewBranch(messageId, requestId)
-
-    window.pocketai
-      .resendMessage({
-        requestId,
-        conversationId: currentConvId,
-        assistantId: currentAssistantId,
-        messageId,
-        content: newContent,
-        targets: validTargets
-      })
-      .then((r) => {
-        if (hasIpcFailed(r)) onChatSendFailed(requestId, currentConvId, r)
-      })
-      .catch((e) => onChatSendFailed(requestId, currentConvId, errText(e)))
-  }, [targets, currentConvId, currentAssistantId, isStreaming, beginStream, focusNewBranch, failStream])
 
   // 助手配置导入导出：主进程负责文件对话框与落盘，此处只做结果提示与列表刷新
   const handleExportAssistants = useCallback(async () => {
@@ -2322,7 +2260,6 @@ export const ChatModule: React.FC = () => {
         onSend={handleSend}
         onStop={handleStop}
         onRegenerate={handleRegenerate}
-        onResend={handleResend}
         resumeCandidate={resumeCandidate}
         resumeBusy={resumeBusy}
         onResume={handleResume}
@@ -2342,7 +2279,6 @@ export const ChatModule: React.FC = () => {
         onBatchToggleStar={handleBatchToggleStar}
         onExportMessages={handleExportMessages}
         onPrepareMessagesDrag={handlePrepareMessagesDrag}
-        onForward={setForwardSource}
         draftKey={currentConvId ?? ''}
         draft={activeDraft}
         onDraftChange={handleDraftChange}
@@ -2447,43 +2383,6 @@ export const ChatModule: React.FC = () => {
               <button onClick={() => setCryptoPrompt(null)} className="px-3 py-1.5 text-xs border border-[var(--color-border)] rounded hover:bg-[var(--color-hover-overlay)]">{t('common.cancel')}</button>
               <button onClick={confirmCrypto} disabled={!cryptoPwd} className="px-3 py-1.5 text-xs bg-[var(--color-accent)] text-white rounded disabled:opacity-50 hover:opacity-90">
                 {cryptoPrompt.kind === 'export' ? t('chatview.export') : t('chatview.decryptImport')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 消息转发弹窗：选择目标会话，或新建会话 */}
-      {forwardSource && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={() => setForwardSource(null)}>
-          <div className="bg-[var(--color-bg)] border border-[var(--color-border)] rounded-lg shadow-xl w-96 max-h-[70vh] flex flex-col p-5" onClick={(e) => e.stopPropagation()}>
-            <h3 className="text-base font-semibold mb-1">{t('chat.forward')}</h3>
-            <p className="text-xs text-[var(--color-text-muted)] mb-3 truncate" title={forwardSource.content}>
-              {forwardSource.content.slice(0, 60)}
-            </p>
-            <button
-              onClick={() => void handleForwardPick(null)}
-              disabled={forwarding}
-              className="w-full text-left px-3 py-2 mb-2 text-sm rounded border border-dashed border-[var(--color-border)] text-[var(--color-accent)] hover:bg-[var(--color-hover-overlay)] disabled:opacity-50"
-            >
-              ＋ {t('chat.forwardNew')}
-            </button>
-            <div className="flex-1 min-h-0 overflow-y-auto">
-              {conversations.map((c) => (
-                <button
-                  key={c.id}
-                  onClick={() => void handleForwardPick(c.id)}
-                  disabled={forwarding}
-                  className="w-full text-left px-3 py-2 text-sm rounded hover:bg-[var(--color-hover-overlay)] disabled:opacity-50 truncate"
-                  title={c.title}
-                >
-                  {c.pinned ? '📌 ' : ''}{c.title}
-                </button>
-              ))}
-            </div>
-            <div className="flex justify-end mt-3">
-              <button onClick={() => setForwardSource(null)} className="px-3 py-1.5 text-xs border border-[var(--color-border)] rounded hover:bg-[var(--color-hover-overlay)]">
-                {t('common.cancel')}
               </button>
             </div>
           </div>
