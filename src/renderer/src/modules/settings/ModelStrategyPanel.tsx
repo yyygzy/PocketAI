@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { ModelStrategy, ProviderRecord } from '../../../../shared/types'
 import { hasIpcFailed, reportIpcError } from '../../utils/ipc'
+import { useI18n } from '../../i18n'
 
 interface Props {
   /** 用户当前在 Chat 模块选的云端 providerId + model（可选） */
@@ -12,43 +13,44 @@ interface Props {
 interface ModeDef {
   key: ModelStrategy
   icon: string
-  title: string
-  desc: string
-  tag: string
+  titleKey: string
+  descKey: string
+  tagKey: string
 }
 
 const MODES: ModeDef[] = [
   {
     key: 'cloudOnly',
     icon: '☁️',
-    title: '线上模型模式',
-    desc: '走您在「服务提供商」里选的云端模型，功能最强',
-    tag: '默认，零配置',
+    titleKey: 'modelStrategy.mode.cloudOnly.title',
+    descKey: 'modelStrategy.mode.cloudOnly.desc',
+    tagKey: 'modelStrategy.mode.cloudOnly.tag',
   },
   {
     key: 'localOnly',
     icon: '🦙',
-    title: '本地模型模式',
-    desc: '只走 Ollama，系统按您的硬件自动选最合适的模型',
-    tag: '零 token 成本，数据不出本机',
+    titleKey: 'modelStrategy.mode.localOnly.title',
+    descKey: 'modelStrategy.mode.localOnly.desc',
+    tagKey: 'modelStrategy.mode.localOnly.tag',
   },
   {
     key: 'cloudPrimary',
     icon: '⚖️',
-    title: '线主本从模式',
-    desc: '复杂问题走您选的云端，简单任务自动分流 Ollama',
-    tag: '省 token + 不牺牲质量',
+    titleKey: 'modelStrategy.mode.cloudPrimary.title',
+    descKey: 'modelStrategy.mode.cloudPrimary.desc',
+    tagKey: 'modelStrategy.mode.cloudPrimary.tag',
   },
   {
     key: 'localPrimary',
     icon: '🛟',
-    title: '本主线从模式',
-    desc: '优先 Ollama，本地明确失败时才降级到您选的云端',
-    tag: '隐私优先，断网可跑',
+    titleKey: 'modelStrategy.mode.localPrimary.title',
+    descKey: 'modelStrategy.mode.localPrimary.desc',
+    tagKey: 'modelStrategy.mode.localPrimary.tag',
   },
 ]
 
 export function ModelStrategyPanel({ selectedCloud, ollamaLive = 'unknown' }: Props) {
+  const { t } = useI18n()
   const [current, setCurrent] = useState<ModelStrategy>('cloudOnly')
   const [providers, setProviders] = useState<ProviderRecord[]>([])
 
@@ -90,7 +92,7 @@ export function ModelStrategyPanel({ selectedCloud, ollamaLive = 'unknown' }: Pr
   return (
     <div className="space-y-2.5">
       <p className="mb-1 text-xs text-[var(--color-text-muted)]">
-        决定 PocketAI 每次对话用哪个模型
+        {t('modelStrategy.subtitle')}
       </p>
 
       {/* 四种模式 card 单选 */}
@@ -117,12 +119,12 @@ export function ModelStrategyPanel({ selectedCloud, ollamaLive = 'unknown' }: Pr
                     (active ? 'text-[var(--color-accent)]' : 'text-[var(--color-text)]')
                   }
                 >
-                  {mode.title}
+                  {t(mode.titleKey)}
                 </span>
                 {active && <span className="ml-auto text-xs text-[var(--color-accent)]">✓</span>}
               </div>
-              <div className="text-xs text-[var(--color-text-muted)]">{mode.desc}</div>
-              <div className="text-[11px] text-[var(--color-text-muted)]/80">{mode.tag}</div>
+              <div className="text-xs text-[var(--color-text-muted)]">{t(mode.descKey)}</div>
+              <div className="text-[11px] text-[var(--color-text-muted)]/80">{t(mode.tagKey)}</div>
             </button>
           )
         })}
@@ -130,7 +132,7 @@ export function ModelStrategyPanel({ selectedCloud, ollamaLive = 'unknown' }: Pr
 
       {/* 状态行：当前云端 + Ollama 可达性 */}
       <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-xs">
-        <span className="text-[var(--color-text-muted)]">当前云端：</span>
+        <span className="text-[var(--color-text-muted)]">{t('modelStrategy.status.cloudLabel')}</span>
         {selectedCloud && cloudProvider ? (
           <>
             <span className="font-medium text-[var(--color-text)]">
@@ -139,10 +141,10 @@ export function ModelStrategyPanel({ selectedCloud, ollamaLive = 'unknown' }: Pr
             <span className="text-[var(--color-text-muted)]">（{cloudProvider.name}）</span>
           </>
         ) : (
-          <span className="text-[var(--color-text-muted)]">未配置</span>
+          <span className="text-[var(--color-text-muted)]">{t('modelStrategy.status.notConfigured')}</span>
         )}
         <span className="mx-1 text-[var(--color-text-muted)]/40">·</span>
-        <span className="text-[var(--color-text-muted)]">Ollama：</span>
+        <span className="text-[var(--color-text-muted)]">{t('modelStrategy.status.ollamaLabel')}</span>
         <span
           className={
             ollamaLive === 'up'
@@ -154,14 +156,14 @@ export function ModelStrategyPanel({ selectedCloud, ollamaLive = 'unknown' }: Pr
         >
           {ollamaProvider
             ? ollamaLive === 'up'
-              ? '✅ 运行中'
+              ? t('modelStrategy.status.ollamaUp')
               : ollamaLive === 'down'
-                ? '⚠️ 未启动'
-                : '检测中…'
-            : '未配置'}
+                ? t('modelStrategy.status.ollamaDown')
+                : t('modelStrategy.status.ollamaProbing')
+            : t('modelStrategy.status.notConfigured')}
         </span>
         <span className="ml-auto text-[11px] text-[var(--color-text-muted)]">
-          在「服务提供商」里切换云端模型 →
+          {t('modelStrategy.status.hint')}
         </span>
       </div>
     </div>
