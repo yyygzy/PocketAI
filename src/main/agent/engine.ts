@@ -31,7 +31,7 @@ import type {
 } from '../../shared/types'
 import { providerManager } from '../providers/manager'
 import { slotDecision } from '../providers/local-slot'
-import type { AdapterChatMessage, ChatParams } from '../providers/types'
+import type { AdapterChatMessage, ChatParams, MessageContentPart } from '../providers/types'
 import { recordChatStreamPerf } from '../steward/perf-probe'
 import { checkAndBroadcastBudgetWarnings, broadcastBudgetStop } from '../usage/budget-warn'
 import { usageService } from '../usage/usage-service'
@@ -632,6 +632,95 @@ async function summarizeHistoryWithLLM(
     // LLM 摘要失败（网络/离线/超时）：降级为规则摘要
     logger.debug('[summarizeHistoryWithLLM] LLM 摘要降级:', e)
     return buildHistorySummary(earlyMsgs)
+  }
+}
+
+/**
+ * 从 AdapterChatMessage.content 提取纯文本。
+ * content 可能是 string（常规文本）或 MessageContentPart[]（多模态，text + image_url 混合）。
+ */
+function extractTextContent(content: string | MessageContentPart[] | undefined): string {
+  if (!content) return ''
+  if (typeof content === 'string') return content
+  // 多模态数组：只拼 text 部分
+  return content
+    .filter((p): p is MessageContentPart & { type: 'text'; text: string } => p.type === 'text' && !!p.text)
+    .map(p => p.text)
+    .join('\n')
+}
+
+/**
+ * 跟进推荐：基于最近一轮对话的最后一问一答，让模型生成 2-3 个建议跟进问题。
+ * fire-and-forget 语义——done 事件发出后异步跑，不阻塞用户看到"思考完成"。
+ * 失败（限流/离线/超时/空结果）静默吞掉，不影响任何既有流程。
+ * maxTokens 300、temperature 0.7，一次调用成本极低。
+ */
+async function generateSuggestions(
+  messages: AdapterChatMessage[],
+  target: ChatTarget,
+  finalMessageId: string,
+  conversationId: string,
+  requestId: string,
+  emit: (channel: string, data: unknown) => void
+): Promise<void> {
+  // 取最后一条 user + 最后一条 assistant，避免把完整上下文再发一遍浪费 token
+  const lastUser = [...messages].reverse().find(m => m.role === 'user')
+  const lastAssistant = [...messages].reverse().find(m => m.role === 'assistant')
+  if (!lastUser || !lastAssistant) return
+  // content 可能是多模态数组（vision），只取文本部分
+  const userText = extractTextContent(lastUser.content)
+  const asstText = extractTextContent(lastAssistant.content)
+  if (!userText || !asstText) return
+
+  // 金额预算闸：与 summarizeHistoryWithLLM 同口径——hard block 时不发这一发
+  if (usageService.getHardBlockExceeded()) return
+
+  const prompt = [
+    '根据这一轮对话，给出 2-3 个用户接下来可能想问的跟进问题。',
+    '要求：',
+    '- 用中文、简短、口语化',
+    '- 每条一行，不要编号、不要前缀、不要引号',
+    '- 如果无法生成合适的跟进问题，返回空行即可',
+    '',
+    `用户最后问：${cutToTokens(userText, 300)}`,
+    `助手回答：${cutToTokens(asstText, 500)}`
+  ].join('\n')
+
+  let adapter: ReturnType<typeof providerManager.getAdapter>
+  try {
+    adapter = providerManager.getAdapter(target.providerId)
+  } catch {
+    return // provider 不存在，静默跳过
+  }
+
+  try {
+    const signal = new AbortController().signal // 这一发独立 abort，不跟主 run 绑
+    const result = await adapter.streamChat(
+      [{ role: 'user' as const, content: prompt }],
+      { model: target.model, signal, maxTokens: 300, temperature: 0.7 },
+      { onDelta: () => {} }
+    )
+    const raw = (result.content ?? '').trim()
+    if (!raw) return
+    // 解析：按换行分，过滤空行，取前 3 条
+    const lines = raw
+      .split(/\r?\n/)
+      .map(s => s.trim())
+      // 去掉模型可能加的 "- " / "1. " / "1、" 前缀
+      .map(s => s.replace(/^[-*\d\.\、\)\]]+\s*/, ''))
+      .filter(s => s.length >= 4 && s.length <= 80)
+    const suggestions = [...new Set(lines)].slice(0, 3)
+    if (suggestions.length === 0) return
+    emit(IPC.AGENT_SUGGESTIONS_EVENT, {
+      requestId,
+      conversationId,
+      finalMessageId,
+      suggestions
+    })
+  } catch (e) {
+    // 任何失败（网络/离线/限流/模型拒绝）静默吞——用户已经看到了回答，
+    // 建议只是锦上添花，不值得为此弹错误或拖慢体验
+    logger.debug('[generateSuggestions] 跟进推荐生成跳过:', errMsg(e))
   }
 }
 
@@ -1967,6 +2056,19 @@ class AgentEngine {
         }
         emit(IPC.AGENT_DONE_EVENT, doneEvt)
         markRunFinished(conversationId, requestId, 'done')
+        // 跟进推荐：fire-and-forget——done 事件先发出让用户看到回答，
+        // 建议异步生成后再单独 emit 一个 AGENT_SUGGESTIONS_EVENT。
+        // 失败静默吞掉，不影响任何既有流程。
+        if (!asChild && !unattended) {
+          void generateSuggestions(
+            ctx.messages,
+            ctx.target,
+            ctx.finalMessageId,
+            conversationId,
+            requestId,
+            emit
+          ).catch(() => { /* 双重保险：generateSuggestions 内部已 try/catch */ })
+        }
       } catch (e) {
         const aborted = isAbortError(e) || /中止/.test(errMsg(e))
         const errText = aborted ? 'Agent 运行已中止' : errMsg(e)

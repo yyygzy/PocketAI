@@ -92,6 +92,7 @@ import type {
   AgentStepEvent,
   AgentChunkEvent,
   AgentDoneEvent,
+  AgentSuggestionsEvent,
   AgentErrorEvent,
   AgentRunStats,
   AgentSessionStats,
@@ -1508,6 +1509,11 @@ const api = {
     const listener = (_e: IpcRendererEvent, data: AgentDoneEvent) => handler(data)
     ipcRenderer.on(IPC.AGENT_DONE_EVENT, listener)
     return () => ipcRenderer.removeListener(IPC.AGENT_DONE_EVENT, listener)
+  },
+  onAgentSuggestions: (handler: (e: AgentSuggestionsEvent) => void): (() => void) => {
+    const listener = (_e: IpcRendererEvent, data: AgentSuggestionsEvent) => handler(data)
+    ipcRenderer.on(IPC.AGENT_SUGGESTIONS_EVENT, listener)
+    return () => ipcRenderer.removeListener(IPC.AGENT_SUGGESTIONS_EVENT, listener)
   },
   onAgentError: (handler: (e: AgentErrorEvent) => void): (() => void) => {
     const listener = (_e: IpcRendererEvent, data: AgentErrorEvent) => handler(data)

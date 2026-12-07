@@ -483,6 +483,24 @@ export const ChatView: React.FC<Props> = ({
   const [pricing, setPricing] = useState<UsagePricing | null>(null)
   // 单价那一读失败的原因（§276）：pricing 停在 null，费用估算功能不可用
   const [pricingUnread, setPricingUnread] = useState<{ error: string } | null>(null)
+
+  /** 跟进推荐 chip：messageId → 建议问题列表；主进程 generateSuggestions 完成后通过 IPC 推入 */
+  const [suggestionsByMsgId, setSuggestionsByMsgId] = useState<Map<string, string[]>>(new Map())
+  useEffect(() => {
+    const off = window.pocketai.onAgentSuggestions((e) => {
+      // 切会话 / 多窗口时防串：只接当前会话的
+      const myConvId = messages[0]?.conversationId
+      if (myConvId && e.conversationId !== myConvId) return
+      // 只接收 done 之后的（status 校验在渲染层做，这里只存）
+      setSuggestionsByMsgId((prev) => {
+        const next = new Map(prev)
+        next.set(e.finalMessageId, e.suggestions)
+        return next
+      })
+    })
+    return off
+  }, [messages])
+
   useEffect(() => {
     window.pocketai.getUsagePricing().then((v) => {
       if (hasIpcFailed(v)) {
@@ -513,6 +531,7 @@ export const ChatView: React.FC<Props> = ({
     lastAnchorRef.current = null
     pendingScrollBottomRef.current = true
     isAtBottomRef.current = true
+    setSuggestionsByMsgId(new Map())
   }, [firstMsgId])
 
   /** 可选择消息的有序 id（仅 user/assistant，与全选/范围选择同口径） */
@@ -1506,6 +1525,28 @@ export const ChatView: React.FC<Props> = ({
                         onDelete={handleDeleteOne}
                       />
                     ) : null}
+                    {/* 跟进推荐 chip：finalMessageId 由主进程 generateSuggestions 定位，此处按 turn.items 最后一条 assistant id 匹配 */}
+                    {(() => {
+                      const lastAsst = [...turn.items].reverse().find((m) => m.role === 'assistant')
+                      const chipList = lastAsst ? suggestionsByMsgId.get(lastAsst.id) : undefined
+                      if (!chipList || chipList.length === 0) return null
+                      // streaming/error/aborted 状态不挂 chip（主进程 generateSuggestions 也跳过了非 done 的 run）
+                      if (lastAsst && lastAsst.status !== 'done') return null
+                      return (
+                        <div className="flex flex-wrap gap-2 mt-2 ml-10">
+                          {chipList.map((s, i) => (
+                            <button
+                              key={i}
+                              type="button"
+                              className="text-xs px-3 py-1.5 rounded-full border border-[var(--color-border)] hover:bg-[var(--color-hover)] text-[var(--color-text-muted)] transition-colors"
+                              onClick={() => onSend(s)}
+                            >
+                              💡 {s}
+                            </button>
+                          ))}
+                        </div>
+                      )
+                    })()}
                     {/* P2：本轮记录摘要常驻（检查器后续按需展开，先只挂这一行数字） */}
                     {runSummary && (
                       <AgentRunSummary

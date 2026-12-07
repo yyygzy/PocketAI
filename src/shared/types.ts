@@ -1569,6 +1569,19 @@ export interface AgentDoneEvent {
   historyTight?: boolean
 }
 
+/**
+ * 跟进推荐事件：done 事件发出后异步生成 2-3 个建议跟进问题。
+ * 独立事件（不塞进 done 事件）因为 done 是同步构造的，而 LLM 生成需要几百 ms 到几秒。
+ */
+export interface AgentSuggestionsEvent {
+  requestId: string
+  conversationId: string
+  /** 这轮最后一条 assistant 消息 id，供 renderer 定位渲染位置 */
+  finalMessageId: string
+  /** 建议跟进问题（2-3 条，模型生成） */
+  suggestions: string[]
+}
+
 /** Agent 流式文本增量（逐 token 推送） */
 export interface AgentChunkEvent {
   requestId: string
@@ -3689,6 +3702,12 @@ export const IPC = {
   AGENT_STEP_EVENT: 'agent:step-event',
   AGENT_CHUNK_EVENT: 'agent:chunk-event', // 流式 thought 文本增量
   AGENT_DONE_EVENT: 'agent:done-event',
+  /**
+   * 跟进推荐：主进程在 done 事件之后异步生成 2-3 个建议跟进问题。
+   * 独立事件（不塞进 done 事件）因为 done 是同步构造的，而 LLM 生成需要时间。
+   * renderer 可以正常展示 done 结果，等这个事件到了再附加 chip。
+   */
+  AGENT_SUGGESTIONS_EVENT: 'agent:suggestions-event',
   AGENT_ERROR_EVENT: 'agent:error-event',
   AGENT_GET_WORKSPACE_DIR: 'agent:get-workspace-dir',
   AGENT_PICK_WORKSPACE_DIR: 'agent:pick-workspace-dir',
