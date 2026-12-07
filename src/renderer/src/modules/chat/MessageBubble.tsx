@@ -99,7 +99,6 @@ const MessageBubbleImpl: React.FC<Props> = ({
   replyTo,
   onJumpToReply,
   onReply,
-  onForward,
   starred,
   onToggleStar,
   sessionTokensUpTo,
@@ -196,10 +195,6 @@ const MessageBubbleImpl: React.FC<Props> = ({
       })
     }
     if (onReply) ctxItems.push({ key: 'reply', label: t('chat.reply'), onClick: () => onReply(messageId) })
-    if (onForward) ctxItems.push({ key: 'forward', label: t('chat.forward'), onClick: () => onForward(messageId) })
-    if (isUser && onResend) {
-      ctxItems.push({ key: 'edit', label: t('chatview.editResend'), onClick: () => { setEditText(content); setEditing(true) } })
-    }
     if (!isUser && onRegenerate) ctxItems.push({ key: 'regen', label: t('chatview.regenerate'), onClick: () => onRegenerate(messageId) })
     if (onRemind)
       ctxItems.push({
@@ -472,7 +467,7 @@ const MessageBubbleImpl: React.FC<Props> = ({
           <AttachmentGrid attachments={attachments} align="end" />
         )}
 
-        {/* 操作按钮：复制 / 引用 / 编辑 / 改参重跑 / 重新生成 / 删除 / 收藏星标（已收藏常显）/ 置顶（已置顶常显） */}
+        {/* 操作按钮：复制 / 引用 / 重新生成 / 删除 / 收藏星标（已收藏常显）/ 置顶（已置顶常显） */}
         {selectable && (hovered || selected || starred || pinned || speaking) && !editing && (
           <div className={`flex gap-1 mt-1 ${isUser ? 'justify-end' : 'justify-start'}`}>
             {(hovered || selected) && (
@@ -488,25 +483,6 @@ const MessageBubbleImpl: React.FC<Props> = ({
                 className="text-[11px] px-1.5 py-0.5 rounded text-[var(--color-text-muted)] hover:bg-[var(--color-hover-overlay)] hover:text-[var(--color-accent)] transition-colors"
               >
                 {t('chat.reply')}
-              </button>
-            )}
-            {onForward && (
-              <button
-                onClick={() => onForward(messageId)}
-                title={t('chat.forward')}
-                aria-label={t('chat.forward')}
-                className="text-[11px] px-1.5 py-0.5 rounded text-[var(--color-text-muted)] hover:bg-[var(--color-hover-overlay)] hover:text-[var(--color-accent)] transition-colors"
-              >
-                ↪
-              </button>
-            )}
-            {isUser && onResend && (
-              <button
-                onClick={() => { setEditText(content); setEditing(true) }}
-                title={t('chatview.editResendTitle')}
-                className="chip chip-accent"
-              >
-                {t('chatview.editResend')}
               </button>
             )}
             {!isUser && onRegenerate && (
