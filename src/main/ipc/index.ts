@@ -34,6 +34,7 @@ import { registerArtifactHandlers } from './handlers/artifacts'
 import { registerProjectHandlers } from './handlers/projects'
 import { registerReminderHandlers } from './handlers/reminders'
 import { registerTerminalHandlers } from './handlers/terminal'
+import { registerAppConfigHandlers } from './handlers/app-config'
 
 export function registerIpcHandlers(): void {
   registerSystemHandlers()
@@ -67,6 +68,7 @@ export function registerIpcHandlers(): void {
   registerProjectHandlers()
   registerReminderHandlers()
   registerTerminalHandlers()
+  registerAppConfigHandlers()
 }
 
 // Channels 运行时接线：必须在数据库打开后调用（见 channels.ts 说明）

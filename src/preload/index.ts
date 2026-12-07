@@ -198,6 +198,12 @@ const api = {
   mainHandshake: (): Promise<MainHandshakeReply> => ipcRenderer.invoke(IPC.APP_HANDSHAKE),
 
   // ---------- Provider ----------
+  /** 通用 app_config 表读写——renderer 可调用的唯一入口（按 key 取/存字符串或 JSON） */
+  getAppConfig: (key: string): Promise<string | null> =>
+    ipcRenderer.invoke(IPC.APP_CONFIG_GET, key),
+  setAppConfig: (key: string, value: string): Promise<boolean> =>
+    ipcRenderer.invoke(IPC.APP_CONFIG_SET, key, value),
+
   listProviders: (): Promise<ProviderRecord[]> =>
     ipcRenderer.invoke(IPC.PROVIDER_LIST),
   saveProvider: (record: ProviderRecord): Promise<ProviderRecord | { ok: false; error: string }> =>

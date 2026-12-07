@@ -74,6 +74,7 @@ const KEYS = {
   SKILL_ROUTING_TOP_N: 'skill_routing_top_n', // 路由命中时全文注入的 top-N；缺省=3
   SKILL_SCRIPT_ENABLED: 'skill_script_enabled', // '1'=允许技能 JS 脚本在沙箱里执行；缺省=关闭
   SUGGESTIONS_TARGET: 'suggestions_target', // JSON 字符串：{"providerId":"...","model":"..."}；空/缺省=跟主对话走
+  MODEL_STRATEGY: 'model_strategy', // 枚举字符串 cloudOnly | localOnly | cloudPrimary | localPrimary；缺省=cloudOnly
 } as const
 
 // 主密码 salt 双通道与 config.json 的读写通道

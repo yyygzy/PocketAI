@@ -2018,6 +2018,16 @@ export interface ChatTarget {
   model: string
 }
 
+/**
+ * 模型策略：主对话选模型的路由规则
+ * - cloudOnly    线上模型模式：用户指定的云端 provider 不动
+ * - localOnly    本地模型模式：只走 Ollama，硬件选模
+ * - cloudPrimary 线主本从模式：云端为主，简单任务分流 Ollama
+ * - localPrimary 本主线从模式：Ollama 为主，明确失败降级云端
+ * 存 app_config 表 key='model_strategy'，值是这个枚举字符串。
+ */
+export type ModelStrategy = 'cloudOnly' | 'localOnly' | 'cloudPrimary' | 'localPrimary'
+
 export interface SendMessagePayload {
   requestId: string
   conversationId: string
@@ -3346,6 +3356,10 @@ export const IPC = {
   UPDATE_SET_SETTINGS: 'update:set-settings',
   DB_RUN_MIGRATIONS: 'db:run-migrations',
   DB_INTEGRITY_CHECK: 'db:integrity-check',
+
+  /** 通用 app_config 表读写（按 key 取任意 JSON 值）——renderer 可调用的唯一入口 */
+  APP_CONFIG_GET: 'app-config:get',
+  APP_CONFIG_SET: 'app-config:set',
 
   PROVIDER_LIST: 'provider:list',
   PROVIDER_SAVE: 'provider:save',
