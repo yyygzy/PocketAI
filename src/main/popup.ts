@@ -264,7 +264,7 @@ function createPopupWindow(payload: PopupPayload): BrowserWindow {
       ? path.join(app.getAppPath(), 'build/icon/icon.ico')
       : path.join(app.getAppPath(), 'build/icon/icon-256.png'),
     webPreferences: {
-      preload: path.join(__dirname, '../preload/popup.js'),
+      preload: path.join(__dirname, '../preload/popup.mjs'),
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true

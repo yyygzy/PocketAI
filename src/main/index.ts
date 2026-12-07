@@ -218,7 +218,7 @@ function createMainWindow(): void {
       ? { titleBarStyle: 'hidden' as const, titleBarOverlay: titlebarOverlayFor() }
       : {}),
     webPreferences: {
-      preload: path.join(__dirname, '../preload/index.js'),
+      preload: path.join(__dirname, '../preload/index.mjs'),
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true

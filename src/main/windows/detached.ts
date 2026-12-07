@@ -30,7 +30,7 @@ export function createDetachedWindow(moduleId: string): void {
       // __dirname 是构建后的 out/main（见 package.json main 与 electron.vite.config.ts 的 outDir），
       // 与主窗口/浮窗/解锁窗同一口径只退一级；此前退两级会指向 <app>/preload/index.js（不存在），
       // preload 加载失败 ⇒ 本窗口 window.pocketai 缺失 ⇒ DetachedApp 挂载即崩。
-      preload: path.join(__dirname, '../preload/index.js'),
+      preload: path.join(__dirname, '../preload/index.mjs'),
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true

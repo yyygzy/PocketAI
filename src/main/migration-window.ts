@@ -79,7 +79,7 @@ export function createMigrationProgressWindow(): BrowserWindow {
     show: false,
     title: '数据迁移 / Data migration',
     webPreferences: {
-      preload: path.join(__dirname, '../preload/index.js'),
+      preload: path.join(__dirname, '../preload/index.mjs'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true
