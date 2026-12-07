@@ -99,7 +99,7 @@ import { isPostEditValidationEnabled } from './post-edit-validation-prefs'
 import { collectEditedPaths, runPostEditValidation } from './post-edit-validation'
 import { providerRepo } from '../db/repositories/provider.repo'
 import { appConfigRepo } from '../db/repositories/app-config.repo'
-import { decideRoute, readStrategyConfig, type RouteDecision } from './model-router'
+import { decideRoute, readStrategyConfig, type RouteDecision, type RouteContext } from './model-router'
 import { DEFAULT_AGENT_OUTPUT_TOKENS, DEFAULT_MESSAGES_WHEN_WINDOW_UNSET, resolveAgentOutputTokens } from '../../shared/model-window'
 import { isContextOverflowError, trimOldestConversationTurn } from './context-overflow'
 import { isDelegationEnabledFor } from './delegate-prefs'
@@ -1922,7 +1922,16 @@ class AgentEngine {
       if (forcedTextProtocol) stripToolCallsFromContext(messages)
 
       // ── 模型策略路由：根据 app_config.model_strategy 替换 target（纯同步，不阻塞 run 入口） ──
-      const routeDecision: RouteDecision = decideRoute(target, readStrategyConfig())
+      // 组装 RouteContext：userInput / attachments / agentMode / estTokens
+      const routeCtx: RouteContext = {
+        userInput: typeof content === 'string' ? content : '',
+        hasAttachments: !!(payload.attachments && payload.attachments.length > 0),
+        agentMode: catalogTools.length > 0 && !asChild, // 有工具 + 非子 run = Agent 模式
+        // 估算 tokens：简单按 content 字符数 / 2（英文 4 chars=1 token，中文 2 chars=1 token，折中）
+        // messages 还没构建好 → 只能用用户输入估；真正上下文长度门禁在 routeDecision reason 里已考虑
+        estTokens: Math.floor((typeof content === 'string' ? content.length : 0) / 2),
+      }
+      const routeDecision: RouteDecision = decideRoute(target, readStrategyConfig(), routeCtx)
       if (routeDecision.target !== target) {
         logger.info(`[route] ${routeDecision.strategy}: ${routeDecision.reason}`)
       } else if (routeDecision.strategy !== 'cloudOnly') {

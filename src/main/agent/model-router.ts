@@ -1,28 +1,80 @@
 // 模型策略路由：读 model_strategy app_config，按四种模式产出 ChatTarget
 // 设计原则：
 //  - 引擎纯净：decideRoute 只做决策，不做 provider 可达性探测
-//  - 降级友好：所有外部资源缺失都静默回退
-//  - 同步优先：硬件探测走 Steward 的同步缓存 getHardwareInfo()（应用启动时已探测）
+//  - 降级友好：所有外部资源缺失都静默回退（Ollama 未配置 → 跳过 localOnly → 走 cloudOnly）
+//  - 同步优先：硬件探测走 Steward 的同步缓存 getHardwareInfo()
+//  - 保守原则：模式 3 里分流判断失败 → 默认云端（漏判>误判）
 import { appConfigRepo } from '../db/repositories/app-config.repo'
 import { providerRepo } from '../db/repositories/provider.repo'
 import { pickByHardware } from '../steward/model-recommend'
 import { getHardwareInfo } from '../steward/hardware'
 import type { ChatTarget, ModelStrategy } from '../../shared/types'
 
+// ─── 模式 3 分流关键词表（简单任务 → Ollama） ──────────────────────────
+// 中文 + 英文混合，regex.test 不区分大小写
+// 保守原则：只显式命中简单任务关键词 → 走 Ollama；其他 → 默认云端
+const SIMPLE_TASK_PATTERNS = [
+  /翻译|translate/,
+  /总结|摘要|summar(y|ize)/,
+  /提取|抽取|extract/,
+  /分类|打标签|tag|classify/,
+  /润色|改个名|rename|polish/,
+  /解释|explain|what is|什么是/,
+  /改写|paraphrase|rephrase/,
+  /检查语法|grammar check/,
+  /格式.*转换|format.*convert|转.*json|转.*markdown/,
+  /算|计算|calculate|compute/,
+  /写.*正则|regex|正则表达式/,
+]
+
+// 硬禁区关键词（命中 → 直接云端，不尝试本地）
+const COMPLEX_TASK_PATTERNS = [
+  /架构|architect|architecture/,
+  /重构|refactor/,
+  /系统设计|system design/,
+  /debug|调试|排查/,
+  /实现|implement/,
+  /多文件|multi.?file/,
+  /设计模式|design pattern/,
+  /部署|deploy|发布/,
+  /性能.*优化|performance.*optim/,
+  /安全.*审计|security.*audit/,
+  /代码.*review|code review/,
+]
+
 export interface RouteDecision {
   /** 本 run 最终用哪个 ChatTarget */
   target: ChatTarget
-  /** 路由理由（给日志 / 后续 AGENT_ROUTE_META 事件用） */
+  /** 路由理由（给日志用） */
   reason: string
   /** 路由策略名 */
   strategy: ModelStrategy
   /** 是否是 Ollama 未配置触发的降级（模式 2/4） */
   fromFallback?: boolean
-  /** 硬件档位（模式 2/4 且 Ollama 可选时填，给日志用） */
+  /** 硬件档位（模式 2/4 且 Ollama 可选时填） */
   tier?: string
 }
 
-/** 取所有已注册 provider 里 type === 'ollama' 的那条 */
+/** 路由判定所需的上下文（engine.ts run() 入口一次性提供） */
+export interface RouteContext {
+  /** 用户最后一条输入的纯文本（不含工具注入/系统提示） */
+  userInput: string
+  /** 是否有图片/文档附件（硬禁区：本地不支持 vision → 云端） */
+  hasAttachments: boolean
+  /** 是否 ReAct Agent 模式（硬禁区：本地小模型不支持 tool use） */
+  agentMode: boolean
+  /** 上下文估算 tokens（本地模型窗口不够 → 云端） */
+  estTokens: number
+}
+
+/** Ollama 模型典型 context window（参数推断，非精确值） */
+const OLLAMA_MODEL_CONTEXT: Record<string, number> = {
+  // 7B+ 以上 32K，3B 以下 16K
+  '3b': 16384, '7b': 32768, '8b': 32768,
+  '14b': 32768, '30b': 32768, '32b': 32768,
+  '70b': 32768,
+}
+
 function findOllamaProvider() {
   return providerRepo.list().find(p => p.type === 'ollama') || null
 }
@@ -41,15 +93,37 @@ export function readStrategyConfig(): string | null {
   }
 }
 
+/** 估某个 Ollama 模型的 context window（从 model name 里推断参数量） */
+function estimateOllamaContext(model: string): number {
+  const m = model.match(/(\d+)b/i)
+  if (m && m[1]) return OLLAMA_MODEL_CONTEXT[m[1]] ?? 32768
+  return 32768 // 兜底
+}
+
+export interface RouteDecision {
+  /** 本 run 最终用哪个 ChatTarget */
+  target: ChatTarget
+  /** 路由理由（给日志用） */
+  reason: string
+  /** 路由策略名 */
+  strategy: ModelStrategy
+  /** 是否是 Ollama 未配置触发的降级（模式 2/4） */
+  fromFallback?: boolean
+  /** 硬件档位（模式 2/4 且 Ollama 可选时填） */
+  tier?: string
+}
+
 /**
  * 核心路由决策函数——同步，无 IO。
- * 硬件探测走 Steward 应用启动时的缓存，不阻塞 run() 入口。
+ * 设计原则：
+ *  - engine.ts 入口一次性传入 RouteContext（不做 IO）
+ *  - 硬件探测走 Steward 应用启动时的缓存
+ *  - 保守原则：任何拿不准的情况 → 跟云端走
  */
 export function decideRoute(
-  /** 用户在 Chat 模块当前选的云端 target（ctx.target 原始值） */
   originalCloudTarget: ChatTarget,
-  /** app_config.model_strategy 原始值（null/undefined → 默认 cloudOnly） */
   rawStrategy: string | null,
+  ctx?: RouteContext,
 ): RouteDecision {
   const strategy: ModelStrategy = isValidStrategy(rawStrategy) ? rawStrategy : 'cloudOnly'
 
@@ -64,26 +138,19 @@ export function decideRoute(
   }
 
   // ── 模式 3：线主本从（云端为主，简单任务分流 Ollama） ──
-  // 第一阶段只搭架构——分流逻辑（关键词启发式）后续 commit 加
   if (strategy === 'cloudPrimary') {
-    return {
-      target: originalCloudTarget,
-      reason: '线主本从模式（当前默认云端，分流规则后续启用）',
-      strategy,
-    }
+    return decideCloudPrimary(originalCloudTarget, ctx)
   }
 
   // ── 模式 4：本主线从（Ollama 为主 + 明确失败降级云端） ──
-  // 路由决策跟模式 2 一样，失败兜底在 engine.ts run() catch 里做
   if (strategy === 'localPrimary') {
     return decideLocal(originalCloudTarget, strategy)
   }
 
-  // 兜底：未知枚举值 → 跟云端
   return { target: originalCloudTarget, reason: '未知策略，兜底线上模型', strategy: 'cloudOnly' }
 }
 
-/** 模式 2/4 共用的 Ollama 路由：硬件选模 + Ollama 未配置降级云端 */
+// ─── 模式 2/4：Ollama 硬件选模 ──────────────────────────────────────
 function decideLocal(originalCloudTarget: ChatTarget, strategy: ModelStrategy): RouteDecision {
   const ollama = findOllamaProvider()
   if (!ollama) {
@@ -96,7 +163,6 @@ function decideLocal(originalCloudTarget: ChatTarget, strategy: ModelStrategy): 
       fromFallback: true,
     }
   }
-  // 同步拿硬件信息 → pickByHardware → 主推荐模型 picks[0].id
   let model = 'qwen2.5:3b-instruct-q4_K_M' // 保守兜底
   let tier: string = 'entry'
   try {
@@ -104,15 +170,86 @@ function decideLocal(originalCloudTarget: ChatTarget, strategy: ModelStrategy): 
     const rule = pickByHardware(hw)
     if (rule.picks[0]?.id) model = rule.picks[0].id
     tier = rule.tier
-  } catch {
-    // 硬件缓存还没好 → 用保守模型
-  }
+  } catch { /* 硬件缓存还没好 → 用保守模型 */ }
 
   return {
     target: { providerId: ollama.id, model },
     reason: `${strategy === 'localPrimary' ? '本主线从' : '本地模式'}（Ollama · ${model} · tier=${tier}）`,
     strategy,
     tier,
+  }
+}
+
+// ─── 模式 3：云端为主 + 简单任务分流 Ollama ──────────────────────
+function decideCloudPrimary(originalCloudTarget: ChatTarget, ctx?: RouteContext): RouteDecision {
+  // 没传 RouteContext → 保守跟云端（分流需要上下文信息）
+  if (!ctx) {
+    return {
+      target: originalCloudTarget,
+      reason: '线主本从（无上下文信息，默认云端）',
+      strategy: 'cloudPrimary',
+    }
+  }
+
+  // ── 硬禁区：任何一个命中 → 直接云端 ──
+  if (ctx.agentMode) {
+    return { target: originalCloudTarget, reason: '线主本从 · ReAct Agent 需 tool use → 云端', strategy: 'cloudPrimary' }
+  }
+  if (ctx.hasAttachments) {
+    return { target: originalCloudTarget, reason: '线主本从 · 有附件 → 云端', strategy: 'cloudPrimary' }
+  }
+
+  // Ollama 连没配 → 直接云端
+  const ollama = findOllamaProvider()
+  if (!ollama) {
+    return { target: originalCloudTarget, reason: '线主本从 · Ollama 未配置 → 云端', strategy: 'cloudPrimary' }
+  }
+
+  // 硬件选模 + context 门禁
+  let model = 'qwen2.5:3b-instruct-q4_K_M'
+  try {
+    const hw = getHardwareInfo()
+    const rule = pickByHardware(hw)
+    if (rule.picks[0]?.id) model = rule.picks[0].id
+  } catch { /* 保守兜底 */ }
+
+  const ollamaContext = estimateOllamaContext(model)
+  if (ctx.estTokens > ollamaContext * 0.8) {
+    return {
+      target: originalCloudTarget,
+      reason: `线主本从 · 上下文 ${ctx.estTokens} tokens 超出 ${model} 窗口 → 云端`,
+      strategy: 'cloudPrimary',
+    }
+  }
+
+  // ── 关键词分类：复杂任务 → 云端；简单任务 → Ollama ──
+  const userInput = ctx.userInput.toLowerCase()
+
+  // 先查复杂任务（优先级高）
+  if (COMPLEX_TASK_PATTERNS.some(p => p.test(userInput))) {
+    return {
+      target: originalCloudTarget,
+      reason: '线主本从 · 检测到复杂任务关键词 → 云端',
+      strategy: 'cloudPrimary',
+    }
+  }
+
+  // 简单任务 → Ollama
+  if (SIMPLE_TASK_PATTERNS.some(p => p.test(userInput))) {
+    // 但 Ollama 模型不支持 tool use 时 + agentMode —— 已经在硬禁区挡住了
+    return {
+      target: { providerId: ollama.id, model },
+      reason: `线主本从 · 简单任务分流 Ollama（${model}）`,
+      strategy: 'cloudPrimary',
+      tier: 'entry',
+    }
+  }
+
+  // 兜底：默认云端（保守原则）
+  return {
+    target: originalCloudTarget,
+    reason: '线主本从 · 默认云端（未命中简单任务关键词）',
+    strategy: 'cloudPrimary',
   }
 }
 
