@@ -99,6 +99,7 @@ import { isPostEditValidationEnabled } from './post-edit-validation-prefs'
 import { collectEditedPaths, runPostEditValidation } from './post-edit-validation'
 import { providerRepo } from '../db/repositories/provider.repo'
 import { appConfigRepo } from '../db/repositories/app-config.repo'
+import { decideRoute, readStrategyConfig, type RouteDecision } from './model-router'
 import { DEFAULT_AGENT_OUTPUT_TOKENS, DEFAULT_MESSAGES_WHEN_WINDOW_UNSET, resolveAgentOutputTokens } from '../../shared/model-window'
 import { isContextOverflowError, trimOldestConversationTurn } from './context-overflow'
 import { isDelegationEnabledFor } from './delegate-prefs'
@@ -1920,6 +1921,15 @@ class AgentEngine {
       // 点名走文本协议的模型：先抹掉跨轮历史里还原回来的 assistant.tool_calls（见 helper 注释）
       if (forcedTextProtocol) stripToolCallsFromContext(messages)
 
+      // ── 模型策略路由：根据 app_config.model_strategy 替换 target（纯同步，不阻塞 run 入口） ──
+      const routeDecision: RouteDecision = decideRoute(target, readStrategyConfig())
+      if (routeDecision.target !== target) {
+        logger.info(`[route] ${routeDecision.strategy}: ${routeDecision.reason}`)
+      } else if (routeDecision.strategy !== 'cloudOnly') {
+        logger.debug(`[route] strategy=${routeDecision.strategy} kept original: ${target.providerId}/${target.model}`)
+      }
+      const finalTarget = routeDecision.target
+
       // 状态机上下文：封装所有跨节点共享的可变状态
       const ctx: AgentRunContext = {
         requestId,
@@ -1930,7 +1940,7 @@ class AgentEngine {
         asChild,
         childUsesRetrieval,
         retrievalHitsLocalEndpoint: hitsLocalEmbeddingEndpoint,
-        target,
+        target: finalTarget,
         fallbackTried: false,
         messages,
         master,
