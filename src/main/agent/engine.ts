@@ -100,6 +100,7 @@ import { collectEditedPaths, runPostEditValidation } from './post-edit-validatio
 import { providerRepo } from '../db/repositories/provider.repo'
 import { appConfigRepo } from '../db/repositories/app-config.repo'
 import { decideRoute, readStrategyConfig, isDefiniteFail, type RouteDecision, type RouteContext } from './model-router'
+import type { ModelStrategy } from '../../shared/types'
 import { DEFAULT_AGENT_OUTPUT_TOKENS, DEFAULT_MESSAGES_WHEN_WINDOW_UNSET, resolveAgentOutputTokens } from '../../shared/model-window'
 import { isContextOverflowError, trimOldestConversationTurn } from './context-overflow'
 import { isDelegationEnabledFor } from './delegate-prefs'
@@ -1413,6 +1414,7 @@ class AgentEngine {
     if (!targets || targets.length === 0) throw new Error('CHAT_NO_TARGET:未选择模型')
     let target: ChatTarget = targets[0]! // Agent 模式只取第一个目标（length 已校验）；后续模型策略路由可能替换它
     let runCloudFallback: ChatTarget | undefined // 模式 4 降级目标（localPrimary 时由路由决策提前写入）
+    let runStrategy: ModelStrategy = 'cloudOnly' // 路由决策后覆盖；用于 done 事件 routeMeta
     // 隐私模式（缺省开/fail-safe）：在任何消息落库、adapter 创建、状态登记之前拒绝云端目标。
     // 放在 busy guard 之前——被拒的 run 不动会话状态（见下方 §307 的顺序注释）。
     if (!isProviderAllowedUnderPrivacy(target.providerId)) {
@@ -1685,6 +1687,7 @@ class AgentEngine {
           logger.debug(`[route] strategy=${routeDecision.strategy} kept original: ${target.providerId}/${target.model}`)
         }
         target = routeDecision.target
+        runStrategy = routeDecision.strategy
         // 模式 4 降级目标也要尽早存好：后面 ctx 创建时直接引用
         runCloudFallback = routeDecision.cloudFallbackTarget
       }
@@ -2083,7 +2086,20 @@ class AgentEngine {
           toolGroupsHeldBack: surfaceSelection.heldBackTools > 0 ? surfaceSelection.heldBackTools : undefined,
           // §237：§234 那条只进日志的实话上屏。判据是**我们自己那把尺子**算出来的（声明过窗口
           // 且固定开销已把它吃光）——没声明过的模型量不了，就不带这个标记，不猜一句话给用户。
-          historyTight: windowPlan.noRoom ? true : undefined
+          historyTight: windowPlan.noRoom ? true : undefined,
+          // 路由来源：让 assistant 气泡告诉用户"这波是云端还是 Ollama 答的"
+          routeMeta: (() => {
+            const rec = providerRepo.get(ctx.target.providerId)
+            const local = rec?.type === 'ollama'
+            return {
+              providerId: ctx.target.providerId,
+              model: ctx.target.model,
+              strategy: runStrategy,
+              local,
+              // 模式 4 降级：降级前是 local、降级后是 cloud → fromFallback = true
+              fromFallback: !!(runCloudFallback && runCloudFallback.providerId !== ctx.target.providerId)
+            }
+          })()
         }
         emit(IPC.AGENT_DONE_EVENT, doneEvt)
         markRunFinished(conversationId, requestId, 'done')

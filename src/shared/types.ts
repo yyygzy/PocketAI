@@ -1567,6 +1567,18 @@ export interface AgentDoneEvent {
    * 只在 true 时携带；没声明过窗口的模型永远不带——那把尺子量不了它，猜出来的句子不能说。
    */
   historyTight?: boolean
+  /**
+   * 本轮实际应答的路由来源——让 assistant 气泡直接告诉用户"这波是云端还是 Ollama 答的"。
+   * 四个字段全开：target（ctx.target，即路由决策后的最终模型）/ strategy（用户选的模式）/
+   * local（provider 是否本地 Ollama）/ fromFallback（是否是明确失败后降级来的）。
+   */
+  routeMeta?: {
+    providerId: string
+    model: string
+    strategy: 'cloudOnly' | 'localOnly' | 'cloudPrimary' | 'localPrimary'
+    local: boolean
+    fromFallback?: boolean
+  }
 }
 
 /**
