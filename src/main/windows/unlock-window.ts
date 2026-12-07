@@ -48,7 +48,7 @@ export function showUnlockWindow(
     backgroundColor: windowBackground(),
     icon: appIconPath(),
     webPreferences: {
-      preload: path.join(__dirname, '../preload/unlock.mjs'),
+      preload: path.join(__dirname, '../preload/unlock.js'),
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true

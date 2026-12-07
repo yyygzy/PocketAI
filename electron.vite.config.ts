@@ -46,11 +46,36 @@ export default defineConfig({
             )
           }
         }
-      })()
+      })(),
+      // ⚠️ electron-vite v4 在 package.json "type": "module" 时强制
+      // preload format='es' + 输出 .mjs。
+      // 但 Electron 44 在 sandbox + contextIsolation 下 preload 必须是
+      // CommonJS (.js)，否则 window.pocketai 为 undefined（安全桥未注入）。
+      // 这个插件在 vite 配置解析后强制回退：format=cjs + .js 后缀。
+      {
+        name: 'preload-force-cjs',
+        configResolved(config) {
+          if (config.build.rollupOptions) {
+            const opts = config.build.rollupOptions
+            const outputs = Array.isArray(opts.output) ? opts.output : [opts.output]
+            for (const out of outputs) {
+              if (!out) continue
+              out.format = 'cjs'
+              out.entryFileNames = '[name].js'
+              out.chunkFileNames = 'chunks/[name]-[hash].js'
+            }
+          }
+        }
+      }
     ],
     build: {
       outDir: 'out/preload',
       rollupOptions: {
+        output: {
+          format: 'cjs',
+          entryFileNames: '[name].js',
+          chunkFileNames: 'chunks/[name]-[hash].js'
+        },
         input: {
           index: path.resolve(__dirname, 'src/preload/index.ts'),
           unlock: path.resolve(__dirname, 'src/preload/unlock.ts'),
