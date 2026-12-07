@@ -253,6 +253,19 @@ const MessageBubbleImpl: React.FC<Props> = ({
           <div className="flex items-center gap-1.5 mb-1 text-[11px] text-[var(--color-text-muted)]">
             <span>🤖</span>
             {model && <span className="font-mono">{model}</span>}
+            {/* 路由来源 tag：provider 包含 'ollama' → 本地 Ollama；否则默认云端 */}
+            {provider && (
+              <span
+                className={`px-1 py-[1px] rounded text-[10px] font-medium ${
+                  provider.toLowerCase().includes('ollama')
+                    ? 'bg-green-500/10 text-green-600 dark:text-green-400'
+                    : 'bg-blue-500/10 text-blue-600 dark:text-blue-400'
+                }`}
+                title={provider.toLowerCase().includes('ollama') ? '本地 Ollama 模型' : '云端模型'}
+              >
+                {provider.toLowerCase().includes('ollama') ? '🦙 本地' : '☁️ 云端'}
+              </span>
+            )}
           </div>
         )}
         {/* 引用条：本条消息引用的被引用消息预览，点击跳转 */}
