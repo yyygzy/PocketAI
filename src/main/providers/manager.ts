@@ -113,7 +113,12 @@ class ProviderManager {
       const record = providerRepo.get(id)
       if (!record) return false
       if (record.type !== 'ollama') return true
-      const url = normalizeBaseUrl(record.baseUrl).replace(/\/$/, '') + '/api/tags'
+      // Ollama provider 的 baseUrl 固定存 /v1（ensureOllamaProvider 写死的），
+      // 但 Ollama 原生 HTTP 端点（/api/tags、/api/version）不走 /v1，需要剥掉。
+      // LM Studio / TabbyAPI 等本地兼容层也走原生端点，统一剥 v1 更安全。
+      const rawBase = normalizeBaseUrl(record.baseUrl).replace(/\/$/, '')
+      const stripped = rawBase.replace(/\/v1$/i, '')
+      const url = stripped + '/api/tags'
       const ctrl = new AbortController()
       const timer = setTimeout(() => ctrl.abort(), 1500)
       try {
