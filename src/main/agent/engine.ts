@@ -99,7 +99,7 @@ import { isPostEditValidationEnabled } from './post-edit-validation-prefs'
 import { collectEditedPaths, runPostEditValidation } from './post-edit-validation'
 import { providerRepo } from '../db/repositories/provider.repo'
 import { appConfigRepo } from '../db/repositories/app-config.repo'
-import { decideRoute, readStrategyConfig, type RouteDecision, type RouteContext } from './model-router'
+import { decideRoute, readStrategyConfig, isDefiniteFail, type RouteDecision, type RouteContext } from './model-router'
 import { DEFAULT_AGENT_OUTPUT_TOKENS, DEFAULT_MESSAGES_WHEN_WINDOW_UNSET, resolveAgentOutputTokens } from '../../shared/model-window'
 import { isContextOverflowError, trimOldestConversationTurn } from './context-overflow'
 import { isDelegationEnabledFor } from './delegate-prefs'
@@ -350,6 +350,8 @@ interface AgentRunContext {
    */
   retrievalHitsLocalEndpoint: boolean
   target: ChatTarget
+  /** 模式 4 降级目标：用户选的云端 target（localPrimary 策略才有，Ollama 明确失败时用） */
+  cloudFallbackTarget?: ChatTarget
   /**
    * §237：这一轮已经用过那唯一一次"换备用"没有。**只许换一次**，所以这个事实必须挂在 run 上，
    * 而不是靠"备用表和主表不一样"去推断。子 run 一律不看备用（角色归因与容量算术都按那台模型算）。
@@ -1950,6 +1952,7 @@ class AgentEngine {
         childUsesRetrieval,
         retrievalHitsLocalEndpoint: hitsLocalEmbeddingEndpoint,
         target: finalTarget,
+        cloudFallbackTarget: routeDecision.cloudFallbackTarget,
         fallbackTried: false,
         messages,
         master,
@@ -2182,8 +2185,8 @@ class AgentEngine {
       conversationId,
       role: 'assistant',
       content: '',
-      provider: target.providerId,
-      model: target.model,
+      provider: ctx.target.providerId,
+      model: ctx.target.model,
       status: 'streaming',
       parentId: userMsg.id
     })
@@ -2203,12 +2206,12 @@ class AgentEngine {
       messageId: assistantMsg.id
     })
 
-    // 调用 LLM
+    // 调用 LLM（target 必须用路由决策后的 ctx.target，不能用 run() 参数里的原始 target）
     let accumulated = ''
     let reasoningAccumulated = ''
-    const adapter = providerManager.getAdapter(target.providerId)
+    let adapter = providerManager.getAdapter(ctx.target.providerId)
     const chatParams: ChatParams = {
-      model: target.model,
+      model: ctx.target.model,
       signal: master.signal,
       // 输出预算与窗口算术共用同一个数：云模型 8k/思考模型 16k，本地/未知仍 4096
       maxTokens: ctx.outputReserveTokens,
@@ -2216,7 +2219,7 @@ class AgentEngine {
       temperature: tools.length > 0 ? 0.3 : 0.7,
       ...pickSafeParams(defaultParams),
       // 模型级「关闭思考」是用户对本机模型的直接点名，优先级高于助手 defaultParams
-      ...thinkingParamFor(target.providerId, target.model)
+      ...thinkingParamFor(ctx.target.providerId, ctx.target.model)
     }
     // 文本协议模式下不传 tools（部分端点见 tools 即报错），改由 system prompt 内的协议承载
     if (tools.length > 0 && !ctx.textProtocolMode) {
@@ -2290,6 +2293,23 @@ class AgentEngine {
       } catch (e) {
         logger.debug(`streamChat 失败 step=${stepIndex}: ${errMsg(e)}`)
         if (isAbortError(e)) throw e
+
+        // ── 模式 4 降级：本主线从策略 + 明确失败信号 → 换云端继续 ──
+        if (
+          attempt === 0 &&
+          ctx.cloudFallbackTarget &&
+          ctx.target.providerId !== ctx.cloudFallbackTarget.providerId &&
+          isDefiniteFail(e)
+        ) {
+          logger.warn(
+            `[route] 模式 4 降级触发：Ollama(${ctx.target.model}) 明确失败 [${errMsg(e)}] → 切云端(${ctx.cloudFallbackTarget.providerId}/${ctx.cloudFallbackTarget.model}) 重试`
+          )
+          ctx.target = ctx.cloudFallbackTarget
+          adapter = providerManager.getAdapter(ctx.target.providerId)
+          chatParams.model = ctx.target.model
+          continue // 不消耗 attempt 次数，直接用新 adapter 重试同一 step
+        }
+
         // 模型不支持原生工具调用（Ollama/LM Studio 等端点报 400）：标记切换文本协议模式
         // 并结束重试循环，由下方切换重跑路径接管（每轮 run 至多切换一次）
         if (
@@ -2302,9 +2322,9 @@ class AgentEngine {
            * 这类 400 更可能是网关/代理层挡掉了 tools，而文本协议对它们是明显更差的路径
            * （没有原生工具调用、靠围栏 JSON）。真要兜底请用户在模型栏显式开启文本协议。
            */
-          if (isKnownToolsCapableModel(target.model)) {
+          if (isKnownToolsCapableModel(ctx.target.model)) {
             logger.warn(
-              `[agent] 模型 ${target.model} 属已知支持工具调用的模型，端点却返回"不支持 tools"，` +
+              `[agent] 模型 ${ctx.target.model} 属已知支持工具调用的模型，端点却返回"不支持 tools"，` +
                 `不自动降级到文本协议（如确属网关限制，请在模型设置里手动开启该模型的文本协议）：${errMsg(e)}`
             )
           } else {
@@ -2312,7 +2332,7 @@ class AgentEngine {
             llmError = e
             // P0-4b：端点明确拒绝 tools 是确定性事实 ⇒ 落 known_unusable/tools_rejected。
             // 与探针的 400 分支同一口径；写库不阻塞本轮的文本协议切换。
-            void recordToolsRejected(target.providerId, target.model)
+            void recordToolsRejected(ctx.target.providerId, ctx.target.model)
             break
           }
         }
@@ -2403,7 +2423,7 @@ class AgentEngine {
       // 换完是**重跑这一步**（与文本协议切换同一条形状：占位写成终态、return 'llm'），
       // 所以这一发多消耗一步预算——用户等的是"答案",不是"步数"，把它演成免费的才是撒谎。
       if (!ctx.fallbackTried && !ctx.asChild && retryExhausted) {
-        const fb = getFallbackTarget(target.providerId, target.model)
+        const fb = getFallbackTarget(ctx.target.providerId, ctx.target.model)
         if (fb) {
           // 备用那台**现在还在吗**：provider 被删／禁用，或模型清单里没这个名字（§151 那类清单漂移）
           // ⇒ 不换。这里不许"先换了再说"：那会把一次可诊断的失败换成另一台机器上的陌生报错。
@@ -2421,13 +2441,13 @@ class AgentEngine {
               durationMs: Date.now() - stepStart,
               status: 'error',
               error: `fallback_swap:${errMsg(llmError)}`,
-              model: target.model
+              model: ctx.target.model
             })
             ctx.target = { providerId: fb.providerId, model: fb.model }
             traceModels.set(ctx.requestId, fb.model)
             // 会话上那行"最近使用"也要跟着换：否则切走再回来，标题栏还写着那台失败的模型
             conversationRepo.setRunState(conversationId, { modelLabel: `${fb.providerId}:${fb.model}` })
-            const swapText = `（${target.model} 连续重试仍未答上来，已换到 ${fb.model} 再试一次）`
+            const swapText = `（${ctx.target.model} 连续重试仍未答上来，已换到 ${fb.model} 再试一次）`
             messageRepo.updateContent(assistantMsg.id, swapText, 'done')
             ctx.pendingAssistantMsgId = ''
             emit(IPC.AGENT_STEP_EVENT, {
@@ -3408,9 +3428,9 @@ class AgentEngine {
         role: 'user',
         content: `已达到最大推理步数（${ctx.maxSteps} 步）。请基于上面已有的工具调用结果和对话信息，直接给出最终回答，不要再调用任何工具。`
       })
-      const degradeAdapter = providerManager.getAdapter(target.providerId)
+      const degradeAdapter = providerManager.getAdapter(ctx.target.providerId)
       const degradeParams: ChatParams = {
-        model: target.model,
+        model: ctx.target.model,
         signal: master.signal,
         maxTokens: 2048,
         temperature: 0.3,
@@ -3438,8 +3458,8 @@ class AgentEngine {
       recordSideCallUsage(
         'degrade',
         { conversationId, requestId, stepIndex: ctx.stepCount + 1 },
-        target.providerId,
-        target.model,
+        ctx.target.providerId,
+        ctx.target.model,
         degradeResult.usage
       )
 

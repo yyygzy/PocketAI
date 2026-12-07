@@ -111,6 +111,8 @@ export interface RouteDecision {
   fromFallback?: boolean
   /** 硬件档位（模式 2/4 且 Ollama 可选时填） */
   tier?: string
+  /** 模式 4 降级目标：用户选的云端 target（只有 localPrimary 策略才填） */
+  cloudFallbackTarget?: ChatTarget
 }
 
 /**
@@ -172,12 +174,15 @@ function decideLocal(originalCloudTarget: ChatTarget, strategy: ModelStrategy): 
     tier = rule.tier
   } catch { /* 硬件缓存还没好 → 用保守模型 */ }
 
-  return {
+  const result: RouteDecision = {
     target: { providerId: ollama.id, model },
     reason: `${strategy === 'localPrimary' ? '本主线从' : '本地模式'}（Ollama · ${model} · tier=${tier}）`,
     strategy,
     tier,
   }
+  // 模式 4：存云端降级目标，engine catch 里触发明确失败时用
+  if (strategy === 'localPrimary') result.cloudFallbackTarget = originalCloudTarget
+  return result
 }
 
 // ─── 模式 3：云端为主 + 简单任务分流 Ollama ──────────────────────
