@@ -6,10 +6,19 @@
 //   - 安全上限：打包 100 文件 / 200MB；解压单文件 200MB / 防 zip bomb
 //   - 默认不覆盖；同名输出文件自动加 .1 / .2 后缀
 
-import { ZipArchive } from 'archiver'
+// archiver v6 是纯 CJS：module.exports = create（callable function + .create 方法）。
+// Node ESM 加载 CJS 时，import * as 拿到的是 namespace object：
+//   archiverModule.default = CJS 的 module.exports（callable function）
+//   archiverModule.create  = undefined（ESM 不复制 function 自身属性）
+// 所以必须用 archiverModule.default（或者 archiverModule.default.create）。
+// @types/archiver v8 声明残缺（没 default export、没 callable、没 create），用 any cast。
+import * as archiverModule from 'archiver'
 import unzipper from 'unzipper'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+
+const archiverFn: any = (archiverModule as any).default || archiverModule
+const createArchiver: any = archiverFn.create || archiverFn
 
 const MAX_CREATE_FILES = 100
 const MAX_CREATE_TOTAL_BYTES = 200 * 1024 * 1024 // 200 MB
@@ -126,7 +135,7 @@ export async function createZip(input: ArchiveCreateInput): Promise<ArchiveCreat
 
     await new Promise<void>((resolve, reject) => {
       const output = fs.createWriteStream(outPath)
-      const archive = new ZipArchive({ zlib: { level: 9 } })
+      const archive = createArchiver('zip', { zlib: { level: 9 } } as any)
       output.on('close', () => resolve())
       archive.on('error', (e: any) => reject(e))
       archive.on('warning', (e: any) => {
