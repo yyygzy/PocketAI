@@ -2600,6 +2600,7 @@ export const en = {
   'ollama.abort': 'Abort',
   'ollama.pulling': 'Pulling',
   'ollama.pullDone': 'Pulled and added to available models',
+  'ollama.stewardBannerTitle': 'Steward Recommendation for Your Machine',
   'ollama.modelsDir': 'Models directory',
 
   // ── Settings: encryption ──

@@ -2601,6 +2601,7 @@ export const zh = {
   'ollama.abort': '中断',
   'ollama.pulling': '拉取中',
   'ollama.pullDone': '已拉取并加入可选模型',
+  'ollama.stewardBannerTitle': 'Steward 为你的机器推荐',
   'ollama.modelsDir': '模型存储位置',
 
   // ── 设置：加密 ──

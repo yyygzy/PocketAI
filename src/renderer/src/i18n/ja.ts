@@ -2532,6 +2532,7 @@ export const ja = {
   'ollama.abort': '中断',
   'ollama.pulling': '取得中',
   'ollama.pullDone': '取得して選択可能モデルに追加しました',
+  'ollama.stewardBannerTitle': 'お使いのマシン向け Steward 推薦',
   'ollama.modelsDir': 'モデル保存場所',
   'set.localModel': '🦙 ローカルモデルエンジン',
   'set.localJudgement': '🧭 このマシンの判定',

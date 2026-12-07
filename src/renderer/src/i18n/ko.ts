@@ -2532,6 +2532,7 @@ export const ko = {
   'ollama.abort': '중단',
   'ollama.pulling': '가져오는 중',
   'ollama.pullDone': '가져와서 선택 가능한 모델에 추가됨',
+  'ollama.stewardBannerTitle': '내 기기 위한 Steward 추천',
   'ollama.modelsDir': '모델 저장 위치',
   'set.localModel': '🦙 로컬 모델 엔진',
   'set.localJudgement': '🧭 이 컴퓨터의 판단',

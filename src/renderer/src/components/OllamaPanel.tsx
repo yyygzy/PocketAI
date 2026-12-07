@@ -17,6 +17,7 @@ import { reportIpcError, hasIpcFailed, ipcFailText, logIpcError } from '../utils
 import { errText } from '../utils/error'
 import { useTransientNotice } from '../hooks/useTransientNotice'
 import { useOllamaPull } from '../hooks/useOllamaPull'
+import { OllamaStewardBanner } from './OllamaStewardBanner'
 
 function formatMB(bytes: number | null | undefined): string {
   if (!bytes) return ''
@@ -616,6 +617,8 @@ export const OllamaPanel: React.FC<{ compact?: boolean }> = ({ compact = false }
           摆上来就会把 `ollama.noModels`「尚未拉取模型」那句画成事实 */}
       {status?.liveness === 'up' && (
         <div className="space-y-2 pt-1 border-t border-[var(--color-border)]">
+          {/* Steward 硬件推荐 banner：小白一眼看到"你这台机器是什么档位" */}
+          {rec && <OllamaStewardBanner rec={rec} />}
           <div className="flex flex-wrap gap-1.5">
             {status.models.length === 0 && (
               <span className="text-[11px] text-[var(--color-text-muted)]">{t('ollama.noModels')}</span>
