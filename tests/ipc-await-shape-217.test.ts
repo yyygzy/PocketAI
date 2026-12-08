@@ -43,6 +43,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, it, expect } from 'vitest'
 import ts from 'typescript'
+import { preloadSourceFiles, readPreloadSource } from './helpers/preload-source'
 
 const ROOT = path.resolve(__dirname, '..')
 const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf-8')
@@ -512,7 +513,7 @@ export function classifyCatchSource(rel: string, rawSrc: string, methods: Map<st
 }
 
 // ---------- 宇宙：通道两侧 ＋ 渲染层全部文件 ----------
-const METHODS = preloadMethods(read('src/preload/index.ts'))
+const METHODS = preloadMethods(readPreloadSource())
 const SAFE = safeHandleChannels(filesIn('src/main').map(read))
 const RENDERER = filesIn('src/renderer/src')
 const SITES = RENDERER.flatMap((rel) => classifySource(rel, read(rel), METHODS, SAFE))
@@ -837,7 +838,7 @@ describe('⑦ 主判据（`.catch` 面）：空体必须为 0，且没有豁免�
 describe('⑧ 闸门看得见行的前提：渲染层与 preload 没有孤立 CR', () => {
   // §216：JS 里 CR 是合法行结束符 ⇒ 运行期与 tsc 都不报错，但 git 把该文件判成 binary（以后这块 diff 没有审阅面），
   // 而任何按 `\n` 切行的扫描器会把守卫并进上一行的注释里。这里覆盖闸门扫描的全部文件，因为它一坏，本闸门的"看得见"就整体失效。
-  const scan = [...RENDERER, 'src/preload/index.ts']
+  const scan = [...RENDERER, ...preloadSourceFiles()]
   const offenders = scan.filter((rel) => {
     const b = fs.readFileSync(path.join(ROOT, rel))
     for (let i = 0; i < b.length; i++) if (b[i] === 0x0d && b[i + 1] !== 0x0a) return true

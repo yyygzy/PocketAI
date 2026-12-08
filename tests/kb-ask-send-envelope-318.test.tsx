@@ -15,6 +15,7 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+import { readPreloadSource } from './helpers/preload-source'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { mountWithProviders, stubPocketai } from './helpers/renderer'
 import KbAskPanel from '../src/renderer/src/modules/knowledge/KbAskPanel'
@@ -148,7 +149,7 @@ describe('§318 源码面：一份上限 ＋ 诚实的返回类型', () => {
     // §436：prettier 会把长类型拆行，锚点按"声明全文"匹配——先把空白压平，再逐字要求
     // 完整的成功形状＋`| { ok: false`。只容忍换行，不放宽字段集合（syncSkills 多出的
     // removed/retired 也写在锚点里，产物变了就必须在这里改）。
-    const src = read('../src/preload/index.ts').replace(/\s+/g, ' ').replace(/Promise< /g, 'Promise<')
+    const src = readPreloadSource().replace(/\s+/g, ' ').replace(/Promise< /g, 'Promise<')
     for (const anchor of [
       '}): Promise<{ requestId: string; sources: MessageSource[] } | { ok: false',
       'syncSkills: (): Promise<{ count: number; removed: number; retired: number; errors: string[] } | { ok: false',

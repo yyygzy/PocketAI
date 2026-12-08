@@ -18,6 +18,7 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
+import { readPreloadSource } from './helpers/preload-source'
 import { zh } from '../src/renderer/src/i18n/zh'
 import { en } from '../src/renderer/src/i18n/en'
 import { ja } from '../src/renderer/src/i18n/ja'
@@ -49,7 +50,7 @@ const raw = (rel: string): string =>
 const read = (rel: string): string => stripComments(raw(rel))
 
 const TYPES = read('shared/types.ts')
-const PRELOAD = read('preload/index.ts')
+const PRELOAD = stripComments(readPreloadSource())
 const CLIENT = read('main/backup/webdav-client.ts')
 const SERVICE = read('main/backup/backup-service.ts')
 const ENC = read('main/ipc/handlers/encryption.ts')

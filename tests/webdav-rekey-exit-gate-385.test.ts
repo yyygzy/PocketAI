@@ -17,6 +17,7 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
+import { readPreloadSource } from './helpers/preload-source'
 import { zh } from '../src/renderer/src/i18n/zh'
 import { en } from '../src/renderer/src/i18n/en'
 import { ja } from '../src/renderer/src/i18n/ja'
@@ -50,7 +51,7 @@ const read = (rel: string): string => stripComments(raw(rel))
 const SERVICE = read('main/backup/backup-service.ts')
 const ROTATE = read('main/ipc/handlers/encryption.ts')
 const BOOT = read('main/index.ts')
-const PRELOAD = read('preload/index.ts')
+const PRELOAD = stripComments(readPreloadSource())
 const SETTINGS = read('renderer/src/modules/settings/SettingsModule.tsx')
 const WIZARD = read('renderer/src/modules/wizard/FirstRunWizard.tsx')
 const UNLOCK = read('renderer/src/modules/unlock/UnlockPage.tsx')

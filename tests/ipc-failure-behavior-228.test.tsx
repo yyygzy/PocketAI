@@ -10,6 +10,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+import { readPreloadSource } from './helpers/preload-source'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { EncryptionPanel } from '../src/renderer/src/modules/settings/SettingsModule'
 import { mountWithProviders, stubPocketai, pocketaiCalls } from './helpers/renderer'
@@ -122,7 +123,7 @@ describe('③ 落库那一侧的接线（源码区域断言）', () => {
   })
 
   it('preload 的返回类型带上了失败分支（写库会真失败，类型不能只写成功）', () => {
-    const src = read('src/preload/index.ts')
+    const src = readPreloadSource()
     expect(src.split('setAutoLockTimeout: (timeoutMs: number): Promise<{ ok: true } | { ok: false; error: string }>').length - 1).toBe(1)
   })
 })

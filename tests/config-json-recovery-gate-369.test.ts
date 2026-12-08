@@ -12,18 +12,18 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
+import { readPreloadSource } from './helpers/preload-source'
 
 const P = (...parts: string[]): string => path.join(process.cwd(), ...parts)
 const REPO = P('src', 'main', 'db', 'repositories', 'app-config.repo.ts')
 const MANAGER = P('src', 'main', 'crypto', 'recovery-key.ts')
 const HANDLER = P('src', 'main', 'ipc', 'handlers', 'encryption.ts')
-const PRELOAD = P('src', 'preload', 'index.ts')
 const SETTINGS = P('src', 'renderer', 'src', 'modules', 'settings', 'SettingsModule.tsx')
 
 const REPO_SRC = readFileSync(REPO, 'utf8')
 const MANAGER_SRC = readFileSync(MANAGER, 'utf8')
 const HANDLER_SRC = readFileSync(HANDLER, 'utf8')
-const PRELOAD_SRC = readFileSync(PRELOAD, 'utf8')
+const PRELOAD_SRC = readPreloadSource()
 const SETTINGS_SRC = readFileSync(SETTINGS, 'utf8')
 
 function parse(text: string): ts.SourceFile {

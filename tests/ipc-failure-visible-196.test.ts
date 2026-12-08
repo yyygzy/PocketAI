@@ -4,6 +4,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+import { readPreloadSource } from './helpers/preload-source'
 
 const handlers = vi.hoisted(() => new Map<string, (e: unknown, ...a: unknown[]) => unknown>())
 // §386：LIST 那一发改吃三态那一读，桩里 load 与 read 必须同源（各写一份 ⇒ 反向对照那发就测不到真形状）
@@ -75,7 +76,7 @@ describe('调用点按契约判返回值（V4-Iter-196 的四处）', () => {
   }
 
   it('preload 的契约不再只声明成功形状（AssistantRecord／文件列表必须带上失败分支）', () => {
-    const pre = read('../src/preload/index.ts')
+    const pre = readPreloadSource()
     expect(pre).toContain('Promise<AssistantRecord | { ok: false; error: string }>')
     expect(pre).toContain('Promise<WebDAVBackupFile[] | { ok: false; error: string }>')
   })

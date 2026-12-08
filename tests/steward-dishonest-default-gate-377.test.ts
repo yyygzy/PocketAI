@@ -12,6 +12,7 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+import { readPreloadSource } from './helpers/preload-source'
 import { zh } from '../src/renderer/src/i18n/zh'
 import { en } from '../src/renderer/src/i18n/en'
 import { ja } from '../src/renderer/src/i18n/ja'
@@ -143,7 +144,7 @@ describe('#7 health.ts：VACUUM 抛错不许再被咽', () => {
     const types = read('shared/types.ts')
     expect(types).toMatch(/export interface CleanupResult \{[\s\S]*?vacuumFailed: boolean[\s\S]*?\}/)
     expect(types).toMatch(/export interface VacuumOutcome \{[\s\S]*?vacuumedBytes: number[\s\S]*?vacuumFailed: boolean[\s\S]*?\}/)
-    const preload = read('preload/index.ts')
+    const preload = readPreloadSource()
     expect(preload).toMatch(/runVacuum: \(\): Promise<VacuumOutcome>/)
     expect(preload, '还写着 Promise<number>＝把对象当数字用').not.toMatch(/runVacuum: \(\): Promise<number>/)
   })

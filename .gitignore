@@ -42,6 +42,8 @@ latest.yml.bak
 # 系统临时文件
 *.tmp
 *.bak
+# python-env 测试按 PID 建的临时 venv 目录（进程异常退出会残留空目录）
+.tmp-python-env-*/
 
 # 测试脚本运行时生成
 scripts/tests/*.json

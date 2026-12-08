@@ -1,0 +1,77 @@
+// preload IPC bridge：知识库
+import { ipcRenderer } from 'electron'
+import type { KbEvalRunResult } from '../../shared/kb-eval'
+import type { KbSaveResult, KnowledgeBase, KbDocument, KbChunk, RetrievalResult } from '../../shared/types'
+
+export function createKnowledgeApi(IPC: typeof import('../../shared/types').IPC) {
+  return {
+    // ---------- 知识库 ----------
+    listKnowledgeBases: (): Promise<KnowledgeBase[]> => ipcRenderer.invoke(IPC.KB_LIST),
+    getKnowledgeBase: (id: string): Promise<KnowledgeBase | null> =>
+      ipcRenderer.invoke(IPC.KB_GET, id),
+    saveKnowledgeBase: (
+      record: Partial<KnowledgeBase> & { name: string }
+    ): Promise<KbSaveResult> =>
+      ipcRenderer.invoke(IPC.KB_SAVE, record),
+    deleteKnowledgeBase: (id: string): Promise<{ ok: boolean }> =>
+      ipcRenderer.invoke(IPC.KB_DELETE, id),
+
+    listKbDocuments: (kbId: string): Promise<KbDocument[]> =>
+      ipcRenderer.invoke(IPC.KB_DOC_LIST, kbId),
+    addKbFiles: (
+      kbId: string
+    ): Promise<{ docs: KbDocument[]; skippedSameSource: number; skippedSameContent: number }> =>
+      ipcRenderer.invoke(IPC.KB_DOC_ADD_FILE, kbId),
+    addKbFolder: (kbId: string): Promise<{
+      docs: KbDocument[]
+      skippedCount: number
+      truncated: boolean
+      skippedSameSource: number
+      skippedSameContent: number
+    }> => ipcRenderer.invoke(IPC.KB_DOC_ADD_FOLDER, kbId),
+    addKbUrl: (kbId: string, url: string, title?: string): Promise<{ doc: KbDocument | null; duplicated: boolean }> =>
+      ipcRenderer.invoke(IPC.KB_DOC_ADD_URL, kbId, url, title),
+    addKbText: (kbId: string, text: string, title: string): Promise<KbDocument | null> =>
+      ipcRenderer.invoke(IPC.KB_DOC_ADD_TEXT, kbId, text, title),
+    deleteKbDocument: (docId: string): Promise<{ ok: boolean }> =>
+      ipcRenderer.invoke(IPC.KB_DOC_DELETE, docId),
+    reindexKbDocument: (kbId: string, docId: string): Promise<KbDocument> =>
+      ipcRenderer.invoke(IPC.KB_DOC_REINDEX, kbId, docId),
+    /** 读取 txt 文档原文供编辑（非 txt/旧版无原文返回 null） */
+    getKbDocText: (docId: string): Promise<{ title: string; text: string } | null> =>
+      ipcRenderer.invoke(IPC.KB_DOC_GET_TEXT, docId),
+    /** 编辑 txt 文档标题+原文（保存后后台自动重建索引） */
+    updateKbDocText: (
+      docId: string,
+      title: string,
+      text: string
+    ): Promise<KbDocument | { ok: false; error: string; ipcCode?: string; ipcArgs?: unknown[] }> =>
+      ipcRenderer.invoke(IPC.KB_DOC_UPDATE_TEXT, docId, title, text),
+    /** 重命名文档标题（全部类型，不重建索引） */
+    renameKbDocument: (
+      docId: string,
+      title: string
+    ): Promise<KbDocument | { ok: false; error: string; ipcCode?: string; ipcArgs?: unknown[] }> =>
+      ipcRenderer.invoke(IPC.KB_DOC_RENAME, docId, title),
+    checkKbUpdates: (kbId: string): Promise<{
+      checked: number
+      unchanged: number
+      issues: { docId: string; title: string; source: string; kind: 'changed' | 'missing' }[]
+    }> => ipcRenderer.invoke(IPC.KB_SYNC_CHECK, kbId),
+    setKbDocEnabled: (kbId: string, docId: string, enabled: boolean): Promise<{ ok: boolean }> =>
+      ipcRenderer.invoke(IPC.KB_DOC_SET_ENABLED, kbId, docId, enabled),
+    /** 选一份评测集 JSON；返回主进程签发的路径令牌（SEC-6），渲染层拿不到绝对路径 */
+    pickKbEvalSet: (): Promise<{ token: string; fileName: string } | null> =>
+      ipcRenderer.invoke(IPC.KB_EVAL_PICK),
+    /** 按卷子逐条跑真检索打分；k 不传 = 用该库自己的 topN */
+    runKbEval: (kbId: string, token: string, k?: number): Promise<KbEvalRunResult> =>
+      ipcRenderer.invoke(IPC.KB_EVAL_RUN, kbId, token, k),
+
+    listKbChunks: (docId: string): Promise<KbChunk[]> =>
+      ipcRenderer.invoke(IPC.KB_CHUNK_LIST, docId),
+    retrieveKb: (kbIds: string[], query: string): Promise<RetrievalResult> =>
+      ipcRenderer.invoke(IPC.KB_RETRIEVE, kbIds, query),
+    retrieveKbDebug: (kbIds: string[], query: string): Promise<{ result: RetrievalResult; diagnostics: import('../../shared/types').RetrievalDiagnostics }> =>
+      ipcRenderer.invoke(IPC.KB_RETRIEVE_DEBUG, kbIds, query),
+  }
+}

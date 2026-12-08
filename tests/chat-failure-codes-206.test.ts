@@ -9,6 +9,7 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+import { readPreloadSource } from './helpers/preload-source'
 import { ipcFailureText, IPC_FAIL_TEXT_KEYS } from '../src/renderer/src/utils/ipc'
 import { zh } from '../src/renderer/src/i18n/zh'
 import { en } from '../src/renderer/src/i18n/en'
@@ -166,7 +167,7 @@ describe('调用点接住了这条约定（V4-Iter-208）', () => {
   })
 
   it('preload 的 saveGlossaryTerm 类型带上了失败分支', () => {
-    const line = read('../src/preload/index.ts')
+    const line = readPreloadSource()
       .split('\n')
       .find((l) => l.includes('IPC.GLOSSARY_SAVE'))
     expect(line).toContain('Promise<GlossaryTerm | { ok: false; error: string }>')

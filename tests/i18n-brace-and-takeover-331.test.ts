@@ -14,6 +14,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, it, expect } from 'vitest'
 import ts from 'typescript'
+import { readPreloadSource } from './helpers/preload-source'
 
 const SRC = (p: string): string => path.resolve(__dirname, '..', 'src', p)
 const read = (p: string): string => fs.readFileSync(SRC(p), 'utf8').replace(/\r\n/g, '\n')
@@ -98,7 +99,7 @@ describe('331 记录类通道的 preload 类型带失败分支', () => {
   const CHANNELS = ['createReminder', 'renameKbDocument', 'updateKbDocText', 'getKbAskSession']
 
   it('四条方法各自的返回类型里都写着 ok: false', () => {
-    const src = read(PRELOAD)
+    const src = readPreloadSource()
     const sf = ts.createSourceFile(SRC(PRELOAD), src, ts.ScriptTarget.Latest, true)
     const found = new Map<string, string>()
     walk(sf, (n) => {

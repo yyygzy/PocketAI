@@ -5,6 +5,7 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+import { readPreloadSource } from './helpers/preload-source'
 
 const read = (rel: string): string => fs.readFileSync(path.resolve(__dirname, rel), 'utf-8')
 // 注释里举反例（"以前写的是 .then((r) => { void r })"）不算违规
@@ -76,7 +77,7 @@ describe('形状闸门：不许把 .then 的回值 void 掉', () => {
 })
 
 describe('preload 三条发起通道的类型带上了失败分支（V4-Iter-205）', () => {
-  const pre = read('../src/preload/index.ts')
+  const pre = readPreloadSource()
 
   for (const chan of ['sendMessage', 'regenerateMessage', 'resendMessage']) {
     it(`${chan} 声明的是"无值 ∪ 失败"，不是裸 Promise<void>`, () => {

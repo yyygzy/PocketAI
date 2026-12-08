@@ -14,6 +14,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, it, expect } from 'vitest'
 import ts from 'typescript'
+import { readPreloadSource } from './helpers/preload-source'
 
 const ROOT = path.resolve(__dirname, '..')
 const read = (rel: string): { text: string; sf: ts.SourceFile } => {
@@ -315,7 +316,8 @@ function noteChannelTypes(sf: ts.SourceFile): Map<string, ChannelType> {
 }
 
 describe('§332 G5 preload 笔记六条：返回类型必须带 ok:false 分支', () => {
-  const { sf, text } = read(PRELOAD_FILE)
+  const preloadText = readPreloadSource()
+  const { sf, text } = { text: preloadText, sf: parse(PRELOAD_FILE, preloadText) }
   const types = noteChannelTypes(sf)
 
   it('七条都在场（防改名或删条目让闸门空转）', () => {

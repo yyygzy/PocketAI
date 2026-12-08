@@ -14,6 +14,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, it, expect } from 'vitest'
 import ts from 'typescript'
+import { readPreloadSource } from './helpers/preload-source'
 
 const SRC = (p: string): string => path.resolve(__dirname, '..', 'src', p)
 /** 读源码并把 CRLF 归一成 LF：conversations.ts / preload 是 w/crlf，
@@ -125,7 +126,7 @@ function busyGuard(src: string, file: string): { guards: number; releases: numbe
 
 describe('330 ① getKbAskSession：类型带失败分支，两处调用都判了并接管', () => {
   it('preload 的返回类型写着 ok:false 那一支（只写 `Record | null` 就是撒谎）', () => {
-    const typeText = preloadGetKbAskSessionType(read(PRELOAD))
+    const typeText = preloadGetKbAskSessionType(readPreloadSource())
     expect(typeText, '找不到 getKbAskSession 的声明').not.toBeNull()
     expect(typeText!).toContain('ok: false')
   })
@@ -141,11 +142,11 @@ describe('330 ① getKbAskSession：类型带失败分支，两处调用都判�
   })
 
   it('漏杀对照：类型改回撒谎／判定改空壳，判据各判红一处', () => {
-    const lying = read(PRELOAD).replace(
-      '| null\n    | { ok: false; error: string; ipcCode?: string; ipcArgs?: unknown[] }',
+    const lying = readPreloadSource().replace(
+      '      | null\n      | { ok: false; error: string; ipcCode?: string; ipcArgs?: unknown[] }',
       '| null'
     )
-    expect(lying, '手术没落到盘上＝对照无效').not.toBe(read(PRELOAD))
+    expect(lying, '手术没落到盘上＝对照无效').not.toBe(readPreloadSource())
     expect(preloadGetKbAskSessionType(lying)).not.toContain('ok: false')
 
     const hollow = read(PANEL).replace(

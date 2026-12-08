@@ -5,6 +5,7 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { readFileSync } from 'node:fs'
+import { readPreloadSource } from './helpers/preload-source'
 
 const { getMock, setMock } = vi.hoisted(() => ({
   getMock: { value: null as string | null },
@@ -82,7 +83,7 @@ describe('仅 ollama provider 注入 keep_alive（源码闸门）', () => {
 describe('IPC 读写通道（源码闸门）', () => {
   const types = readFileSync('src/shared/types.ts', 'utf8')
   const handler = readFileSync('src/main/ipc/handlers/ollama.ts', 'utf8')
-  const preload = readFileSync('src/preload/index.ts', 'utf8')
+  const preload = readPreloadSource()
 
   it('常量、handler 与 preload 齐备，非法值回中文错误', () => {
     expect(types).toMatch(/OLLAMA_KEEPALIVE_GET/)

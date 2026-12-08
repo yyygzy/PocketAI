@@ -11,6 +11,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+import { readPreloadSource } from './helpers/preload-source'
 
 const P = vi.hoisted(() => {
   const base = process.env.TEMP || process.env.TMP || '/tmp'
@@ -65,7 +66,6 @@ function stripComments(src: string): string {
 }
 
 const HANDLER = 'src/main/ipc/handlers/agent.ts'
-const PRELOAD = 'src/preload/index.ts'
 const TYPES = 'src/shared/types.ts'
 
 describe('A 前提：本轮零行时，"会话最近一次"真的会退到上一轮（真库现量）', () => {
@@ -153,7 +153,7 @@ describe('B 接线：一颗通道一个问法，两发各有身份', () => {
   })
 
   it('preload：成员在、invoke 的是那颗新通道、类型**带失败分支**（safeHandle 下失败是已 resolve 的对象）', () => {
-    const p = stripComments(raw(PRELOAD))
+    const p = stripComments(readPreloadSource())
     const at = p.indexOf('getRunStats:')
     expect(at, 'preload 里没有 getRunStats').toBeGreaterThan(-1)
     const line = p.slice(at, p.indexOf('\n', p.indexOf('ipcRenderer.invoke', at)))
@@ -172,7 +172,7 @@ describe('B 接线：一颗通道一个问法，两发各有身份', () => {
     expect(body).toContain('agentTraceRepo.listByRequest(requestId)')
     expect(body.includes('latestTracesByConversation'), '明细这一发不许退回会话那把尺子').toBe(false)
     expect(body).toContain('argsSchema(idSchema)')
-    const p = stripComments(raw(PRELOAD))
+    const p = stripComments(readPreloadSource())
     const pa = p.indexOf('getRunTraces:')
     expect(pa, 'preload 里没有 getRunTraces').toBeGreaterThan(-1)
     const line = p.slice(pa, p.indexOf('\n', p.indexOf('ipcRenderer.invoke', pa)))

@@ -13,6 +13,7 @@ import { describe, it, expect } from 'vitest'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import fs from 'node:fs'
 import path from 'node:path'
+import { readPreloadSource } from './helpers/preload-source'
 import { mountWithProviders, stubPocketai } from './helpers/renderer'
 import { StewardModule } from '../src/renderer/src/modules/steward/StewardModule'
 import { zh } from '../src/renderer/src/i18n/zh'
@@ -155,7 +156,7 @@ describe('② 接线计数：旧形状归零，新形状数得出', () => {
   const WIZARD = read('src/renderer/src/modules/wizard/FirstRunWizard.tsx')
   const MAIN_SYS = read('src/main/ipc/handlers/system.ts')
   const MAIN_STEWARD = read('src/main/ipc/handlers/steward.ts')
-  const PRELOAD = read('src/preload/index.ts')
+  const PRELOAD = readPreloadSource()
   const count = (src: string, re: RegExp): number => (src.match(re) ?? []).length
 
   it('main 侧三发都包了信封，preload 三条签名都带 data', () => {

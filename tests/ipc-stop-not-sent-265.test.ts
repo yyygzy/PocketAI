@@ -21,6 +21,7 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
+import { readPreloadSource } from './helpers/preload-source'
 
 const ROOT = path.resolve(__dirname, '..')
 const RENDERER_DIR = 'src/renderer/src'
@@ -233,7 +234,7 @@ describe('§265 第六面：命令类那发「按了停止」——判没判 ∧
       expect(count(src, /\.catch\(reportIpcError\('(?:agent|popup)\.abort/g), `${f}：不该再有"只进 console"那一形`).toBe(0)
     }
     expect(count(POPUP, /common\.stopNotSent/g), '浮窗挂那句（同一个界面名词只留一份键，§263 同一条）').toBe(1)
-    const PRELOAD = read('src/preload/index.ts')
+    const PRELOAD = readPreloadSource()
     expect(count(PRELOAD, /abortAgent: \(requestId: string\): Promise<\{ ok: boolean; error\?: string \}>/g), 'preload 类型带失败分支').toBe(1)
     expect(count(PRELOAD, /abortChat: \(requestId: string\): Promise<\{ ok: boolean; error\?: string \}>/g), 'abortChat 同').toBe(1)
     expect(count(read('src/preload/popup.ts'), /abortChat: \(requestId: string\): Promise<\{ ok: boolean; error\?: string \}>/g), '浮窗那份也同').toBe(1)
@@ -306,7 +307,7 @@ describe('§265 第六面：命令类那发「按了停止」——判没判 ∧
     expect(count(STEWARD, RENDER), '管家页推荐卡片那一格挂同一句').toBe(1)
     // preload 类型诚实化：原文 `Promise<{ ok: boolean }>` 是在说"这发不会失败"
     expect(
-      count(read('src/preload/index.ts'), /abortOllamaPull: \(\): Promise<\{ ok: boolean; error\?: string \}>/g),
+      count(readPreloadSource(), /abortOllamaPull: \(\): Promise<\{ ok: boolean; error\?: string \}>/g),
       'abortOllamaPull 类型带失败分支'
     ).toBe(1)
   })

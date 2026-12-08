@@ -4,6 +4,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+import { readPreloadSource } from './helpers/preload-source'
 import os from 'node:os'
 
 // 临时 bundles 根（vi.hoisted 里只能用全局 process）
@@ -355,7 +356,7 @@ describe('体检-2026-12：MCPB_INSTALL 只认 inspect 签发的一次性路径�
   })
 
   it('preload 与渲染端都不再传绝对路径', () => {
-    const preload = read('src/preload/index.ts')
+    const preload = readPreloadSource()
     expect(preload).toMatch(/ipcRenderer\.invoke\(IPC\.MCP_MCPB_INSTALL, \{ pathToken, values \}\)/)
     expect(preload).not.toMatch(/MCP_MCPB_INSTALL, \{ path, values \}/)
     const modal = read('src/renderer/src/modules/agent/mcp/McpMcpbModal.tsx')
