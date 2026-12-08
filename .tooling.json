@@ -1,0 +1,8 @@
+{
+  "language": "typescript",
+  "test_runner": "vitest",
+  "cwd": ".",
+  "test_cmd": "npm run test:full",
+  "test_timeout_ms": 3600000,
+  "source_roots": ["src", "tests"]
+}

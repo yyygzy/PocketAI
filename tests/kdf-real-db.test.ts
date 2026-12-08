@@ -1,3 +1,4 @@
+// @slow 真 KDF 2^17：整组用例在本地 timeout/hookTimeout 各放宽到 30s，不抬高全局线。
 // SEC-32② 的承重前提：SQLCipher 密钥由档位决定，拿错档位=打不开
 //
 // 上面几份测试用的是 dbService 桩；这里用真实的
@@ -22,7 +23,7 @@ const salt = randomBytes(16)
 
 afterAll(() => {
   rmSync(TMP_DIR, { recursive: true, force: true })
-})
+}, 30_000)
 
 /** 与应用 dbService.open() 相同的开库序列 */
 function openDb(path: string, key: Buffer): Database.Database {
@@ -61,7 +62,7 @@ function createDbAt(name: string, params: typeof KDF_LEGACY): string {
   return path
 }
 
-describe('档位与 SQLCipher 库的绑定关系', () => {
+describe('档位与 SQLCipher 库的绑定关系', { timeout: 30_000 }, () => {
   it('2^17 档建的库：错档开不了、正档可开且数据完好', () => {
     const path = createDbAt('cur.db', KDF_CURRENT)
     expect(tryOpen(path, deriveKeySync(PW, salt, KDF_LEGACY).key)).toBeNull()

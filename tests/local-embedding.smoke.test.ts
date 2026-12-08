@@ -1,3 +1,5 @@
+// @slow 真推理（bge-small-zh-v1.5 int8）：默认跳过，EMBEDDING_REAL=1 才跑；
+// 启用时整组用例局部 timeout 30s，不抬高全局线。
 // 内置本地 embedding 真实推理冒烟测试：加载 resources/models 下的 bge-small-zh-v1.5 int8
 // 验证：512 维输出、L2 归一化、批内语义区分（相似句相似度 > 无关句）
 // 注意：真实推理，首次加载约 1-3s，独立文件避免与其他 mock 冲突
@@ -12,7 +14,7 @@ const modelAvailable = fs.existsSync(path.join(MODEL_DIR, 'onnx/model_quantized.
 // 真推理受 onnxruntime 版本/数值精度影响，默认不进常规回归；显式开启 EMBEDDING_REAL=1 才跑
 const embeddingReal = process.env.EMBEDDING_REAL === '1'
 
-describe.skipIf(!modelAvailable || !embeddingReal)('localEmbedding 真实推理', () => {
+describe.skipIf(!modelAvailable || !embeddingReal)('localEmbedding 真实推理', { timeout: 30_000 }, () => {
   it('文档侧：512 维 + L2 归一化', async () => {
     const { localEmbedTexts } = await import('../src/main/knowledge/local-embedding')
     const vec = (await localEmbedTexts(['今天天气很好，适合出去散步']))[0]!

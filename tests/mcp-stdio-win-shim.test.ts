@@ -1,3 +1,4 @@
+// @slow 真实 spawn + 进程树杀：整组用例在本地 timeout/hookTimeout 各放宽到 30s，不抬高全局线。
 // Windows 批处理垫片的真实起活路用例：**不 mock child_process**
 //
 // 为什么必须有这条：mcp-manager/json-rpc 的其余用例都把 spawn 桩掉了，于是
@@ -63,17 +64,17 @@ function client(args: string[]): StdioJsonRpcClient {
 
 const isWin = process.platform === 'win32'
 
-describe.skipIf(!isWin)('win32 stdio 垫片（真实 spawn，不 mock child_process）', () => {
+describe.skipIf(!isWin)('win32 stdio 垫片（真实 spawn，不 mock child_process）', { timeout: 30_000 }, () => {
   beforeAll(() => {
     fs.mkdirSync(dir, { recursive: true })
     fs.writeFileSync(path.join(dir, 'fake-server.js'), FAKE_JS, 'utf8')
     // 垫片本身：cmd 里再起 node，%* 把参数原样转给子进程
     fs.writeFileSync(cmdPath, '@echo off\r\nnode "%~dp0fake-server.js" %*\r\n', 'utf8')
-  })
+  }, 30_000)
 
   afterAll(() => {
     fs.rmSync(dir, { recursive: true, force: true })
-  })
+  }, 30_000)
 
   it('.cmd 命令能起、握手能通、参数精确到达子进程', async () => {
     const c = client(['--tag', 'x y'])

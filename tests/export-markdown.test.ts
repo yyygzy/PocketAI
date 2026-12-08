@@ -1,3 +1,4 @@
+// @slow 冷加载 react-dom/server；该文件只在 buildConversationHtml 一条用例上局部放宽到 30s。
 // 对话导出构建器测试：Markdown 保真/来源/附件/用量/文件名去重 + HTML 结构与 XSS 过滤
 import { describe, it, expect } from 'vitest'
 import type { MessageRecord } from '../src/shared/types'
@@ -272,9 +273,8 @@ describe('buildKbAskSessionMarkdown', () => {
 })
 
 describe('buildConversationHtml', () => {
-  // 单测级超时 30s：动态 import react-dom/server 与渲染管线，单跑实测 ~13s，
-  // 全量并发下 worker 冷启动挤压会顶破全局 20s（既有 flaky）。只放宽这一条慢用例，
-  // 文件内其余用例仍受全局 20s 约束；断言语义不变
+  // @slow：动态 import react-dom/server 与渲染管线，冷加载实测可到 9s；
+  // 只给这一条局部 30s，文件内其余用例仍受全局默认 5s 约束，断言语义不变。
   it('输出自包含文档结构并过滤消息中的脚本注入', { timeout: 30_000 }, async () => {
     // 动态导入：该模块依赖 react-dom/server 与 Markdown 渲染管线
     const { buildConversationHtml } = await import('../src/renderer/src/utils/export-html')
