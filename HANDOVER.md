@@ -1,7 +1,7 @@
 # 墨匣（Moxia / PocketAI）交接说明
 
-> 快照生成时间：2026-11-17（Asia/Shanghai）；最近回写：2026-12-05
-> 源码版本：`package.json` 中 `version` 为 **1.3.0**；当前 `main` 分支 HEAD 为 `6f536bbb8a7d62b91c0b737a3f6dbd74f83922c3`（`6f536bbb`，`fix(release): 收口全量回归六处红项`）；前序 `8e22134e` 接通“未复核”上屏，`9eb0877` 为交付基线起点。三端 `main` 一致。
+> 快照生成时间：2026-11-17（Asia/Shanghai）；最近回写：2026-12-08
+> 源码版本：`package.json` 中 `version` 为 **1.3.0**；12-05 交付基线 HEAD 为 `b64ccb11`（`docs(handover): 回写 12-05 交付与回归状态`）；本工作副本此后继续开发，当前 `main` 分支 HEAD 为 `1100bdd332c39659e060f4f3843df4fa50d1cdf4`（`1100bdd3`，`fix(review): 修复代码审查发现的 13 项缺陷`），`b64ccb11..HEAD` 共 53 个增量提交（2026-12-06 ~ 12-08）。前序 `8e22134e` 接通“未复核”上屏，`9eb0877` 为交付基线起点。远端当前：`gitee/main` = `1100bdd3`，`origin/main`（GitHub）= `0c8ff1d0`，本地 `main` 相对 `origin/main` ahead 1。
 > 快照根目录：`E:\PocketAI-handover-1.3.0\`
 
 本文只描述仓库里已经存在的代码与文档事实。凡本次未实测、无法从代码/文档确认的内容，会明确写「待确认」，不当作结论使用。
@@ -187,7 +187,9 @@ npm run build        # electron-vite build，产物在 out/
 | `0ed5380` 起 | P1-3 续跑收口 | 成功后清理旧错误占位；`fc175c1` 增加 v81 内容指纹（同目录但文件内容变了不续跑）；`d75b0b0` 启动后只自动续可续的 interrupted，failed 仍手动；`agent.autoResume='0'` 为急停开关。 |
 | `cc5aa88` | `feat(import): 落库导入结果审计` | v82 `import_result_audits`；技能/MCP 导入动作只记来源、校验状态、计数、错误码，不存包正文或凭据值；写入 fail-open。 |
 
-> 2026-12-05 状态：源码已前进到 `6f536bbb`，全量回归 816 文件/8488 用例全绿；Windows 安装包已按 `6f536bbb` 重出（NSIS + Portable + blockmap + `latest.yml`）。Linux AppImage/deb 仍是 `9eb0877` 批次；Windows 本机执行 `electron-builder --linux` 时 `node-gyp` 不支持交叉编译原生模块，需在 Linux 环境或 CI 重打。tag / Release 仍待发布时复核。
+> 2026-12-05 状态：源码已前进到 `6f536bbb`，全量回归 816 文件/8488 用例全绿；Windows 安装包已按 `6f536bbb` 重出（NSIS + Portable + blockmap + `latest.yml`）。Linux AppImage/deb 仍是 `9eb0877` 批次；Windows 本机执行 `electron-builder --linux` 时 `node-gyp` 不支持交叉编译原生模块，需在 Linux 环境或 CI 重打。tag / Release 仍待发布时复核。交付基线随即冻结为 `b64ccb11`（仅追加 `HANDOVER.md` 文档回写）。
+
+> 2026-12-08 增量状态：本工作副本已前进到 `1100bdd3`（`b64ccb11..HEAD` 共 53 提交，详见交付目录 `交付说明.md` §1.1）。全量用例规模 8507（4 skipped 文件 / 19 skipped 用例），其中 `8b96a2c6` 清除 30 个 baseline 失败、`1100bdd3` 修复 13 项代码审查缺陷。`gitee/main` 已同步到 `1100bdd3`，`origin/main`（GitHub）停在 `0c8ff1d0`，本地 ahead 1。**冻结的源码快照 / 离线 bundle / 安装包 / `SHA256SUMS.txt` 仍对应 `b64ccb11`，未包含这批增量**；两处 HEAD 不一致是交付基线 vs 交付后增量，不是校验失败。
 
 > 历史记录（2026-12-04 及之前）：上述后续升级之后，Windows 安装包曾按 `dd386c4` 重建并同步到 `artifacts/`（Linux 资产原为 `19743f3` 那批）；tag / Release 仍待发布时复核。**2026-12-04 更新**：源码已前进到 `83e1706`；**Linux 资产已按当前 HEAD `3064fc0` 重出**（AppImage/deb/`latest-linux.yml`，见 §6 与台账第九节）；Windows 包最近一次是 2026-12-02 U-06 批次（270M 量级，未含 12-04 U-11/U-12 改动），**尚未按当前 HEAD 重出**（U-05 待运维项）。
 
@@ -258,7 +260,9 @@ npm run build        # electron-vite build，产物在 out/
 
 ## 6. 提交与推送状态
 
-> 当前复核（2026-12-05）：`main` HEAD 为 `6f536bbb8a7d62b91c0b737a3f6dbd74f83922c3`；`gitee/main`、`origin/main`（GitHub）与本地一致，工作区无 ahead/behind，仅余未跟踪的 `.Trash-0/`、`.codebuddy/`、`.workbuddy/`、`dist-build-20261129/`、`pending-patches/`。全量回归 816 文件/8488 用例 0 失败，`npm run typecheck` 零错误。Windows 安装包已按 `6f536bbb` 重出；Linux 产物仍为 `9eb0877` 批次（Windows 无法交叉编译原生模块，待 Linux/CI 重打）。标签未推送：Gitee 仅 `v1.3.0`，GitHub 22 个。
+> 当前复核（2026-12-08）：`main` HEAD 为 `1100bdd332c39659e060f4f3843df4fa50d1cdf4`（`1100bdd3`，`fix(review): 修复代码审查发现的 13 项缺陷`）。交付基线 `b64ccb11` 冻结于 12-05，`b64ccb11..HEAD` 为 53 个交付后增量提交。`gitee/main` 与本地一致（`1100bdd3`）；`origin/main`（GitHub）停在 `0c8ff1d0`，本地 ahead 1（未推送 `1100bdd3`）。全量用例规模 8507（4 skipped 文件 / 19 skipped 用例），`npm run typecheck` 零错误。冻结产物侧 Windows 安装包为 `b64ccb11` 批次、Linux 产物为 `9eb0877` 批次（Windows 无法交叉编译原生模块，待 Linux/CI 重打），均不含 12-06 起的增量。标签 22 个（`v0.1.0`–`v1.3.0`），本轮未推送。
+
+> 历史快照（2026-12-05）：`main` HEAD 为 `6f536bbb8a7d62b91c0b737a3f6dbd74f83922c3`；`gitee/main`、`origin/main`（GitHub）与本地一致，工作区无 ahead/behind，仅余未跟踪的 `.Trash-0/`、`.codebuddy/`、`.workbuddy/`、`dist-build-20261129/`、`pending-patches/`。全量回归 816 文件/8488 用例 0 失败，`npm run typecheck` 零错误。Windows 安装包已按 `6f536bbb` 重出；Linux 产物仍为 `9eb0877` 批次。标签未推送：Gitee 仅 `v1.3.0`，GitHub 22 个。
 
 > 历史快照（2026-12-04）— 当前复核（2026-12-04）：`main` HEAD 为 `45069fa`（U-11 在线复核/席位宽限、U-12② 重嵌引导与 B 档脚手架、npm audit A 组两项 override、A5/A7 测试、Linux 打包与真机、macOS 权限 CI、B8/B29 尾巴、WPS CSV／B241 XLSX 真机与 COM 三路探针均已提交）；tracked 工作区干净，仅余未跟踪的 `.Trash-0/`、`.codebuddy/`、`.workbuddy/`、`dist-build-20261129/`、`pending-patches/`。`gitee/main` 与本地 HEAD 一致；`origin/main`（GitHub）仍停在 2026-11-29 的 `24514f6`，本地领先 19 个提交，缺凭据未推。知识库、技能、截图、P1-3、P2-2、出网 v2、冷 blob 引用计数、P2-3 v82 审计、SEC-16/PERF、chat-merge P0–P5 批次 1/2/3、workbuddy 收尾及上述 12-04 批次均已提交（Gitee 已推）；下方命令输出与 `[ahead 1]` 均为 2026-11-17 历史快照。Windows 安装包仍是 `dd386c4` 那批（**尚未按当前 HEAD 重出**）；**Linux 资产已于 2026-12-04 按当前 HEAD `3064fc0` 重出**（AppImage 294M + deb 231M + `latest-linux.yml`，已收拢到 `artifacts/`；N-API 原生模块预编译产物经 Electron 实加载验证）；tag / Release 仍待发布时复核。**U-05 的 Linux 三项已于 2026-12-04 补做**：空 root 源码实例与打包产物实例均真机启动成功（Electron/44.12.1，无解锁窗、首启向导正常）；Linux 截图入口 CDP 实测 `window`/`screen` 均返回 `unsupported-platform`（Linux 无截图授权概念，授权仅 macOS）；跨 DPI 只闭合单屏缩放口径（DPR 1/1.25/1.5/2 真机页面无溢出无异常 + 换算单测 20 例），**混合 DPI 多屏与 macOS 屏幕录制授权仍列未验**。**WPS CSV 已按 B260 口径于 2026-12-04 在 Linux WPS 真机补验**（4 行×12 列、UTF-8 BOM/CRLF、中文、逗号与双引号同格、内嵌 CRLF 换行同格未拆行、日期按数值解读显示 `########`；编辑栏逐字日期序列值未取到，如实记为未取到；样本 `data/tmp/wps-b260-sample.csv`、窗口标题 `wps-b260-sample.csv - WPS 表格`、截图 `data/tmp/wps-b260-shot.png`）；**B241 带公式 XLSX 亦于 2026-12-04 在 Linux WPS 真机补验**（无修复弹窗、30／0.333333333 缓存值显示、四类错误码逐格一致、跨表无缓存处空白并弹更新提示、IF/循环引用由 WPS 自算；样本 `data/tmp/wps-b241-sample.xlsx`、截图 `data/tmp/wps-b241-shot.png`；编辑栏逐字公式未取到）。**Windows WPS（COM ProgID 三路）仍未验，已备 `scripts/wps-com-probe.ps1` 待 Windows 实跑**。详见台账第十、十三、十四节。**macOS 截图授权（2026-12-04 补）**：本机 Linux 无法做真机授权，CI 侧已补齐 `restricted`/`not-determined`/方法缺失/异常映射分支（`tests/screenshot-macos.test.ts` 8 例）与四语 permission 上屏（`tests/screenshot-permission-i18n.test.tsx` 4 例），截图相关 4 文件 35 例过、typecheck 过；**真机步骤（空 root 实例→未授权看 permission→勾选后看真 PNG→关授权复验→区域框选）已写入台账第十一节，待有 Mac 的人执行**，不写成通过。**工作区误删事件（2026-12-04 17:13）**：全量测试期间整个目录被移入 `.Trash-1000`，已从回收站完整恢复（HEAD 与未提交改动逐项核对无丢失），该轮失败读数作废；触发源未定位、不写成产品缺陷，应急与防复发步骤见台账第十五节。
 
