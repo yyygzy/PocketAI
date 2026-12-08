@@ -8,6 +8,7 @@
 //   技能／知识库／工具那几发的失败句由 Composer 渲染在输入框上方；这里只负责让"再点那一格"就是重发。
 import React, { useEffect, useState } from 'react'
 import { isThinkingCapableModel } from '../../../../shared/thinking-models'
+import type { ModelStrategy } from '../../../../shared/types'
 import type {
   ChatAttachment,
   ChatTarget,
@@ -28,7 +29,7 @@ import { AgentToolBars, agentToolSummary } from './AgentToolBars'
 import type { AgentToolConfigs } from './useAgentToolConfigs'
 import type { AgentModelExtras } from './useAgentModelExtras'
 
-type View = 'main' | 'screenshot' | 'snippets' | 'recent' | 'kb' | 'skills' | 'window' | 'fallback' | 'tools'
+type View = 'main' | 'screenshot' | 'snippets' | 'recent' | 'kb' | 'skills' | 'window' | 'fallback' | 'tools' | 'strategy'
 
 interface Props {
   open: boolean
@@ -67,6 +68,9 @@ interface Props {
 const ROW = 'flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-[var(--color-text)] hover:bg-[var(--color-hover-overlay)] transition-colors'
 const META = 'shrink-0 max-w-[132px] truncate text-[10px] text-[var(--color-text-muted)]'
 const CHEVRON = 'shrink-0 text-[var(--color-text-muted)]'
+
+const STRATEGIES: ModelStrategy[] = ['cloudOnly', 'localOnly', 'cloudPrimary', 'localPrimary']
+const isModelStrategy = (v: string): v is ModelStrategy => (STRATEGIES as string[]).includes(v)
 
 const Group: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
   <div>
@@ -111,10 +115,17 @@ export const ComposerPlusMenu: React.FC<Props> = ({
   const [windowDraft, setWindowDraft] = useState('')
   const [fallbackDraftProvider, setFallbackDraftProvider] = useState('')
   const [fallbackDraftModel, setFallbackDraftModel] = useState('')
+  // 模型策略：mount 时读 app_config，用户点选后写回
+  const [strategy, setStrategy] = useState<ModelStrategy>('cloudOnly')
 
-  // 关闭即回到首层：再点「+」不该停在上一轮的二级页（也就不会跳过"点那一格＝重发"）
+  // 关闭即回到首层；打开时刷新模型策略（可能被别的地方改过）
   useEffect(() => {
     if (!open) setView('main')
+    else {
+      void window.pocketai.getAppConfig('model_strategy').then((v: unknown) => {
+        if (typeof v === 'string' && isModelStrategy(v)) setStrategy(v)
+      })
+    }
   }, [open])
 
   if (!open) return null
@@ -390,6 +401,18 @@ export const ComposerPlusMenu: React.FC<Props> = ({
                     <span className={META} title={thinkingText}>{thinkingText}</span>
                   </button>
                 )}
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="composer-plus-strategy"
+                  className={ROW}
+                  onClick={() => go('strategy')}
+                >
+                  <span aria-hidden>🎯</span>
+                  <span className="flex-1 min-w-0">{t('composer.plus.strategy')}</span>
+                  <span className={META}>{t(`modelStrategy.mode.${strategy}.tag`)}</span>
+                  <span aria-hidden className={CHEVRON}>›</span>
+                </button>
               </Group>
             </>
           )}
@@ -689,6 +712,37 @@ export const ComposerPlusMenu: React.FC<Props> = ({
           {/* 布局约束照旧：说明行不 truncate、改 flex-wrap（298px 窄浮层会把安全限定语的尾巴裁掉） */}
           <div className="max-h-[52vh] overflow-y-auto">
             <AgentToolBars tools={tools} />
+          </div>
+        </div>
+      )}
+
+      {view === 'strategy' && (
+        <div>
+          {back(t('composer.plus.strategy'))}
+          <div className="p-3">
+            <div className="flex flex-wrap gap-1.5">
+              {STRATEGIES.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  className={chipCls(strategy === s)}
+                  title={t(`modelStrategy.mode.${s}.desc`)}
+                  onClick={() => {
+                    setStrategy(s)
+                    void window.pocketai.setAppConfig('model_strategy', s)
+                    setView('main')
+                  }}
+                >
+                  {t(`modelStrategy.mode.${s}.tag`)}
+                </button>
+              ))}
+            </div>
+            <p className="mt-2 text-[11px] leading-snug text-[var(--color-text-muted)]">
+              {t(`modelStrategy.mode.${strategy}.desc`)}
+            </p>
+            <p className="mt-1 text-[10px] leading-snug text-[var(--color-text-muted)]">
+              {t('composer.plus.strategyHint')}
+            </p>
           </div>
         </div>
       )}

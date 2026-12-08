@@ -499,6 +499,8 @@ export const en = {
   'composer.plus.group.context': 'Assistant context',
   'composer.plus.group.model': 'Model',
   'composer.plus.group.execution': 'Execution',
+  'composer.plus.strategy': 'Model strategy',
+  'composer.plus.strategyHint': 'Takes effect immediately; next chat uses the new strategy',
   // Prompt snippets
   'snippet.button': 'Prompt snippets',
   'snippet.title': 'Prompt snippets',

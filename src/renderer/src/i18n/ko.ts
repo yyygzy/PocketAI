@@ -478,6 +478,8 @@ export const ko = {
   'composer.plus.group.context': '어시스턴트 컨텍스트',
   'composer.plus.group.model': '모델',
   'composer.plus.group.execution': '실행 설정',
+  'composer.plus.strategy': '모델 전략',
+  'composer.plus.strategyHint': '즉시 적용됩니다. 다음 대화부터 새 전략으로 모델을 선택합니다',
   // 프롬프트 스니펫
   'snippet.button': '프롬프트 스니펫',
   'snippet.title': '프롬프트 스니펫',

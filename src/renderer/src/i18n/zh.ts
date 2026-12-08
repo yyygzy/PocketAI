@@ -499,6 +499,8 @@ export const zh = {
   'composer.plus.group.context': '助手上下文',
   'composer.plus.group.model': '模型',
   'composer.plus.group.execution': '执行设置',
+  'composer.plus.strategy': '模型策略',
+  'composer.plus.strategyHint': '切换后立即生效，下次对话按新策略选模型',
   // 提示词片段库
   'snippet.button': '提示词片段',
   'snippet.title': '提示词片段',

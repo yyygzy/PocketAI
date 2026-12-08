@@ -478,6 +478,8 @@ export const ja = {
   'composer.plus.group.context': 'アシスタントのコンテキスト',
   'composer.plus.group.model': 'モデル',
   'composer.plus.group.execution': '実行設定',
+  'composer.plus.strategy': 'モデル戦略',
+  'composer.plus.strategyHint': 'すぐに反映されます。次のチャットから新しい戦略でモデルを選びます',
   // プロンプトスニペット
   'snippet.button': 'プロンプトスニペット',
   'snippet.title': 'プロンプトスニペット',
