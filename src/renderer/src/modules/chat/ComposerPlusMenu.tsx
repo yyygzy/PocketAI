@@ -410,7 +410,7 @@ export const ComposerPlusMenu: React.FC<Props> = ({
                 >
                   <span aria-hidden>🎯</span>
                   <span className="flex-1 min-w-0">{t('composer.plus.strategy')}</span>
-                  <span className={META}>{t(`modelStrategy.mode.${strategy}.tag`)}</span>
+                  <span className={META}>{t(`modelStrategy.mode.${strategy}.title`)}</span>
                   <span aria-hidden className={CHEVRON}>›</span>
                 </button>
               </Group>
@@ -733,7 +733,7 @@ export const ComposerPlusMenu: React.FC<Props> = ({
                     setView('main')
                   }}
                 >
-                  {t(`modelStrategy.mode.${s}.tag`)}
+                  {t(`modelStrategy.mode.${s}.title`)}
                 </button>
               ))}
             </div>
