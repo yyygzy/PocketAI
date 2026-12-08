@@ -19,7 +19,6 @@ import { UsagePanel } from './UsagePanel'
 import { DataHealthPanel } from './DataHealthPanel'
 import { ApprovalAuditPanel } from './ApprovalAuditPanel'
 import { OllamaPanel } from '../../components/OllamaPanel'
-import { ModelStrategyPanel } from './ModelStrategyPanel'
 import { ThemeSelect } from '../../components/ThemeLangControls'
 import { LocalJudgementPanel } from './LocalJudgementPanel'
 import { OutboundPanel } from './OutboundPanel'
@@ -342,12 +341,6 @@ export const SettingsModule: React.FC = () => {
               <h3 className="text-sm font-semibold text-[var(--color-text)] mb-1">{t('set.connection')}</h3>
               <p className="mb-3 text-xs text-[var(--color-text-muted)]">{t('set.connectionHint')}</p>
               <ConnectionSettingsPanel />
-            </div>
-
-            <div className="mt-4 border-t border-[var(--color-border)] pt-4">
-              <h3 className="text-sm font-semibold text-[var(--color-text)] mb-1">🧠 模型策略</h3>
-              <p className="mb-3 text-xs text-[var(--color-text-muted)]">选择 PocketAI 每次对话用哪个模型</p>
-              <ModelStrategyPanel />
             </div>
 
             <div className="mt-4 border-t border-[var(--color-border)] pt-4">
