@@ -8,6 +8,13 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import {
   createContextModel, derivedModelName, type CreateContextModelRequest
 } from '../src/main/ollama/create-context-model'
+import { safeFetchResponse, type SafeFetchOptions } from '../src/main/net/safe-fetch'
+
+const mocks = vi.hoisted(() => ({ safeFetchResponse: vi.fn() }))
+vi.mock('../src/main/net/safe-fetch', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/main/net/safe-fetch')>()
+  return { ...actual, safeFetchResponse: mocks.safeFetchResponse }
+})
 
 const req: CreateContextModelRequest = {
   from: 'qwen3-coder:30b',
@@ -15,21 +22,21 @@ const req: CreateContextModelRequest = {
   numCtx: 262144
 }
 
-let fetchMock: ReturnType<typeof vi.fn>
+const safeFetchMock = vi.mocked(safeFetchResponse)
 beforeEach(() => {
-  fetchMock = vi.fn()
-  vi.stubGlobal('fetch', fetchMock)
+  safeFetchMock.mockReset()
 })
 
 describe('createContextModel 请求与名字约定', () => {
   it('POST /api/create，实测字段原样送出', async () => {
-    fetchMock.mockResolvedValue(new Response(JSON.stringify({ status: 'success' }), { status: 200 }))
+    safeFetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ status: 'success' }), { status: 200 }))
     const out = await createContextModel(req)
     expect(out.ok).toBe(true)
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(safeFetchMock).toHaveBeenCalledTimes(1)
+    const [url, init] = safeFetchMock.mock.calls[0] as [string, SafeFetchOptions]
     expect(url).toBe('http://127.0.0.1:11434/api/create')
     expect(init.method).toBe('POST')
+    expect(init.allowPrivateOrigin).toBe('http://127.0.0.1:11434')
     expect(JSON.parse(String(init.body))).toEqual({
       model: 'qwen3-coder:30b-256k',
       from: 'qwen3-coder:30b',
@@ -47,24 +54,24 @@ describe('createContextModel 请求与名字约定', () => {
 
 describe('createContextModel 错误三态', () => {
   it('连接被拒 → 服务未运行', async () => {
-    fetchMock.mockRejectedValue(Object.assign(new Error('x'), { cause: { code: 'ECONNREFUSED' } }))
+    safeFetchMock.mockRejectedValueOnce(Object.assign(new Error('x'), { cause: { code: 'ECONNREFUSED' } }))
     const r = await createContextModel(req)
     expect(r.ok).toBe(false)
     expect(r.error).toContain('服务未运行')
   })
 
   it('超时（AbortError） → 未能确认状态', async () => {
-    fetchMock.mockRejectedValue(Object.assign(new Error('x'), { name: 'AbortError' }))
+    safeFetchMock.mockRejectedValueOnce(Object.assign(new Error('x'), { name: 'AbortError' }))
     expect((await createContextModel(req)).error).toContain('未能确认')
   })
 
   it('非 2xx 带 error → 带出原始错误（from 模型不存在等）', async () => {
-    fetchMock.mockResolvedValue(new Response(JSON.stringify({ error: 'model not found' }), { status: 404 }))
+    safeFetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ error: 'model not found' }), { status: 404 }))
     expect((await createContextModel(req)).error).toContain('model not found')
   })
 
   it('2xx 但无 success → 未确认创建成功', async () => {
-    fetchMock.mockResolvedValue(new Response(JSON.stringify({ status: 'ok' }), { status: 200 }))
+    safeFetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ status: 'ok' }), { status: 200 }))
     expect((await createContextModel(req)).error).toContain('未确认创建成功')
   })
 })
@@ -81,6 +88,6 @@ describe('createContextModel 入参校验', () => {
     ]) {
       expect((await createContextModel(bad)).ok).toBe(false)
     }
-    expect(fetchMock).not.toHaveBeenCalled()
+    expect(safeFetchMock).not.toHaveBeenCalled()
   })
 })

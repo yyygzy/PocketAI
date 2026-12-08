@@ -90,8 +90,9 @@ export async function runCleanupChain(): Promise<void> {
     log.warn('mcpManager.stopAll 异常:', err)
   }
   try {
-    // 3. 停 Ollama serve（killTree 整树终止）
-    ollamaRuntime.cleanup()
+    // 3. 停 Ollama serve（killTree 整树终止）——U-12 必须 await kill 完成再 proceed，
+    //    否则 SQLite 关闭时 Ollama runner 进程可能还没被杀掉
+    await ollamaRuntime.cleanup()
   } catch (err) {
     log.warn('ollamaRuntime.cleanup 异常:', err)
   }
@@ -125,7 +126,8 @@ export async function runCleanupChain(): Promise<void> {
 /** 兜底同步清理（will-quit 极端情况调用） */
 export function runFallbackCleanup(): void {
   try { ollamaRuntime.abortPull() } catch { /* ignore */ }
-  try { ollamaRuntime.cleanup() } catch { /* ignore */ }
+  // U-12 fire-and-forget：will-quit 窗口短，能等就等几秒，不能就算了
+  try { void ollamaRuntime.cleanup().catch(() => { /* ignore */ }) } catch { /* ignore */ }
   // 更新器那发启动延迟检查（V4-Iter-200）：清理链跑到一半时不该再发出网络检查
   try { updateManager.cancelStartupCheck() } catch { /* ignore */ }
   try { stopBackupScheduler() } catch { /* ignore */ }

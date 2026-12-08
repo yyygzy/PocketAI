@@ -6,6 +6,7 @@ import { GeminiNativeAdapter } from './gemini-native'
 import { normalizeBaseUrl, type ProviderAdapter } from './types'
 import { errMsg } from '../error'
 import { redactSecretsInText } from '../security/audit-redact'
+import { safeFetchResponse } from '../net/safe-fetch'
 import type { ProviderRecord } from '../../shared/types'
 
 class ProviderManager {
@@ -102,10 +103,17 @@ class ProviderManager {
       const rawBase = normalizeBaseUrl(record.baseUrl).replace(/\/$/, '')
       const stripped = rawBase.replace(/\/v1$/i, '')
       const url = stripped + '/api/tags'
+      // U-12 可达性探测也必须走 safeFetch，绕 SSRF 防护链会让恶意 baseUrl 探测到内网端点
+      const origin = new URL(url).origin
       const ctrl = new AbortController()
       const timer = setTimeout(() => ctrl.abort(), 1500)
       try {
-        const res = await fetch(url, { method: 'GET', signal: ctrl.signal })
+        const res = await safeFetchResponse(url, {
+          method: 'GET',
+          signal: ctrl.signal,
+          timeoutMs: 1500,
+          allowPrivateOrigin: origin
+        })
         return res.status >= 200 && res.status < 300
       } finally {
         clearTimeout(timer)

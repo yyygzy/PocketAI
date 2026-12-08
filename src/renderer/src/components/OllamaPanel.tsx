@@ -309,31 +309,37 @@ export const OllamaPanel: React.FC<{ compact?: boolean }> = ({ compact = false }
     setSystemOneRunning(true)
     setSystemOneErr('')
     setSystemOneResult(null)
+    const timeoutMs = 120_000
     try {
-      const r = await window.pocketai.runOllamaSystemOne({
-        model: systemOneModel.trim(),
-        state: { ticket: systemOneState.trim() },
-        questions: {
-          team: {
-            type: 'choice',
-            instructions: t('ollama.decisionQTeam'),
-            criteria: {
-              billing: t('ollama.decisionTeamBilling'),
-              technical: t('ollama.decisionTeamTechnical'),
-              other: t('ollama.decisionTeamOther')
+      const r = await Promise.race([
+        window.pocketai.runOllamaSystemOne({
+          model: systemOneModel.trim(),
+          state: { ticket: systemOneState.trim() },
+          questions: {
+            team: {
+              type: 'choice',
+              instructions: t('ollama.decisionQTeam'),
+              criteria: {
+                billing: t('ollama.decisionTeamBilling'),
+                technical: t('ollama.decisionTeamTechnical'),
+                other: t('ollama.decisionTeamOther')
+              }
+            },
+            refund: {
+              type: 'noul',
+              instructions: t('ollama.decisionQRefund')
+            },
+            urgency: {
+              type: 'score',
+              instructions: t('ollama.decisionQUrgency'),
+              criteria: [t('ollama.decisionUrgencyLow'), t('ollama.decisionUrgencyMid'), t('ollama.decisionUrgencyHigh')]
             }
-          },
-          refund: {
-            type: 'noul',
-            instructions: t('ollama.decisionQRefund')
-          },
-          urgency: {
-            type: 'score',
-            instructions: t('ollama.decisionQUrgency'),
-            criteria: [t('ollama.decisionUrgencyLow'), t('ollama.decisionUrgencyMid'), t('ollama.decisionUrgencyHigh')]
           }
-        }
-      })
+        }),
+        new Promise<never>((_, rej) =>
+          setTimeout(() => rej(new Error(`主进程无响应，已等待 ${Math.round(timeoutMs / 1000)} 秒`)), timeoutMs)
+        )
+      ])
       if (r.ok && r.data) {
         setSystemOneResult(r.data)
       } else {
@@ -586,17 +592,22 @@ export const OllamaPanel: React.FC<{ compact?: boolean }> = ({ compact = false }
                   type="checkbox"
                   checked={jevReview?.enabled === true}
                   onChange={(e) => {
-                    setJevReview((prev) => prev ? { ...prev, enabled: e.target.checked } : prev)
-                    window.pocketai.setJevReviewPrefs({ enabled: e.target.checked }).then((r) => {
+                    const prevEnabled = jevReview?.enabled === true
+                    const nextEnabled = e.target.checked
+                    // U-12 乐观更新：先改本地，IPC 失败必须还原避免 UI 与服务端分裂
+                    setJevReview((prev) => prev ? { ...prev, enabled: nextEnabled } : prev)
+                    window.pocketai.setJevReviewPrefs({ enabled: nextEnabled }).then((r) => {
                       if (r.ok && r.data) {
                         setJevReview(r.data)
                         setJevReviewErr('')
                       } else {
                         setJevReviewErr(r.error || t('common.unknownError'))
                       }
-                    }).catch((e: unknown) => {
-                      setJevReviewErr(errText(e, t('common.unknownError')))
-                      reportIpcError('agent.setJevReview')(e)
+                    }).catch((err: unknown) => {
+                      setJevReviewErr(errText(err, t('common.unknownError')))
+                      // U-12 回滚到 IPC 前的 enabled 值，避免乐观更新永久污染 UI
+                      setJevReview((prev) => prev ? { ...prev, enabled: prevEnabled } : prev)
+                      reportIpcError('agent.setJevReview')(err)
                     })
                   }}
                 />

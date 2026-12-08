@@ -1,20 +1,22 @@
 // License 签发共享核心（sign-license.js CLI 与 license-studio.js 交互工具共用）
 // 规范化字段集与 src/main/license/license.ts 的 canonicalize 保持一致，改动需双向同步
 //
-// SEC-16-15 私钥来源（私钥绝不能进仓库/交付工作区，也不得由本脚本生成）：
+// U-12 私钥来源（私钥绝不能进仓库/交付工作区，也不得由本脚本生成）：
 //   1. 显式 keyPath（测试或离线签名机临时挂载）
 //   2. 环境变量 POCKETAI_LICENSE_PRIVATE_KEY（PEM 全文，CI Secret 注入）
 //   3. 环境变量 POCKETAI_LICENSE_PRIVATE_KEY_PATH（外部绝对路径）
-//   4. 兜底历史路径 build/license-private.pem（SEC-16-02 要求运维移出，仅兼容旧流程）
+//   4. 兜底用户数据目录 ~/.pocketai/license/license-private.pem（U-12 从 build/ 移出）
 // Ed25519 私钥签出的签名带 `ed25519:` 前缀；RSA 私钥仍签裸 base64，老证过渡期照常验签。
 const { createPrivateKey, createSign, sign } = require('node:crypto')
 const fs = require('node:fs')
+const os = require('node:os')
 const path = require('node:path')
 
 const PLANS = ['free', 'pro', 'enterprise']
 const DEFAULT_FEATURES = 'mcp,agent,backup,encryption,multi-runtime'
 const ED25519_SIGNATURE_PREFIX = 'ed25519:'
-const DEFAULT_KEY_PATH = path.join(__dirname, '..', '..', 'build', 'license-private.pem')
+// U-12 私钥默认路径从仓库内 build/ 移到用户数据目录，绝不再跟仓库交付树耦合
+const DEFAULT_KEY_PATH = path.join(os.homedir(), '.pocketai', 'license', 'license-private.pem')
 /**
  * 签名字段集（U-11 重做，2026-12-04）：
  * - 默认签发 v2（updates_until 进签名字段集，不传时跟随使用截止）。

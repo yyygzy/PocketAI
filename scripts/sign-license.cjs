@@ -17,6 +17,7 @@
 // - 输出为 license.lic JSON 文本（与 loadFromString 兼容），可让用户在
 //   设置 → 授权与路径 里「导入文件」或「粘贴激活内容」完成离线激活
 const fs = require('node:fs')
+const os = require('node:os')
 const path = require('node:path')
 const { issueLicense, describeExpiry, describeUpdates } = require('./lib/issue-license')
 
@@ -53,7 +54,7 @@ try {
     updatesUntil,
     features: (arg('features') || undefined)?.split(',').map((s) => s.trim()).filter(Boolean),
     diskFingerprint: arg('fingerprint') || '',
-    keyPath: arg('key') || path.join(__dirname, '..', 'build', 'license-private.pem')
+    keyPath: arg('key') || path.join(os.homedir(), '.pocketai', 'license', 'license-private.pem')
   })
 
   console.log('--- license.lic 内容（发给用户导入，或保存为文件） ---')

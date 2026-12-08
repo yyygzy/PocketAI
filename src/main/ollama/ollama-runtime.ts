@@ -187,14 +187,18 @@ async function listLoadedModels(): Promise<OllamaLoadedModel[]> {
 
 let serveProc: ChildProcess | null = null
 
-function killTree(proc: ChildProcess): void {
+async function killTree(proc: ChildProcess): Promise<void> {
   const pid = proc.pid
   if (!pid) return
   try {
     if (process.platform === 'win32') {
       // ollama.exe 会衍生 runner 子进程，必须 /T 整树终止
-      spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true })
-        .on('error', () => { /* taskkill 失败不阻塞退出流程 */ })
+      // U-12 必须 await taskkill 完成，否则进程残留导致退出后 11434 端口下次冲突
+      try {
+        await execText('taskkill', ['/pid', String(pid), '/T', '/F'])
+      } catch {
+        /* taskkill 失败不阻塞退出流程；系统 killTreePid 路径会把错误抛给调用方 */
+      }
     } else {
       // spawn 时 detached:true → 负 pid 杀整个进程组
       try {
@@ -257,7 +261,7 @@ async function startServe(): Promise<{ started: boolean; reused: boolean }> {
     }
     if (await isApiUp()) return { started: true, reused: false }
   }
-  killTree(serveProc)
+  await killTree(serveProc)
   serveProc = null
   throw new Error('Ollama 服务启动超时（30 秒内未响应），请检查端口 11434 是否被占用')
 }
@@ -267,7 +271,7 @@ async function stopServe(): Promise<void> {
   if (!serveProc) return
   const proc = serveProc
   serveProc = null
-  killTree(proc)
+  await killTree(proc)
 }
 
 // ---------- 系统 Ollama 停止：严格校验后才动进程 ----------
@@ -305,7 +309,17 @@ function execText(cmd: string, args: string[]): Promise<{ stdout: string; stderr
   return new Promise((resolve, reject) => {
     execFile(cmd, args, { timeout: 5000, maxBuffer: 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
       if (err) {
-        reject(err)
+        // U-12 友好翻译：让上层 findListenPid / verifySystemOllamaIdentity 拿到可读错误
+        // 而不是只看到原生 Node 错误码
+        if (err.code === 'ENOENT') {
+          reject(new Error(`未找到系统命令「${cmd}」，请确保 netstat / lsof 已安装`))
+        } else if (err.code === 'ETIMEDOUT') {
+          reject(new Error(`命令「${cmd}」执行超时（5s），系统可能卡顿或命令被挂起`))
+        } else if (err.killed) {
+          reject(new Error(`命令「${cmd}」执行超时（5s），已被强制终止`))
+        } else {
+          reject(err)
+        }
         return
       }
       resolve({ stdout: String(stdout ?? ''), stderr: String(stderr ?? '') })

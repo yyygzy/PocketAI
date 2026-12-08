@@ -24,6 +24,7 @@
     "dist:nsis": "node scripts/check-license-url.cjs && node scripts/check-no-private-key.cjs && node scripts/fetch-embedding-model.mjs && electron-vite build && electron-builder --win nsis --publish never && node scripts/collect-installers.cjs",
     "dist:linux": "node scripts/check-license-url.cjs && node scripts/check-no-private-key.cjs && node scripts/fetch-embedding-model.mjs && electron-vite build && electron-builder --linux --publish never --config electron-builder.linux.yml && node scripts/collect-installers.cjs",
     "dist:linux:rpm": "node scripts/check-license-url.cjs && node scripts/check-no-private-key.cjs && node scripts/fetch-embedding-model.mjs && electron-vite build && electron-builder --linux rpm --publish never --config electron-builder.linux.yml && node scripts/collect-installers.cjs",
+    "dist:mac": "node scripts/check-license-url.cjs && node scripts/check-no-private-key.cjs && node scripts/fetch-embedding-model.mjs && electron-vite build && electron-builder --mac --x64 --arm64 --publish never && node scripts/collect-installers.cjs",
     "fetch:model": "node scripts/fetch-embedding-model.mjs",
     "license": "node scripts/license-studio.cjs",
     "postinstall": "electron-builder install-app-deps"

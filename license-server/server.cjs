@@ -498,7 +498,9 @@ async function handleActivate(req, res, ip) {
     return { status: 429, body: { ok: false, code: 'CODE_LOCKED', error: '该卡密失败次数过多，已临时锁定，请稍后再试' } }
   }
 
-  const data = loadData()
+  // U-12 read-modify-write 原子性：先等前面所有 saveData 落盘，再读最新快照
+  // 否则并发 activate 会各自从同一旧快照派生，后写者覆盖前写者的 seat_licenses
+  const data = await writeChain.then(() => loadData())
   const rec = data.codes[code]
   if (!rec) {
     noteCodeFail(code)
@@ -585,10 +587,31 @@ async function handleActivate(req, res, ip) {
 }
 
 function startServer() {
-  // U-03：私钥不得放在交付树；由环境变量/外部路径注入（与 issue-license.js 同口径）
+  // U-12：私钥不得放在交付树；由环境变量/外部路径注入
+  // 1) PEM 全文 POCKETAI_LICENSE_PRIVATE_KEY（最安全，不暴露文件路径）
+  // 2) 外部路径 POCKETAI_LICENSE_PRIVATE_KEY_PATH（强制仓库外，防止默认仓库内回退被绕
   if (!process.env.POCKETAI_LICENSE_PRIVATE_KEY && !process.env.POCKETAI_LICENSE_PRIVATE_KEY_PATH) {
     console.error('✗ 缺少签发私钥：请设置 POCKETAI_LICENSE_PRIVATE_KEY 或 POCKETAI_LICENSE_PRIVATE_KEY_PATH（仓库外）')
     process.exit(1)
+  }
+
+  // U-12 校验 POCKETAI_LICENSE_PRIVATE_KEY_PATH 必须在仓库外
+  // 私钥默认已从 build/ 移出，这里再做一层 server 端硬防绕过
+  if (process.env.POCKETAI_LICENSE_PRIVATE_KEY_PATH) {
+    const repoRoot = path.resolve(__dirname, '..')   // license-server/server.cjs → 仓库根
+    const keyAbs = path.resolve(process.env.POCKETAI_LICENSE_PRIVATE_KEY_PATH)
+    // 规范化两个路径后比较前缀，防止 ../ 穿越
+    if (path.normalize(keyAbs).startsWith(path.normalize(repoRoot) + path.sep) ||
+        path.normalize(keyAbs) === path.normalize(repoRoot)) {
+      console.error(`✗ 私钥路径仍在仓库内: ${keyAbs}`)
+      console.error('  POCKETAI_LICENSE_PRIVATE_KEY_PATH 必须指向仓库目录之外（例如 ~/.pocketai/license/）')
+      console.error('  用 node scripts/generate-license-key.cjs 可自动生成到用户数据目录')
+      process.exit(1)
+    }
+    if (!fs.existsSync(keyAbs)) {
+      console.error(`✗ POCKETAI_LICENSE_PRIVATE_KEY_PATH 指向的文件不存在: ${keyAbs}`)
+      process.exit(1)
+    }
   }
 
   const server = http.createServer(async (req, res) => {

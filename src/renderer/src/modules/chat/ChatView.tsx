@@ -492,7 +492,7 @@ export const ChatView: React.FC<Props> = ({
       })
     })
     return off
-  }, [messages])
+  }, [messages[0]?.conversationId])
 
   useEffect(() => {
     window.pocketai.getUsagePricing().then((v) => {

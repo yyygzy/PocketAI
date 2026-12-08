@@ -5,11 +5,13 @@
 // 创建衍生模型。实测字段：{model, from, parameters:{num_ctx}, stream:false}，创建后
 // /api/show 可见 "num_ctx 8192"。这里把这条已验证的路径封装成可复用的 client。
 //
-// 与 systemone.ts 同风格：不引 DB/electron，纯 node 单测可直接 import；直连 127.0.0.1
-// （safeFetch 按 SSRF 策略拦截环回地址）。
+// 直连 127.0.0.1（safeFetch 默认拦截环回），用 allowPrivateOrigin 放行 http://127.0.0.1:11434
+// 统一出网口。不引 DB/electron，纯 node 单测可直接 import。
 import { classifyProbeFailure } from '../../shared/ollama-probe'
+import { safeFetchResponse } from '../net/safe-fetch'
 
 const BASE_URL = 'http://127.0.0.1:11434'
+const LOCAL_ORIGIN = new URL(BASE_URL).origin
 const CREATE_TIMEOUT_MS = 300_000 // 大模型派生可能要几分钟（复制权重层）
 
 const MODEL_RE = /^[\w.\-:]+$/
@@ -62,7 +64,7 @@ export async function createContextModel(req: CreateContextModelRequest): Promis
   try {
     let res: Response
     try {
-      res = await fetch(`${BASE_URL}/api/create`, {
+      res = await safeFetchResponse(`${BASE_URL}/api/create`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -71,7 +73,9 @@ export async function createContextModel(req: CreateContextModelRequest): Promis
           parameters: { num_ctx: req.numCtx },
           stream: false
         }),
-        signal: ctrl.signal
+        signal: ctrl.signal,
+        timeoutMs: CREATE_TIMEOUT_MS,
+        allowPrivateOrigin: LOCAL_ORIGIN
       })
     } catch (e) {
       const kind = classifyProbeFailure(e)

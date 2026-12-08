@@ -16,7 +16,16 @@ import { safeHandle, argsSchema, z } from '../safe-handle'
  */
 function ensureOllamaProvider(model: string): string {
   const localBaseUrl = 'http://localhost:11434/v1'
-  const existing = providerRepo.list().find((p) => p.type === 'ollama' && p.baseUrl.includes('11434'))
+  // U-12 用 URL 解析精确匹配端口和 host，避免 includes('11434') 子串命中非标准端口
+  const isLocalOllamaUrl = (baseUrl: string): boolean => {
+    try {
+      const u = new URL(baseUrl)
+      return (u.hostname === 'localhost' || u.hostname === '127.0.0.1') && u.port === '11434'
+    } catch {
+      return false
+    }
+  }
+  const existing = providerRepo.list().find((p) => p.type === 'ollama' && isLocalOllamaUrl(p.baseUrl))
   if (existing) {
     if (!existing.models.includes(model)) {
       providerRepo.updateModels(existing.id, [...existing.models, model])

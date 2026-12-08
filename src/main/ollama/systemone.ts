@@ -1,15 +1,18 @@
 // Ollama Jev 风格决策模型：/v1/systemone（Ollama ≥0.35，跨平台）。
 //
 // 与 chat/embed 走 OpenAICompatibleAdapter 不同，systemone 是 Ollama 专有端点，
-// 且必须直连本地 11434（safeFetch 按 SSRF 策略会拦截 127.0.0.1），故独立成模块。
+// 且必须直连本地 11434。safeFetch 默认拦截环回，这里用 allowPrivateOrigin 放行
+// http://127.0.0.1:11434，既统一出网口又保留本地 Ollama 能力。
 // 不引入 DB / electron 依赖，保证纯 node 单测可直接 import。
 import { classifyProbeFailure } from '../../shared/ollama-probe'
+import { safeFetchResponse } from '../net/safe-fetch'
 import type {
   SystemOneRequest,
   SystemOneResponse
 } from '../../shared/types'
 
 const BASE_URL = 'http://127.0.0.1:11434'
+const LOCAL_ORIGIN = new URL(BASE_URL).origin // 'http://127.0.0.1:11434'
 const SYSTEMONE_TIMEOUT_MS = 60_000
 
 export type { SystemOneRequest, SystemOneResponse, SystemOneAnswer, SystemOneQuestion } from '../../shared/types'
@@ -58,7 +61,7 @@ export async function runSystemOne(req: SystemOneRequest): Promise<SystemOneResp
   try {
     let res: Response
     try {
-      res = await fetch(`${BASE_URL}/v1/systemone`, {
+      res = await safeFetchResponse(`${BASE_URL}/v1/systemone`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -66,7 +69,9 @@ export async function runSystemOne(req: SystemOneRequest): Promise<SystemOneResp
           state: req.state,
           questions: req.questions
         }),
-        signal: ctrl.signal
+        signal: ctrl.signal,
+        timeoutMs: SYSTEMONE_TIMEOUT_MS,
+        allowPrivateOrigin: LOCAL_ORIGIN
       })
     } catch (e) {
       // classifyProbeFailure 把"连接被拒"与"超时/无响应"分开，措辞与状态面板一致

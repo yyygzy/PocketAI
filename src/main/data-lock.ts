@@ -36,10 +36,14 @@ function readLock(): LockInfo | null {
   }
 }
 
-function writeLock(info: LockInfo): void {
+function writeLock(info: LockInfo): boolean {
   const tmp = `${LOCK_FILE}.${process.pid}.tmp`
   fs.writeFileSync(tmp, JSON.stringify(info, null, 2), 'utf8')
   fs.renameSync(tmp, LOCK_FILE)
+  // U-12 CAS 校验：renameSync 是覆盖语义不会 EEXIST，立刻读回验证 pid 确保自己赢了
+  // 防止两个 PocketAI 实例同时通过 stale 判定后各自覆盖写锁文件
+  const verified = readLock()
+  return !!verified && verified.pid === process.pid
 }
 
 /**
@@ -79,7 +83,13 @@ export function acquireDataLock(): DataLock | null {
 
   try {
     fs.mkdirSync(DATA_DIR, { recursive: true })
-    writeLock(info)
+    // U-12 CAS 校验写锁成功：如果另一个实例在此之前先写了锁文件，
+    // 它的 rename 也会覆盖掉我刚写的锁，read 回来 pid 不是我则放弃启动
+    const ok = writeLock(info)
+    if (!ok) {
+      log.warn('锁文件 CAS 校验失败（已被其他实例抢先），放弃启动')
+      return null
+    }
   } catch (e) {
     log.error(`写入共享数据目录锁失败: ${String(e)}`)
     return null
@@ -89,7 +99,11 @@ export function acquireDataLock(): DataLock | null {
     if (released) return
     try {
       info.heartbeatAt = Date.now()
-      writeLock(info)
+      // CAS 校验失败说明锁已被其他实例抢占，立刻释放让启动方知道自己丢锁了
+      if (!writeLock(info)) {
+        log.warn('心跳 CAS 校验失败（锁已被其他实例抢占），释放本进程锁')
+        release()
+      }
     } catch {
       log.warn('共享数据目录锁心跳失败，释放本进程锁')
       release()

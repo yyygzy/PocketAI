@@ -45,9 +45,9 @@ jobs:
       - run: npm ci
         env:
           ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
-      - run: |
-          npx electron-vite build
-          npx electron-builder --mac --x64 --arm64 --publish never
+      # U-12 统一走 dist:mac，复用 check-no-private-key / check-license-url 前置安全闸门
+      # 之前直接跑 electron-vite build + electron-builder --mac 绕过了整个安全链
+      - run: npm run dist:mac -- --publish never
         env:
           ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
 
