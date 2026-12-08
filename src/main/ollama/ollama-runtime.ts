@@ -270,6 +270,144 @@ async function stopServe(): Promise<void> {
   killTree(proc)
 }
 
+// ---------- 系统 Ollama 停止：严格校验后才动进程 ----------
+
+/** 从端口查询命令输出里解析唯一监听 PID；多个不同 PID 或格式不符一律拒绝（不猜） */
+export function parseListenPid(stdout: string, platform: NodeJS.Platform, port = PORT): number | null {
+  const pids = new Set<number>()
+  if (platform === 'win32') {
+    for (const rawLine of stdout.split(/\r?\n/)) {
+      const cols = rawLine.trim().split(/\s+/)
+      const proto = cols[0] ?? ''
+      const local = cols[1] ?? ''
+      const state = cols[3] ?? ''
+      // netstat -ano：Proto / Local / Foreign / State / PID；只认本地地址端口，且必须 LISTENING
+      if (cols.length < 5 || proto.toUpperCase() !== 'TCP' || state.toUpperCase() !== 'LISTENING') continue
+      const localPort = local.match(/:(\d+)$/)
+      if (!localPort || Number(localPort[1]) !== port) continue
+      const pid = Number(cols[cols.length - 1] ?? '')
+      if (Number.isInteger(pid) && pid > 0) pids.add(pid)
+    }
+  } else {
+    // lsof -tiTCP:<port> -sTCP:LISTEN：每行一个 PID
+    for (const line of stdout.split(/\r?\n/)) {
+      const token = line.trim()
+      if (!/^\d+$/.test(token)) continue
+      const pid = Number(token)
+      if (pid > 0) pids.add(pid)
+    }
+  }
+  return pids.size === 1 ? [...pids][0] ?? null : null
+}
+
+/** execFile 的参数数组形式（不经 shell）+ 超时/缓冲上限，供端口与进程身份查询共用 */
+function execText(cmd: string, args: string[]): Promise<{ stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    execFile(cmd, args, { timeout: 5000, maxBuffer: 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
+      if (err) {
+        reject(err)
+        return
+      }
+      resolve({ stdout: String(stdout ?? ''), stderr: String(stderr ?? '') })
+    })
+  })
+}
+
+async function findListenPid(): Promise<number | null> {
+  try {
+    if (process.platform === 'win32') {
+      const { stdout } = await execText('netstat', ['-ano', '-p', 'tcp'])
+      return parseListenPid(stdout, process.platform, PORT)
+    }
+    const { stdout } = await execText('lsof', ['-nP', `-tiTCP:${PORT}`, '-sTCP:LISTEN'])
+    return parseListenPid(stdout, process.platform, PORT)
+  } catch (e) {
+    log.warn(`查询 ${PORT} 端口占用失败：${errMsg(e)}`)
+    return null
+  }
+}
+
+/** 进程名/命令行必须能证明是 ollama；读不到、查不到、名字不符都判失败 */
+async function verifySystemOllamaIdentity(pid: number): Promise<boolean> {
+  try {
+    if (process.platform === 'win32') {
+      const { stdout } = await execText('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'])
+      const line = stdout.split(/\r?\n/).find((l) => l.includes(String(pid)))
+      return !!line && /ollama/i.test(line)
+    }
+    if (process.platform === 'linux') {
+      const cmdline = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').replace(/\0/g, ' ').trim()
+      return /ollama/i.test(cmdline)
+    }
+    const { stdout } = await execText('ps', ['-p', String(pid), '-o', 'command='])
+    return /ollama/i.test(stdout)
+  } catch {
+    return false
+  }
+}
+
+/** 按 PID 终止整棵树；与便携版 killTree 不同，这里必须把错误交给调用方 */
+async function killTreePid(pid: number): Promise<void> {
+  if (!Number.isInteger(pid) || pid <= 0) throw new Error(`无效进程 PID：${pid}`)
+  if (process.platform === 'win32') {
+    await execText('taskkill', ['/pid', String(pid), '/T', '/F'])
+    return
+  }
+  try {
+    process.kill(-pid, 'SIGTERM')
+  } catch {
+    // spawn 时可能不是进程组组长；退回单 PID，仍失败就把错误上抛
+    process.kill(pid, 'SIGTERM')
+  }
+}
+
+/**
+ * 停止系统 Ollama（用户自行安装/启动、本应用没有进程句柄的那一版）。
+ * 全局破坏性操作：先复测 API，再反查唯一监听 PID，严格校验进程身份，最后才杀树并复测。
+ * 任何一步对不上都返回 ok:false，绝不误杀、不强制杀、不提权。
+ */
+export async function stopSystemOllama(): Promise<{ ok: boolean; error?: string }> {
+  const before = await probeLiveness()
+  if (before.liveness !== 'up') {
+    return {
+      ok: false,
+      error: before.liveness === 'down'
+        ? 'Ollama 当前未运行，无需停止'
+        : '无法确认 Ollama 是否在运行，未停止任何进程'
+    }
+  }
+
+  const pid = await findListenPid()
+  if (pid == null) return { ok: false, error: `无法唯一确认监听 ${PORT} 的进程，未停止任何进程` }
+  if (pid === process.pid || pid === serveProc?.pid) {
+    return { ok: false, error: `${PORT} 由本应用启动的服务占用，请从面板停止便携版，未停止系统进程` }
+  }
+  if (!(await verifySystemOllamaIdentity(pid))) {
+    return { ok: false, error: `进程 ${pid} 无法确认是 Ollama，未停止任何进程` }
+  }
+
+  try {
+    await killTreePid(pid)
+  } catch (e) {
+    const detail = errMsg(e)
+    const denied = /EPERM|EACCES|没有权限|拒绝访问|Access is denied|operation not permitted/i.test(detail)
+    return {
+      ok: false,
+      error: denied
+        ? `没有权限停止 Ollama（${detail}），请以管理员身份运行，或从系统托盘手动停止`
+        : `停止 Ollama 失败：${detail}`
+    }
+  }
+
+  // 杀树后必须看到 API 真的不再应答；unknown 也不算成功（不能把"不知道"说成"已停止"）
+  for (let i = 0; i < 4; i++) {
+    await new Promise((r) => setTimeout(r, 500))
+    const after = await probeLiveness()
+    if (after.liveness === 'down') return { ok: true }
+  }
+  return { ok: false, error: 'Ollama 仍在运行（或无法确认是否已停止），未强制终止' }
+}
+
 // ---------- 下载与解压 ----------
 
 function verifyHash(filePath: string, spec: AssetSpec): void {
@@ -573,6 +711,8 @@ export const ollamaRuntime = {
   install,
   start: startServe,
   stop: stopServe,
+  /** 停止用户自行安装/启动的系统 Ollama（严格校验后才动进程） */
+  stopSystemOllama,
   listModels: listApiModels,
   /** 模型明细（含体积与 digest）——容量判据与判据缓存失效键的输入，V4-Iter-140 */
   listModelDetails: listApiModelDetails,

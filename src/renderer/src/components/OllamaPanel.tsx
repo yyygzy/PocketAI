@@ -10,6 +10,7 @@ import type {
 import { modelRecKey } from '../../../shared/model-rec-codes'
 import { OLLAMA_PROBE_TIMEOUT_MS } from '../../../shared/ollama-probe'
 import { useI18n } from '../i18n'
+import { useConfirm } from './ConfirmDialog'
 import { LoadFailNotice } from './LoadFailNotice'
 import { StaleValueNotice } from './StaleValueNotice'
 import { ShowingDefaultsNotice } from './ShowingDefaultsNotice'
@@ -26,6 +27,7 @@ function formatMB(bytes: number | null | undefined): string {
 
 export const OllamaPanel: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
   const { t } = useI18n()
+  const { confirm, dialog } = useConfirm()
   const [status, setStatus] = useState<OllamaRuntimeStatus | null>(null)
   // §222：这一次没读到状态的原因（null=没失败过）。这块不弹 toast——面板每 8s 轮询一次，
   // 失败若说话就会刷屏，而"什么都不显示"又读成"没装 Ollama"，所以留一句常驻的
@@ -215,6 +217,33 @@ export const OllamaPanel: React.FC<{ compact?: boolean }> = ({ compact = false }
     } catch (e) {
       // stopOllama reject（通道失败/进程已退出）必须兜底，否则 unhandled 且 refresh 不执行
       setErr(errText(e, t('common.unknownError')))
+    }
+    if (stopTimerRef.current) clearTimeout(stopTimerRef.current)
+    stopTimerRef.current = setTimeout(() => {
+      stopTimerRef.current = null
+      refresh()
+    }, 800)
+  }
+
+  async function handleStopSystem() {
+    const agreed = await confirm({
+      title: t('ollama.stopSystemTitle'),
+      message: t('ollama.stopSystemConfirm'),
+      danger: true
+    })
+    if (!agreed) return
+    try {
+      const r = await window.pocketai.stopSystemOllama()
+      if (hasIpcFailed(r)) {
+        const detail = ipcFailText(r, t('common.unknownError'))
+        setErr(`${t('ollama.stopSystemFailed')}${detail ? `（${detail}）` : ''}`)
+      } else if (!r.ok) {
+        setErr(`${t('ollama.stopSystemFailed')}${r.error ? `（${r.error}）` : ''}`)
+      } else {
+        setErr('')
+      }
+    } catch (e) {
+      setErr(errText(e, t('ollama.stopSystemFailed')))
     }
     if (stopTimerRef.current) clearTimeout(stopTimerRef.current)
     stopTimerRef.current = setTimeout(() => {
@@ -613,6 +642,15 @@ export const OllamaPanel: React.FC<{ compact?: boolean }> = ({ compact = false }
         </div>
       )}
 
+      {status?.liveness === 'up' && status.source === 'system' && (
+        <div className="flex items-center gap-2">
+          <button className="text-xs px-3 py-1.5 rounded-lg border border-[var(--color-border)] text-[var(--color-danger)] hover:text-[var(--color-text)]"
+            onClick={handleStopSystem}>
+            ⏹️ {t('ollama.stopSystemTitle')}
+          </button>
+        </div>
+      )}
+
       {/* 已安装模型 + 拉取。§380：只认 `up`——`unknown` 时那份清单是"没去取"，不是"取到的是空的"，
           摆上来就会把 `ollama.noModels`「尚未拉取模型」那句画成事实 */}
       {status?.liveness === 'up' && (
@@ -773,6 +811,7 @@ export const OllamaPanel: React.FC<{ compact?: boolean }> = ({ compact = false }
           <div>{t('ollama.modelsDir')}: <span className="font-mono">{status.modelsDir}</span></div>
         </div>
       )}
+      {dialog}
     </div>
   )
 }

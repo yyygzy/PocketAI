@@ -51,6 +51,7 @@ export function registerOllamaHandlers(): void {
     await ollamaRuntime.stop()
     return { ok: true }
   })
+  safeHandle(IPC.OLLAMA_STOP_SYSTEM, () => ollamaRuntime.stopSystemOllama())
   safeHandle(IPC.OLLAMA_LIST_MODELS, () => ollamaRuntime.listModels())
   safeHandle(IPC.OLLAMA_PULL, async (_e, model: string) => {
     const name = String(model ?? '').trim()

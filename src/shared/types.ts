@@ -3668,6 +3668,8 @@ export const IPC = {
   OLLAMA_EVENT: 'ollama:event',
   OLLAMA_START: 'ollama:start',
   OLLAMA_STOP: 'ollama:stop',
+  /** 停止系统 Ollama：严格校验监听 PID 身份后才终止，不影响便携版 */
+  OLLAMA_STOP_SYSTEM: 'ollama:stop-system',
   OLLAMA_LIST_MODELS: 'ollama:list-models',
   OLLAMA_PULL: 'ollama:pull',
   OLLAMA_PULL_ABORT: 'ollama:pull-abort',

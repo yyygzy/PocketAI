@@ -1849,6 +1849,8 @@ const api = {
     ipcRenderer.invoke(IPC.OLLAMA_START),
   stopOllama: (): Promise<{ ok: boolean }> =>
     ipcRenderer.invoke(IPC.OLLAMA_STOP),
+  stopSystemOllama: (): Promise<{ ok: boolean; error?: string }> =>
+    ipcRenderer.invoke(IPC.OLLAMA_STOP_SYSTEM),
   listOllamaModels: (): Promise<string[]> =>
     ipcRenderer.invoke(IPC.OLLAMA_LIST_MODELS),
   pullOllamaModel: (model: string): Promise<{ ok: boolean; error?: string }> =>
