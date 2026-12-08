@@ -6,12 +6,14 @@
 // 设计要点：
 // - 只在主窗口创建后初始化一次（boot 阶段 5 之后调用 initTray）
 // - 退出时（will-quit）必须 destroy，否则 Windows 上残留图标
-// - icon 用 32px PNG（托盘最佳尺寸；过大被系统缩放发糊）
-// - 不拦截主窗口 close 事件：用户点关闭按钮仍走 window-all-closed → app.quit
-//   的原路径，托盘只在应用运行期间提供快捷入口
-import { app, Tray, Menu, BrowserWindow, nativeImage } from 'electron'
+// - icon 用 256px PNG 作源，nativeImage 按 DPI 缩放到 16/32/48px，高清屏不糊
+// - 路径必须走 appIconDir()（asarUnpack 解包目录）；打包版原生图标加载读不到 asar 内资源
+// - 关窗行为由 index.ts 的 close 钩子决定（close_to_tray 开则 hide、关则二次确认后退出）；
+//   托盘只在应用运行期间提供快捷入口，不自行拦截 close
+import { Tray, Menu, BrowserWindow, nativeImage } from 'electron'
 import path from 'node:path'
 import { requestQuit } from './quit-manager'
+import { appIconDir } from './windows/boot-guards'
 import type { MenuLang } from './menu'
 import { createLogger } from './logger'
 
@@ -54,8 +56,8 @@ function rebuildMenu(): void {
 export function initTray(currentLang: MenuLang): void {
   if (tray) return // 防止重复初始化
   lang = currentLang
-  // 用 icon-256.png 做源，nativeImage 自动按 DPI 缩放到 16/32/48px，保证高清屏不糊
-  const iconPath = path.join(app.getAppPath(), 'build/icon/icon-256.png')
+  // 用 appIconDir() 指向 asarUnpack 解包目录，打包版才能读到图标
+  const iconPath = path.join(appIconDir(), 'icon-256.png')
   const img = nativeImage.createFromPath(iconPath)
   if (img.isEmpty()) {
     log.warn('icon not found, skip tray init:', iconPath)

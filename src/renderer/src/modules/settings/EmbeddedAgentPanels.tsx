@@ -1,5 +1,5 @@
-// P3 / V4-Iter-460：MCP 与 Channels 在设置页的挂载（只做加法：Agent 壳旧标签保留到 P4）
-// 设置页与 Agent 壳挂的是同一份面板组件，不各留一份；面板本身不改逻辑，只改挂载位置。
+// MCP 与 Channels 面板在设置页的挂载。面板组件直接复用 agent 模块实现，不另留副本；
+// Agent 壳旧标签已移除，设置页是唯一入口。
 import React from 'react'
 import { McpPanel } from '../agent/mcp/McpPanel'
 import { ChannelsPanel } from '../agent/channels/ChannelsPanel'

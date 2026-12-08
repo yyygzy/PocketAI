@@ -2,6 +2,7 @@
 // 由 buildAppMenu 直接 setApplicationMenu(null)，开发用 F12 兜底（见 index.ts before-input-event）。
 import { app, Menu, type MenuItemConstructorOptions } from 'electron'
 import path from 'node:path'
+import { appIconDir } from './windows/boot-guards'
 
 export type MenuLang = 'zh' | 'en'
 
@@ -13,7 +14,7 @@ function buildTemplate(lang: MenuLang): MenuItemConstructorOptions[] {
 
   // macOS：设置原生 About 面板的自定义 icon（Windows 的 About 走 showMessageBox，已带 icon）
   if (isMac) {
-    const iconPath = path.join(app.getAppPath(), 'build/icon/icon-256.png')
+    const iconPath = path.join(appIconDir(), 'icon-256.png')
     app.setAboutPanelOptions({
       iconPath,
       applicationName: '墨匣',

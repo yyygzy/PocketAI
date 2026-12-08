@@ -329,8 +329,8 @@ export const SettingsModule: React.FC = () => {
 
         {visitedTabs.has('capability') && (
           <div hidden={activeTab !== 'capability'} className="h-full overflow-auto">
-            {/* P3 / V4-Iter-460：能力台外移（只做加法）——设置里新增第二入口，Agent 壳旧标签保留到 P4。
-                设置页与 Agent 壳挂的是同一份面板组件（EmbeddedAgentPanels），不各留一份。 */}
+            {/* 能力台挂载：设置页是唯一入口，Agent 壳旧标签已移除。
+                面板组件直接复用 EmbeddedAgentPanels，不在设置页另留副本。 */}
             <div className="mt-4 border-t border-[var(--color-border)] pt-4 first:mt-0 first:border-t-0">
               <h3 className="text-sm font-semibold text-[var(--color-text)] mb-1">{t('set.capability')}</h3>
               <p className="mb-3 text-xs text-[var(--color-text-muted)]">{t('set.capabilityHint')}</p>

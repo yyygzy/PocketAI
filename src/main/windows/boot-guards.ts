@@ -17,16 +17,20 @@ const log = createLogger('boot')
 // electron-vite dev 必定注入 ELECTRON_RENDERER_URL，用它兜住。
 export const IS_DEV_MODE = !app.isPackaged || process.env.ELECTRON_RENDERER_URL !== undefined
 
+/**
+ * 应用图标目录。Windows 原生图标加载（窗口 / Tray / About 面板）不走 asar 桥，
+ * 必须指向 asarUnpack 解包后的目录；dev 下 getAppPath 是项目根、不含 app.asar，replace 无效果。
+ * 集中在此避免各调用点各自拼路径、漏掉 replace 导致打包版图标静默失效。
+ */
+export function appIconDir(): string {
+  return path.join(app.getAppPath().replace('app.asar', 'app.asar.unpacked'), 'build/icon')
+}
+
 /** 应用图标：Windows 用 .ico（含 16/32/48/256 多尺寸，任务栏显示更清晰），其他平台用 256px png */
 export function appIconPath(): string {
-  // 打包版图标不能留在 app.asar 内部：Windows 原生窗口图标加载不走 asar 桥，读不到
-  // ⇒ 空图标 ⇒ 任务栏回落成 Electron 默认原子图标（1.3.0 打包实测）。asarUnpack 已把
-  // build/icon 解包到 resources/app.asar.unpacked，这里把 base 指向解包目录；
-  // dev 下 getAppPath 是项目根、不含 app.asar，replace 无效果，两态共用无分支。
-  const base = app.getAppPath().replace('app.asar', 'app.asar.unpacked')
   return process.platform === 'win32'
-    ? path.join(base, 'build/icon/icon.ico')
-    : path.join(base, 'build/icon/icon-256.png')
+    ? path.join(appIconDir(), 'icon.ico')
+    : path.join(appIconDir(), 'icon-256.png')
 }
 
 /**
