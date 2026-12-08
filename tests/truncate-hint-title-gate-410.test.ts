@@ -273,7 +273,10 @@ describe('§410 闸门：truncate 位上的整句说明必须带 title', () => {
     // 按钮自带完整路径 title，裁的是数据那半。总数 109→110、混合 12→13。
     // 技能版本面板（阶段 1）：历史版本行是「版本号/导入时间数据 + 未标版本字典句」同挂一颗 truncate
     //   ⇒ 总数 110→111、混合 13→14；该位以 title={v.content} 展示原文，裁的是可见的版本摘要。
-    ).toBe('111/7/3/4/14/90')
+    // dc0852e9「彻底移除消息转发和编辑后重发」删掉两颗纯数据 truncate 位：转发来源摘要
+    //   title={forwardSource.content}、会话选择按钮 title={c.title}（子节点均为数据表达式、无 t() 键，
+    //   归纯数据桶）⇒ 总数 111→109、纯数据 90→88，其余三桶不变。功能真实移除，非漏补 title。
+    ).toBe('109/7/3/4/14/88')
   })
 
   it('名单等式：4 颗「整句说明挂在 truncate 且没 title」逐颗认身份，多一颗少一颗都红', () => {
@@ -412,7 +415,8 @@ describe('§410 闸门：truncate 位上的整句说明必须带 title', () => {
     // 模型启用与两级选择（V4 本批）：ModelPicker 触发器模型名 span、左右两栏型号行 span（+3）、
     //   ProviderSettings 双栏型号行 span（+2）；型号行均 `title={m}` 与正文同源，触发器模型名由
     //   外层 button 的 title 覆盖 ⇒ 85→90。
-    expect(dataSites.length, `纯数据位现数 ${dataSites.length}＝裁的是文件名／标题这类值`).toBe(90)
+    // dc0852e9 移除消息转发/编辑后重发，删掉转发来源摘要与会话选择按钮两颗纯数据位 ⇒ 90→88。
+    expect(dataSites.length, `纯数据位现数 ${dataSites.length}＝裁的是文件名／标题这类值`).toBe(88)
     // 混合位里最像"句子被连坐"的一档：字典句 ≥10 字（这些将来要单独判，本枚只列不判）
     const longish = mixedSites.filter((r) => r.maxZh >= 10).map((r) => `${r.file}:${r.line}(${r.maxZh}字)`)
     expect(longish.join(' '), `混合位里字典句 ≥10 字的现数：${longish.join(' ')}`).toBe(
