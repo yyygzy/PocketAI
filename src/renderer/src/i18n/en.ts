@@ -2603,7 +2603,6 @@ export const en = {
   'ollama.pullDone': 'Pulled and added to available models',
   'ollama.stewardBannerTitle': 'Steward Recommendation for Your Machine',
 
-  'modelStrategy.subtitle': 'Decide which model PocketAI uses for each conversation',
   'modelStrategy.mode.cloudOnly.title': 'Cloud-only Mode',
   'modelStrategy.mode.cloudOnly.desc': 'Use the cloud model you picked in Providers — full features',
   'modelStrategy.mode.cloudOnly.tag': 'Default, zero-config',
@@ -2620,13 +2619,6 @@ export const en = {
   'modelStrategy.flow.localOnly': 'Data flow: conversation → local Ollama only (never leaves this machine; hard error if Ollama unavailable, no cloud fallback)',
   'modelStrategy.flow.cloudPrimary': 'Data flow: simple tasks → local Ollama; complex or attachment tasks → cloud (some content leaves this machine)',
   'modelStrategy.flow.localPrimary': 'Data flow: local Ollama first; switches to cloud only on definite local failure (content leaves this machine then)',
-  'modelStrategy.status.cloudLabel': 'Current cloud:',
-  'modelStrategy.status.notConfigured': 'Not configured',
-  'modelStrategy.status.ollamaLabel': 'Ollama:',
-  'modelStrategy.status.ollamaUp': '✅ Running',
-  'modelStrategy.status.ollamaDown': '⚠️ Not started',
-  'modelStrategy.status.ollamaProbing': 'Probing…',
-  'modelStrategy.status.hint': 'Switch cloud model in Providers →',
   'ollama.modelsDir': 'Models directory',
 
   // ── Settings: encryption ──

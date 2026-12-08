@@ -53,7 +53,12 @@ const DISPOSED = [
   // 下线设置页「数据健康」的备份状态三行（信息并入同页签上方的备份卡片）：
   // backupState 仍被 StaleValueNotice 用、backupNotConfigured 已接到备份卡片，均不在名单里
   'dh.backup', 'dh.backupCfgBroken', 'dh.backupPwdBroken', 'dh.backupOn', 'dh.backupOff',
-  'dh.lastOk', 'dh.lastError'
+  'dh.lastOk', 'dh.lastError',
+  // 模型策略面板（ModelStrategyPanel.tsx）在 c6e7358f 删除，切换入口并入 Composer「+」菜单
+  // （只消费 modelStrategy.mode.* 的 title/desc/tag，走动态族）；副标题与状态七把随面板一起成为死键，四语删除
+  'modelStrategy.subtitle', 'modelStrategy.status.cloudLabel', 'modelStrategy.status.notConfigured',
+  'modelStrategy.status.ollamaLabel', 'modelStrategy.status.ollamaUp', 'modelStrategy.status.ollamaDown',
+  'modelStrategy.status.ollamaProbing', 'modelStrategy.status.hint'
 ]
 
 /**

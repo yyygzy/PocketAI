@@ -2604,7 +2604,6 @@ export const zh = {
   'ollama.pullDone': '已拉取并加入可选模型',
   'ollama.stewardBannerTitle': 'Steward 为你的机器推荐',
 
-  'modelStrategy.subtitle': '决定 PocketAI 每次对话用哪个模型',
   'modelStrategy.mode.cloudOnly.title': '线上模型模式',
   'modelStrategy.mode.cloudOnly.desc': '走您在「服务提供商」里选的云端模型，功能最强',
   'modelStrategy.mode.cloudOnly.tag': '默认，零配置',
@@ -2621,13 +2620,6 @@ export const zh = {
   'modelStrategy.flow.localOnly': '数据流向：对话内容 → 本机 Ollama（不出本机；Ollama 不可用时直接报错，不会转云端）',
   'modelStrategy.flow.cloudPrimary': '数据流向：简单任务 → 本机 Ollama；复杂任务 / 带附件 → 云端（部分内容离开本机）',
   'modelStrategy.flow.localPrimary': '数据流向：本机 Ollama 优先；仅本地明确失败或跑不动时才转云端（届时内容离开本机）',
-  'modelStrategy.status.cloudLabel': '当前云端：',
-  'modelStrategy.status.notConfigured': '未配置',
-  'modelStrategy.status.ollamaLabel': 'Ollama：',
-  'modelStrategy.status.ollamaUp': '✅ 运行中',
-  'modelStrategy.status.ollamaDown': '⚠️ 未启动',
-  'modelStrategy.status.ollamaProbing': '检测中…',
-  'modelStrategy.status.hint': '在「服务提供商」里切换云端模型 →',
   'ollama.modelsDir': '模型存储位置',
 
   // ── 设置：加密 ──

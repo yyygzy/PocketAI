@@ -1530,7 +1530,7 @@ export const ChatView: React.FC<Props> = ({
                             <button
                               key={i}
                               type="button"
-                              className="text-xs px-3 py-1.5 rounded-full border border-[var(--color-border)] hover:bg-[var(--color-hover)] text-[var(--color-text-muted)] transition-colors"
+                              className="text-xs px-3 py-1.5 rounded-full border border-[var(--color-border)] hover:bg-[var(--color-surface-hover)] text-[var(--color-text-muted)] transition-colors"
                               onClick={() => onSend(s)}
                             >
                               💡 {s}
