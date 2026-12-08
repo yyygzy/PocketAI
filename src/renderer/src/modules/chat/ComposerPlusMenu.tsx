@@ -741,6 +741,9 @@ export const ComposerPlusMenu: React.FC<Props> = ({
               {t(`modelStrategy.mode.${strategy}.desc`)}
             </p>
             <p className="mt-1 text-[10px] leading-snug text-[var(--color-text-muted)]">
+              {t(`modelStrategy.flow.${strategy}`)}
+            </p>
+            <p className="mt-1 text-[10px] leading-snug text-[var(--color-text-muted)]">
               {t('composer.plus.strategyHint')}
             </p>
           </div>

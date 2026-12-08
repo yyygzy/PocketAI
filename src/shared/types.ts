@@ -3777,8 +3777,6 @@ export const IPC = {
   AGENT_SET_FALLBACK: 'agent:set-fallback', // §237：设/清某台模型的备用，回传最新表
   AGENT_GET_JEV_REVIEW: 'agent:get-jev-review', // Jev 语义审核增强配置（默认关），只读
   AGENT_SET_JEV_REVIEW: 'agent:set-jev-review', // 开/关 Jev 语义审核增强，回传最新配置
-  AGENT_GET_PRIVACY: 'agent:get-privacy', // 隐私/离线模式（默认开/fail-safe），只读
-  AGENT_SET_PRIVACY: 'agent:set-privacy', // 开/关隐私模式，回传最新状态
   AGENT_GET_POST_EDIT_VALIDATION: 'agent:get-post-edit-validation', // 编辑后自动验证（默认关），只读
   AGENT_SET_POST_EDIT_VALIDATION: 'agent:set-post-edit-validation', // 开/关编辑后自动验证，回传最新状态
   AGENT_GET_PER_RUN_TOOL_GRANT: 'agent:get-per-run-tool-grant', // per-run 工具授权通道开关（默认关），只读

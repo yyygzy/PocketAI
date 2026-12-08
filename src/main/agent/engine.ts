@@ -94,7 +94,6 @@ import { resolveContextWindow } from './model-window-prefs'
 import { thinkingParamFor } from './thinking-prefs'
 import { getFallbackTarget } from './fallback-target-prefs'
 import { reviewToolCall } from './jev-review'
-import { isProviderAllowedUnderPrivacy } from './privacy-prefs'
 import { isPostEditValidationEnabled } from './post-edit-validation-prefs'
 import { collectEditedPaths, runPostEditValidation } from './post-edit-validation'
 import { providerRepo } from '../db/repositories/provider.repo'
@@ -353,6 +352,8 @@ interface AgentRunContext {
   target: ChatTarget
   /** 模式 4 降级目标：用户选的云端 target（localPrimary 策略才有，Ollama 明确失败时用） */
   cloudFallbackTarget?: ChatTarget
+  /** 本轮模型策略：localOnly 时任何出口都不许换到云端（委派/备用/降级全挡） */
+  strategy: ModelStrategy
   /**
    * §237：这一轮已经用过那唯一一次"换备用"没有。**只许换一次**，所以这个事实必须挂在 run 上，
    * 而不是靠"备用表和主表不一样"去推断。子 run 一律不看备用（角色归因与容量算术都按那台模型算）。
@@ -1415,10 +1416,12 @@ class AgentEngine {
     let target: ChatTarget = targets[0]! // Agent 模式只取第一个目标（length 已校验）；后续模型策略路由可能替换它
     let runCloudFallback: ChatTarget | undefined // 模式 4 降级目标（localPrimary 时由路由决策提前写入）
     let runStrategy: ModelStrategy = 'cloudOnly' // 路由决策后覆盖；用于 done 事件 routeMeta
-    // 隐私模式（缺省开/fail-safe）：在任何消息落库、adapter 创建、状态登记之前拒绝云端目标。
-    // 放在 busy guard 之前——被拒的 run 不动会话状态（见下方 §307 的顺序注释）。
-    if (!isProviderAllowedUnderPrivacy(target.providerId)) {
-      throw new Error('PRIVACY_MODE_BLOCKED_CLOUD:隐私模式已开启，禁止向云端模型发送数据；请在设置里关闭隐私模式或选择本地模型')
+    // 本地模型模式（localOnly）硬失败：数据不出本机是硬约束。Ollama 未配置/不可用时明确拒绝，
+    // 绝不静默降级云端。放在 busy guard 与任何状态登记之前——被拒的 run 不动会话状态
+    // （见下方 §307 的顺序注释），且错误经 safeHandle 回渲染层换四语话术。
+    const configuredStrategy = readStrategyConfig()
+    if (configuredStrategy === 'localOnly' && decideRoute(target, configuredStrategy).hardFail) {
+      throw new Error('LOCAL_MODEL_UNAVAILABLE:本地模型模式要求内容不出本机，但未检测到可用的 Ollama 本地服务')
     }
     const asChild = internal?.asChild === true
     const parentRequestId = internal?.parentRequestId ?? null
@@ -1637,8 +1640,8 @@ class AgentEngine {
       const hitsLocalEmbeddingEndpoint = retrievalHitsLocalEndpoint(kbIds)
       const capacity = slotDecision()
       const roleAllows = (candidate: { endpointLocal: boolean; providerId: string }): boolean =>
-        // 隐私模式：委派候选也只允许回环地址的本地模型，云端落点连"看得见"都不给
-        (isProviderAllowedUnderPrivacy(candidate.providerId)) &&
+        // localOnly：数据不出本机，委派候选也必须落在本地回环端点
+        (configuredStrategy !== 'localOnly' || candidate.endpointLocal) &&
         mayAssignDistinctModelRole(capacity, {
           childEndpointLocal: candidate.endpointLocal,
           childUsesRetrieval,
@@ -1961,6 +1964,7 @@ class AgentEngine {
         retrievalHitsLocalEndpoint: hitsLocalEmbeddingEndpoint,
         target,
         cloudFallbackTarget: runCloudFallback,
+        strategy: runStrategy,
         fallbackTried: false,
         messages,
         master,
@@ -2443,7 +2447,8 @@ class AgentEngine {
       //    而"单机本地优先要不要路由"在 §237 的来由里已经判过：不划算。
       // 换完是**重跑这一步**（与文本协议切换同一条形状：占位写成终态、return 'llm'），
       // 所以这一发多消耗一步预算——用户等的是"答案",不是"步数"，把它演成免费的才是撒谎。
-      if (!ctx.fallbackTried && !ctx.asChild && retryExhausted) {
+      // localOnly 硬约束：任何"换备用"出口都不许把内容改投云端
+      if (ctx.strategy !== 'localOnly' && !ctx.fallbackTried && !ctx.asChild && retryExhausted) {
         const fb = getFallbackTarget(ctx.target.providerId, ctx.target.model)
         if (fb) {
           // 备用那台**现在还在吗**：provider 被删／禁用，或模型清单里没这个名字（§151 那类清单漂移）

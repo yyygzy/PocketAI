@@ -1,7 +1,7 @@
 // 模型策略路由：读 model_strategy app_config，按四种模式产出 ChatTarget
 // 设计原则：
 //  - 引擎纯净：decideRoute 只做决策，不做 provider 可达性探测
-//  - 降级友好：所有外部资源缺失都静默回退（Ollama 未配置 → 跳过 localOnly → 走 cloudOnly）
+//  - 本地优先：数据不出本机是硬约束。localOnly 在 Ollama 不可用时硬失败，绝不降级云端
 //  - 同步优先：硬件探测走 Steward 的同步缓存 getHardwareInfo()
 //  - 保守原则：模式 3 里分流判断失败 → 默认云端（漏判>误判）
 import { appConfigRepo } from '../db/repositories/app-config.repo'
@@ -41,19 +41,6 @@ const COMPLEX_TASK_PATTERNS = [
   /安全.*审计|security.*audit/,
   /代码.*review|code review/,
 ]
-
-export interface RouteDecision {
-  /** 本 run 最终用哪个 ChatTarget */
-  target: ChatTarget
-  /** 路由理由（给日志用） */
-  reason: string
-  /** 路由策略名 */
-  strategy: ModelStrategy
-  /** 是否是 Ollama 未配置触发的降级（模式 2/4） */
-  fromFallback?: boolean
-  /** 硬件档位（模式 2/4 且 Ollama 可选时填） */
-  tier?: string
-}
 
 /** 路由判定所需的上下文（engine.ts run() 入口一次性提供） */
 export interface RouteContext {
@@ -113,6 +100,8 @@ export interface RouteDecision {
   tier?: string
   /** 模式 4 降级目标：用户选的云端 target（只有 localPrimary 策略才填） */
   cloudFallbackTarget?: ChatTarget
+  /** localOnly 的 Ollama 不可用信号：必须硬失败，引擎在 run 入口据此拒绝，绝不把内容发往云端 */
+  hardFail?: boolean
 }
 
 /**
@@ -156,11 +145,19 @@ export function decideRoute(
 function decideLocal(originalCloudTarget: ChatTarget, strategy: ModelStrategy): RouteDecision {
   const ollama = findOllamaProvider()
   if (!ollama) {
+    if (strategy === 'localOnly') {
+      // 数据不出本机是硬约束：宁可明确失败，也绝不把这一轮内容发到云端。
+      // target 仅占位——引擎在 run 入口见 hardFail 即拒绝，不会用它发起任何请求。
+      return {
+        target: originalCloudTarget,
+        reason: '本地模式但 Ollama 未配置 → 硬失败（内容不出本机）',
+        strategy,
+        hardFail: true,
+      }
+    }
     return {
       target: originalCloudTarget,
-      reason: strategy === 'localPrimary'
-        ? '本主线从但 Ollama 未配置，直接云端'
-        : '本地模式但 Ollama 未配置，降级云端',
+      reason: '本主线从但 Ollama 未配置，直接云端',
       strategy,
       fromFallback: true,
     }

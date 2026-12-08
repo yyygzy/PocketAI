@@ -71,7 +71,6 @@ import {
   setJevReviewEnabled,
   setJevThreshold
 } from '../../agent/jev-review-prefs'
-import { getPrivacyMode, setPrivacyMode } from '../../agent/privacy-prefs'
 import {
   getPostEditValidationPrefs,
   setPostEditValidationEnabled
@@ -412,13 +411,6 @@ export function registerAgentHandlers(): void {
     },
     argsSchema(jevReviewSetSchema)
   )
-
-  // 隐私/离线模式（缺省开/fail-safe）：只回布尔状态，写入失败按失败回，不让界面误以为已生效
-  safeHandle(IPC.AGENT_GET_PRIVACY, () => ({ ok: true as const, data: getPrivacyMode() }))
-  safeHandle(IPC.AGENT_SET_PRIVACY, (_e, enabled: boolean) => {
-    if (!setPrivacyMode(enabled)) return { ok: false as const, error: '隐私模式设置保存失败' }
-    return { ok: true as const, data: getPrivacyMode() }
-  }, argsSchema(z.boolean()))
 
   // 编辑后自动验证（默认关）：写入失败按失败回，不让界面误以为钩子已生效
   safeHandle(IPC.AGENT_GET_POST_EDIT_VALIDATION, () => ({ ok: true as const, data: getPostEditValidationPrefs() }))
