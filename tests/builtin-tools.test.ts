@@ -51,14 +51,15 @@ beforeEach(() => {
 // ── BUILTIN_TOOLS 聚合 ────────────────────────────────────
 
 describe('BUILTIN_TOOLS 聚合', () => {
-  it('含 28 个工具', () => {
+  it('含 34 个工具', () => {
     // 这一条是**有意的绊线**：加一个内置工具会抬高每个助手的可见面（'*' 直接覆盖内置），
     // 所以必须显式改这里。V4-Iter-144 加的是第 14 个：agent.delegate（委派本身）；
     // v77 加的是第 15-22 个：8 枚免 Key 免费公共 API 工具（free-api.ts，全部 permission=auto）；
     // v79 加的是第 23-27 个：世界银行/链上费率/金银/地震/日出日落（同一文件）；
     // v80 加的是第 28 个：format.convert（本地格式转换，permission=auto）
     // v81 加的是第 29 个：image.process（本地图片处理，permission=auto）
-    expect(BUILTIN_TOOLS).toHaveLength(29)
+    // v82 起又加 5 个：pdf.merge / pdf.split / code.format / archive.create / archive.extract
+    expect(BUILTIN_TOOLS).toHaveLength(34)
   })
 
   it('id 集合包含全部预期工具', () => {
@@ -71,7 +72,8 @@ describe('BUILTIN_TOOLS 聚合', () => {
         'worldbank.indicator', 'btc.fees', 'metal.price', 'earthquake.feed', 'sun.times',
         'calendar.read', 'kb_search', 'todo_write',
         'memory_save', 'reminder.set', 'reminder.list', 'reminder.cancel',
-        'agent.delegate'
+        'agent.delegate', 'format.convert', 'image.process',
+        'pdf.merge', 'pdf.split', 'code.format', 'archive.create', 'archive.extract'
       ])
     )
   })

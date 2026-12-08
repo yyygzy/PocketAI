@@ -89,7 +89,7 @@ describe('chat 发起类通道：四个入口逐个核对（V4-Iter-204）', () 
   const CHAINS: Array<[string, string, string]> = [
     ['../src/renderer/src/modules/chat/ChatModule.tsx', '.sendMessage(', 'onChatSendFailed'],
     ['../src/renderer/src/modules/chat/ChatModule.tsx', '.regenerateMessage(', 'onChatSendFailed'],
-    ['../src/renderer/src/modules/chat/ChatModule.tsx', '.resendMessage(', 'onChatSendFailed'],
+    ['../src/renderer/src/modules/chat/ChatModule.tsx', '.resumeChat(', 'onChatSendFailed'],
     ['../src/renderer/src/popup/PopupApp.tsx', '.sendMessage(', 'failSend(']
   ]
 

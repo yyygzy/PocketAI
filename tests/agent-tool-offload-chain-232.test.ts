@@ -151,6 +151,9 @@ async function runOnce(readPath: string): Promise<{ done: AgentDoneEvent | null;
         assistantId: asst.id,
         content: '跑一段脚本',
         agentMode: true,
+        // 关掉完成后的 fire-and-forget 跟进推荐：它会异步再打一发模型，
+        // 让下一个用例的 bodies[1] 错位到"没有工具结果"的那一发。
+        unattended: true,
         targets: [{ providerId, model: MODEL }]
       },
       emit

@@ -9,7 +9,7 @@
 //
 // 环境：registry 的 import 链会拉到 portable（顶层读 app.isPackaged）与几个仓库，
 // 按 `tool-policy-same-source-417.test.ts` 的既有写法桩掉；shell 配置单独桩成"已开启"，
-// 这样 listBuiltin 才能真的凑齐 14 静态 + fs 4（含 apply_patch）+ shell 1 + run_tests 1 + skill 1 + artifact 1 + project 1 = 23。
+// 这样 listBuiltin 才能真的把全部内置工具（含新增的 pdf/code/archive 系列）注册出来。
 import { describe, expect, it, vi } from 'vitest'
 
 const WS = 'C:\\tmp\\pocketai-tool-groups-test'
@@ -89,10 +89,11 @@ function mcp(id: string): ToolSchema {
 describe('分组表覆盖运行时工具面', () => {
   it('listBuiltin() 的每一枚工具都在 TOOL_GROUP_OF 里', () => {
     const ids = toolRegistry.listBuiltin().map((t) => t.id)
-    // 先钉住"这个环境确实把 41 枚都注册出来了"（含 fs.apply_patch、run_tests、code.symbol、mcp.symbol；
+    // 先钉住"这个环境确实把 46 枚都注册出来了"（含 fs.apply_patch、run_tests、code.symbol、mcp.symbol；
     // v77+v79 共 13 枚免 Key 公共 API 工具；阶段 5 多一枚默认 deny 的 skill.run_script；
-    // v80 多一枚 format.convert；v81 多一枚 image.process），否则覆盖断言会空转
-    expect(ids).toHaveLength(41)
+    // v80 多一枚 format.convert；v81 多一枚 image.process；v82 起 pdf.merge / pdf.split /
+    // code.format / archive.create / archive.extract 五枚），否则覆盖断言会空转
+    expect(ids).toHaveLength(46)
     const missing = ids.filter((id) => !TOOL_GROUP_OF[id])
     expect(missing).toEqual([])
   })

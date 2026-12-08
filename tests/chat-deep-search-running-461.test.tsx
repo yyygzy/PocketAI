@@ -173,7 +173,8 @@ function stubChat(depth: WebSearchConfig['depth']): void {
     getWebSearchConfig: () => wsConfig(depth),
     getAgentWorkspaceDir: () => '',
     getShellConfig: () => ({ enabled: false, policy: 'confirm' }),
-    getCalendarConfig: () => ({ enabled: false, paths: [] })
+    getCalendarConfig: () => ({ enabled: false, paths: [] }),
+    onAgentSuggestions: () => () => {}
   })
 }
 
@@ -199,7 +200,7 @@ describe('ChatView：判定一次并原样传给步骤条', () => {
   })
 
   it('agentMode=false 时不参与：不读配置、也不亮', () => {
-    stubPocketai({ getUsagePricing: () => ({}) })
+    stubPocketai({ getUsagePricing: () => ({}), onAgentSuggestions: () => () => {} })
     mountChat({ agentMode: false })
     expect(calledFns()).not.toContain('getWebSearchConfig')
     expect(screen.queryByText(zh['agent.websearch.deepRunning'])).toBeNull()

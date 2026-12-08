@@ -114,7 +114,9 @@ beforeAll(async () => {
     req.on('data', (c: Buffer) => chunks.push(c))
     req.on('end', () => {
       const body = JSON.parse(Buffer.concat(chunks).toString('utf-8')) as Record<string, unknown>
-      bodies.push(body)
+      // DONE 后引擎会 fire-and-forget 再发一条跟进推荐（只有 role:'user'），它可能在下一用例
+      // bodies=[] 之后才落地，被误当 bodies[0]。只记录首条是 system 的主请求，跟进请求照常回包。
+      if ((body.messages as { role: string }[] | undefined)?.[0]?.role === 'system') bodies.push(body)
       if (rejectTools && body.tools !== undefined) {
         sseUnsupported(res)
         return

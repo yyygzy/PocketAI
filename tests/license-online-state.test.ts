@@ -7,7 +7,7 @@ vi.mock('electron', () => ({
 import { generateKeyPairSync } from 'node:crypto'
 import { evaluateAttestation, verifyAttestation } from '../src/main/license/online-state'
 
-const ISSUE = require('../scripts/lib/issue-license.js') as {
+const ISSUE = require('../scripts/lib/issue-license.cjs') as {
   signOnlineAttestation: (payload: Record<string, unknown>) => string
 }
 

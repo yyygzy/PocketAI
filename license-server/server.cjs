@@ -37,7 +37,7 @@ const crypto = require('node:crypto')
 
 const ROOT = path.join(__dirname, '..')
 const DATA_FILE = path.join(__dirname, 'licenses.json')
-const ISSUE = require(path.join(ROOT, 'scripts', 'lib', 'issue-license.js'))
+const ISSUE = require(path.join(ROOT, 'scripts', 'lib', 'issue-license.cjs'))
 
 const PORT = Number(process.env.PORT || 8787)
 const HOST = process.env.HOST || '0.0.0.0'

@@ -16,10 +16,6 @@ import { zh } from '../src/renderer/src/i18n/zh'
 
 const L = (k: string): string => (zh as unknown as Record<string, string>)[k]!
 
-describe('① 消息编辑重发：组字 Enter 不提交、真 Enter 提交', () => {
-  // 编辑后重发功能已移除，本 describe 块的测试目标不再存在，保留标题占位
-})
-
 describe('② 联网搜索 API Key：Enter 之后被 blur 追一发 ⇒ 只写一次', () => {
   const calls: string[] = []
 

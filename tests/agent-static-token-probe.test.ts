@@ -155,15 +155,18 @@ describe('U-07 静态开销探针（estimateTokens 代理口径，防回涨闸�
   it('防回涨上限：基线为 2026-11-30 本提交实测值（见台账 U-07 回写），超线必须显式抬门槛并记原因', () => {
     // 基线：full=12716 / grouped 裸配=5364 / grouped 满命中=9258（估算口径）。
     // 上限 = 基线四舍五入到百位再 +50 的松量。加工具/加提示词的人必须同时动这里。
+    // 2026-12-08 回写：实测裸配 6342 / compact 5567 / 满命中 9656；按同一口径抬到
+    // 6450 / 5650 / 9750（满命中 +306 来自 7 枚新工具的完整 schema）。
     expect(mFull.total).toBeLessThanOrEqual(12800)
-    expect(mBare.total).toBeLessThanOrEqual(5450)
-    expect(mMax.total).toBeLessThanOrEqual(9350)
+    expect(mBare.total).toBeLessThanOrEqual(6450)
+    expect(mMax.total).toBeLessThanOrEqual(9750)
   })
 
   it('精简提示词有明显收益但不伪造达标：新口径裸配 3936 → 3161，仍高于 2048', () => {
     // 旧口径（CJK 1.0）是 5364 → 4350；中文系数收到 0.7 后绝对差额同比缩小，门槛从 800 调到 700。
+    // 2026-12-08 同上回写：裸配 6342 / compact 5567，仍省 775 > 700，compact 上限抬到 5650。
     expect(mCompact.total).toBeLessThan(mBare.total - 700)
-    expect(mCompact.total).toBeLessThanOrEqual(4450)
+    expect(mCompact.total).toBeLessThanOrEqual(5650)
     // 剩余差额是常驻面工具 schema（新口径 2230）——那一步要动能力面，须单独决策
     expect(mCompact.schema).toBeGreaterThan(2000)
   })

@@ -6,7 +6,7 @@ import { createRequire } from 'node:module'
 const requireScript = createRequire(import.meta.url)
 type ReqHeaders = Record<string, string | undefined>
 
-const SERVER = requireScript('../license-server/server.js') as {
+const SERVER = requireScript('../license-server/server.cjs') as {
   CODE_RE: RegExp
   unbindCode: (data: Record<string, unknown>, code: string) => {
     ok: boolean

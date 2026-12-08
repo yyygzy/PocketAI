@@ -17,15 +17,14 @@ describe('形状闸门：逐点核对「判失败」排在「写成功态」之�
   const SITES: Array<[string, string, string]> = [
     ['../src/renderer/src/modules/chat/ChatModule.tsx', 'deleteConversations(ids)', "toast.success(t('chat.batchDeleteDone'"],
     ['../src/renderer/src/modules/chat/ChatModule.tsx', 'createConversationGroup(currentAssistantId, name)', 'setGroups('],
-    ['../src/renderer/src/modules/chat/ChatModule.tsx', 'forwardMessage({', "toast.success(t('chat.forwarded'"],
     ['../src/renderer/src/modules/agent/mcp/McpForm.tsx', 'downloadPortablePython()', 'setPyRuntimes('],
     // §219 同型：单会话/解散组的失败信封若漏判，界面抹掉后重启会「复活」
     ['../src/renderer/src/modules/chat/ChatModule.tsx', 'deleteConversation(id)', 'setCurrentConvId(null)'],
     ['../src/renderer/src/modules/chat/ChatModule.tsx', 'deleteConversationGroup(id)', 'setGroups((prev) => prev.filter((g) => g.id !== id))']
   ]
 
-  it('正好 6 个点位（少一处就是闸门在空转）', () => {
-    expect(SITES.length).toBe(6)
+  it('正好 5 个点位（少一处就是闸门在空转；原 6 点里的 forwardMessage 随 dc0852e9 删除转发功能退场）', () => {
+    expect(SITES.length).toBe(5)
   })
 
   for (const [rel, from, until] of SITES) {

@@ -292,7 +292,7 @@ describe('§361 轴二：调用点与字典占位符对账（源码级）', () =
     expect(parametrized.map(rel), '模板标记键被带参调用＝渲染出半个字面大括号').toEqual([])
   })
 
-  it('动态 key 调用点钉在 103 发：本面判不了它们，新增一发要人工对账后改这个数', () => {
+  it('动态 key 调用点钉在 113 发：本面判不了它们，新增一发要人工对账后改这个数', () => {
     // §417 P0-3a：工具策略屏两发 `tp.reason.${code}`（旧注释 99／116，现 ToolPolicyDialog.tsx:108／125）
     //   已改为 `satisfies Record<ToolPolicyReasonCode, string>` 字面表 ⇒ 动态点 −2
     //
@@ -333,7 +333,9 @@ describe('§361 轴二：调用点与字典占位符对账（源码级）', () =
     //  47e99c7（U-11 卡密自助解绑）新增第 104 发：SettingsModule `t(\`lic.err.${r.code}\`)`。
     //  人工对账（2026-12-02）：`r.code` 是 ActivationErrorCode 闭合枚举，`lic.err.*` 四语各 14 键
     //  （键集对齐由 parity 钉住）⇒ 属静态可穷举的取值域，登记而不是改产品码。103→104。
-    expect(CORPUS.dynamicKey.length, `现数 ${CORPUS.dynamicKey.length}：\n${CORPUS.dynamicKey.map(rel).join('\n')}`).toBe(104)
+    //  2026-12-08 回写 104→113（+9）：OllamaStewardBanner:30/36/44/52 四发、ComposerPlusMenu
+    //  413/729/736/741/744 五发；均为闭合枚举展开，四语 parity 已钉。
+    expect(CORPUS.dynamicKey.length, `现数 ${CORPUS.dynamicKey.length}：\n${CORPUS.dynamicKey.map(rel).join('\n')}`).toBe(113)
   })
 
   it('漏杀对照：改前三颗形状各自放回源码文本，分类器一一报出（不是空转）', () => {

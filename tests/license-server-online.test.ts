@@ -9,7 +9,7 @@ import { generateKeyPairSync } from 'node:crypto'
 import { verifyAttestation } from '../src/main/license/online-state'
 
 const requireScript = createRequire(import.meta.url)
-const SERVER = requireScript('../license-server/server.js') as {
+const SERVER = requireScript('../license-server/server.cjs') as {
   handleVerify: (
     req: unknown,
     ip: string,

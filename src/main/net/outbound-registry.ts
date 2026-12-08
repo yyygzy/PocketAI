@@ -225,13 +225,15 @@ export const OUTBOUND_ENTRIES: OutboundEntry[] = [
     kind: 'configurable',
     configSource: 'providers.base_url',
     endpoints: [],
-    // 体检-2026-12 S1：三客户端已统一经 providerFetch → safeFetchResponse 出网
+    // 体检-2026-12 S1：三客户端已统一经 providerFetch → safeFetchResponse 出网；
+    // manager.ts 也直发原生 fetch（provider baseUrl 可配置），一并登记。
     transport: 'safeFetch',
     files: [
       'providers/openai-compatible.ts',
       'providers/anthropic-native.ts',
       'providers/gemini-native.ts',
-      'net/provider-fetch.ts'
+      'net/provider-fetch.ts',
+      'providers/manager.ts'
     ],
     resolve: resolveProviderBaseUrls
   },

@@ -50,7 +50,7 @@ beforeAll(() => {
   // （不用退出码判：Windows 下 taskkill /T /F 之后 cmd 壳回的是 0，退出码在这里没有信息量）
   fs.writeFileSync(
     path.join(WS, 'hb.js'),
-    'const f=require("fs");const p=process.argv[2];f.writeFileSync(p,"x");setInterval(()=>f.appendFileSync(p,"x"),200)\n',
+    'import f from "node:fs";const p=process.argv[2];f.writeFileSync(p,"x");setInterval(()=>f.appendFileSync(p,"x"),200)\n',
     'utf8'
   )
   for (const f of fs.readdirSync(WS)) if (f.startsWith(`hb-${process.pid}-`)) fs.rmSync(path.join(WS, f), { force: true })

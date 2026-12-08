@@ -529,7 +529,7 @@ describe('更新期高水位（本机记录）', () => {
 // 发行侧脚本与 App 侧规范化必须一致：脚本签出的 v2 件要能被 App 验签
 describe('签发脚本与 App 验签一致', () => {
   const requireScript = createRequire(import.meta.url)
-  const ISSUE = requireScript('../scripts/lib/issue-license.js') as {
+  const ISSUE = requireScript('../scripts/lib/issue-license.cjs') as {
     issueLicense: (o: Record<string, unknown>) => {
       licenseJson: string
       updatesUntil: number | undefined

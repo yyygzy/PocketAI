@@ -113,11 +113,12 @@ describe('② 全仓现数与两桶身份证', () => {
   const freeText = sites.filter((s) => !s.secret)
   const secret = sites.filter((s) => s.secret)
 
-  it(`Enter 提交点总数＝33（口令 11＋自由文本 22）——新增提交点必须先进这张表`, () => {
+  it(`Enter 提交点总数＝32（口令 11＋自由文本 21）——新增提交点必须先进这张表`, () => {
     // 终端工作目录输入框（TerminalModule applyCwd）是新增的自由文本提交点，已判 isComposing。
-    expect(sites.length).toBe(33)
+    // dc0852e9 删除「编辑后重发」⇒ MessageBubble 的 onResend/setEditing 提交点退场，22→21。
+    expect(sites.length).toBe(32)
     expect(secret.length).toBe(11)
-    expect(freeText.length).toBe(22)
+    expect(freeText.length).toBe(21)
   })
 
   it('一个不漏（§341 起两桶并一条判据）：32 个提交点每个都得判 isComposing', () => {

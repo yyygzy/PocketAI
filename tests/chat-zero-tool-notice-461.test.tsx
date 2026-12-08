@@ -19,7 +19,7 @@ const targets: ChatTarget[] = [{ providerId: 'p1', model: 'm1' }] as ChatTarget[
 const assistant = { id: 'a1', name: 'a1' } as unknown as AssistantRecord
 
 function mount(over: Partial<React.ComponentProps<typeof ChatView>> = {}) {
-  stubPocketai({ getUsagePricing: () => ({}) })
+  stubPocketai({ getUsagePricing: () => ({}), onAgentSuggestions: () => () => {} })
   return mountWithProviders(
     <ChatView
       providers={[]}

@@ -58,7 +58,7 @@ vi.mock('../src/main/steward/hardware', () => ({
 
 import { LicenseService, ED25519_SIGNATURE_PREFIX, type LicensePayload } from '../src/main/license/license'
 
-const ISSUE = createRequire(import.meta.url)('../scripts/lib/issue-license.js') as {
+const ISSUE = createRequire(import.meta.url)('../scripts/lib/issue-license.cjs') as {
   issueLicense: (o: Record<string, unknown>) => {
     licenseJson: string
     payload: LicensePayload

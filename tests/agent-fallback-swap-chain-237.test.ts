@@ -159,6 +159,9 @@ async function runOne(
       assistantId: asst.id,
       content: opts.content ?? '跑一件事',
       agentMode: true,
+      // 关掉完成后的 fire-and-forget 跟进推荐：它会异步再打一发模型，
+      // 落到下一用例的 hits 上，把"没设备用却换台了"的判据污染成假红。
+      unattended: true,
       targets: [{ providerId: provider, model }]
     },
     emit,
