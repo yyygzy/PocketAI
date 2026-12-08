@@ -36,8 +36,9 @@ const tOf = (lang: Lang) => (key: string, params?: Record<string, string | numbe
 }
 
 describe('码 → 键 → 四语文案', () => {
-  it('七条码都在，且没有哪条码复用同一句文案', () => {
+  it('每条码都在，且没有哪条码复用同一句文案', () => {
     expect(CODES.sort()).toEqual([
+      'capability_stale',
       'never_probed',
       'not_capable',
       'probe_aborted',
@@ -49,7 +50,7 @@ describe('码 → 键 → 四语文案', () => {
     for (const [lang, dict] of Object.entries(DICTS)) {
       const values = CODES.map((c) => (dict as Record<string, string>)[DELEGATE_FAILURE_KEYS[c]])
       for (const v of values) expect(String(v), `${lang} 有空文案`).not.toBe('')
-      expect(new Set(values).size, `${lang} 七条码的话术雷同`).toBe(CODES.length)
+      expect(new Set(values).size, `${lang} 各码话术雷同`).toBe(CODES.length)
     }
   })
 
@@ -62,6 +63,7 @@ describe('码 → 键 → 四语文案', () => {
       { code: 'probe_aborted' },
       { code: 'probe_running' },
       { code: 'never_probed' },
+      { code: 'capability_stale' },
       { code: 'not_capable', params: { capability: 'fence_only', hits: 0, samples: 3 } }
     ]
     for (const f of cases) {
@@ -167,7 +169,7 @@ describe('delegateNoticeText：两种失败来源要分流', () => {
 describe('指路的按钮名从按钮自己现取（V4-Iter-153）', () => {
   it('要指路的那几条码，四本字典都得出 {btn} 占位符（谁把它抄回成整词就红）', () => {
     const codes = Object.keys(FAILURE_QUOTED_BUTTON_KEYS) as DelegateFailureCode[]
-    expect(codes).toEqual(['never_probed'])
+    expect(codes).toEqual(['capability_stale', 'never_probed'])
     for (const code of codes) {
       const key = DELEGATE_FAILURE_KEYS[code]
       for (const [lang, dict] of Object.entries(DICTS)) {

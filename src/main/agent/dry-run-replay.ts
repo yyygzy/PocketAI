@@ -6,7 +6,8 @@
 //
 // 工具结果的读取口径与 `trace-replay.ts` 一致：**优先 `messages.content`**（权威原文），
 // 没有引用列时才退回 trace 里的诊断副本；卸载 `.txt` 只是缓存，这里不读它。
-// 这样 `expired`（文件被淘汰）不会把"消息还在"误判成原文丢失。
+// 这样 trace-replay 的 `expired`（卸载文件可能被清）不会把"消息还在"误判成原文丢失；
+// 本文件的 `messages_missing` 只说 messages 表那两行真没了，两者不是同一个口径。
 import type { AgentTraceRecord } from '../../shared/types'
 import { agentTraceRepo } from '../db/repositories/agent-trace.repo'
 import { messageRepo } from '../db/repositories/message.repo'
@@ -51,9 +52,9 @@ export interface DryRunReplayedStep {
   output?: DryRunReplayedOutput
   /**
    * `tools` 步无法还原输出时的原因：
-   * `expired`＝有引用记录但消息行已不在；`never_stored`＝从来没有可读副本。
+   * `messages_missing`＝有引用记录但消息行已不在；`never_stored`＝从来没有可读副本。
    */
-  missing?: 'expired' | 'never_stored'
+  missing?: 'messages_missing' | 'never_stored'
 }
 
 export interface DryRunReplayReport {
@@ -126,7 +127,7 @@ function replayToolOutput(
     }
     return {
       output: { source: 'messages', calls },
-      ...(missingAny ? { missing: 'expired' as const } : {})
+      ...(missingAny ? { missing: 'messages_missing' as const } : {})
     }
   }
 

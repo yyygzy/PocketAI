@@ -301,12 +301,15 @@ export async function listDelegateCapabilitiesWithStaleness(): Promise<DelegateC
  *  ② 该模型没有被设为「走文本协议」——文本协议下原生工具调用路径根本不成立，
  *     而委派靠的就是那条路径（决策①：围栏那条路实测不可靠，已定论不放宽）。
  * 引擎侧只读 `delegate-prefs.isDelegationEnabledFor`，不再重复判能力（同一份口径只写一处）。
+ *
+ * stale 与 UI 的 `!entry.stale` 禁用条件同源，走 IPC 也绕不过；
+ * 为读当前 ollama tags 核对 digest，本函数异步，IPC 侧必须 await。
  */
-export function setDelegationEnabled(
+export async function setDelegationEnabled(
   providerId: string,
   model: string,
   on: boolean
-): { ok: boolean; error: DelegateFailure | null; models: string[] } {
+): Promise<{ ok: boolean; error: DelegateFailure | null; models: string[] }> {
   const current = listDelegationEnabledModels()
   // 拒绝也只回码（V4-Iter-152）：这三句的终点是设置页那行提示，四语界面下中文句子会中英夹排。
   // 「为什么被拒」的具体数字/判定值放 params，由界面插进自己语言的句子；详细中文留日志。
@@ -328,6 +331,14 @@ export function setDelegationEnabled(
         code: 'not_capable',
         params: { capability: entry.capability, hits: entry.nativeHits, samples: entry.samples }
       })
+    }
+    // 与 UI 的 `!entry.stale` 同源：取不到 tags 时 stale=false（"无法核对"不冒充"已过期"），
+    // 但 digest 真变了就必须重探，不许拿旧结论开新权限。
+    const staleEntry = (await listDelegateCapabilitiesWithStaleness()).find(
+      (e) => e.key === delegateKey(providerId, model)
+    )
+    if (staleEntry?.stale) {
+      return refuse({ code: 'capability_stale' })
     }
   }
 

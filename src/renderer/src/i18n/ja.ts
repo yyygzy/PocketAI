@@ -2375,6 +2375,7 @@ export const ja = {
   'delegate.failTextProtocol': 'このモデルは「テキストプロトコル」に設定されていますが、判定も委任もネイティブのツール呼び出し経路が必要 ⇒ まずそのスイッチをオフにしてください',
   'delegate.failIncomplete': '判定を完了できませんでした：{failed}/{total} 回のリクエスト失敗、以前の判定はそのまま維持されます',
   'delegate.failNeverProbed': 'このモデルはまだ判定していません ⇒ まず「{btn}」を押してください。「管理役が可能」と判定されたモデルにのみ有効化できます',
+  'delegate.failCapabilityStale': 'このモデルの判定は古くなっています（モデルの digest が変化）⇒ 「{btn}」をもう一度押してください。委任は有効になりません',
   'delegate.failNotCapable': 'このモデルの判定は「{capability}」（{hits}/{samples} 回命中）で「管理役が可能」ではない ⇒ 委任は有効になりません',
   // ── ツール呼び出し能力の判定（P0-4b：メインプロセスはコードだけ返し、文はここで言語ごとに組む）──
   'provider.toolCapProbe': 'テスト',

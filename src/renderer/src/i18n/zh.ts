@@ -2441,6 +2441,7 @@ export const zh = {
   'delegate.failTextProtocol': '这台模型已被设为「文本协议」，而探针与委派靠的都是原生工具调用路径 ⇒ 请先关掉那个开关',
   'delegate.failIncomplete': '探测未跑完：{failed}/{total} 次请求失败，此前的判定保持不变',
   'delegate.failNeverProbed': '这台模型还没探测过能否派活 ⇒ 请先点「{btn}」，判定为「可当管控者」才允许开启委派',
+  'delegate.failCapabilityStale': '这台模型的判定已过期（模型摘要变了）⇒ 请重新点「{btn}」，否则不开启委派',
   'delegate.failNotCapable': '这台模型的判定是「{capability}」（{hits}/{samples} 命中），不是「可当管控者」⇒ 不开启委派',
 
   // ── 工具调用能力判定（P0-4b：主进程只回码，句子只住字典）──

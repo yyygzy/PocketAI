@@ -2440,6 +2440,7 @@ export const en = {
   'delegate.failTextProtocol': 'This model is set to "Text protocol", while both the probe and delegation need the native tool-call path ⇒ turn that switch off first',
   'delegate.failIncomplete': 'Probe did not finish: {failed}/{total} requests failed - the previous verdict is kept',
   'delegate.failNeverProbed': 'This model has never been probed ⇒ click "{btn}" first; only a "Can orchestrate" verdict lets you turn delegation on',
+  'delegate.failCapabilityStale': 'This model’s verdict is stale (model digest changed) ⇒ click "{btn}" again; delegation stays off',
   'delegate.failNotCapable': 'This model was judged "{capability}" ({hits}/{samples} hits), not "Can orchestrate" ⇒ delegation stays off',
 
   // ── Tool-call capability (P0-4b: the main process returns codes, sentences live here) ──

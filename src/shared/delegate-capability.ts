@@ -170,6 +170,8 @@ export type DelegateFailureCode =
   | 'probe_incomplete'
   /** 这台还没探过 ⇒ 开不了委派 */
   | 'never_probed'
+  /** 旧结论的 digest 已变 ⇒ 必须重探，不许拿过期结论开权限 */
+  | 'capability_stale'
   /** 判定不是「可当管控者」⇒ 开不了委派（参数带那台的判定与计数据） */
   | 'not_capable'
   /**
@@ -200,6 +202,7 @@ export const DELEGATE_FAILURE_KEYS: Record<DelegateFailureCode, string> = {
   text_protocol_forced: 'delegate.failTextProtocol',
   probe_incomplete: 'delegate.failIncomplete',
   never_probed: 'delegate.failNeverProbed',
+  capability_stale: 'delegate.failCapabilityStale',
   not_capable: 'delegate.failNotCapable',
   probe_timeout: 'delegate.failProbeTimeout',
   probe_aborted: 'delegate.failProbeAborted',
@@ -213,6 +216,7 @@ export const DELEGATE_FAILURE_KEYS: Record<DelegateFailureCode, string> = {
  * 插进 `{btn}`；四本字典都得出这个占位符（`i18n-parity` 那条核占位符集合一致 + 本模块的用例逐语核成品句含真名）。
  */
 export const FAILURE_QUOTED_BUTTON_KEYS: Partial<Record<DelegateFailureCode, string>> = {
+  capability_stale: 'provider.capProbe',
   never_probed: 'provider.capProbe'
 }
 

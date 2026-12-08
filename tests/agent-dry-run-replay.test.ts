@@ -59,16 +59,16 @@ describe('replayTraceDryRun — 只读账本重建', () => {
     expect(report.steps[0]?.missing).toBeUndefined()
   })
 
-  it('有引用但消息行不在 ⇒ expired，且不拿截断副本冒充原文', async () => {
+  it('有引用但消息行不在 ⇒ messages_missing，且不拿截断副本冒充原文', async () => {
     const report = await replayTraceDryRun('r1', {
       listSteps: () => [trace({ messageId: 'm1', coldRef: '@outputs/m1.txt', toolResult: '被截断的副本' })],
       readMessageContent: () => null
     })
-    expect(report.steps[0]?.missing).toBe('expired')
+    expect(report.steps[0]?.missing).toBe('messages_missing')
     expect(report.steps[0]?.output).toEqual({ source: 'messages', calls: [] })
   })
 
-  it('没有任何副本 ⇒ never_stored（与 expired 分开说）', async () => {
+  it('没有任何副本 ⇒ never_stored（与 messages_missing 分开说）', async () => {
     const report = await replayTraceDryRun('r1', {
       listSteps: () => [trace({})],
       readMessageContent: () => null

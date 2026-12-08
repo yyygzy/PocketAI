@@ -551,9 +551,9 @@ function allowDistinctRoles(): void {
   }))
 }
 
-function enableDelegation(providerId: string, model: string): void {
+async function enableDelegation(providerId: string, model: string): Promise<void> {
   seedVerdict(providerId, model)
-  expect(setDelegationEnabled(providerId, model, true).ok).toBe(true)
+  expect((await setDelegationEnabled(providerId, model, true)).ok).toBe(true)
 }
 
 function freshParent(assistant: string): string {
@@ -699,7 +699,7 @@ describe('150 真链：①没过 ⇒ 清单只剩云端候选；落云端放行�
   beforeEach(resetScript)
 
   it('父在本地、①没过：model 参数照给，但枚举里只有云端候选（本地那台的名字不在里面）', async () => {
-    enableDelegation(localProviderId, LOCAL_MODEL)
+    await enableDelegation(localProviderId, LOCAL_MODEL)
     script.parentDelegates = [{ role: DELEGATE_ROLES[0], task: CHILD_TASK, model: REMOTE_MODEL }]
     const conv = freshParent(assistantNoKbId)
     await runParent({ conversationId: conv, requestId: 'req-150-enum', assistant: assistantNoKbId, target: { providerId: localProviderId, model: LOCAL_MODEL } })
@@ -714,7 +714,7 @@ describe('150 真链：①没过 ⇒ 清单只剩云端候选；落云端放行�
   })
 
   it('填了另一台**本地**模型 ⇒ 仍然拒，且一次请求都不发、不建子会话（闸门还在发请求之前）', async () => {
-    enableDelegation(localProviderId, LOCAL_MODEL)
+    await enableDelegation(localProviderId, LOCAL_MODEL)
     script.parentDelegates = [{ role: DELEGATE_ROLES[0], task: CHILD_TASK, model: LOCAL2_MODEL }]
     const conv = freshParent(assistantNoKbId)
     await runParent({ conversationId: conv, requestId: 'req-150-local2', assistant: assistantNoKbId, target: { providerId: localProviderId, model: LOCAL_MODEL } })
@@ -726,7 +726,7 @@ describe('150 真链：①没过 ⇒ 清单只剩云端候选；落云端放行�
   })
 
   it('填的是**云端**模型 ⇒ 放行：云端点真的收到子的推理请求，子会话记的就是那台模型', async () => {
-    enableDelegation(localProviderId, LOCAL_MODEL)
+    await enableDelegation(localProviderId, LOCAL_MODEL)
     script.parentDelegates = [{ role: DELEGATE_ROLES[0], task: CHILD_TASK, model: REMOTE_MODEL }]
     const conv = freshParent(assistantNoKbId)
     await runParent({ conversationId: conv, requestId: 'req-150-cloud-ok', assistant: assistantNoKbId, target: { providerId: localProviderId, model: LOCAL_MODEL } })
@@ -748,7 +748,7 @@ describe('150 真链：第二条合取按 embedding 落点判', () => {
 
   it('面里有 kb_search 但**没绑库** ⇒ 第二条不拦（kb_search 检索不到东西，压根不会加载 embedding）', async () => {
     // 这一格守的是"工具面 ≠ 会吃显存"：把②写成"面里有 kb_search 就拦"的旧口径，它会红
-    enableDelegation(localProviderId, LOCAL_MODEL)
+    await enableDelegation(localProviderId, LOCAL_MODEL)
     script.parentDelegates = [{ role: DELEGATE_ROLES[0], task: CHILD_TASK, model: REMOTE_MODEL }]
     const conv = freshParent(assistantId)
     await runParent({ conversationId: conv, requestId: 'req-150-kbsearch-no-kb', assistant: assistantId, target: { providerId: localProviderId, model: LOCAL_MODEL } })
@@ -762,7 +762,7 @@ describe('150 真链：第二条合取按 embedding 落点判', () => {
 
   it('①放行 + 助手绑的是**本地端点 embedding** 的库 ⇒ 两种落点都拦：model 参数压根不进清单', async () => {
     allowDistinctRoles()
-    enableDelegation(localProviderId, LOCAL_MODEL)
+    await enableDelegation(localProviderId, LOCAL_MODEL)
     script.parentDelegates = [{ role: DELEGATE_ROLES[0], task: CHILD_TASK, model: REMOTE_MODEL }]
     const conv = freshParent(assistantLocalEmbedKbId)
     await runParent({ conversationId: conv, requestId: 'req-150-kb-local', assistant: assistantLocalEmbedKbId, target: { providerId: localProviderId, model: LOCAL_MODEL } })
@@ -775,7 +775,7 @@ describe('150 真链：第二条合取按 embedding 落点判', () => {
   })
 
   it('①没过 + 助手绑的是**内置 CPU embedding** 的库 ⇒ 第二条不再拦，云子照发（细化不是装饰）', async () => {
-    enableDelegation(localProviderId, LOCAL_MODEL)
+    await enableDelegation(localProviderId, LOCAL_MODEL)
     script.parentDelegates = [{ role: DELEGATE_ROLES[0], task: CHILD_TASK, model: REMOTE_MODEL }]
     const conv = freshParent(assistantCpuEmbedKbId)
     await runParent({ conversationId: conv, requestId: 'req-150-kb-cpu', assistant: assistantCpuEmbedKbId, target: { providerId: localProviderId, model: LOCAL_MODEL } })
@@ -792,7 +792,7 @@ describe('145 真链：判据放行 ⇒ 角色真的落在另一台模型上', (
 
   it('两条合取都过 ⇒ schema 带 model、子 run 打到云端点、子会话记的是那台模型的落点', async () => {
     allowDistinctRoles()
-    enableDelegation(localProviderId, LOCAL_MODEL)
+    await enableDelegation(localProviderId, LOCAL_MODEL)
     script.parentDelegates = [{ role: DELEGATE_ROLES[1], task: CHILD_TASK, model: REMOTE_MODEL }]
     const conv = freshParent(assistantNoKbId)
     await runParent({ conversationId: conv, requestId: 'req-145-allowed', assistant: assistantNoKbId, target: { providerId: localProviderId, model: LOCAL_MODEL } })
@@ -814,7 +814,7 @@ describe('145 真链：云并行、本地串行（并发峰值由端点数出来
 
   /** 两条委派调用在同一步里发出；端点把子请求挂住等第二条，只有真并行才会凑齐 ⇒ 峰值 2 */
   async function runTwoChildren(targetProviderId: string, model: string, requestId: string): Promise<string> {
-    enableDelegation(targetProviderId, model)
+    await enableDelegation(targetProviderId, model)
     script.childToolSteps = 0
     script.hold = { need: 2, ms: 1500 }
     script.parentDelegates = [
@@ -844,7 +844,7 @@ describe('145 真链：云并行、本地串行（并发峰值由端点数出来
   }, 30000)
 
   it('并行那一批也躲不过子会话数上限：3 条已满 ⇒ 两条都被拒、云端点 0 次子请求', async () => {
-    enableDelegation(remoteProviderId, REMOTE_MODEL)
+    await enableDelegation(remoteProviderId, REMOTE_MODEL)
     script.childToolSteps = 0
     script.hold = null
     script.parentDelegates = [
@@ -906,7 +906,7 @@ describe('147 真链：显存档 → 本轮编排上限（子会话条数与 LLM
     childToolSteps?: number
   }): Promise<string> {
     configureLocalSlot({ readVramMiB: () => input.vramMiB })
-    enableDelegation(input.providerId, input.model)
+    await enableDelegation(input.providerId, input.model)
     script.childToolSteps = input.childToolSteps ?? 0
     script.hold = null
     script.parentDelegates = input.delegates

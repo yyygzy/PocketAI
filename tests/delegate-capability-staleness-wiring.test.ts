@@ -36,7 +36,8 @@ vi.mock('../src/main/ollama/ollama-runtime', () => ({
 import { dbService } from '../src/main/db/database'
 import { providerRepo } from '../src/main/db/repositories/provider.repo'
 import { appConfigRepo } from '../src/main/db/repositories/app-config.repo'
-import { listDelegateCapabilitiesWithStaleness } from '../src/main/agent/delegate-capability'
+import { listDelegateCapabilitiesWithStaleness, setDelegationEnabled } from '../src/main/agent/delegate-capability'
+import { listDelegationEnabledModels, writeDelegationEnabledModels } from '../src/main/agent/delegate-prefs'
 
 const K = 'agent.delegate_capability'
 
@@ -131,5 +132,15 @@ describe('stale 判定接的是真 tags 清单', () => {
     putEntry(LOCAL, 'qwen2.5:3b', 'sha256:a')
     H.tags = [{ name: 'qwen2.5:3b-instruct', digest: 'sha256:b' }]
     expect((await listDelegateCapabilitiesWithStaleness())[0]!.stale).toBe(true)
+  })
+
+  it('setDelegationEnabled 与 UI 的 !entry.stale 同源：digest 变了就不给开，不能绕过 UI 拿旧结论开权限', async () => {
+    writeDelegationEnabledModels([])
+    putEntry(LOCAL, 'qwen2.5:3b', 'sha256:old')
+    H.tags = [{ name: 'qwen2.5:3b', digest: 'sha256:new' }]
+
+    const r = await setDelegationEnabled(LOCAL, 'qwen2.5:3b', true)
+    expect(r).toMatchObject({ ok: false, error: { code: 'capability_stale' } })
+    expect(listDelegationEnabledModels()).toEqual([])
   })
 })

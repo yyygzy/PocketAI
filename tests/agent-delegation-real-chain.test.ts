@@ -299,7 +299,7 @@ describe('委派开关（决策③：默认关，用户点名才开）', () => {
 
   it('没探测过 ⇒ 开不了；清单里没有 delegate_task，模型凭空调也**一次子请求都不发**', async () => {
     appConfigRepo.set('agent.delegate_capability', '')
-    const denied = setDelegationEnabled(providerId, MODEL, true)
+    const denied = await setDelegationEnabled(providerId, MODEL, true)
     expect(denied.ok).toBe(false)
     // 152：拒绝只回**码**（句子在界面按语言拼）⇒ 这里断的是契约形状，不再是某句中文
     expect(denied.error).toEqual({ code: 'never_probed' })
@@ -313,26 +313,26 @@ describe('委派开关（决策③：默认关，用户点名才开）', () => {
     expect(reqs.filter((r) => r.isChild)).toHaveLength(0)
   })
 
-  it('判定不是「可当管控者」⇒ 开不了，并把实际判定说清楚', () => {
+  it('判定不是「可当管控者」⇒ 开不了，并把实际判定说清楚', async () => {
     seedVerdict('fence_only', 0)
-    const r = setDelegationEnabled(providerId, MODEL, true)
+    const r = await setDelegationEnabled(providerId, MODEL, true)
     expect(r.ok).toBe(false)
     // 数与判定值放 params（枚举值原样给，界面再映射成自己语言的标签），句子不在主进程拼
     expect(r.error).toEqual({ code: 'not_capable', params: { capability: 'fence_only', hits: 0, samples: 3 } })
   })
 
-  it('开着文本协议 ⇒ 即便判定是可当管控者也不许开（委派靠的就是原生工具那条路）', () => {
+  it('开着文本协议 ⇒ 即便判定是可当管控者也不许开（委派靠的就是原生工具那条路）', async () => {
     seedVerdict('native_tools_ok')
     setTextProtocolModel(providerId, MODEL, true)
-    const r = setDelegationEnabled(providerId, MODEL, true)
+    const r = await setDelegationEnabled(providerId, MODEL, true)
     expect(r.ok).toBe(false)
     expect(r.error).toEqual({ code: 'text_protocol_forced' })
     setTextProtocolModel(providerId, MODEL, false)
   })
 
-  it('关闭永远允许（不需要判定）', () => {
+  it('关闭永远允许（不需要判定）', async () => {
     appConfigRepo.set('agent.delegate_capability', '')
-    const r = setDelegationEnabled(providerId, MODEL, false)
+    const r = await setDelegationEnabled(providerId, MODEL, false)
     expect(r.ok).toBe(true)
   })
 })
@@ -382,7 +382,7 @@ describe('委派真链（开关打开后）', () => {
   beforeEach(async () => {
     await resetScript()
     seedVerdict('native_tools_ok')
-    expect(setDelegationEnabled(providerId, MODEL, true).ok).toBe(true)
+    expect((await setDelegationEnabled(providerId, MODEL, true)).ok).toBe(true)
   })
 
   it('父派子做：子清单 ⊆ 父清单、不含 delegate_task、不含 confirm 类；子会话看不到父的上下文', async () => {
@@ -609,7 +609,7 @@ describe('角色标签的原料来自真 step 事件（V4-Iter-148 / B84）', ()
   beforeEach(async () => {
     await resetScript()
     seedVerdict('native_tools_ok')
-    expect(setDelegationEnabled(providerId, MODEL, true).ok).toBe(true)
+    expect((await setDelegationEnabled(providerId, MODEL, true)).ok).toBe(true)
   })
 
   it('只有 delegate_task 的 tool_call 读得出角色；标签与子会话的 roleKey 同源；结果步读不出', async () => {
@@ -639,7 +639,7 @@ describe('角色标签的原料来自真 step 事件（V4-Iter-148 / B84）', ()
   })
 
   it('被拒的委派也留得下原料：一次子的请求都没发，标签照样读得出"派的是谁"', async () => {
-    expect(setDelegationEnabled(providerId, MODEL, false).ok).toBe(true)
+    expect((await setDelegationEnabled(providerId, MODEL, false)).ok).toBe(true)
     const conv = freshParent()
     await runParent(conv, 'req-label-refused')
     expect(reqs.filter((r) => r.isChild), '开关关了就不该有子的推理请求').toHaveLength(0)

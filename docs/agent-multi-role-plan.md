@@ -120,6 +120,23 @@ V-0 跑完后补一条口径修正（写在这里以免有人再按初稿理解�
 - **一条给 143–147 的输入**：这台机器上"能当管控者"的只有 `qwen2.5:3b-instruct` 一台，且探测代价是秒到十几秒级 ⇒
   判据屏不许默认批量探，委派形态默认只在**已判定新鲜**的模型上开。
 
+### 能力 / 权限 / 作用域 / 预演的边界（2026-12-08 厘清）
+
+这三个词在代码里都出现过，容易把"探针说能"当成"用户允许"或"这一轮可用"。边界只认下表：
+
+| 概念 | 回答的问题 | 唯一持有者 | 谁能改 / 读 |
+| --- | --- | --- | --- |
+| **capability** | 这台模型**能不能**当编排者／原生工具调用者 | `src/main/agent/{delegate,tool}-capability.ts` 的探针＋`src/shared/{delegate,tool}-capability.ts` 的判卷 | 只读事实，可缓存、会过期；过期靠 digest 核对，取不到 digest 时说"无法核对"而不是"过期" |
+| **permission** | 用户**允许不允许**这台模型委派／这个助手用某工具 | `src/main/agent/delegate-prefs.ts` 与 `src/main/agent/tool-permissions.ts` | 用户显式点名才写；写委派开关的唯一入口 `setDelegationEnabled` 同时校验 capability **且未过期**，与 UI 的 `!entry.stale` 同源 |
+| **run scope** | **这一轮 run** 起点允许碰哪些工具 | `src/main/agent/run-tool-scope.ts`（`childToolSurface`） | 在 run 起点取快照，只收窄不放大；授权复核复用 `isToolAllowedBy`，不另立白名单 |
+| **dry-run scope** | 预演期间**禁止执行／禁连** | `src/main/agent/dry-run-scope.ts`（`runWithToolsDisabled`） | 与工具白名单正交的执行闸；不是权限表，也不改权限 |
+| **trace replay status** | 冷数据**还能不能从卸载文件回放** | `src/main/agent/trace-replay.ts`（`replayable`/`expired`/`never_stored`） | `expired` 只说卸载文件可能被清；**不等于** dry-run 不能从 `messages.content` 重建 |
+| **dry-run replay missing** | dry-run 回放时**原文行在不在** | `src/main/agent/dry-run-replay.ts`（`messages_missing`/`never_stored`） | `messages_missing` 只说 messages 表那两行真没了；与 trace 的 `expired` 分开说，不混用 |
+
+判定顺序不可互换：capability 是事实，permission 是授权，scope 是这两者在该上下文的交集，
+dry-run 的禁执行闸再叠在交集之上。未经这层文档化不要合并模块——同构代码不等于同一职责，
+例如 `fence_only` 在委派侧是"诊断态"，在工具侧却是 `known_unusable`。
+
 ### V4-Iter-143 角色归因迁移（已落地 2026-10-15，migration v48）
 - **决策② 已由用户选定：子代理用独立会话**。三列因此各就各位：`conversations.parent_conversation_id`（子会话归属）、
   `conversations.role_key`（**角色归会话**）、`agent_traces.parent_request_id`（父运行是谁）。

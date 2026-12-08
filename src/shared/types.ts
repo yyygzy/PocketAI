@@ -1388,7 +1388,7 @@ export interface DryRunReplayStepView {
   stepIndex: number
   toolName?: string
   status: string
-  missing?: 'expired' | 'never_stored'
+  missing?: 'messages_missing' | 'never_stored'
 }
 
 /** P0-5 dry-run 回放报告：被拦下的工具/MCP 连接正常恒为 0 */
