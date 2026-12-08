@@ -1438,7 +1438,7 @@ export const ChatView: React.FC<Props> = ({
                         onToggleStar={onToggleStar}
                         pinned={turn.user.pinned}
                         onTogglePin={onTogglePin}
-                        fromFallback={fromFallbackIds?.has(msg.id) ?? false}
+                        fromFallback={false}
                         selectMode={selectedIds.size > 0}
                         onRemind={onRemind}
                       />
