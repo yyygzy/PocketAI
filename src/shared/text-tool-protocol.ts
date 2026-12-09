@@ -69,8 +69,12 @@ function parseCallBlock(raw: string): TextToolCall | null {
 /**
  * 从模型回复文本中抽取工具调用。
  * - ```tool_call 围栏块（可多个）：JSON 合法且含非空 name 即收录；JSON 非法 → hasBadBlock
- * - 无围栏时宽松兜底：整段恰是一个含 name+arguments 的 JSON 对象，且 name 命中已知
- *   工具清单（传入时）→ 视为单次调用；否则视为纯文本回答
+ * - 无围栏时宽松兜底：
+ *     a) 整段恰是一个含 name+arguments 的 JSON 对象，且 name 命中已知工具 → 视为单次调用
+ *     b) （2026-12-09 新增）整段是 arguments 片段（无 name），
+ *        且参数键能匹配到某个已知工具的 schema → 猜测工具名后视为单次调用
+ *        这兜住 Qwen3-8B 等"原生 function calling 格式不规范"的模型
+ *        （它们 finish_reason=stop、原生 tool_calls 为空、content 是裸 arguments JSON）
  */
 export function extractTextToolCalls(
   text: string,
@@ -90,21 +94,119 @@ export function extractTextToolCalls(
 
   // 无围栏：整段宽松兜底（防小模型忘写围栏）
   const trimmed = src.trim()
-  if (!trimmed || !trimmed.startsWith('{')) return { calls, hasBadBlock }
+  if (!trimmed) return { calls, hasBadBlock }
+
+  // 先试完整 JSON（带 name + arguments）
+  if (trimmed.startsWith('{')) {
+    let obj: unknown
+    try {
+      obj = JSON.parse(trimmed)
+    } catch {
+      // 不是完整 JSON → 试 arguments 片段兜底
+      return tryGuessedCall(trimmed, knownToolNames)
+    }
+    if (typeof obj !== 'object' || obj === null || Array.isArray(obj)) {
+      return tryGuessedCall(trimmed, knownToolNames)
+    }
+    const rec = obj as Record<string, unknown>
+    if (typeof rec.name === 'string' && rec.name.trim() && 'arguments' in rec) {
+      // 有 name → 标准路径
+      if (knownToolNames && !knownToolNames.has(rec.name.trim())) {
+        return { calls, hasBadBlock }
+      }
+      const call = parseCallBlock(trimmed)
+      if (call) return { calls: [call], hasBadBlock }
+    }
+    // 无 name 但有 arguments → 尝试猜工具名
+    if (!('name' in rec) && 'arguments' in rec && typeof rec.arguments === 'object') {
+      const guessed = guessToolByArgsKeys(rec.arguments as Record<string, unknown>, knownToolNames)
+      if (guessed) {
+        return {
+          calls: [{ name: guessed, arguments: rec.arguments as Record<string, unknown> }],
+          hasBadBlock: false
+        }
+      }
+    }
+  }
+
+  // 不是以 { 开头 → 也试一下（模型可能只输出了 "arguments": {...} 片段）
+  return tryGuessedCall(trimmed, knownToolNames)
+}
+
+/**
+ * 尝试把一段裸 JSON/JSON 片段解析为 arguments 并猜工具名。
+ * 输入可能是完整对象 { ... } 或裸片段 "arguments": { ... }。
+ */
+function tryGuessedCall(
+  trimmed: string,
+  knownToolNames?: ReadonlySet<string>
+): ExtractTextToolCallsResult {
+  // 尝试把 "arguments": { ... } 这种片段包成完整对象
+  let toParse = trimmed
+  if (!trimmed.startsWith('{')) {
+    // 可能是裸 '"arguments": {...}' 片段
+    if (trimmed.includes('"arguments"') || trimmed.includes("'arguments'")) {
+      toParse = `{${trimmed.startsWith('"') ? '' : '"arguments": '}${trimmed}}`
+    } else {
+      return { calls: [], hasBadBlock: false }
+    }
+  }
   let obj: unknown
   try {
-    obj = JSON.parse(trimmed)
+    obj = JSON.parse(toParse)
   } catch {
-    return { calls, hasBadBlock }
+    return { calls: [], hasBadBlock: false }
   }
-  if (typeof obj !== 'object' || obj === null || Array.isArray(obj)) return { calls, hasBadBlock }
+  if (typeof obj !== 'object' || obj === null || Array.isArray(obj)) return { calls: [], hasBadBlock: false }
   const rec = obj as Record<string, unknown>
-  if (typeof rec.name !== 'string' || !('arguments' in rec)) return { calls, hasBadBlock }
-  const call = parseCallBlock(trimmed)
-  if (!call) return { calls, hasBadBlock }
-  // 宽松路径要求 name 命中已知工具，防止把恰好含 name/arguments 字段的普通 JSON 回答误判为调用
-  if (knownToolNames && !knownToolNames.has(call.name)) return { calls, hasBadBlock }
-  return { calls: [call], hasBadBlock }
+  // 先看有没有 arguments 字段
+  const argsObj = typeof rec.arguments === 'object' && rec.arguments !== null ? (rec.arguments as Record<string, unknown>) : rec
+  if (typeof rec.name === 'string' && rec.name.trim()) {
+    // 有 name 且 arguments 就是对象本身或 rec.arguments
+    const call = { name: rec.name.trim(), arguments: argsObj }
+    if (knownToolNames && !knownToolNames.has(call.name)) return { calls: [], hasBadBlock: false }
+    return { calls: [call], hasBadBlock: false }
+  }
+  // 无 name → 猜
+  const guessed = guessToolByArgsKeys(argsObj, knownToolNames)
+  if (guessed) {
+    return { calls: [{ name: guessed, arguments: argsObj }], hasBadBlock: false }
+  }
+  return { calls: [], hasBadBlock: false }
+}
+
+/**
+ * 根据参数键猜工具名。命中即返回；不命中返回 undefined。
+ * 规则按"唯一性"排序——path 几乎只读文件相关，query 几乎只出现在 search，command 只出现在 shell：
+ *   path / input → 读文件/图片处理 / read_file / image_process
+ *   query → web_search / knowledge_search
+ *   command → shell_exec / run_tests
+ *   url → web_fetch / mcp_http
+ *   name（参数键，不是工具名）→ delegate / load_skill / enable_skill
+ */
+function guessToolByArgsKeys(
+  args: Record<string, unknown>,
+  knownToolNames?: ReadonlySet<string>
+): string | undefined {
+  if (!knownToolNames || knownToolNames.size === 0) return undefined
+  const keys = new Set(Object.keys(args))
+  if (keys.has('path') || keys.has('input')) {
+    const candidates = ['read_file', 'image_process', 'pdf_merge', 'pdf_split']
+    return candidates.find((c) => knownToolNames.has(c))
+  }
+  if (keys.has('query')) {
+    const candidates = ['web.search', 'kb_search', 'web_search']
+    return candidates.find((c) => knownToolNames.has(c))
+  }
+  if (keys.has('command')) {
+    const candidates = ['shell_exec', 'run_tests']
+    return candidates.find((c) => knownToolNames.has(c))
+  }
+  if (keys.has('url')) {
+    const candidates = ['web.fetch', 'mcp_http', 'web_fetch']
+    return candidates.find((c) => knownToolNames.has(c))
+  }
+  return undefined
 }
 
 /**

@@ -2534,6 +2534,36 @@ class AgentEngine {
       ? `${rawText}\n\n_（回答因达到 token 上限被截断，如需完整内容请继续追问）_`
       : rawText
 
+    // 原生 toolCalls 为空时的兜底（2026-12-09 新增，解决非 OpenAI 官方模型 function calling 格式不规范问题）：
+    //   原生 finish_reason=stop + toolCalls=[] 但 content 里是 JSON 片段 → 尝试从 content 里抽工具调用。
+    // 典型场景：Qwen3-8B 等模型想调 read_file 但输出的是裸 arguments JSON 而非标准 tool_calls 格式。
+    // 旧：只有 textProtocolMode 才跑 extractTextToolCalls（已有的 if 块不冲突，下面这个 || 条件叠加即可）
+    if ((!toolCalls || toolCalls.length === 0) && tools.length > 0 && stepText.trim()) {
+      const known = new Set(ctx.tools.map((tt) => tt.name))
+      const ext = extractTextToolCalls(stepText, known)
+      if (ext.calls.length > 0) {
+        logger.info(`[agent] step=${stepIndex} 原生 tool_calls 为空，但从 content 抽到 ${ext.calls.length} 次工具调用（模型格式不规范兜底）`)
+        // 清掉被抽到的 JSON 片段，替换成模型本来想回答但没答出来的"正在读取文件..."类提示
+        const guessNames = ext.calls.map((c) => c.name).join('、')
+        stepText = `_（模型尝试调用 ${guessNames}，已自动接管执行）_`
+        messageRepo.updateContent(assistantMsg.id, stepText, 'done')
+        toolCalls = ext.calls.map((c, i) => ({
+          id: `nat_fallback_${stepIndex}_${i}`,
+          type: 'function' as const,
+          function: { name: c.name, arguments: JSON.stringify(c.arguments) }
+        }))
+        safeTrace({
+          requestId: ctx.requestId,
+          conversationId,
+          stepIndex,
+          stepType: 'llm',
+          durationMs: Date.now() - stepStart,
+          status: 'error',
+          error: `native_tool_calls_empty_but_extracted:${guessNames}`
+        })
+      }
+    }
+
     // 文本协议模式：从回复文本抽取工具调用（模型不支持原生 function calling 的兜底）。
     // 抽到调用 → 构造与原生同构的 toolCalls 复用整条执行链；坏围栏 → 纠错重试一次
     if (ctx.textProtocolMode) {
