@@ -90,12 +90,34 @@ function markMigrationApplied(db: Database.Database, version: number, name: stri
 }
 
 /** WAL checkpoint：把 WAL 文件的页合并回主库并截断 WAL，控制 WAL 文件膨胀。
- *  静默忽略——checkpoint 失败（如只读文件系统、VFS 限制）不影响正常读写。 */
+ *
+ *  加固（2026-12-09）：
+ *   - 失败不再静默忽略——打 warn 日志，附 WAL 当前大小，便于运维定位只读 FS / 磁盘满 / 锁竞争。
+ *   - WAL 超过 32MB 时额外 warn——说明 autocheckpoint 没跟上，可能有长事务。
+ */
 export function checkpointWal(db: Database.Database): void {
+  let walSize = 0
   try {
-    db.pragma('wal_checkpoint(TRUNCATE)')
+    // PRAGMA wal_page_pages 返回 WAL 文件的页数（仅 WAL 模式有效）
+    const pragma = db.pragma('wal_page_pages') as Array<{ wal_page_pages: number }>
+    const pages = pragma?.[0]?.wal_page_pages ?? 0
+    const pageSize = (db.pragma('page_size') as number) || 4096
+    walSize = pages * pageSize
   } catch {
-    /* 静默忽略 */
+    // wal_page_pages 在 WAL 模式切换中或库关闭时会抛，忽略
+  }
+  if (walSize > 32 * 1024 * 1024) {
+    logger.warn(`[db] WAL 已膨胀到 ${(walSize / 1024 / 1024).toFixed(1)}MB，正在 checkpoint`)
+  }
+  try {
+    const res = db.pragma('wal_checkpoint(TRUNCATE)') as Array<{ checkpointed: number }> | undefined
+    const checkpointed = res?.[0]?.checkpointed ?? -1
+    if (checkpointed >= 0 && checkpointed < 50) {
+      // 大部分页还在 WAL 没合并回去——通常是有未提交长事务
+      logger.warn(`[db] WAL checkpoint 仅合并 ${checkpointed} 页，可能存在未提交长事务`)
+    }
+  } catch (e) {
+    logger.warn(`[db] WAL checkpoint 失败: ${errMsg(e)}（WAL 当前约 ${(walSize / 1024 / 1024).toFixed(1)}MB）`)
   }
 }
 

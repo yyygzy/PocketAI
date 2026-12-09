@@ -218,6 +218,11 @@ export const OllamaPanel: React.FC<{ compact?: boolean }> = ({ compact = false }
       // stopOllama reject（通道失败/进程已退出）必须兜底，否则 unhandled 且 refresh 不执行
       setErr(errText(e, t('common.unknownError')))
     }
+    scheduleRefresh()
+  }
+
+  /** 体检后端债 T2：stop + stopSystem 两处都要清旧 timer、800ms 后 refresh；抽成一个 helper 防重复 */
+  function scheduleRefresh() {
     if (stopTimerRef.current) clearTimeout(stopTimerRef.current)
     stopTimerRef.current = setTimeout(() => {
       stopTimerRef.current = null
@@ -245,11 +250,7 @@ export const OllamaPanel: React.FC<{ compact?: boolean }> = ({ compact = false }
     } catch (e) {
       setErr(errText(e, t('ollama.stopSystemFailed')))
     }
-    if (stopTimerRef.current) clearTimeout(stopTimerRef.current)
-    stopTimerRef.current = setTimeout(() => {
-      stopTimerRef.current = null
-      refresh()
-    }, 800)
+    scheduleRefresh()
   }
 
   const stageText = (e: OllamaInstallEvent | null): string => {
