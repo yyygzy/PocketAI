@@ -269,6 +269,21 @@ describe('§323② 全量恢复的收尾清理：失败只留痕，不许顶掉�
     expect(r.error).toContain('缺少 manifest.json')
     expect(H.warns.filter((w) => w.includes('恢复临时目录清理失败'))).toHaveLength(1)
   })
+
+  it('manifest 合法但包里缺 app.db ⇒ 在 close() 之前早退，原库连接不动', async () => {
+    H.zipFiles = [{ path: 'manifest.json' }]
+    H.extractFiles = [
+      { name: 'manifest.json', data: Buffer.from(JSON.stringify({ dbEncrypted: false })) }
+    ]
+    const OLD_DB = Buffer.from('这是替换前磁盘上的原库字节')
+    realFs.writeFileSync(DB_PATH, OLD_DB)
+
+    const r = await restoreBackupBlob(plainZip, false, {})
+    expect(r.ok).toBe(false)
+    expect(r.error).toContain('缺少 app.db')
+    expect(H.closeCalls).toBe(0) // 早退若在 close() 之后，try 里的 return 不会进 catch，库会停在已关未替换
+    expect(realFs.readFileSync(DB_PATH)).toEqual(OLD_DB)
+  })
 })
 
 describe('体检-2026-12：恢复链旧库保护副本（app.db.pre-restore.bak）', () => {
@@ -329,6 +344,18 @@ describe('§323③ 增量恢复：setRawKey 之后任何一抛都要把会话密
     expect(H.openCalls, '库是关着抛出的，收尾必须重开').toBe(1)
     expect(H.migrationCalls, '没换库就不该跑迁移').toBe(0)
     expect(H.errors.filter((e) => e.includes('增量恢复中途失败'))).toHaveLength(1)
+  })
+
+  it('换库前失败 ⇒ 已被备份覆盖的附件按原字节回滚，不留「附件新、DB 旧」', async () => {
+    const ORIGINAL = Buffer.from('这是本地原附件，不该被半截恢复覆盖')
+    realFs.writeFileSync(join(ATTACHMENTS_DIR, 'a1.bin'), ORIGINAL)
+    mkIndex([{ name: 'a1.bin', blob: 'a1.bin' }])
+    H.writeThrowsFor = 'app.db'
+
+    const r = await restoreIncrementalFromWebDAV(cfg, H.remoteName)
+    expect(r.ok).toBe(false)
+    expect(realFs.readFileSync(join(ATTACHMENTS_DIR, 'a1.bin'))).toEqual(ORIGINAL)
+    expect(H.keyWrites).toEqual(['回滚到原会话密钥'])
   })
 
   it('抛出发生在关库之前（附件写盘被锁）⇒ 一样要回滚密钥；重开那句是幂等的（database.ts:876）', async () => {

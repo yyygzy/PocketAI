@@ -21,6 +21,11 @@ const mocks = vi.hoisted(() => ({
   closeThrowLeft: 0,
   /** A2：接下来 N 次写 salt 抛错（模拟 config.json 只读；恢复路径须能回滚） */
   failSetSaltTimes: 0,
+  /** 新：commit 后凭据/恢复码重写阶段失败次数（模拟尾段失败） */
+  failRestoreSnapshotTimes: 0,
+  failEnableRecoveryTimes: 0,
+  hasRecoveryValue: false,
+  recoveryBlob: 'old-recovery-blob',
   /** §310：`isOpen()` 改成有状态的——补齐分支靠它判"这次到底开开没" */
   opened: true,
   cfg: { salt: null as Buffer | null, kdf: null as unknown, mode: 'none', hasPw: false }
@@ -124,21 +129,37 @@ vi.mock('../src/main/db/repositories/app-config.repo', () => ({
     setHasMasterPassword: (v: boolean) => { mocks.seq.push(`setHasPw:${v}`); mocks.cfg.hasPw = v },
     get: () => null,
     set: () => {},
-    delete: () => {}
+    delete: () => {},
+    getRecoveryBlob: () => mocks.recoveryBlob,
+    setRecoveryBlob: (b: string | null) => { mocks.seq.push('setRecoveryBlob'); mocks.recoveryBlob = b ?? 'old-recovery-blob' }
   },
   clearAppConfigCache: () => {}
 }))
 
 vi.mock('../src/main/crypto/credential-rotation', () => ({
   exportFieldCredentials: () => { mocks.seq.push('exportSnapshot'); return {} },
-  restoreFieldCredentials: () => { mocks.seq.push('restoreSnapshot') }
+  restoreFieldCredentials: () => {
+    mocks.seq.push('restoreSnapshot')
+    if (mocks.failRestoreSnapshotTimes > 0) {
+      mocks.failRestoreSnapshotTimes -= 1
+      throw new Error('restoreFieldCredentials failed')
+    }
+  }
 }))
 vi.mock('../src/main/crypto/recovery-key', () => ({
   recoveryKeyManager: {
-    hasRecovery: () => false,
+    hasRecovery: () => mocks.hasRecoveryValue,
     // §369：这一发通道回来的是两件事（包在不在＋是不是从坏文件扫回来的），真注册＋真 invoke 由下面那条用例判
     recoveryStatus: () => { mocks.seq.push('recoveryStatus'); return { has: true, carriedFrom: 'config.json.corrupt-1700000000000' } },
-    enableRecovery: () => 'CODE-CODE-CODE',
+    enableRecovery: () => {
+      mocks.seq.push('enableRecovery')
+      if (mocks.failEnableRecoveryTimes > 0) {
+        mocks.failEnableRecoveryTimes -= 1
+        throw new Error('enableRecovery failed')
+      }
+      mocks.recoveryBlob = 'new-recovery-blob'
+      return 'CODE-CODE-CODE'
+    },
     disableRecovery: () => { mocks.seq.push('disableRecovery') },
     recoverMasterKey: () => Buffer.alloc(32, 5)
   }
@@ -191,6 +212,10 @@ beforeEach(() => {
   mocks.failCloseAfterRekey = false
   mocks.closeThrowLeft = 0
   mocks.failSetSaltTimes = 0
+  mocks.failRestoreSnapshotTimes = 0
+  mocks.failEnableRecoveryTimes = 0
+  mocks.hasRecoveryValue = false
+  mocks.recoveryBlob = 'old-recovery-blob'
   mocks.opened = true
   mocks.cfg.salt = Buffer.alloc(16, 1)
   mocks.cfg.kdf = { N: 32768, r: 8, p: 1 }
@@ -299,6 +324,33 @@ describe('ENCRYPTION_CHANGE_PASSWORD：改密 rekey 失败不得销毁旧 salt',
     expect(mocks.seq).toContain('pragma:rekey')
     expect(mocks.seq).toContain('setSalt')
     expect(mocks.cfg.kdf).toEqual({ N: 131072, r: 8, p: 1 })
+  })
+
+  it('commit 后凭据重加密抛错 ⇒ 按旧钥补偿并退回原密码', async () => {
+    const oldKey = Buffer.alloc(32, 4)
+    const oldSalt = mocks.cfg.salt
+    const oldKdf = mocks.cfg.kdf
+    mocks.hasRecoveryValue = true
+    mocks.failRestoreSnapshotTimes = 1
+
+    const r = (await call(IPC.ENCRYPTION_CHANGE_PASSWORD, OLD_PW, NEW_PW)) as { ok: boolean; error?: string }
+    expect(r.ok).toBe(false)
+    expect(r.error).toContain('已回滚到原密码状态')
+    expect(mocks.seq.filter((s) => s === 'pragma:rekey')).toHaveLength(2)
+    expect(mocks.seq.filter((s) => s === 'restoreSnapshot')).toHaveLength(2)
+    expect(mocks.cfg.salt).toEqual(oldSalt)
+    expect(mocks.cfg.kdf).toEqual(oldKdf)
+    expect(mocks.recoveryBlob).toBe('old-recovery-blob')
+    expect(masterKeyManager.getDbKey()?.equals(oldKey)).toBe(true)
+  })
+
+  it('尾段失败且补偿也失败 ⇒ 明确提示备份恢复，不假装成功', async () => {
+    mocks.hasRecoveryValue = true
+    mocks.failRestoreSnapshotTimes = 2
+
+    const r = (await call(IPC.ENCRYPTION_CHANGE_PASSWORD, OLD_PW, NEW_PW)) as { ok: boolean; error?: string }
+    expect(r.ok).toBe(false)
+    expect(r.error).toContain('请用备份恢复')
   })
 })
 
@@ -462,6 +514,25 @@ describe('ENCRYPTION_RECOVER：rekey 后半程失败要补偿', () => {
     expect(mocks.seq.filter((s) => s === 'setSalt')).toHaveLength(2) // 第一次失败 + 补偿恢复
     expect(mocks.cfg.salt).toBe(oldSalt)
     expect(mocks.cfg.kdf).toEqual(oldKdf)
+    expect(masterKeyManager.getDbKey()?.equals(RAW)).toBe(true)
+  })
+
+  it('commit 后重生恢复码失败 ⇒ 旧凭据按旧钥写回并退回原密码', async () => {
+    mocks.cfg.mode = 'db'
+    mocks.cfg.hasPw = true
+    const oldSalt = mocks.cfg.salt
+    const oldKdf = mocks.cfg.kdf ? { ...mocks.cfg.kdf } : null
+    mocks.failEnableRecoveryTimes = 1
+
+    const r = (await call(IPC.ENCRYPTION_RECOVER, RECOVER_PAYLOAD)) as { ok: boolean; error?: string }
+
+    expect(r.ok).toBe(false)
+    expect(r.error).toContain('已回滚到原密码状态')
+    expect(mocks.seq.filter((s) => s === 'pragma:rekey')).toHaveLength(2)
+    expect(mocks.seq.filter((s) => s === 'restoreSnapshot')).toHaveLength(2) // 尾段一次 + 补偿一次
+    expect(mocks.cfg.salt).toBe(oldSalt)
+    expect(mocks.cfg.kdf).toEqual(oldKdf)
+    expect(mocks.recoveryBlob).toBe('old-recovery-blob')
     expect(masterKeyManager.getDbKey()?.equals(RAW)).toBe(true)
   })
 })

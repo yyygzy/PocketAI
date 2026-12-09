@@ -628,50 +628,75 @@ export async function restoreIncrementalFromWebDAV(
   // 与磁盘不一致的密钥继续服务。全量那份 restoreBackupBlob 的 catch 写的正是这套，增量这份漏了。
   // 旧库保护副本路径先声明在外层：替换在 try 内做，副本清理在 try 外的成功出口做（体检-2026-12）。
   let incrementalBak = DB_PATH + '.pre-restore.bak'
+  let dbReplaced = false
+  // 附件先按备份覆盖、DB 后换：任何一步在换库前失败都要把原附件还回去，
+  // 否则就是「附件已是备份、DB 还是原库」的半截状态。快照只记将被改写的目标。
+  const attachmentBackups: Array<{ path: string; original: Buffer | null }> = []
+  const restoreAttachmentSnapshots = () => {
+    for (let i = attachmentBackups.length - 1; i >= 0; i--) {
+      const entry = attachmentBackups[i]
+      if (!entry) continue
+      const { path, original } = entry
+      try {
+        if (original === null) rmSync(path, { force: true })
+        else writeFileSync(path, original)
+      } catch { /* 单份回滚失败不顶掉原始错误，留给日志/用户 */ }
+    }
+    attachmentBackups.length = 0
+  }
+  // 破坏前预检必须早于附件写盘：否则密钥不可用时早退，本地附件已被覆盖而 DB 原样不动。
+  if (index.dbEncrypted && !masterKeyManager.getDbKey()) {
+    restoreSessionKey()
+    return { ok: false, error: '该增量备份来自加密库，但当前会话未解锁主密码，请先解锁后再恢复' }
+  }
   try {
     // 3. 附件：本地已有同 sha256 文件则跳过，否则下载
     mkdirSync(ATTACHMENTS_DIR, { recursive: true })
     for (const a of index.attachments) {
       // 防路径穿越：索引中的附件名只能是裸文件名
       if (a.name.includes('/') || a.name.includes('\\') || a.name.includes('..')) {
+        if (!dbReplaced) restoreAttachmentSnapshots()
         restoreSessionKey()
         return { ok: false, error: `非法的附件名：${a.name}` }
       }
       const local = join(ATTACHMENTS_DIR, a.name)
+      let original: Buffer | null = null
       if (existsSync(local)) {
         try {
-          if (sha256Hex(readFileSync(local)) === a.sha256) continue
+          const cur = readFileSync(local)
+          if (sha256Hex(cur) === a.sha256) continue
+          original = cur
         } catch {
-          /* 读取失败则继续走下载 */
+          /* 读取失败则按「原本没有」处理，回滚时删掉这份可能已写坏的附件 */
         }
       }
       const res = await fetchBlobVerified(a.blob, a.sha256)
       if (!res.ok || !res.data) {
+        if (!dbReplaced) restoreAttachmentSnapshots()
         restoreSessionKey()
         return { ok: false, code: res.code, error: res.error }
       }
+      attachmentBackups.push({ path: local, original })
       writeFileSync(local, res.data)
     }
 
     // 4. 关闭 DB → 替换 → 以正确密钥重开 + 迁移（与全量恢复一致）
-    // 破坏前预检：备份库加密但当前无主密码密钥时直接拒绝，避免替换后打不开
-    if (index.dbEncrypted && !masterKeyManager.getDbKey()) {
-      restoreSessionKey()
-      return { ok: false, error: '该增量备份来自加密库，但当前会话未解锁主密码，请先解锁后再恢复' }
-    }
     dbService.close()
     removeStaleSidecars(DB_PATH)
     incrementalBak = preserveOldDbForRestore()
     writeFileSync(DB_PATH, dbRes.data)
+    dbReplaced = true
     // 与全量恢复 restoreBackupBlob 同口径：DB 整体替换后 app_config 表已换成备份那份，
     // 进程级读缓存必须失效，否则 has_master_password / webdav_config / 预算 / workspace_dir
     // 仍读到旧库值，直到重启（曾只在全量路径调用，增量漏掉）。
     clearAppConfigCache()
   } catch (e) {
-    // 抛出必在库替换之前或那一句本身（替换成功后到重开之间那一段自己有 catch）⇒ 只有一档：
-    // 磁盘仍是原库，把会话密钥换回去并确保库是开着的（open() 见已开着会直接 return，幂等）
-    try {
+    // 换库前失败：原附件 + 原会话密钥 + 原库都要还原；换库后失败：保留与磁盘一致的备份库密钥。
+    if (!dbReplaced) {
+      restoreAttachmentSnapshots()
       restoreSessionKey()
+    }
+    try {
       const k = masterKeyManager.getDbKey()
       if (!k) dbService.open()
       else dbService.open(k)
@@ -942,6 +967,13 @@ export async function restoreBackupBlob(
       return result
     }
 
+    // 缺 app.db 的 zip（截断/伪造但 manifest 合法）不能当恢复成功，且必须在 close() 之前拦掉：
+    // 早退若放在 close() 之后，try 里的 return 不会进 catch，库会停在「已关、WAL/SHM 已删、
+    // 文件却没替换」的坏状态，后续 IPC 全撞 Database not opened。merge-service 的全量提取
+    // 早有同样断言（'备份包缺少 app.db'），这条路径必须对齐。
+    const dbInBackup = join(tmp, 'app.db')
+    if (!existsSync(dbInBackup)) return { ok: false, error: '备份包缺少 app.db，无法恢复' }
+
     // 7. 关闭当前 DB
     //    先记下旧库的会话 id：整库替换后才知道哪些会话连行带冷数据一起没了。
     const beforeConversationIds = conversationIdsSafe() ?? []
@@ -949,15 +981,6 @@ export async function restoreBackupBlob(
 
     // 8. 删陈旧 WAL/SHM → 替换 DB 文件
     removeStaleSidecars(DB_PATH)
-    const dbInBackup = join(tmp, 'app.db')
-    // 缺 app.db 的 zip（截断/伪造但 manifest 合法）不能当恢复成功：
-    // 否则 DB 未还原、附件却被覆盖，用户误以为数据已回来。merge-service 的全量提取
-    // 早有同样断言（'备份包缺少 app.db'），这条路径必须对齐。
-    if (!existsSync(dbInBackup)) {
-      restoreSessionKey()
-      result = { ok: false, error: '备份包缺少 app.db，无法恢复' }
-      return result
-    }
     const fullRestoreBak = preserveOldDbForRestore()
     copyFileSync(dbInBackup, DB_PATH)
     dbReplaced = true

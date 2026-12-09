@@ -5,7 +5,9 @@ import { dbService } from '../../db/database'
 import { masterKeyManager } from '../../crypto/master-key'
 import { isOsKeychainAvailable, newFieldKey, sealFieldKey } from '../../crypto/os-keychain'
 import { commitNewMasterKeyState, kdfStatus, prepareNewMasterKey, verifyAndOpenMasterKey } from '../../crypto/master-password'
-import { exportFieldCredentials, restoreFieldCredentials } from '../../crypto/credential-rotation'
+import type { KdfParams } from '../../crypto'
+import { exportFieldCredentials, restoreFieldCredentials, type FieldCredentialSnapshot } from '../../crypto/credential-rotation'
+import type { WebDAVRekeyTicket } from '../../backup/backup-service'
 import { countStoredCredentials, type CredentialInventory } from '../../crypto/credential-inventory'
 import { securityEventRepo } from '../../db/repositories/security-event.repo'
 import { recoveryKeyManager } from '../../crypto/recovery-key'
@@ -53,6 +55,49 @@ async function confirmCredentialDowngrade(
     ? await dialog.showMessageBox(win, options)
     : await dialog.showMessageBox(options)
   return response === 1
+}
+
+/**
+ * 已 commitNewMasterKeyState 后的尾段（凭据重加密／恢复码重生）失败补偿。
+ *
+ * 此时库与 salt 都已是新钥，不能简单退 config：部分凭据可能已按新字段密钥落盘，
+ * 直接换回旧钥会让它们 fail-closed 成空串。先把快照里的明文按旧字段密钥重写回去，
+ * 再把库 rekey 回旧钥、config 恢复旧 salt/KDF/恢复包，才能回到可解锁的原状态。
+ * 任一补偿步骤失败就返回 false——调用方必须明说「请用备份恢复」，绝不假装成功。
+ */
+function compensateCommittedKeyRotation(
+  oldKey: Buffer,
+  newKey: Buffer,
+  previousSalt: Buffer | null,
+  previousKdf: KdfParams,
+  previousRecoveryBlob: string | null,
+  webdavTicket: WebDAVRekeyTicket,
+  fieldSnapshot: FieldCredentialSnapshot,
+  restoreWebdav: (ticket: WebDAVRekeyTicket) => void
+): boolean {
+  try {
+    if (!dbService.isOpen()) dbService.open(newKey)
+    // 先把 masterKeyManager 切回旧字段密钥：接下来两处 write 必须用旧 Key 落盘，
+    // 否则退回旧密码后这些凭据依然解不开。
+    masterKeyManager.setRawKey(oldKey)
+    restoreWebdav(webdavTicket)
+    restoreFieldCredentials(fieldSnapshot)
+    if (previousRecoveryBlob) appConfigRepo.setRecoveryBlob(previousRecoveryBlob)
+
+    dbService.getHandle().pragma('journal_mode = DELETE')
+    dbService.getHandle().pragma(`rekey = "x'${oldKey.toString('hex')}'"`)
+    dbService.close()
+    masterKeyManager.setRawKey(oldKey)
+    dbService.open(oldKey)
+    dbService.getHandle().pragma('journal_mode = WAL')
+
+    if (previousSalt) appConfigRepo.setMasterPasswordSalt(previousSalt)
+    appConfigRepo.setKdfParams(previousKdf)
+    return true
+  } catch (e) {
+    log.error('已提交新密钥后的尾段补偿失败:', errMsg(e))
+    return false
+  }
 }
 
 export function registerEncryptionHandlers(): void {
@@ -175,6 +220,10 @@ export function registerEncryptionHandlers(): void {
     // 密码轮换：用旧密码按落盘档位打开 → rekey → 更新 salt 与档位
     // config.json 中的恢复包与 DB 开闭无关，rekey 前记录
     const hadRecovery = recoveryKeyManager.hasRecovery()
+    // 尾段（凭据/恢复码重加密）失败时要把 config 也退回原样；恢复包可能已被新钥重包，必须留旧包。
+    const previousSalt = appConfigRepo.getMasterPasswordSalt()
+    const previousKdf = appConfigRepo.getKdfParams()
+    const previousRecoveryBlob = hadRecovery ? appConfigRepo.getRecoveryBlob() : null
     // 保存当前正确密钥，验证失败时回滚
     const currentKey = masterKeyManager.getDbKey()
     // 关闭 DB 并用旧密钥重新打开，真正校验旧密码（逐档重试，见 crypto/master-password.ts）
@@ -226,15 +275,28 @@ export function registerEncryptionHandlers(): void {
     commitNewMasterKeyState(prepared)
 
     // ⚠️ key 已切换：把旧钥下读到的那份明文在新密钥下重新落盘（没读到／解不开＝不写）
-    restoreWebDAVAfterRekey(webdavTicket)
-    // §381：解不开那一档不进回写＝本次没被重写；这里留痕（界面那半由这一发的 count 说一句，同 §375 口径）
-    if (webdavTicket.undecryptable) log.warn('WebDAV 备份口令用旧字段密钥解不开，本次轮换未重写（需用户在设置页重填）')
-    restoreFieldCredentials(fieldSnapshot)
-
-    // masterKey 已换 → 旧恢复包解密的是旧 key，必须重生（用户需重新保存新恢复码）
+    // 这一段已经越过 commit：抛错时不能只报失败，必须把凭据/恢复包按旧钥写回去再退库与 config。
     let newRecoveryCode: string | undefined
-    if (hadRecovery) {
-      newRecoveryCode = recoveryKeyManager.enableRecovery(newKey)
+    try {
+      restoreWebDAVAfterRekey(webdavTicket)
+      // §381：解不开那一档不进回写＝本次没被重写；这里留痕（界面那半由这一发的 count 说一句，同 §375 口径）
+      if (webdavTicket.undecryptable) log.warn('WebDAV 备份口令用旧字段密钥解不开，本次轮换未重写（需用户在设置页重填）')
+      restoreFieldCredentials(fieldSnapshot)
+
+      // masterKey 已换 → 旧恢复包解密的是旧 key，必须重生（用户需重新保存新恢复码）
+      if (hadRecovery) {
+        newRecoveryCode = recoveryKeyManager.enableRecovery(newKey)
+      }
+    } catch (e) {
+      const reason = errMsg(e)
+      log.error('密码轮换凭据/恢复码重加密失败:', reason)
+      if (compensateCommittedKeyRotation(
+        currentKey!, newKey, previousSalt, previousKdf, previousRecoveryBlob,
+        webdavTicket, fieldSnapshot, restoreWebDAVAfterRekey
+      )) {
+        return { ok: false, error: `改密未完成：已回滚到原密码状态，请重试；${reason}` }
+      }
+      return { ok: false, error: `改密未完成：部分凭据/恢复码可能处于新旧密钥之间，请用备份恢复或在设置页重填；${reason}` }
     }
 
     log.info('密码轮换成功')
@@ -548,6 +610,7 @@ export function registerEncryptionHandlers(): void {
       // 重启后新旧密码都解不开。这里先把可回退的原材料留好。
       const previousSalt = appConfigRepo.getMasterPasswordSalt()
       const previousKdf = appConfigRepo.getKdfParams()
+      const previousRecoveryBlob = appConfigRepo.getRecoveryBlob()
       let rekeyedToNew = false
       let committedNewState = false
       let configCommitAttempted = false
@@ -612,6 +675,17 @@ export function registerEncryptionHandlers(): void {
             log.error('恢复后 rekey 的回滚也未成功:', errMsg(e2))
             return { ok: false, error: `重置失败：库可能处于旧密码与新密码之间，请用备份恢复；${reason}` }
           }
+        }
+        // 已 commit 后尾段（凭据/恢复码）才失败：不能直接退 config，先把凭据按旧钥写回再退库，
+        // 否则部分凭据会 fail-closed 成空串。补偿失败就明说要用备份，绝不假装成功。
+        if (rekeyedToNew && committedNewState && newKey) {
+          if (compensateCommittedKeyRotation(
+            rawKey, newKey, previousSalt, previousKdf, previousRecoveryBlob,
+            webdavTicket, fieldSnapshot, restoreWebDAVAfterRekey
+          )) {
+            return { ok: false, error: `重置失败：已回滚到原密码状态，请重试；${reason}` }
+          }
+          return { ok: false, error: `重置失败：部分凭据/恢复码可能处于新旧密钥之间，请用备份恢复；${reason}` }
         }
         return { ok: false, error: `重置失败：${reason}` }
       }
