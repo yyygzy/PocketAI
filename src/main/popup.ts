@@ -58,6 +58,7 @@ let popupWin: BrowserWindow | null = null
 let lastPayload: PopupPayload | null = null
 let grabbing: Promise<unknown> | null = null // 取词串行锁，防连按
 let regionSelecting = false // 区域框选中：抑制 blur 自动隐藏，捕获/取消后才恢复
+let restoreClipSeq = 0 // 体检第四批 G4：选区剪贴板还原代次，防 250ms 覆盖新剪贴板
 // 当前已注册的快捷键（更换/退出时按此清单反注册）
 let registeredAccels: string[] = []
 
@@ -205,9 +206,15 @@ async function grabSelectedText(): Promise<string> {
 
   // 3) 剪贴板确实被选区内容替换 → 稍后还原用户原剪贴板
   if (text && text !== backupText.trim()) {
+    const mySeq = ++restoreClipSeq // 体检第四批 G4：代次 token
     setTimeout(() => {
       void (async () => {
+        // 代次已过期（250ms 内又发生了新取词）→ 放弃这次还原
+        if (restoreClipSeq !== mySeq) return
         try {
+          // 还原前二次检查：如果用户在这 250ms 内复制了别的内容，就别覆盖
+          const currentText = await clipboard.readText()
+          if (currentText !== text) return
           if (hadText) await clipboard.writeText(backupText)
           else if (backupImage) {
             await clipboard.write([new ClipboardItem({ 'image/png': backupImage })])
@@ -456,6 +463,9 @@ export function initPopup(): void {
   lockService.onStateChange((evt) => {
     if (evt.state === 'locked') {
       endRegionSelect()
+      // 体检第四批 G1：锁屏 hide 必须连带清内存里的 payload / screenshot。
+      // 只 hide 不清的话，渲染端通过 POPUP_GET_PAYLOAD 仍能读到旧截图/回答。
+      lastPayload = null
       hidePopup()
     }
   })

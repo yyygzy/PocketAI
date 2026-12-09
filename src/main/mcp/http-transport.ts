@@ -15,6 +15,9 @@
 //  - 不做进程管理（无 spawn/exit），shutdown 仅发送协议级 shutdown 请求
 
 import { EventEmitter } from 'node:events'
+import http from 'node:http'
+import https from 'node:https'
+import { Readable } from 'node:stream'
 import { errMsg, isAbortError } from '../error'
 import { resolveAndValidate, safeFetch, SafeFetchError } from '../net/safe-fetch'
 import { noteMcpHttpRequest } from './outbound-metrics'
@@ -137,6 +140,67 @@ export async function* parseSseStream(
   } finally {
     reader.releaseLock()
   }
+}
+
+interface DnsPinnedSseResponse {
+  status: number
+  headers: Record<string, string>
+  body: ReadableStream<Uint8Array>
+}
+
+/**
+ * 体检第四批 F1：SSE 持久连接如果用裸 fetch，会在 TCP 层重新做 DNS 解析，
+ * resolveAndValidate 的校验结果被丢弃、造成 TOCTOU（DNS 重绑定）窗口。
+ *
+ * 安全口径：resolveAndValidate 先拿校验过的 IP → node:http(s) 直接连那个 IP，
+ * TLS servername + Host 头保留原域名让证书校验通过（safeFetch POST 同口径）。
+ * fetch redirect:'error' 同口径：手动看 location 头，有跳转直接拒。
+ */
+async function dnsPinnedSseGet(
+  u: URL,
+  verifiedIp: string,
+  headers: Record<string, string>,
+  signal?: AbortSignal
+): Promise<DnsPinnedSseResponse> {
+  const mod = u.protocol === 'https:' ? https : http
+  const pathname = u.pathname + (u.search || '')
+  const hostHeader = u.host // 包含 port（如果有），跟 safeFetch 同口径
+
+  return new Promise<DnsPinnedSseResponse>((resolve, reject) => {
+    const req = mod.request({
+      method: 'GET',
+      hostname: verifiedIp,
+      port: u.port || (u.protocol === 'https:' ? 443 : 80),
+      path: pathname,
+      headers: { ...headers, host: hostHeader },
+      servername: u.hostname, // TLS SNI 用原域名（证书校验按它走）
+    }, (res) => {
+      // fetch redirect:'error' 同口径
+      const location = res.headers['location']
+      if (location) {
+        req.destroy()
+        reject(new Error(`SSE 重定向被拒（同 fetch redirect:'error' 口径）: ${location}`))
+        return
+      }
+      resolve({
+        status: res.statusCode ?? 0,
+        headers: Object.fromEntries(
+          Object.entries(res.headers).map(([k, v]) => [k.toLowerCase(), Array.isArray(v) ? v.join(',') : String(v)])
+        ),
+        body: Readable.toWeb(res) as ReadableStream<Uint8Array>,
+      })
+    })
+
+    req.on('error', reject)
+    req.on('timeout', () => { req.destroy(new Error('SSE DNS-pinned request timeout')) })
+
+    if (signal) {
+      if (signal.aborted) req.destroy()
+      else signal.addEventListener('abort', () => req.destroy(), { once: true })
+    }
+
+    req.end()
+  })
 }
 
 /**
@@ -553,7 +617,7 @@ export class HttpJsonRpcClient implements McpTransportClient {
     this.sseAbortController = ac
 
     void (async () => {
-      let res: Response
+      let res: DnsPinnedSseResponse
       try {
         // 站点策略（与 POST 请求同口径：Mcp-Endpoint 头可能来自任何 server，
         // 必须再次判站点策略，防止恶意 server 把端点指向白名单外的 host）
@@ -569,8 +633,9 @@ export class HttpJsonRpcClient implements McpTransportClient {
 
         // DNS 实 IP 校验（resolveAndValidate 会逐次解析并校验地址不落私网/环回）
         const u = new URL(url)
+        let verifiedIp: string
         try {
-          await resolveAndValidate(u, !!allowPrivateOrigin)
+          verifiedIp = await resolveAndValidate(u, !!allowPrivateOrigin)
         } catch {
           // DNS 校验失败：断 SSE 通道；指数退避重连
           this.sseLastEndpoint = undefined
@@ -585,13 +650,9 @@ export class HttpJsonRpcClient implements McpTransportClient {
         }
         if (this.sessionId) headers['Mcp-Session-Id'] = this.sessionId
 
-        res = await fetch(url, {
-          method: 'GET',
-          headers,
-          signal: ac.signal,
-          redirect: 'error',
-          cache: 'no-store'
-        })
+        // 体检第四批 F1：用 dnsPinnedSseGet 替代裸 fetch，TCP 连接钉住已校验的 verifiedIp，
+        // TLS SNI + Host 头保留原域名。与 safeFetch POST 同口径（safeFetch 也是这么做的）。
+        res = await dnsPinnedSseGet(u, verifiedIp, headers, ac.signal)
       } catch (e) {
         if (isAbortError(e)) return // disconnectSseEndpoint 主动中止，正常退出
         // 网络/DNS 失败：指数退避重连
@@ -601,8 +662,8 @@ export class HttpJsonRpcClient implements McpTransportClient {
         return
       }
 
-      if (!res.ok || !res.body) {
-        // 非 2xx 或无 body：指数退避重连
+      if (res.status < 200 || res.status >= 300) {
+        // 非 2xx：指数退避重连
         this.sseLastEndpoint = undefined
         this.sseAbortController = undefined
         this.scheduleSseReconnect(url)

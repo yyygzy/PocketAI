@@ -278,7 +278,13 @@ export function registerEncryptionHandlers(): void {
     // 这一段已经越过 commit：抛错时不能只报失败，必须把凭据/恢复包按旧钥写回去再退库与 config。
     let newRecoveryCode: string | undefined
     try {
-      restoreWebDAVAfterRekey(webdavTicket)
+      // 体检第四批 F3：restoreWebDAVAfterRekey 可能因为 app_config 写失败返回 false，
+      // 原代码完全吞掉返回值，导致磁盘上还是旧密钥密文、下次启动解不开。
+      // 这里检查并标记 undecryptable，让统计口径与界面提示一致。
+      if (webdavTicket.cfg && !restoreWebDAVAfterRekey(webdavTicket)) {
+        log.warn('WebDAV 备份口令重加密回写失败，将计入 undecryptable')
+        webdavTicket.undecryptable = true
+      }
       // §381：解不开那一档不进回写＝本次没被重写；这里留痕（界面那半由这一发的 count 说一句，同 §375 口径）
       if (webdavTicket.undecryptable) log.warn('WebDAV 备份口令用旧字段密钥解不开，本次轮换未重写（需用户在设置页重填）')
       restoreFieldCredentials(fieldSnapshot)
@@ -394,7 +400,11 @@ export function registerEncryptionHandlers(): void {
       log.info('已禁用加密（中途抛错后补齐）')
     }
     // ⚠️ key 已切为 fixed：把旧钥下读到的那份明文在新密钥下重新落盘
-    restoreWebDAVAfterRekey(webdavTicket)
+    // 体检第四批 F3：检查 restoreWebDAVAfterRekey 返回值，失败则标记 undecryptable
+    if (webdavTicket.cfg && !restoreWebDAVAfterRekey(webdavTicket)) {
+      log.warn('WebDAV 备份口令重加密回写失败，将计入 undecryptable')
+      webdavTicket.undecryptable = true
+    }
     // §381：解不开那一档不进回写＝本次没被重写；留痕＋随这一发的 count 上屏（§385 起三发都带）
     if (webdavTicket.undecryptable) log.warn('WebDAV 备份口令用旧字段密钥解不开，本次轮换未重写（需用户在设置页重填）')
     restoreFieldCredentials(fieldSnapshot)
@@ -448,7 +458,11 @@ export function registerEncryptionHandlers(): void {
     log.info('已启用加密')
 
     // ⚠️ key 已切为 master：把旧钥下读到的那份明文在新密钥下重新落盘
-    restoreWebDAVAfterRekey(webdavTicket)
+    // 体检第四批 F3：检查 restoreWebDAVAfterRekey 返回值，失败则标记 undecryptable
+    if (webdavTicket.cfg && !restoreWebDAVAfterRekey(webdavTicket)) {
+      log.warn('WebDAV 备份口令重加密回写失败，将计入 undecryptable')
+      webdavTicket.undecryptable = true
+    }
     // §381：解不开那一档不进回写＝本次没被重写；留痕＋随这一发的 count 上屏（§385 起三发都带）
     if (webdavTicket.undecryptable) log.warn('WebDAV 备份口令用旧字段密钥解不开，本次轮换未重写（需用户在设置页重填）')
     restoreFieldCredentials(fieldSnapshot)
@@ -504,7 +518,11 @@ export function registerEncryptionHandlers(): void {
       return { ok: false, error: `切换凭据保护方式失败: ${errMsg(e)}` }
     }
 
-    restoreWebDAVAfterRekey(webdavTicket)
+    // 体检第四批 F3：检查 restoreWebDAVAfterRekey 返回值，失败则标记 undecryptable
+    if (webdavTicket.cfg && !restoreWebDAVAfterRekey(webdavTicket)) {
+      log.warn('WebDAV 备份口令重加密回写失败，将计入 undecryptable')
+      webdavTicket.undecryptable = true
+    }
     if (webdavTicket.undecryptable) log.warn('WebDAV 备份口令用旧字段密钥解不开，本次保护方式切换未重写（需用户在设置页重填）')
     restoreFieldCredentials(fieldSnapshot)
     securityEventRepo.append({
@@ -632,7 +650,11 @@ export function registerEncryptionHandlers(): void {
         committedNewState = true
 
         // 5) 新 key 下重加密凭据
-        restoreWebDAVAfterRekey(webdavTicket)
+        // 体检第四批 F3：检查 restoreWebDAVAfterRekey 返回值，失败则标记 undecryptable
+        if (webdavTicket.cfg && !restoreWebDAVAfterRekey(webdavTicket)) {
+          log.warn('WebDAV 备份口令重加密回写失败，将计入 undecryptable')
+          webdavTicket.undecryptable = true
+        }
         // §381：解不开那一档不进回写＝本次没被重写；留痕＋随这一发的 count 上屏（§385 起三发都带）
         if (webdavTicket.undecryptable) log.warn('WebDAV 备份口令用旧字段密钥解不开，本次轮换未重写（需用户在设置页重填）')
         restoreFieldCredentials(fieldSnapshot)

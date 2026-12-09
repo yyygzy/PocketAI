@@ -190,6 +190,9 @@ function isWithinDir(entryAbs: string, dir: string): boolean {
 }
 
 export async function extractZip(input: ArchiveExtractInput): Promise<ArchiveExtractResult | ArchiveExtractError> {
+  // 体检第四批 G5：解压走 staging 目录，全部成功后 fs.rename 原子搬去目标目录。
+  // 中途出错时 catch 里 rm staging，避免目标目录留下半成品文件。
+  let staging: string | undefined
   try {
     const absInput = path.resolve(input.input)
     if (!fs.existsSync(absInput)) throw new Error(`zip 文件不存在: ${input.input}`)
@@ -199,7 +202,11 @@ export async function extractZip(input: ArchiveExtractInput): Promise<ArchiveExt
     const outRaw = input.outputDir
       ? path.resolve(input.outputDir)
       : absInput.replace(/\.zip$/i, '')
-    fs.mkdirSync(outRaw, { recursive: true })
+
+    // 创建 staging 目录（清掉上一次可能残留的同名目录）
+    staging = outRaw + '.staging'
+    fs.rmSync(staging, { recursive: true, force: true })
+    fs.mkdirSync(staging, { recursive: true })
 
     const overwrite = input.overwrite === true
     let totalFiles = 0
@@ -223,19 +230,20 @@ export async function extractZip(input: ArchiveExtractInput): Promise<ArchiveExt
         throw new Error(`解压总量超过上限 500MB`)
       }
 
-      const targetAbs = path.resolve(outRaw, entry.path)
-      if (!isWithinDir(targetAbs, outRaw)) {
+      const targetInStaging = path.resolve(staging, entry.path)
+      if (!isWithinDir(targetInStaging, staging)) {
         throw new Error(`非法路径（zip slip）：${entry.path}`)
       }
 
-      // 同名冲突
-      if (fs.existsSync(targetAbs) && !overwrite) {
-        throw new Error(`目标文件已存在（置 overwrite=true 可覆盖）：${targetAbs}`)
+      // 同名冲突：用最终目标目录 outRaw 检查（staging 里不会有冲突）
+      const finalTarget = path.resolve(outRaw, entry.path)
+      if (fs.existsSync(finalTarget) && !overwrite) {
+        throw new Error(`目标文件已存在（置 overwrite=true 可覆盖）：${finalTarget}`)
       }
 
-      fs.mkdirSync(path.dirname(targetAbs), { recursive: true })
+      fs.mkdirSync(path.dirname(targetInStaging), { recursive: true })
       await new Promise<void>((resolve, reject) => {
-        const out = fs.createWriteStream(targetAbs)
+        const out = fs.createWriteStream(targetInStaging)
         entry.stream().pipe(out)
         out.on('finish', () => {
           out.close()
@@ -245,13 +253,28 @@ export async function extractZip(input: ArchiveExtractInput): Promise<ArchiveExt
       })
 
       totalFiles++
-      const sz = fs.statSync(targetAbs).size
+      const sz = fs.statSync(targetInStaging).size
       totalBytes += sz
       if (totalFiles > 10000) throw new Error('zip 条目过多（上限 10000）')
     }
 
+    // 全部解压完毕 → 原子搬进最终目录
+    if (fs.existsSync(outRaw)) {
+      if (overwrite) {
+        await fs.promises.rm(outRaw, { recursive: true, force: true })
+      } else {
+        throw new Error(`目标目录已存在（置 overwrite=true 可覆盖）：${outRaw}`)
+      }
+    }
+    await fs.promises.rename(staging, outRaw)
+    staging = undefined // rename 成功，不再需要 catch 清理
+
     return { ok: true, outputDir: outRaw, totalFiles, totalBytes }
   } catch (e) {
+    // 体检第四批 G5：失败时必须清 staging，不能留下半成品
+    if (staging) {
+      try { fs.rmSync(staging, { recursive: true, force: true }) } catch {}
+    }
     return { ok: false, error: e instanceof Error ? e.message : String(e) }
   }
 }

@@ -46,8 +46,11 @@ afterEach(async () => {
 })
 
 describe('clipboard-guard — 复制与 TTL 清除', () => {
-  it('copySensitive 立即写入剪贴板', () => {
+  it('copySensitive 立即写入剪贴板', async () => {
     clipboardGuard.copySensitive('recovery-code-123')
+    // 体检第四批 G2：writeText 现在走 serial 队列（Promise 链），
+    // 等 microtask 跑完再断言
+    await Promise.resolve()
     expect(mocks.writeText).toHaveBeenCalledWith('recovery-code-123')
   })
 
@@ -126,11 +129,16 @@ describe('clipboard-guard — purge 联动与状态跟踪', () => {
     expect(mocks.clear).toHaveBeenCalledTimes(1)
   })
 
-  it('writeText 失败不阻断清除安排（pending 仍设置）', async () => {
+  it('writeText 失败则不登记 pending、不安排清除（安全修复）', async () => {
+    // 体检第四批 G2：writeText 必须 await 成功后才登记 pending；
+    // 写失败时剪贴板里根本没有敏感内容，不该安排 timer 或调用 clear。
     mocks.writeText.mockRejectedValue(new Error('clipboard busy'))
     mocks.readText.mockResolvedValue('secret')
     expect(() => clipboardGuard.copySensitive('secret')).not.toThrow()
+    // 写是异步的，等 serial 队列跑完
+    await Promise.resolve()
     await vi.advanceTimersByTimeAsync(SENSITIVE_CLIPBOARD_TTL_MS)
-    expect(mocks.clear).toHaveBeenCalledTimes(1)
+    // writeText 失败 → pending 没设置 → purge 里 readText/clear 都不会被调
+    expect(mocks.clear).not.toHaveBeenCalled()
   })
 })

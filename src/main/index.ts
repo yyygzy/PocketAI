@@ -22,6 +22,7 @@
 //             直接显示解锁窗口（不需要先无密码打开）
 
 import { app, BrowserWindow, dialog, powerMonitor } from 'electron'
+import { clipboardGuard } from './crypto/clipboard-guard'
 import path from 'node:path'
 import fs from 'node:fs'
 import { SESSION_DATA_DIR_NAME, USER_DATA_DIR_NAME } from '../shared/data-dirs'
@@ -299,11 +300,15 @@ function createMainWindow(): void {
   mainWindow.on('hide', () => {
     try { killAllTerminals() } catch (e) { log.debug('[mainWindow.hide] killAllTerminals 跳过:', e) }
     lockService.onAppHidden()
+    // 体检第四批 G3：隐藏立即清剪贴板敏感内容；不等自动锁到期
+    void clipboardGuard.purge()
   })
   mainWindow.on('show', () => lockService.onAppShown())
   mainWindow.on('minimize', () => {
     try { killAllTerminals() } catch (e) { log.debug('[mainWindow.minimize] killAllTerminals 跳过:', e) }
     lockService.onAppHidden()
+    // 体检第四批 G3：最小化立即清剪贴板敏感内容
+    void clipboardGuard.purge()
   })
   mainWindow.on('restore', () => lockService.onAppShown())
 
@@ -847,6 +852,9 @@ app.on('before-quit', (e) => {
   // 拿它当守卫会让托盘退出与关窗确认两条路径整个跳过清理链（MCP 子进程成孤儿）。
   if (isCleanupDone()) return
   e.preventDefault()
+  // 体检第四批 G3：退出前清剪贴板敏感内容——用户复制恢复码后直接关应用时，
+  // 不能等 TTL 30s 到期。放在 runCleanupOnce 里保证即使有后台清理链在跑也能等到。
+  void clipboardGuard.purge()
   // 第一次拦截：把异步链跑完（或等到超时放行）再硬退。第二次 before-quit 由上面的判据放行。
   void runCleanupOnce().then(() => app.exit(0))
 })

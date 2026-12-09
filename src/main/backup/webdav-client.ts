@@ -5,6 +5,7 @@
 // 不能用顶层 require()。这里用运行时动态 import() 按需加载，externalizeDepsPlugin
 // 会保留动态 import 语句，Node 在 CJS 中支持 import()。
 import type { WebDAVClient, WebDAVClientOptions } from 'webdav'
+import path from 'node:path'
 import { sortBackupsNewestFirst } from '../../shared/backup-latest'
 
 export interface WebDAVCredentials {
@@ -105,9 +106,31 @@ export function remotePath(dir: string | undefined, filename: string): string {
   return prefix ? `${prefix}/${filename}` : filename
 }
 
+/**
+ * 体检第四批 F2：验证相对路径是受限的、不含穿越或编码穿越。
+ * 允许的：正常段（'a', 'b-c', '中文'）、'.'（当前目录）。
+ * 拒绝的：绝对路径、'..'、'%2e' / '%2E'（编码穿越）、空段（重复分隔符）。
+ */
+function validateRelPathSegment(seg: string, full: string): void {
+  if (!seg) throw new Error(`非法路径（空段）: ${full}`)
+  if (seg === '.') return
+  if (seg === '..') throw new Error(`非法路径（.. 穿越）: ${full}`)
+  // 编码穿越攻击：%2e / %2E / %252e 等绕过简单字符串判断
+  if (/^%[23][eE]/.test(seg)) throw new Error(`非法路径（编码穿越）: ${full}`)
+  // 段内也不能包含 / 或 \ 等分隔符
+  if (/[/\\]/.test(seg)) throw new Error(`非法路径（含分隔符）: ${full}`)
+}
+
 /** 远端完整相对路径（directory 前缀 + 相对名，相对名可含子目录） */
 export function fullRemotePath(creds: WebDAVCredentials, relName: string): string {
-  return remotePath(creds.directory, relName.replace(/^\/+/, ''))
+  // 体检第四批 F2：先规范化再校验，把所有穿越/编码穿越/绝对路径都拒掉。
+  const stripped = relName.replace(/^\/+/, '')
+  const normalized = path.posix.normalize(stripped)
+  if (path.posix.isAbsolute(normalized)) throw new Error(`非法路径（绝对路径）: ${relName}`)
+  if (normalized.startsWith('..')) throw new Error(`非法路径（.. 穿越）: ${relName}`)
+  const parts = normalized.split('/').filter(Boolean)
+  for (const seg of parts) validateRelPathSegment(seg, relName)
+  return remotePath(creds.directory, normalized)
 }
 
 async function buildClient(creds: WebDAVCredentials): Promise<WebDAVClient> {
