@@ -180,15 +180,15 @@ function readSaltFromConfigFile(): string | null {
 }
 
 function writeSaltToConfigFile(b64: string | null): void {
+  // 主通道写失败必须抛：config.json 是启动解锁前唯一可读的 salt 来源，
+  // 静默吞掉会让 DB 副本写入成功、下次开库却用随机 salt 派生 ⇒ 原密码开不了库。
   try {
     mutateConfigFile((cfg) => {
       if (b64 === null) delete cfg.masterPasswordSalt
       else cfg.masterPasswordSalt = b64
     })
   } catch (e) {
-    // 写失败不阻塞主流程：DB 内仍有回退副本。但必须留痕——否则"文件里没 salt"这件事没人知道，
-    // 而它下一次表现出来的位置是启动解锁那句"密码错误"
-    log.warn(`salt 写 config.json 失败（DB 里的回退副本仍在）: ${errMsg(e)}`)
+    throw new Error(`salt 写 config.json 失败: ${errMsg(e)}`)
   }
 }
 
@@ -387,11 +387,16 @@ export const appConfigRepo = {
     // 主通道：config.json（DB 未打开/未解锁时也可读）
     const fromFile = readSaltFromConfigFile()
     if (fromFile) return Buffer.from(fromFile, 'base64')
-    // 回退：DB（旧版本只写了 DB 的数据）；读到即回填 config.json 自愈
+    // 回退：DB（旧版本只写了 DB 的数据）。这里仍允许读到 salt，
+    // 但回写 config.json 失败只留痕、不把已经读到的 salt 丢掉——那会让本次解锁也无端失败。
     try {
       const b64 = this.get(KEYS.MASTER_PASSWORD_SALT)
       if (!b64) return null
-      writeSaltToConfigFile(b64)
+      try {
+        writeSaltToConfigFile(b64)
+      } catch (e) {
+        log.warn(`从 DB 回退读到的 salt 回写 config.json 失败（本次仍用 DB 副本解锁）: ${errMsg(e)}`)
+      }
       return Buffer.from(b64, 'base64')
     } catch {
       return null // DB 未打开或加密未解锁

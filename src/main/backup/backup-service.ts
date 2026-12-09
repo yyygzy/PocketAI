@@ -727,6 +727,45 @@ export function isSafeZipEntryName(rawName: string): boolean {
   return !name.split('/').includes('..')
 }
 
+/** 与 tools/archive-process.ts 同档：单条目 200MB、整包 500MB、最多 1 万条目 */
+const BACKUP_ZIP_MAX_ENTRY_BYTES = 200 * 1024 * 1024
+const BACKUP_ZIP_MAX_TOTAL_BYTES = 500 * 1024 * 1024
+const BACKUP_ZIP_MAX_ENTRIES = 10_000
+
+interface BackupZipEntryLike {
+  path: string
+  type?: string
+  uncompressedSize?: number
+}
+
+/** C1：解压前既查路径，也查中央目录声明的解压体积；压缩炸弹不能先落盘再发现 */
+export function assertBackupZipEntriesSafe(entries: readonly BackupZipEntryLike[]): void {
+  if (entries.length > BACKUP_ZIP_MAX_ENTRIES) {
+    throw new Error(`备份包条目过多，已中止：${entries.length}（上限 ${BACKUP_ZIP_MAX_ENTRIES}）`)
+  }
+  let total = 0
+  for (const entry of entries) {
+    if (!isSafeZipEntryName(entry.path)) {
+      throw new Error(`备份包含非法条目路径，已中止：${entry.path}`)
+    }
+    if (entry.type && entry.type !== 'File' && entry.type !== 'Directory') {
+      throw new Error(`备份包含不支持的条目类型，已中止：${entry.type}（${entry.path}）`)
+    }
+    if (entry.type === 'Directory') continue
+    const declared = Number(entry.uncompressedSize ?? 0)
+    if (!Number.isFinite(declared) || declared < 0) {
+      throw new Error(`备份条目大小不可读，已中止：${entry.path}`)
+    }
+    if (declared > BACKUP_ZIP_MAX_ENTRY_BYTES) {
+      throw new Error(`备份包含超大条目，已中止：${entry.path}（${declared} 字节，上限 ${BACKUP_ZIP_MAX_ENTRY_BYTES}）`)
+    }
+    total += declared
+    if (total > BACKUP_ZIP_MAX_TOTAL_BYTES) {
+      throw new Error(`备份解压总量超过上限，已中止：${total} 字节（上限 ${BACKUP_ZIP_MAX_TOTAL_BYTES}）`)
+    }
+  }
+}
+
 /** 递归检查目录中是否存在符号链接（真实链接会使后续复制跟着链接读出任意文件） */
 export function containsSymlink(dir: string): boolean {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -840,19 +879,19 @@ export async function restoreBackupBlob(
     zip = blob
   }
 
-  // 3. 解压前先读中央目录校验所有条目路径（防 Zip Slip）：
+  // 3. 解压前先读中央目录校验所有条目（路径 + 解压体积 + 条目数）：
   //    unzipper.Extract 直接落盘，含 "../" 的恶意条目会写到 tmp 之外，
-  //    事后无法挽回，必须先校验再解压
+  //    小体积大声明的压缩炸弹会撑爆 tmp 所在磁盘；两者都必须先校验再解压
   const archive = await unzipper.Open.buffer(zip).catch(() => null)
   if (!archive) {
     restoreSessionKey()
     return { ok: false, error: '备份包损坏：无法读取 ZIP 目录' }
   }
-  for (const f of archive.files) {
-    if (!isSafeZipEntryName(f.path)) {
-      restoreSessionKey()
-      return { ok: false, error: `备份包含非法条目路径，已中止恢复：${f.path}` }
-    }
+  try {
+    assertBackupZipEntriesSafe(archive.files)
+  } catch (e) {
+    restoreSessionKey()
+    return { ok: false, error: errMsg(e) }
   }
 
   // 4. 解压到临时目录；解压及之后的全部处理包在 try/finally 中：

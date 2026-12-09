@@ -39,7 +39,7 @@ import {
   deriveBackupDbKey,
   BackupDecryptError,
   toCreds,
-  isSafeZipEntryName,
+  assertBackupZipEntriesSafe,
   containsSymlink
 } from './backup-service'
 import { downloadFile, downloadRemoteFile } from './webdav-client'
@@ -287,16 +287,12 @@ async function extractCloudDb(
     }
     const cloudDbKey = isEncrypted ? cloudKeyFor(blob, opts) : null
 
-    // 解压前先读中央目录预校验所有条目（防 Zip Slip，与 restore 路径同一规则）：
-    // 云备份可被 WebDAV 账号入侵/异机分享污染，含 "../" 的条目会直接写出临时目录
+    // 解压前先读中央目录预校验所有条目（路径 + 解压体积 + 条目数，与 restore 同一规则）：
+    // 云备份可被 WebDAV 账号入侵/异机分享污染，zip-slip 与压缩炸弹都必须先校验再解压
     const unzipper = await import('unzipper')
     const archive = await unzipper.Open.buffer(zipBuf).catch(() => null)
     if (!archive) throw new Error('备份包损坏：无法读取 ZIP 目录')
-    for (const f of archive.files) {
-      if (!isSafeZipEntryName(f.path)) {
-        throw new Error(`备份包含非法条目路径，已中止合并：${f.path}`)
-      }
-    }
+    assertBackupZipEntriesSafe(archive.files)
 
     await new Promise<void>((resolve, reject) => {
       const { Readable } = require('node:stream')

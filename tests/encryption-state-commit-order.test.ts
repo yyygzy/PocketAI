@@ -19,6 +19,8 @@ const mocks = vi.hoisted(() => ({
   /** §310：rekey 成功后第一次 close 抛错（模拟"越过不可逆点才撞上文件锁"那个窗口） */
   failCloseAfterRekey: false,
   closeThrowLeft: 0,
+  /** A2：接下来 N 次写 salt 抛错（模拟 config.json 只读；恢复路径须能回滚） */
+  failSetSaltTimes: 0,
   /** §310：`isOpen()` 改成有状态的——补齐分支靠它判"这次到底开开没" */
   opened: true,
   cfg: { salt: null as Buffer | null, kdf: null as unknown, mode: 'none', hasPw: false }
@@ -89,8 +91,12 @@ vi.mock('../src/main/db/database', () => ({
       pragma: (sql: string) => {
         mocks.seq.push(`pragma:${sql.split(' ')[0]}`)
         if (sql.startsWith('rekey')) {
-          // §310：把抛错点钉在"库已改为明文"之后第一步（close）——这正是分档里最难的一档
-          if (mocks.failCloseAfterRekey) mocks.closeThrowLeft = 1
+          // §310：把抛错点钉在"库已改为明文"之后第一步（close）——这正是分档里最难的一档。
+          // 一次性开关：恢复路径重新 rekey 回去时不该再次撞上同一把锁。
+          if (mocks.failCloseAfterRekey) {
+            mocks.failCloseAfterRekey = false
+            mocks.closeThrowLeft = 1
+          }
           if (mocks.failRekey) throw new Error('rekey failed')
         }
         return []
@@ -105,7 +111,11 @@ vi.mock('../src/main/db/repositories/app-config.repo', () => ({
     getEncryptionMode: () => mocks.cfg.mode,
     hasMasterPassword: () => mocks.cfg.hasPw,
     getMasterPasswordSalt: () => mocks.cfg.salt,
-    setMasterPasswordSalt: (s: Buffer) => { mocks.seq.push('setSalt'); mocks.cfg.salt = s },
+    setMasterPasswordSalt: (s: Buffer) => {
+      mocks.seq.push('setSalt')
+      if (mocks.failSetSaltTimes > 0) { mocks.failSetSaltTimes -= 1; throw new Error('salt 写 config.json 失败') }
+      mocks.cfg.salt = s
+    },
     clearMasterPasswordSalt: () => { mocks.seq.push('clearSalt'); mocks.cfg.salt = null },
     getKdfParams: () => mocks.cfg.kdf ?? { N: 32768, r: 8, p: 1 },
     setKdfParams: (p: unknown) => { mocks.seq.push('setKdf'); mocks.cfg.kdf = p },
@@ -180,6 +190,7 @@ beforeEach(() => {
   mocks.failPlainOpenTimes = 0
   mocks.failCloseAfterRekey = false
   mocks.closeThrowLeft = 0
+  mocks.failSetSaltTimes = 0
   mocks.opened = true
   mocks.cfg.salt = Buffer.alloc(16, 1)
   mocks.cfg.kdf = { N: 32768, r: 8, p: 1 }
@@ -403,5 +414,54 @@ describe('ENCRYPTION_HAS_RECOVERY：回来的是两件事，不是一个布尔',
   it('这一发走的是 recoveryStatus（改回旧的 hasRecovery＝来源永远读不到，这条当场红）', async () => {
     await call(IPC.ENCRYPTION_HAS_RECOVERY)
     expect(mocks.seq).toContain('recoveryStatus')
+  })
+})
+
+// A2：恢复码重置与改密/禁用同档——rekey 越过不可逆点后失败，必须退回旧钥+旧盐
+describe('ENCRYPTION_RECOVER：rekey 后半程失败要补偿', () => {
+  const RECOVER_PAYLOAD = { code: 'ANY-RECOVERY-CODE', newPassword: NEW_PW }
+  const RAW = Buffer.alloc(32, 5)
+
+  beforeEach(() => {
+    mocks.cfg.mode = 'db'
+    mocks.cfg.hasPw = true
+    const mgr = masterKeyManager as unknown as { __setMode: (m: 'none' | 'db') => void; setRawKey: (k: Buffer) => void }
+    mgr.__setMode('db')
+    mgr.setRawKey(RAW)
+    mocks.seq = []
+  })
+
+  it('rekey 后第一次 close 抛错 ⇒ 退回恢复码里的旧钥，config 盐仍是旧的', async () => {
+    mocks.cfg.mode = 'db'
+    mocks.cfg.hasPw = true
+    const oldSalt = mocks.cfg.salt
+    mocks.failCloseAfterRekey = true
+
+    const r = (await call(IPC.ENCRYPTION_RECOVER, RECOVER_PAYLOAD)) as { ok: boolean; error?: string }
+
+    expect(r.ok).toBe(false)
+    expect(r.error).toContain('已回滚到原密码状态')
+    expect(mocks.seq.filter((s) => s === 'pragma:rekey')).toHaveLength(2) // 新钥 + 旧钥
+    expect(mocks.cfg.salt).toBe(oldSalt)
+    expect(masterKeyManager.getDbKey()?.equals(RAW)).toBe(true)
+    expect(mocks.seq).not.toContain('setSalt')
+  })
+
+  it('rekey 成功但写新盐失败 ⇒ 再 rekey 回去并恢复旧盐/旧档位', async () => {
+    mocks.cfg.mode = 'db'
+    mocks.cfg.hasPw = true
+    const oldSalt = mocks.cfg.salt
+    const oldKdf = mocks.cfg.kdf ? { ...mocks.cfg.kdf } : null
+    mocks.failSetSaltTimes = 1
+
+    const r = (await call(IPC.ENCRYPTION_RECOVER, RECOVER_PAYLOAD)) as { ok: boolean; error?: string }
+
+    expect(r.ok).toBe(false)
+    expect(r.error).toContain('已回滚到原密码状态')
+    expect(mocks.seq.filter((s) => s === 'pragma:rekey')).toHaveLength(2)
+    expect(mocks.seq.filter((s) => s === 'setSalt')).toHaveLength(2) // 第一次失败 + 补偿恢复
+    expect(mocks.cfg.salt).toBe(oldSalt)
+    expect(mocks.cfg.kdf).toEqual(oldKdf)
+    expect(masterKeyManager.getDbKey()?.equals(RAW)).toBe(true)
   })
 })

@@ -43,6 +43,7 @@ vi.mock('../src/main/logger', () => ({
 
 import {
   isSafeZipEntryName,
+  assertBackupZipEntriesSafe,
   blobRelName,
   sha256Hex,
   isEncryptedBlob,
@@ -82,6 +83,42 @@ describe('isSafeZipEntryName — zip slip 防护', () => {
     expect(isSafeZipEntryName('..\\..\\secret')).toBe(false)
     // 正常反斜杠路径转正后合法
     expect(isSafeZipEntryName('attachments\\doc.pdf')).toBe(true)
+  })
+})
+
+describe('assertBackupZipEntriesSafe — 解压容量闸（C1）', () => {
+  const MB = 1024 * 1024
+
+  it('正常备份：路径安全、总量在上限内 → 不抛', () => {
+    expect(() => assertBackupZipEntriesSafe([
+      { path: 'app.db', type: 'File', uncompressedSize: 20 * MB },
+      { path: 'attachments/a.pdf', type: 'File', uncompressedSize: 3 * MB },
+      { path: 'attachments/', type: 'Directory', uncompressedSize: 0 }
+    ])).not.toThrow()
+  })
+
+  it('单条目 200MB+ → 在解压前拒绝，错误带体积', () => {
+    expect(() => assertBackupZipEntriesSafe([
+      { path: 'app.db', type: 'File', uncompressedSize: 201 * MB }
+    ])).toThrow(/超大条目.*app\.db/)
+  })
+
+  it('多条目加起来 500MB+ → 拒绝累计炸弹', () => {
+    const entries = Array.from({ length: 4 }, (_, i) => ({
+      path: `attachments/${i}.bin`, type: 'File', uncompressedSize: 150 * MB
+    }))
+    expect(() => assertBackupZipEntriesSafe(entries)).toThrow(/解压总量超过上限/)
+  })
+
+  it('条目数超过 1 万 → 拒绝条目数炸弹', () => {
+    const entries = Array.from({ length: 10_001 }, (_, i) => ({ path: `f${i}`, type: 'File', uncompressedSize: 1 }))
+    expect(() => assertBackupZipEntriesSafe(entries)).toThrow(/条目过多/)
+  })
+
+  it('符号链接等非常规条目 → 拒绝（不等落盘后再查）', () => {
+    expect(() => assertBackupZipEntriesSafe([
+      { path: 'link', type: 'SymbolicLink', uncompressedSize: 0 }
+    ])).toThrow(/不支持的条目类型/)
   })
 })
 

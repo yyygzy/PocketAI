@@ -543,17 +543,30 @@ export function registerEncryptionHandlers(): void {
       const webdavTicket = captureWebDAVForRekey()
       const fieldSnapshot = exportFieldCredentials()
 
+      // 2.5) 记下旧 config 状态：改密/禁用都有「rekey 后失败就退回旧钥」的补偿，
+      // 恢复码这条以前没有——rekey 成功但 close/open 或写盐失败时，库已是新钥、config 还是旧盐，
+      // 重启后新旧密码都解不开。这里先把可回退的原材料留好。
+      const previousSalt = appConfigRepo.getMasterPasswordSalt()
+      const previousKdf = appConfigRepo.getKdfParams()
+      let rekeyedToNew = false
+      let committedNewState = false
+      let configCommitAttempted = false
+      let newKey: Buffer | null = null
+
       // 4) rekey 为新密码：内存派生 → 库操作成功后才落盘 salt/档位（理由同改密路径）
       try {
         dbService.getHandle().pragma('journal_mode = DELETE')
         const prepared = prepareNewMasterKey(newPassword)
-        const newKey = prepared.key
+        newKey = prepared.key
         const hex = newKey.toString('hex')
         dbService.getHandle().pragma(`rekey = "x'${hex}'"`)
+        rekeyedToNew = true // ← 越过这里库已是新钥；后续失败必须退回 rawKey
         dbService.close()
         dbService.open(newKey)
         dbService.getHandle().pragma('journal_mode = WAL')
+        configCommitAttempted = true
         commitNewMasterKeyState(prepared)
+        committedNewState = true
 
         // 5) 新 key 下重加密凭据
         restoreWebDAVAfterRekey(webdavTicket)
@@ -573,8 +586,34 @@ export function registerEncryptionHandlers(): void {
           undecryptableCount: (fieldSnapshot.undecryptable?.length ?? 0) + (webdavTicket.undecryptable ? 1 : 0)
         }
       } catch (e) {
-        log.error('恢复后 rekey 失败:', errMsg(e))
-        return { ok: false, error: `重置失败：${errMsg(e)}` }
+        const reason = errMsg(e)
+        log.error('恢复后 rekey 失败:', reason)
+        if (rekeyedToNew && !committedNewState) {
+          // 库已换成新钥但新 salt/档位还没提交成功：把库退回收复码里的旧钥，
+          // 同时把 config 恢复成旧 salt/档位；做不完就明说要用备份，绝不假装成功。
+          try {
+            if (!dbService.isOpen() && newKey) dbService.open(newKey)
+            dbService.getHandle().pragma('journal_mode = DELETE')
+            const oldHex = rawKey.toString('hex')
+            dbService.getHandle().pragma(`rekey = "x'${oldHex}'"`)
+            dbService.close()
+            masterKeyManager.setRawKey(rawKey)
+            dbService.open(rawKey)
+            dbService.getHandle().pragma('journal_mode = WAL')
+            // 只有配置提交真的开始过才需要回写旧盐/档位；close/open 那几步失败时配置一个字节没动，
+            // 再去写一遍反而会把「本来完好的 config.json 写失败」误报成回滚失败。
+            if (configCommitAttempted) {
+              if (previousSalt) appConfigRepo.setMasterPasswordSalt(previousSalt)
+              appConfigRepo.setKdfParams(previousKdf)
+            }
+            log.error(`恢复后 rekey 失败，已回滚到旧密码${configCommitAttempted ? '与旧盐' : '（配置未提交）'}:`, reason)
+            return { ok: false, error: `重置失败：已回滚到原密码状态，请重试；${reason}` }
+          } catch (e2) {
+            log.error('恢复后 rekey 的回滚也未成功:', errMsg(e2))
+            return { ok: false, error: `重置失败：库可能处于旧密码与新密码之间，请用备份恢复；${reason}` }
+          }
+        }
+        return { ok: false, error: `重置失败：${reason}` }
       }
     },
     argsSchema(recoverPayloadSchema)

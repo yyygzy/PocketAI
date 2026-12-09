@@ -173,16 +173,15 @@ describe('② 坏文件：先留档再新建（＝改前三发写点各自的"�
     expect(readFileSync(CONFIG_PATH, 'utf8')).toBe(bad)
   })
 
-  it('P6 salt 那一发在同样的失败下不抛（DB 回退副本仍在）但必须说一句，且原文件没被顶掉', async () => {
+  it('P6 salt 那一发在同样的失败下必须抛（DB 副本不许先写），且原文件没被顶掉', async () => {
     const bad = corruptFile()
     const eperm = Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' })
     const repo = await loadRepo({ renameSync: (() => { throw eperm }) as never })
 
-    expect(() => repo.setMasterPasswordSalt(Buffer.from('00112233445566778899aabbccddeeff', 'hex'))).not.toThrow()
+    expect(() => repo.setMasterPasswordSalt(Buffer.from('00112233445566778899aabbccddeeff', 'hex'))).toThrow(/salt.*config\.json/)
 
     expect(readFileSync(CONFIG_PATH, 'utf8')).toBe(bad)
-    expect(warnLines.join('\n')).toContain('salt 写 config.json 失败')
-    expect(mockDb.store.get('master_password_salt')).toContain(saltB64())
+    expect(mockDb.store.get('master_password_salt')).toBeUndefined()
   })
 
   it('P9 连文件内容都读不出（EPERM，改前这里 catch 后按空对象重建）⇒ 拒写、原文逐字还在、两侧各按自己的契约说话', async () => {
@@ -200,10 +199,8 @@ describe('② 坏文件：先留档再新建（＝改前三发写点各自的"�
     expect(() => repo.setRecoveryBlob('rv1:NEW')).toThrow(/本次不改写/)
     expect(readFileSync(CONFIG_PATH, 'utf8'), '不许把没读出来的键当没有').toBe(good)
 
-    // salt 这一侧回退副本仍在 ⇒ 不抛，但要留痕，同样不许顶掉原文
-    expect(() => repo.setMasterPasswordSalt(Buffer.from('00112233445566778899aabbccddeeff', 'hex'))).not.toThrow()
-    expect(warnLines.join('\n')).toContain('salt 写 config.json 失败')
-    expect(warnLines.join('\n')).toContain('本次不改写')
+    // salt 这一侧主通道写不进去 ⇒ 必须抛，且不许先写 DB 副本；原文同样不许顶掉
+    expect(() => repo.setMasterPasswordSalt(Buffer.from('00112233445566778899aabbccddeeff', 'hex'))).toThrow(/salt.*config\.json/)
     expect(readFileSync(CONFIG_PATH, 'utf8')).toBe(good)
     expect(filesWith('.corrupt-'), warnLines.join(' | ')).toEqual([])
   })
@@ -294,5 +291,17 @@ describe('④ 读侧分档：没有文件／读不出／键不在，三件事三
     const all = warnLines.join('\n')
     expect(all).toContain('恢复密钥包：config.json 在，但读不出')
     expect(all).not.toContain('解析失败')
+  })
+
+  it('R5 DB 回退拿到 salt 但回写 config.json 失败 ⇒ 本次仍返回 salt，只留痕', async () => {
+    // 文件在、但没有 salt 键；DB 回退副本在；回写被拒（旧实现会把已经读到的 salt 也丢掉）
+    writeFileSync(CONFIG_PATH, JSON.stringify({ kdfParams: { N: 131072, r: 8, p: 1 } }), 'utf8')
+    const repo = await loadRepo({
+      writeFileSync: (() => { throw Object.assign(new Error('EPERM'), { code: 'EPERM' }) }) as never
+    })
+    mockDb.store.set('master_password_salt', saltB64())
+
+    expect(repo.getMasterPasswordSalt()?.toString('base64')).toBe(saltB64())
+    expect(warnLines.join('\n')).toContain('回写 config.json 失败')
   })
 })
