@@ -11,6 +11,7 @@ import { killInFlightShellJobs } from './tools/shell-tools'
 import { channelService } from './channels/channel-service'
 import { cleanupDragTempDir } from './export/drag-temp'
 import { dbService } from './db/database'
+import { indexQueue } from './knowledge/index-queue'
 import { createLogger } from './logger'
 
 const log = createLogger('quit')
@@ -119,6 +120,11 @@ export async function runCleanupChain(): Promise<void> {
     const n = cleanupDragTempDir(Date.now(), undefined, 0)
     if (n > 0) log.info(`退出链：清掉 ${n} 个导出拖拽临时文件`)
   } catch { /* ignore */ }
+  try {
+    await indexQueue.drain()
+  } catch (err) {
+    log.warn('indexQueue.drain 异常:', err)
+  }
   try { dbService.close() } catch { /* ignore */ }
   log.info('清理链完成')
 }
@@ -149,5 +155,7 @@ export function runFallbackCleanup(): void {
   try { channelService.stopAll() } catch { /* ignore */ }
   // 导出拖拽临时文件（V4-Iter-329）：兜底路径也要试一次，否则这步只在正常清理链里才有
   try { cleanupDragTempDir(Date.now(), undefined, 0) } catch { /* ignore */ }
+  // 兜底路径是同步的，不能 await；至少先 stop 队列拒绝新任务并取消退避计时器
+  try { indexQueue.pause() } catch { /* ignore */ }
   try { dbService.close() } catch { /* ignore */ }
 }

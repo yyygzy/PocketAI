@@ -263,7 +263,7 @@ export function registerAgentHandlers(): void {
     })
     if (result.canceled || result.filePaths.length === 0) return { canceled: true }
     const chosen = result.filePaths[0]!
-    return { canceled: false, token: issuePathToken(chosen), fileName: path.basename(chosen) }
+    return { canceled: false, token: issuePathToken(chosen, 'calendar.ics'), fileName: path.basename(chosen) }
   })
 
   // 会话最近一次 Agent 运行的汇总统计（步数/耗时/token，来自 agent_traces 聚合）

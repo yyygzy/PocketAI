@@ -47,6 +47,26 @@ const UPDATES_ENDED_MSG = '更新期已结束：当前版本可继续使用，�
 const RELEASE_API_URL = 'https://api.github.com/repos/yyygzy/PocketAI/releases/latest'
 /** 兜底下载页（Releases API 没给 html_url 时用；同仓，不引第三方外链） */
 const RELEASES_PAGE_URL = 'https://github.com/yyygzy/PocketAI/releases'
+/** 便携版安装包只允许从本仓库 Releases 的官方下载域获取 */
+const PORTABLE_ASSET_HOSTS = new Set([
+  'github.com',
+  'objects.githubusercontent.com',
+  'release-assets.githubusercontent.com'
+])
+
+/**
+ * 解析并校验便携版下载 URL。digests 只校内容、不校来源；若解析时不锁 https 与域名，
+ * 发布页 JSON 里塞一个 http:// 或第三方域名就能让下载链拿到任意 exe。
+ */
+export function parseTrustedPortableUrl(raw: string): URL | null {
+  let url: URL
+  try { url = new URL(raw) } catch { return null }
+  if (url.protocol !== 'https:') return null
+  if (url.username || url.password) return null
+  if (!PORTABLE_ASSET_HOSTS.has(url.hostname.toLowerCase())) return null
+  if (url.port && url.port !== '443') return null
+  return url
+}
 
 /**
  * 查 GitHub Releases 拿「最新正式版版本号 + 下载页」。
@@ -87,9 +107,8 @@ export function parsePortableAsset(release: unknown, version: string): PortableR
   if (!asset || typeof asset.browser_download_url !== 'string') return null
   const digest = /^sha256:([0-9a-f]{64})$/i.exec(String(asset.digest ?? ''))
   if (!digest) return null
-  let url: URL
-  try { url = new URL(asset.browser_download_url) } catch { return null }
-  if (!['github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com'].includes(url.hostname)) return null
+  const url = parseTrustedPortableUrl(asset.browser_download_url)
+  if (!url) return null
   const size = Number(asset.size)
   return {
     name,
@@ -420,11 +439,14 @@ class UpdateManager extends EventEmitter {
       acquireKeepAwake()
       try {
         const asset = await fetchPortableAsset(this.newVersion)
+        // 双重保险：即使 asset 对象被别处改写/反序列化污染，也必须过同一套来源校验
+        const assetUrl = parseTrustedPortableUrl(asset.url)
+        if (!assetUrl) throw new Error('安装包下载地址不是受信任的 GitHub HTTPS 地址')
         const dir = path.join(DATA_DIR, 'updates')
         fs.mkdirSync(dir, { recursive: true })
         const staged = path.join(dir, `${asset.name}.${Date.now()}`)
         const version = this.newVersion
-        const res = await safeFetch(asset.url, {
+        const res = await safeFetch(assetUrl.toString(), {
           timeoutMs: 10 * 60 * 1000,
           maxBytes: 500 * 1024 * 1024,
           useProxy: true,

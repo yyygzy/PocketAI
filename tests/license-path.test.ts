@@ -82,7 +82,7 @@ describe('LICENSE_LOAD_FILE 路径令牌', () => {
     }
     expect(imported.canceled).toBe(false)
     expect(imported.pathToken).toMatch(/^[0-9a-f-]{36}$/)
-    expect(peekPathToken(imported.pathToken!)).toBe(selected)
+    expect(peekPathToken(imported.pathToken!, 'license.import')).toBe(selected)
 
     const status = await mocks.handlers.get(IPC.LICENSE_LOAD_FILE)!({}, imported.pathToken)
     expect(status).toEqual({ valid: true })
@@ -102,7 +102,7 @@ describe('LICENSE_LOAD_FILE 路径令牌', () => {
   it('伪造/过期令牌同样被拒；只有 issued 的令牌有效', async () => {
     const selected = path.join(tmp, 'ok.lic')
     fs.writeFileSync(selected, 'LICENSE-CONTENT', 'utf8')
-    const token = issuePathToken(selected)
+    const token = issuePathToken(selected, 'license.import')
     const { registerLicenseHandlers } = await import('../src/main/ipc/handlers/license')
     registerLicenseHandlers()
     await expect(

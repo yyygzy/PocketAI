@@ -68,8 +68,15 @@ export class IndexQueue {
   private active = new Set<string>()
   /** docId 从入队到终态全程占位：排队中/执行中/退避中的同文档都只算一个任务 */
   private reservedTasks = new Map<string, IndexTask>()
-  private retryTimers = new Set<ReturnType<typeof setTimeout>>()
+  /** timer → entry：退避中的任务也要能被锁屏/退出时取消，否则计时器会在库关掉后复活 */
+  private retryTimers = new Map<ReturnType<typeof setTimeout>, QueueEntry>()
   private listeners = new Set<(task: IndexTask) => void>()
+  private idleWaiters: Array<() => void> = []
+  /** 已发出的进度写：drain 必须等它们落地，不能让 app_config 写撞上 dbService.close() */
+  private progressWrites = new Set<Promise<unknown>>()
+  /** 暂停时摘下来的未执行任务：解锁后原样放回，不把"停队列"伪装成任务失败 */
+  private pausedEntries: QueueEntry[] = []
+  private stopping = false
   private succeeded = 0
   private failed = 0
   private retries = 0
@@ -96,6 +103,12 @@ export class IndexQueue {
 
   /** 入队一个索引任务，立即返回（不等待执行）。同 docId 重复入队返回原任务，不新增排队项。 */
   enqueue(task: Omit<IndexTask, 'id'>): IndexTask {
+    const t0: IndexTask = { ...task, id: `${task.docId}-${Date.now()}` }
+    if (this.stopping) {
+      // 锁屏/退出已停队列：拒绝入队且不写库（此时库可能已经关了）
+      log.warn(`索引队列已停止，拒绝入队: doc=${task.docId}`)
+      return t0
+    }
     const existing = this.reservedTasks.get(task.docId)
     if (existing) {
       log.info(`索引任务重复入队，合并: kb=${task.kbId} doc=${task.docId}`)
@@ -122,6 +135,60 @@ export class IndexQueue {
   onTaskDone(fn: (task: IndexTask) => void): () => void {
     this.listeners.add(fn)
     return () => this.listeners.delete(fn)
+  }
+
+  /**
+   * 停队列（幂等）：拒绝新任务，暂存排队中与退避中的任务，但不碰库。
+   * 在途任务无法硬中断，只能让它们跑完；drain() 负责等它们和进度写收尾。
+   */
+  pause(): void {
+    if (this.stopping) return
+    this.stopping = true
+    for (const entry of this.queue.splice(0)) {
+      this.pausedEntries.push(entry)
+      this.reservedTasks.delete(entry.task.docId)
+      log.info(`索引队列已停止，暂存排队任务: doc=${entry.task.docId}`)
+    }
+    for (const [timer, entry] of this.retryTimers) {
+      clearTimeout(timer)
+      entry.timer = undefined
+      this.pausedEntries.push(entry)
+      this.reservedTasks.delete(entry.task.docId)
+      log.info(`索引队列已停止，取消退避重试: doc=${entry.task.docId}`)
+    }
+    this.retryTimers.clear()
+    this.wakeIdleWaiters()
+  }
+
+  /** 解锁后恢复接收任务，并把暂停时暂存的任务放回队列（保留已用尝试次数） */
+  resume(): void {
+    if (!this.stopping) return
+    this.stopping = false
+    const restored = this.pausedEntries.splice(0)
+    for (const entry of restored) {
+      if (this.reservedTasks.has(entry.task.docId)) continue
+      this.reservedTasks.set(entry.task.docId, entry.task)
+      this.queue.push(entry)
+      log.info(`索引队列恢复，重新入队: doc=${entry.task.docId}`)
+    }
+    this.pump()
+    this.reportProgress(true)
+    this.wakeIdleWaiters() // 让锁屏期间的 drain() 及时退出：库会重新可用，不必再等旧任务
+  }
+
+  /**
+   * 停队列并等待在途任务与已发出的进度写全部结束。
+   * 锁屏关库、退出清理链必须在 dbService.close() 之前 await 它。
+   */
+  async drain(): Promise<void> {
+    this.pause()
+    while (this.stopping && (!this.isIdle() || this.progressWrites.size > 0)) {
+      await new Promise<void>((resolve) => this.idleWaiters.push(resolve))
+    }
+  }
+
+  private wakeIdleWaiters(): void {
+    for (const resolve of this.idleWaiters.splice(0)) resolve()
   }
 
   /** 队列是否还有待处理/正在处理/等待重试的任务 */
@@ -152,6 +219,7 @@ export class IndexQueue {
 
   /** 把执行槽填满；新任务入队/任务结束/重试结束后都调一次 */
   private pump(): void {
+    if (this.stopping) return
     while (this.active.size < this.concurrency && this.queue.length > 0) {
       const entry = this.queue.shift()!
       this.active.add(entry.task.id)
@@ -180,7 +248,7 @@ export class IndexQueue {
       })
       this.finish(entry, null)
     } catch (e) {
-      if (entry.attempts < this.maxAttempts) {
+      if (entry.attempts < this.maxAttempts && !this.stopping) {
         this.retries++
         const delay = Math.min(
           this.retryMaxDelayMs,
@@ -192,11 +260,12 @@ export class IndexQueue {
         const timer = setTimeout(() => {
           this.retryTimers.delete(timer)
           entry.timer = undefined
+          if (this.stopping) return
           this.active.add(task.id)
           void this.runEntry(entry)
         }, delay)
         entry.timer = timer
-        this.retryTimers.add(timer)
+        this.retryTimers.set(timer, entry)
         this.pump()
         this.reportProgress()
       } else {
@@ -223,18 +292,25 @@ export class IndexQueue {
     }
     this.pump()
     this.reportProgress(true)
+    this.wakeIdleWaiters()
   }
 
   /** 进度上报不阻断队列；高频入队按 250ms 节流，终态强制上报 */
   private reportProgress(force = false): void {
-    if (!this.progressReporter) return
+    if (!this.progressReporter || this.stopping) return
     const now = Date.now()
     if (!force && now - this.lastReportAt < 250) return
     this.lastReportAt = now
     try {
-      void Promise.resolve(this.progressReporter(this.getProgress())).catch(() => {
-        /* 进度写入失败不影响索引 */
-      })
+      const write = Promise.resolve(this.progressReporter(this.getProgress()))
+        .catch(() => {
+          /* 进度写入失败不影响索引 */
+        })
+        .finally(() => {
+          this.progressWrites.delete(write)
+          this.wakeIdleWaiters()
+        })
+      this.progressWrites.add(write)
     } catch { /* ignore reporter errors */ }
   }
 }

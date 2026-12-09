@@ -316,3 +316,20 @@ describe('② 没被消费的插队：引擎不假装收下', () => {
   })
 })
 
+describe('③ 重复工具拦截：assistant.tool_calls 不得悬空', () => {
+  it('第三次相同 tool_call 被拦截后，下一条请求里那条 assistant 没有 tool_calls（避免 400）', async () => {
+    const out = await runOne({
+      content: '重复调用探针',
+      toolAt: [1, 2, 3]
+    })
+    expect(out.error, `这轮失败了：${out.error?.error}`).toBeNull()
+    expect(bodies.length).toBe(4)
+    const msgs = messagesOf(bodies[3]!)
+    const reflectIdx = msgs.findIndex((m) => m.role === 'user' && textOf(m).includes('检测到你连续'))
+    expect(reflectIdx).toBeGreaterThan(0)
+    const intercepted = msgs[reflectIdx - 1]!
+    expect(intercepted.role).toBe('assistant')
+    expect((intercepted as { tool_calls?: unknown }).tool_calls).toBeUndefined()
+  }, 30_000)
+})
+

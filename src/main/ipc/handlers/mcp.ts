@@ -176,7 +176,7 @@ export function registerMcpHandlers(): void {
     if (canceled || filePaths.length === 0) return { ok: true as const, canceled: true as const }
     const inspected = await inspectMcpbFile(filePaths[0]!)
     // SEC-6：路径只留在主进程内存，渲染端拿一次性令牌走后续 install（体检-2026-12）
-    return inspected.ok ? { ...inspected, pathToken: issuePathToken(filePaths[0]!) } : inspected
+    return inspected.ok ? { ...inspected, pathToken: issuePathToken(filePaths[0]!, 'mcpb.install') } : inspected
   })
 
   // U-06 批次①：.mcpb 安装落库。install 不信任 inspect 的结论——重新开包重新校验
@@ -187,7 +187,7 @@ export function registerMcpHandlers(): void {
   safeHandle(
     IPC.MCP_MCPB_INSTALL,
     async (_e, payload: { pathToken: string; values: Record<string, unknown> }) => {
-      const path = peekPathToken(payload.pathToken)
+      const path = peekPathToken(payload.pathToken, 'mcpb.install')
       if (!path) return { ok: false as const, error: '插件包选择已失效，请重新选择文件' }
       const result = await installMcpbFile(path, payload.values ?? {})
       if (result.ok) {

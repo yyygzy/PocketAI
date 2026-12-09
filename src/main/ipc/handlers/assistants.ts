@@ -117,7 +117,7 @@ export function registerAssistantHandlers(): void {
     const confirmToken = typeof opts?.confirmToken === 'string' ? opts.confirmToken : ''
     let filePath: string | null = null
     if (confirmToken) {
-      filePath = peekPathToken(confirmToken)
+      filePath = peekPathToken(confirmToken, 'assistant.import')
       // 令牌失效不回落成「重新弹框再静默覆盖」——那等于绕过用户的确认动作
       if (!filePath) return { ok: false, error: '确认已过期，请重新选择文件导入' }
     } else {
@@ -164,7 +164,7 @@ export function registerAssistantHandlers(): void {
       .filter((it) => it.existing && !it.existing.isBuiltin)
       .map((it) => it.resolved.draft.name)
     if (conflicts.length > 0 && !confirming) {
-      const token = issuePathToken(filePath)
+      const token = issuePathToken(filePath, 'assistant.import')
       return {
         ok: true as const,
         needsConfirm: true as const,

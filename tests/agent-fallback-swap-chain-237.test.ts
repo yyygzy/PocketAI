@@ -41,6 +41,7 @@ import { assistantRepo } from '../src/main/db/repositories/assistant.repo'
 import { conversationRepo } from '../src/main/db/repositories/conversation.repo'
 import { messageRepo } from '../src/main/db/repositories/message.repo'
 import { agentEngine } from '../src/main/agent/engine'
+import { appConfigRepo } from '../src/main/db/repositories/app-config.repo'
 import { providerManager } from '../src/main/providers/manager'
 import { setFallbackTarget, fallbackTargetKey } from '../src/main/agent/fallback-target-prefs'
 import { setModelContextWindow } from '../src/main/agent/model-window-prefs'
@@ -322,5 +323,19 @@ describe('③ 溢出提示：只把我们自己那把尺子量出来的那一档
     const out = await runOne({ model: GOOD_IN_A_MODEL, tokens: null })
     expect(out.done, `这轮失败了：${out.error?.error}`).not.toBeNull()
     expect(out.done!.historyTight).toBeUndefined()
+  }, 30_000)
+})
+
+describe('④ 模式 4 预降级提示：Ollama 未配置', () => {
+  it('DONE 的 routeMeta.fromFallback 为真，不被改写后的 target 吃掉', async () => {
+    appConfigRepo.set('model_strategy', 'localPrimary')
+    try {
+      const out = await runOne({ provider: goodProvider, model: GOOD_MODEL })
+      expect(out.error, `这轮失败了：${out.error?.error}`).toBeNull()
+      expect(out.done?.routeMeta?.strategy).toBe('localPrimary')
+      expect(out.done?.routeMeta?.fromFallback).toBe(true)
+    } finally {
+      appConfigRepo.set('model_strategy', 'cloudOnly')
+    }
   }, 30_000)
 })

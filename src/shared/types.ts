@@ -1570,7 +1570,7 @@ export interface AgentDoneEvent {
   /**
    * 本轮实际应答的路由来源——让 assistant 气泡直接告诉用户"这波是云端还是 Ollama 答的"。
    * 四个字段全开：target（ctx.target，即路由决策后的最终模型）/ strategy（用户选的模式）/
-   * local（provider 是否本地 Ollama）/ fromFallback（是否是明确失败后降级来的）。
+   * local（provider 是否本地 Ollama）/ fromFallback（Ollama 未配置预降级，或明确失败后降级来的）。
    */
   routeMeta?: {
     providerId: string

@@ -349,8 +349,8 @@ describe('体检-2026-12：MCPB_INSTALL 只认 inspect 签发的一次性路径�
   it('IPC handler 不再接收裸 path：install 走 peekPathToken，inspect 走 issuePathToken', () => {
     const src = read('src/main/ipc/handlers/mcp.ts')
     expect(src).toMatch(/pathToken: z\.string\(\)\.uuid\(\)/)
-    expect(src).toMatch(/peekPathToken\(payload\.pathToken\)/)
-    expect(src).toMatch(/issuePathToken\(filePaths\[0\]!\)/)
+    expect(src).toMatch(/peekPathToken\(payload\.pathToken, 'mcpb\.install'\)/)
+    expect(src).toMatch(/issuePathToken\(filePaths\[0\]!, 'mcpb\.install'\)/)
     expect(src).not.toMatch(/installMcpbFile\(payload\.path/)
     expect(src).toMatch(/dropPathToken\(payload\.pathToken\)/)
   })

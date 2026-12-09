@@ -103,6 +103,7 @@ import { bootMark } from './steward/boot-perf'
 import { sweepStaleProfileCaches } from './steward/stale-cache-sweep'
 import { errMsg } from './error'
 import { preloadLocalEmbedding } from './knowledge/local-embedding'
+import { indexQueue } from './knowledge/index-queue'
 
 // 模块标签分散（boot/db/crypto/provider/license/quit/assistants/skills），按需各取一个 logger
 const log = createLogger('boot')
@@ -716,8 +717,15 @@ async function boot(): Promise<void> {
   lockService.onStateChange((evt) => {
     if (evt.state !== 'locked') return
     if (masterKeyManager.getMode() !== 'db') return
-    masterKeyManager.clear()
-    dbService.close()
+    // 先停索引队列并等在途任务/进度写收尾，再清密钥关库；否则后台任务会在库关掉后
+    // 继续写 document/app_config，轻则报"库已关闭"，重则把取消的任务误记成失败。
+    indexQueue.pause()
+    void indexQueue.drain().then(() => {
+      // 解锁可能发生在 drain 期间：只有仍处于 db 锁定态才真正关库
+      if (lockService.getStatus().state !== 'locked' || masterKeyManager.getMode() !== 'db') return
+      masterKeyManager.clear()
+      dbService.close()
+    }).catch((e) => log.warn('锁屏前停索引队列失败:', errMsg(e)))
   })
   // §228：把自动锁那一档从库里读回来。过去写入侧只改内存、启动也没有这一步 ⇒ 设了 5 分钟、
   // 重启就回到「永不」。走到这里库一定开着：阶段 2 两条分支（验密码／设新密码）走完才往下，

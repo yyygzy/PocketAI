@@ -18,7 +18,7 @@ import { countDocsNeedingReindex, detectKbConfigChanges } from '../../knowledge/
 import { scanFolderFiles } from '../../knowledge/folder-scan'
 import { planFileIngest } from '../../knowledge/dedupe'
 import { kbEvalFileName, runKbEvalSet, KB_EVAL_MAX_K } from '../../knowledge/kb-eval-runner'
-import { issuePathToken, peekPathToken } from '../dialog-path-token'
+import { issuePathToken, peekPathToken, dropPathToken } from '../dialog-path-token'
 import { detectSourceType, parseDocumentBytes } from '../../knowledge/parsers'
 import { assertCanCreateKb } from '../../license/license'
 import { safeHandle, argsSchema } from '../safe-handle'
@@ -372,15 +372,19 @@ export function registerKnowledgeHandlers(): void {
       filters: [{ name: 'JSON', extensions: ['json'] }]
     })
     if (r.canceled || !r.filePaths[0]) return null
-    return { token: issuePathToken(r.filePaths[0]!), fileName: kbEvalFileName(r.filePaths[0]!) }
+    return { token: issuePathToken(r.filePaths[0]!, 'kb.eval'), fileName: kbEvalFileName(r.filePaths[0]!) }
   })
 
   safeHandle(
     IPC.KB_EVAL_RUN,
     (_e, kbId: string, token: string, k?: number) => {
-      const filePath = peekPathToken(token)
+      const filePath = peekPathToken(token, 'kb.eval')
       if (!filePath) throw new Error('评测集的选择已过期，请重新选择文件')
-      return runKbEvalSet({ kbId, filePath, fileName: kbEvalFileName(filePath), k })
+      // 跑完即焚：评测是一次性消费，失败/抛错时保留令牌允许改库后重试
+      return runKbEvalSet({ kbId, filePath, fileName: kbEvalFileName(filePath), k }).then((result) => {
+        dropPathToken(token)
+        return result
+      })
     },
     argsSchema(idSchema, z.string().min(1).max(64), z.number().int().min(1).max(KB_EVAL_MAX_K).optional())
   )

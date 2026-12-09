@@ -20,6 +20,7 @@ import {
   updateManager,
   initUpdateManager,
   parsePortableAsset,
+  parseTrustedPortableUrl,
   portableUpdateScript,
   sha256File
 } from '../src/main/update-manager'
@@ -661,8 +662,20 @@ describe('便携版自更新纯函数', () => {
     })
     expect(parsePortableAsset({ assets: [{ ...goodAsset, digest: 'md5:abc' }] }, '9.9.9')).toBeNull()
     expect(parsePortableAsset({ assets: [{ ...goodAsset, browser_download_url: 'https://evil.example/x.exe' }] }, '9.9.9')).toBeNull()
+    expect(parsePortableAsset({ assets: [{ ...goodAsset, browser_download_url: 'http://github.com/yyygzy/PocketAI/x.exe' }] }, '9.9.9')).toBeNull()
+    expect(parsePortableAsset({ assets: [{ ...goodAsset, browser_download_url: 'https://github.com:8443/x.exe' }] }, '9.9.9')).toBeNull()
     expect(parsePortableAsset({ assets: [goodAsset] }, '1.2.8')).toBeNull()
     expect(parsePortableAsset({}, '9.9.9')).toBeNull()
+  })
+
+  it('下载前来源校验：仅 https + 白名单域名 + 标准端口 + 无凭据', () => {
+    expect(parseTrustedPortableUrl(goodAsset.browser_download_url)?.hostname).toBe('github.com')
+    expect(parseTrustedPortableUrl('https://objects.githubusercontent.com/a.exe')).not.toBeNull()
+    expect(parseTrustedPortableUrl('http://github.com/a.exe')).toBeNull()
+    expect(parseTrustedPortableUrl('https://github.com.evil.test/a.exe')).toBeNull()
+    expect(parseTrustedPortableUrl('https://user:pass@github.com/a.exe')).toBeNull()
+    expect(parseTrustedPortableUrl('https://github.com:8443/a.exe')).toBeNull()
+    expect(parseTrustedPortableUrl('not a url')).toBeNull()
   })
 
   it('替换脚本等主进程退出、重试复制、再拉起新 exe', () => {

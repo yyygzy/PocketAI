@@ -80,8 +80,9 @@ vi.mock('../src/main/crypto/none-mode-gate', () => ({
 }))
 
 vi.mock('../src/main/ipc/dialog-path-token', () => ({
-  issuePathToken: (p: string) => `tok:${p}`,
-  peekPathToken: (t: string) => (t.startsWith('tok:') ? t.slice(4) : null),
+  issuePathToken: (p: string, _purpose: string) => `tok:${p}`,
+  peekPathToken: (t: string, purpose: string) =>
+    purpose === 'backup.restore' && t.startsWith('tok:') ? t.slice(4) : null,
   dropPathToken: () => {}
 }))
 

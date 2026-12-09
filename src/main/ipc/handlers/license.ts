@@ -11,7 +11,7 @@ import { appConfigRepo } from '../../db/repositories/app-config.repo'
 import { DATA_DIR } from '../../portable'
 import { createLogger } from '../../logger'
 import { safeHandle, argsSchema, errMsg } from '../safe-handle'
-import { issuePathToken, peekPathToken } from '../dialog-path-token'
+import { issuePathToken, peekPathToken, dropPathToken } from '../dialog-path-token'
 import {
   licenseCodeSchema,
   licensePathTokenSchema,
@@ -87,7 +87,7 @@ export function registerLicenseHandlers(): void {
     if (result.canceled || result.filePaths.length === 0) return { canceled: true }
     // 路径只留在主进程：返回一次性令牌，后续加载只认令牌，不接受渲染层回传路径（M5）
     const filePath = result.filePaths[0]!
-    const pathToken = issuePathToken(filePath)
+    const pathToken = issuePathToken(filePath, 'license.import')
     const status = await licenseService.loadFromFileAsync(filePath)
     persistLicense(status, readLicenseFile(filePath))
     return { canceled: false, status, pathToken }
@@ -101,10 +101,11 @@ export function registerLicenseHandlers(): void {
   })
   // 仅接受 LICENSE_IMPORT_FILE 对话框签发的令牌；渲染层直传路径一律拒绝（M5）
   safeHandle(IPC.LICENSE_LOAD_FILE, async (_e, token: string) => {
-    const filePath = peekPathToken(token)
+    const filePath = peekPathToken(token, 'license.import')
     if (!filePath) throw new Error('授权文件令牌无效或已过期，请重新选择文件')
     const status = await licenseService.loadFromFileAsync(filePath)
     persistLicense(status, readLicenseFile(filePath))
+    dropPathToken(token)
     return status
   }, argsSchema(licensePathTokenSchema))
   safeHandle(IPC.LICENSE_LOAD_STRING, async (_e, content: string) => {

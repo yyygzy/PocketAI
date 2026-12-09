@@ -84,9 +84,9 @@ vi.mock('../src/main/crypto/none-mode-gate', () => ({
 }))
 
 vi.mock('../src/main/ipc/dialog-path-token', () => ({
-  issuePathToken: (p: string) => `tok:${p}`,
-  peekPathToken: (t: string | null | undefined) =>
-    !t || !H.tokenValid || !t.startsWith('tok:') ? null : t.slice(4),
+  issuePathToken: (p: string, _purpose: string) => `tok:${p}`,
+  peekPathToken: (t: string | null | undefined, purpose: string) =>
+    !t || purpose !== 'backup.restore' || !H.tokenValid || !t.startsWith('tok:') ? null : t.slice(4),
   dropPathToken: (t: string | null | undefined) => {
     if (t) H.calls.push('drop-token')
   }

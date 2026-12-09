@@ -180,7 +180,7 @@ export function registerBackupHandlers(): void {
   safeHandle(IPC.BACKUP_LOCAL_RESTORE, async (e, payload?: { restoreToken?: string; backupPassword?: string }) => {
     const { restoreFromLocalFile } = await import('../../backup/backup-service')
     let token = typeof payload?.restoreToken === 'string' ? payload.restoreToken : ''
-    let filePath = peekPathToken(token)
+    let filePath = peekPathToken(token, 'backup.restore')
     if (!filePath) {
       // §323：带了令牌却已过期 ⇒ 明确失败，绝不重弹选择器。重弹会把「用户取消」回成
       // {ok:true, canceled:true}（渲染层只看 ok 就报「恢复成功」），还可能让用户在第二只框里
@@ -197,7 +197,7 @@ export function registerBackupHandlers(): void {
       })
       if (canceled || !filePaths?.length) return { ok: true, canceled: true }
       filePath = filePaths[0]!
-      token = issuePathToken(filePath)
+      token = issuePathToken(filePath, 'backup.restore')
     }
     try {
       const r = await restoreFromLocalFile(filePath, { backupPassword: payload?.backupPassword || undefined })

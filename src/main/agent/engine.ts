@@ -352,6 +352,8 @@ interface AgentRunContext {
   target: ChatTarget
   /** 模式 4 降级目标：用户选的云端 target（localPrimary 策略才有，Ollama 明确失败时用） */
   cloudFallbackTarget?: ChatTarget
+  /** 路由决策时是否因 Ollama 未配置而预降级；明确失败降级时也会置位，DONE 事件据此提示 */
+  fromFallback: boolean
   /** 本轮模型策略：localOnly 时任何出口都不许换到云端（委派/备用/降级全挡） */
   strategy: ModelStrategy
   /**
@@ -1415,6 +1417,7 @@ class AgentEngine {
     if (!targets || targets.length === 0) throw new Error('CHAT_NO_TARGET:未选择模型')
     let target: ChatTarget = targets[0]! // Agent 模式只取第一个目标（length 已校验）；后续模型策略路由可能替换它
     let runCloudFallback: ChatTarget | undefined // 模式 4 降级目标（localPrimary 时由路由决策提前写入）
+    let runFromFallback = false // 模式 4 路由预降级信号；DONE 事件据此提示，不能从改写后的 ctx.target 反推
     let runStrategy: ModelStrategy = 'cloudOnly' // 路由决策后覆盖；用于 done 事件 routeMeta
     // 本地模型模式（localOnly）硬失败：数据不出本机是硬约束。Ollama 未配置/不可用时明确拒绝，
     // 绝不静默降级云端。放在 busy guard 与任何状态登记之前——被拒的 run 不动会话状态
@@ -1691,6 +1694,7 @@ class AgentEngine {
         }
         target = routeDecision.target
         runStrategy = routeDecision.strategy
+        runFromFallback = routeDecision.fromFallback === true
         // 模式 4 降级目标也要尽早存好：后面 ctx 创建时直接引用
         runCloudFallback = routeDecision.cloudFallbackTarget
       }
@@ -1964,6 +1968,7 @@ class AgentEngine {
         retrievalHitsLocalEndpoint: hitsLocalEmbeddingEndpoint,
         target,
         cloudFallbackTarget: runCloudFallback,
+        fromFallback: runFromFallback,
         strategy: runStrategy,
         fallbackTried: false,
         messages,
@@ -2100,8 +2105,8 @@ class AgentEngine {
               model: ctx.target.model,
               strategy: runStrategy,
               local,
-              // 模式 4 降级：降级前是 local、降级后是 cloud → fromFallback = true
-              fromFallback: !!(runCloudFallback && runCloudFallback.providerId !== ctx.target.providerId)
+              // 路由决策时记录的原始信号，或本轮已走明确失败降级；不靠改写后的 ctx.target 反推
+              fromFallback: runFromFallback || ctx.fromFallback
             }
           })()
         }
@@ -2330,6 +2335,7 @@ class AgentEngine {
             `[route] 模式 4 降级触发：Ollama(${ctx.target.model}) 明确失败 [${errMsg(e)}] → 切云端(${ctx.cloudFallbackTarget.providerId}/${ctx.cloudFallbackTarget.model}) 重试`
           )
           ctx.target = ctx.cloudFallbackTarget
+          ctx.fromFallback = true
           adapter = providerManager.getAdapter(ctx.target.providerId)
           chatParams.model = ctx.target.model
           continue // 不消耗 attempt 次数，直接用新 adapter 重试同一 step
@@ -2770,6 +2776,10 @@ class AgentEngine {
     const signature = computeToolSignature(toolCalls)
     const repeatCount = ctx.recentToolSignatures.filter((s) => s === signature).length
     if (repeatCount >= MAX_REPEAT_TOOL_CALLS) {
+      // OpenAI 兼容端点要求 assistant.tool_calls 后紧跟每个 tool_call_id 的 role:'tool' 应答；
+      // 拦截时工具没执行，没有真实结果可补。把上一条 assistant 的 tool_calls 摘掉，
+      // 只留文本 + 反思 user，序列重新合法（文本协议模式本来就没挂 tool_calls）。
+      if (lastAssistant?.tool_calls) delete lastAssistant.tool_calls
       const toolList = Array.from(new Set(toolCalls.map((tc) => tc.function.name))).join('、')
       messages.push({
         role: 'user',

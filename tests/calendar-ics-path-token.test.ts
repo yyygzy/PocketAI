@@ -46,7 +46,7 @@ describe('① 渲染层传任意绝对路径被拒', () => {
   })
 
   it('真 token 与伪造路径混在一批 ⇒ 只收真的，伪造的计入 unknownCount', () => {
-    const token = issuePathToken('C:\\cal\\a.ics')
+    const token = issuePathToken('C:\\cal\\a.ics', 'calendar.ics')
     const r = resolveIcsPathTokens([token, 'C:\\Users\\x\\secret.ics'])
     expect(r.paths).toEqual(['C:\\cal\\a.ics'])
     expect(r.unknownCount).toBe(1)
@@ -60,7 +60,7 @@ describe('① 渲染层传任意绝对路径被拒', () => {
 
 describe('② token 流程可保存成功', () => {
   it('对话框签发的 token → 解析 → 保存，回读清单里有真实路径', () => {
-    const token = issuePathToken('C:\\cal\\meeting.ics')
+    const token = issuePathToken('C:\\cal\\meeting.ics', 'calendar.ics')
     const { paths } = resolveIcsPathTokens([token])
     const next = setCalendarConfig({ enabled: true, addPaths: paths })
     expect(next.enabled).toBe(true)
@@ -70,11 +70,11 @@ describe('② token 流程可保存成功', () => {
   })
 
   it('peek 不消费：保存失败前可整批重试；成功 drop 后 token 一次作废', () => {
-    const token = issuePathToken('C:\\cal\\a.ics')
-    expect(peekPathToken(token)).toBe('C:\\cal\\a.ics')
-    expect(peekPathToken(token)).toBe('C:\\cal\\a.ics') // 重试复用同一份
+    const token = issuePathToken('C:\\cal\\a.ics', 'calendar.ics')
+    expect(peekPathToken(token, 'calendar.ics')).toBe('C:\\cal\\a.ics')
+    expect(peekPathToken(token, 'calendar.ics')).toBe('C:\\cal\\a.ics') // 重试复用同一份
     dropPathToken(token)
-    expect(peekPathToken(token)).toBeNull()
+    expect(peekPathToken(token, 'calendar.ics')).toBeNull()
     expect(resolveIcsPathTokens([token]).unknownCount).toBe(1)
   })
 
@@ -95,7 +95,7 @@ describe('② token 流程可保存成功', () => {
 
 describe('③ schema 校验与审批披露', () => {
   it('calendarConfigSchema 收 token 数组与 removePaths', () => {
-    const ok = calendarConfigSchema.safeParse({ enabled: true, paths: [issuePathToken('C:\\cal\\a.ics')], removePaths: ['C:\\cal\\b.ics'] })
+    const ok = calendarConfigSchema.safeParse({ enabled: true, paths: [issuePathToken('C:\\cal\\a.ics', 'calendar.ics')], removePaths: ['C:\\cal\\b.ics'] })
     expect(ok.success).toBe(true)
   })
 

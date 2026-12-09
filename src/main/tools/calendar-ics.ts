@@ -56,7 +56,7 @@ export function resolveIcsPathTokens(tokens: unknown): { paths: string[]; unknow
   const paths: string[] = []
   let unknownCount = 0
   for (const t of Array.isArray(tokens) ? tokens : []) {
-    const p = peekPathToken(typeof t === 'string' ? t : undefined)
+    const p = peekPathToken(typeof t === 'string' ? t : undefined, 'calendar.ics')
     if (p) paths.push(p)
     else unknownCount++
   }

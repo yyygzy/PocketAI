@@ -209,6 +209,52 @@ describe('IndexQueue — onTaskDone 监听', () => {
   })
 })
 
+describe('IndexQueue — 锁屏/退出停机', () => {
+  it('pause 暂存排队任务而不标失败，resume 后原样执行', async () => {
+    const q = new IndexQueue()
+    let resolveFirst!: () => void
+    mocks.ingestDocument.mockImplementationOnce(() => new Promise<void>((r) => { resolveFirst = r }))
+    q.enqueue({ kbId: 'kb', docId: 'd1', kind: 'file' })
+    q.enqueue({ kbId: 'kb', docId: 'd2', kind: 'file' })
+    expect(q.size()).toBe(1)
+
+    q.pause()
+    expect(q.size()).toBe(0)
+    expect(mocks.markDocumentFailure).not.toHaveBeenCalled()
+    expect(q.enqueue({ kbId: 'kb', docId: 'd3', kind: 'file' }).docId).toBe('d3')
+    expect(mocks.ingestDocument).toHaveBeenCalledTimes(1) // 暂停期间只跑已经在途的 d1
+
+    resolveFirst()
+    await flush()
+    q.resume()
+    await drain(q)
+    expect(mocks.ingestDocument.mock.calls.map((c) => c[1])).toEqual(['d1', 'd2'])
+  })
+
+  it('drain 等在途任务与进度写全部结束，期间不启动新任务', async () => {
+    let releaseTask!: () => void
+    let releaseProgress!: () => void
+    const progressPromise = new Promise<void>((r) => { releaseProgress = r })
+    const progress = vi.fn(() => progressPromise)
+    const q = new IndexQueue({ progressReporter: progress })
+    mocks.ingestDocument.mockImplementationOnce(() => new Promise<void>((r) => { releaseTask = r }))
+    q.enqueue({ kbId: 'kb', docId: 'd1', kind: 'file' })
+    q.enqueue({ kbId: 'kb', docId: 'd2', kind: 'file' })
+
+    let drained = false
+    const waiting = q.drain().then(() => { drained = true })
+    await flush()
+    expect(drained).toBe(false)
+    releaseTask()
+    await flush()
+    expect(drained).toBe(false) // 进度写还没落地
+    expect(mocks.ingestDocument).toHaveBeenCalledTimes(1)
+    releaseProgress()
+    await waiting
+    expect(drained).toBe(true)
+  })
+})
+
 describe('IndexQueue — 单例导出', () => {
   it('indexQueue 是 IndexQueue 实例', () => {
     expect(indexQueue).toBeInstanceOf(IndexQueue)
