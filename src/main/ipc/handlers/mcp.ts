@@ -60,6 +60,23 @@ const log = createLogger('mcp')
  * 真机若失效本身抛错也同理吞掉：最坏情况是当前帧沿用旧工具面，帧结束即清，
  * 而 mcpManager 的状态事件还会再兜一次失效。
  */
+/**
+ * 体检第三批 E2：手动试运行的确认不能只信渲染端。
+ * 渲染端那道 askConfirm 是体验层，被注入的渲染进程可以直接调 IPC 绕过它。
+ * 这里按主进程自己缓存的工具定义（entry.tools 里烤好的 forceConfirm，含 U-02 定义变更
+ * 临时抬升的那一种）独立判一次；查不到就 fail-open=false——那是 callTool 自己会报的
+ * 「未运行/无此工具」，不该由确认层替它挡一个假的确认框。
+ */
+export function manualRunNeedsConfirm(
+  runtimes: Array<{ id: string; tools: Array<{ name: string; forceConfirm?: boolean }> }>,
+  serverId: string,
+  toolName: string
+): boolean {
+  const server = runtimes.find((r) => r.id === serverId)
+  if (!server) return false
+  return server.tools.some((t) => t.name === toolName && t.forceConfirm === true)
+}
+
 function invalidateToolSurface(): void {
   try {
     toolRegistry.invalidate()
@@ -301,7 +318,26 @@ export function registerMcpHandlers(): void {
   // 面板手动试运行：用户显式点击的调试动作，不走 assistant 权限链路。
   // argsJson 解析失败/非对象视为用户输入问题，返回结构化错误供行内展示；
   // callTool 抛错（未运行/传输失败）由 safeHandle 兜底转 { ok:false,error }。
-  safeHandle(IPC.MCP_SERVER_CALL_TOOL, async (_e, args: { serverId: string; toolName: string; argsJson: string }) => {
+  safeHandle(IPC.MCP_SERVER_CALL_TOOL, async (e, args: { serverId: string; toolName: string; argsJson: string }) => {
+    // 体检第三批 E2：确认不能只靠渲染端那道 askConfirm——被注入的渲染进程可以直接发这条 IPC。
+    // 按主进程缓存的工具定义独立判定，forceConfirm 工具经这里一律再弹一次原生确认。
+    if (manualRunNeedsConfirm(mcpManager.listRuntimes(), args.serverId, args.toolName)) {
+      const win = BrowserWindow.fromWebContents(e.sender) ?? BrowserWindow.getAllWindows()[0]
+      const options: Electron.MessageBoxOptions = {
+        type: 'warning',
+        buttons: ['取消', '确认执行'],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+        title: '确认运行高风险 MCP 工具',
+        message: `即将手动运行 ${args.serverId} 的 ${args.toolName}`,
+        detail: '该工具被标记为一经调用就可能产生外部副作用（破坏性/开放世界操作）。确认后立即执行。'
+      }
+      const { response } = win
+        ? await dialog.showMessageBox(win, options)
+        : await dialog.showMessageBox(options)
+      if (response !== 1) return { ok: false as const, canceled: true as const, error: '已取消' }
+    }
     let parsed: unknown = {}
     const text = args.argsJson.trim()
     if (text) {

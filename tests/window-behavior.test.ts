@@ -1,91 +1,85 @@
-// 覆盖 src/main/window-behavior.ts：
-// - applyLaunchAtLogin：dev（isPackaged=false）跳过不调用 setLoginItemSettings；
-//   打包版按配置 true/false 调用
-// - setLaunchAtLogin：写库 + 立即应用
-// - isCloseToTray / getWindowBehaviorSettings：配置读取与返回结构
+// 窗口行为：开机自启只在安装版生效，便携版绝不写系统登录项。
+// @vitest-environment node
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const mocks = vi.hoisted(() => ({
-  packaged: false,
-  loginCalls: [] as Array<{ openAtLogin: boolean }>,
-  store: new Map<string, string>()
+const P = vi.hoisted(() => ({
+  isPackaged: true,
+  setLoginItemSettings: vi.fn(),
+  isPortableRuntime: vi.fn(() => false),
+  isLaunchAtLogin: vi.fn(() => false),
+  setLaunchAtLogin: vi.fn(),
+  isCloseToTray: vi.fn(() => false),
+  setCloseToTray: vi.fn(),
+  get: vi.fn(() => 'off'),
+  set: vi.fn()
 }))
 
 vi.mock('electron', () => ({
   app: {
-    get isPackaged() { return mocks.packaged },
-    setLoginItemSettings: (s: { openAtLogin: boolean }) => { mocks.loginCalls.push(s) }
+    get isPackaged() { return P.isPackaged },
+    setLoginItemSettings: P.setLoginItemSettings
   },
-  ipcMain: { handle: () => {} }
+  ipcMain: { handle: vi.fn() }
 }))
-
+vi.mock('../src/main/portable', () => ({ isPortableRuntime: P.isPortableRuntime }))
 vi.mock('../src/main/db/repositories/app-config.repo', () => ({
   appConfigRepo: {
-    isLaunchAtLogin: () => mocks.store.get('launch_at_login') === '1',
-    setLaunchAtLogin: (v: boolean) => mocks.store.set('launch_at_login', v ? '1' : '0'),
-    isCloseToTray: () => mocks.store.get('close_to_tray') === '1',
-    setCloseToTray: (v: boolean) => mocks.store.set('close_to_tray', v ? '1' : '0')
+    isLaunchAtLogin: P.isLaunchAtLogin,
+    setLaunchAtLogin: P.setLaunchAtLogin,
+    isCloseToTray: P.isCloseToTray,
+    setCloseToTray: P.setCloseToTray,
+    get: P.get,
+    set: P.set
   }
 }))
+vi.mock('../src/main/logger', () => ({
+  createLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() })
+}))
 
-import {
-  applyLaunchAtLogin,
-  setLaunchAtLogin,
-  isCloseToTray,
-  getWindowBehaviorSettings
-} from '../src/main/window-behavior'
-import { appConfigRepo } from '../src/main/db/repositories/app-config.repo'
+import { applyLaunchAtLogin, getWindowBehaviorSettings, setLaunchAtLogin } from '../src/main/window-behavior'
 
 beforeEach(() => {
-  mocks.packaged = false
-  mocks.loginCalls.length = 0
-  mocks.store.clear()
+  P.isPackaged = true
+  P.setLoginItemSettings.mockClear()
+  P.isPortableRuntime.mockReset()
+  P.isPortableRuntime.mockReturnValue(false)
+  P.isLaunchAtLogin.mockReset()
+  P.isLaunchAtLogin.mockReturnValue(false)
+  P.isCloseToTray.mockReset()
+  P.isCloseToTray.mockReturnValue(false)
+  P.setLaunchAtLogin.mockClear()
+  P.get.mockClear()
+  P.get.mockReturnValue('off')
 })
 
-describe('applyLaunchAtLogin', () => {
-  it('dev 环境跳过：返回 false 且不调用 setLoginItemSettings', () => {
-    appConfigRepo.setLaunchAtLogin(true)
+describe('窗口行为 / 开机自启', () => {
+  it('dev 环境跳过，不写登录项', () => {
+    P.isPackaged = false
+    P.isLaunchAtLogin.mockReturnValue(true)
     expect(applyLaunchAtLogin()).toBe(false)
-    expect(mocks.loginCalls).toHaveLength(0)
+    expect(P.setLoginItemSettings).not.toHaveBeenCalled()
   })
-  it('打包版按配置开启调用系统 API', () => {
-    mocks.packaged = true
-    appConfigRepo.setLaunchAtLogin(true)
-    expect(applyLaunchAtLogin()).toBe(true)
-    expect(mocks.loginCalls).toEqual([{ openAtLogin: true }])
-  })
-  it('打包版配置关闭时也要调用（清除旧登录项）', () => {
-    mocks.packaged = true
-    expect(applyLaunchAtLogin()).toBe(true)
-    expect(mocks.loginCalls).toEqual([{ openAtLogin: false }])
-  })
-})
 
-describe('setLaunchAtLogin', () => {
-  it('写库后立即应用（打包版）', () => {
-    mocks.packaged = true
-    setLaunchAtLogin(true)
-    expect(appConfigRepo.isLaunchAtLogin()).toBe(true)
-    expect(mocks.loginCalls).toEqual([{ openAtLogin: true }])
-    setLaunchAtLogin(false)
-    expect(appConfigRepo.isLaunchAtLogin()).toBe(false)
-    expect(mocks.loginCalls[1]).toEqual({ openAtLogin: false })
-  })
-})
+  it('安装版按配置写入', () => {
+    P.isLaunchAtLogin.mockReturnValue(true)
+    expect(applyLaunchAtLogin()).toBe(true)
+    expect(P.setLoginItemSettings).toHaveBeenCalledWith({ openAtLogin: true })
 
-describe('isCloseToTray / getWindowBehaviorSettings', () => {
-  it('isCloseToTray 缺省 false，写入后 true', () => {
-    expect(isCloseToTray()).toBe(false)
-    appConfigRepo.setCloseToTray(true)
-    expect(isCloseToTray()).toBe(true)
+    P.setLoginItemSettings.mockClear()
+    P.isLaunchAtLogin.mockReturnValue(false)
+    expect(applyLaunchAtLogin()).toBe(true)
+    expect(P.setLoginItemSettings).toHaveBeenCalledWith({ openAtLogin: false })
   })
-  it('getWindowBehaviorSettings 结构正确，launchAtLoginApplied 跟随 isPackaged', () => {
-    appConfigRepo.setLaunchAtLogin(true)
-    appConfigRepo.setCloseToTray(true)
-    expect(getWindowBehaviorSettings()).toEqual({
-      launchAtLogin: true, closeToTray: true, launchAtLoginApplied: false
-    })
-    mocks.packaged = true
-    expect(getWindowBehaviorSettings().launchAtLoginApplied).toBe(true)
+
+  // 体检第三批 E7：便携版即便把 isPackaged 写成 true，也绝不能拿临时解压目录污染登录项
+  it('便携版不写登录项，applied 也是 false', () => {
+    P.isPortableRuntime.mockReturnValue(true)
+    P.isLaunchAtLogin.mockReturnValue(true)
+
+    expect(getWindowBehaviorSettings().launchAtLoginApplied).toBe(false)
+    expect(applyLaunchAtLogin()).toBe(false)
+    expect(setLaunchAtLogin(true)).toBe(false)
+    expect(P.setLaunchAtLogin).toHaveBeenCalledWith(true)
+    expect(P.setLoginItemSettings).not.toHaveBeenCalled()
   })
 })

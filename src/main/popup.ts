@@ -295,7 +295,11 @@ function createPopupWindow(payload: PopupPayload): BrowserWindow {
     if (!regionSelecting && !win.webContents.isDevToolsOpened()) win.hide()
   })
   win.on('closed', () => {
-    popupWin = null
+    if (popupWin === win) {
+      popupWin = null
+      // 体检第三批 E8：窗口都没了还留着框选态，会让后续浮窗 blur 永远不隐藏。
+      regionSelecting = false
+    }
   })
   return win
 }
@@ -319,7 +323,10 @@ export function openPopup(
   extra?: PopupPayloadExtra
 ): BrowserWindow | null {
   // 浮窗会展示会话/选区文本，锁屏时唤起会绕过主窗口锁屏遮罩
-  if (lockService.getStatus().state === 'locked') return null
+  if (lockService.getStatus().state === 'locked') {
+    regionSelecting = false
+    return null
+  }
   lastPayload = {
     mode,
     text,
@@ -344,6 +351,8 @@ export function openPopup(
 }
 
 function hidePopup(): void {
+  // 任何显式隐藏都是一次框选流程的终止；否则"框选态不响应 blur"会残留到下一次打开。
+  regionSelecting = false
   if (popupWin && !popupWin.isDestroyed()) popupWin.hide()
 }
 
@@ -437,12 +446,18 @@ export function triggerScreenshot(target: ScreenshotTarget): void {
 // ─── 初始化（boot 阶段 DB/IPC 就绪后调用一次） ──────────────────────
 
 export function initPopup(): void {
+  // 体检第三批 E8：模块级框选态不允许跨初始化残留（测试/热重载/重复 boot 都会踩到）。
+  regionSelecting = false
   // 截图宿主不再在启动时预热：PowerShell 拉起 + Add-Type 编译在真机上实测 8–31s，
   // 与渲染进程抢 CPU 正是冷启动白屏的帮凶之一。改为首次截图/问答时按需启动
   // （queryForegroundHwnd → ensureReady，宿主带 60s 启动上限），功能不受影响。
-  // 锁屏时自动隐藏已打开的浮窗（浮窗内容属于敏感上下文）
+  // 锁屏时自动隐藏已打开的浮窗（浮窗内容属于敏感上下文）；框选态一并清掉，
+  // 否则锁屏期间残留的 regionSelecting 会让解锁后的浮窗失焦不隐藏。
   lockService.onStateChange((evt) => {
-    if (evt.state === 'locked') hidePopup()
+    if (evt.state === 'locked') {
+      endRegionSelect()
+      hidePopup()
+    }
   })
 
   safeHandle(IPC.POPUP_HIDE, () => {

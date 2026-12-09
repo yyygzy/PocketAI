@@ -97,7 +97,7 @@ const runTestsTool: BuiltinTool = {
     permission: 'auto',
     timeoutMs: MAX_TIMEOUT_MS
   },
-  async execute(args) {
+  async execute(args, ctx) {
     const a = args as RunTestsArgs
     const files = parseFiles(a.files)
     let timeout = Number(a.timeoutMs ?? DEFAULT_TIMEOUT_MS)
@@ -131,10 +131,20 @@ const runTestsTool: BuiltinTool = {
     return await new Promise<string>((resolve) => {
       let out = ''
       let timedOut = false
+      let aborted = false
       const timer = setTimeout(() => {
         timedOut = true
         if (child.pid) killTree(child.pid)
       }, timeout)
+      // 体检第三批 E4：Agent 被中止时 registry 传来的 signal 必须能杀掉 vitest 子进程，
+      // 否则用户点"停止"后测试进程还挂着（与 shell_exec 同口径）。
+      const onAbort = () => {
+        aborted = true
+        if (child.pid) killTree(child.pid)
+      }
+      const signal = ctx?.signal
+      signal?.addEventListener('abort', onAbort, { once: true })
+      if (signal?.aborted) onAbort()
       const append = (chunk: Buffer) => {
         if (out.length < MAX_OUTPUT_CHARS) out += chunk.toString('utf-8').slice(0, MAX_OUTPUT_CHARS - out.length)
       }
@@ -142,15 +152,18 @@ const runTestsTool: BuiltinTool = {
       child.stderr?.on('data', append)
       child.on('error', (e) => {
         clearTimeout(timer)
+        signal?.removeEventListener('abort', onAbort)
         resolve(JSON.stringify({ ok: false, error: `启动测试失败：${e.message}` }))
       })
       child.on('close', (code) => {
         clearTimeout(timer)
+        signal?.removeEventListener('abort', onAbort)
         const summary = parseSummary(out)
         resolve(JSON.stringify({
-          ok: code === 0 && !timedOut,
+          ok: code === 0 && !timedOut && !aborted,
           exitCode: code,
           timedOut,
+          aborted,
           failed: summary.failed,
           files: summary.files ?? null,
           tests: summary.tests ?? null,

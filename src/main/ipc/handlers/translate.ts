@@ -1,4 +1,5 @@
 // 翻译 IPC：流式翻译 / 中止 / 历史记录 / 术语表
+import { dialog, BrowserWindow } from 'electron'
 import { IPC } from '../../../shared/types'
 import type { TranslateRequestPayload } from '../../../shared/types'
 import { runTranslate, abortTranslate } from '../../translate/translate-service'
@@ -37,7 +38,25 @@ export function registerTranslateHandlers(): void {
     if (typeof id === 'string') translationRepo.historyDelete(id)
     return { ok: true }
   }, argsSchema(idSchema))
-  safeHandle(IPC.TRANSLATION_CLEAR, () => {
+  // 体检第三批 E3：清空历史是不可撤销的批量删除，渲染端那道 confirm 只是体验层，
+  // 被注入的渲染进程可直接调 IPC 绕过。主进程自己再弹一次原生确认（与 TRANSLATION_DELETE
+  // 单条删除不同，这里一次性清空整个表，值得再问一道）。
+  safeHandle(IPC.TRANSLATION_CLEAR, async (e) => {
+    const win = BrowserWindow.fromWebContents(e.sender) ?? BrowserWindow.getAllWindows()[0]
+    const options: Electron.MessageBoxOptions = {
+      type: 'warning',
+      buttons: ['取消', '确认清空'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+      title: '清空翻译历史',
+      message: '确定要清空全部翻译历史吗？',
+      detail: '此操作不可撤销。'
+    }
+    const { response } = win
+      ? await dialog.showMessageBox(win, options)
+      : await dialog.showMessageBox(options)
+    if (response !== 1) return { ok: false as const, canceled: true as const, error: '已取消' }
     translationRepo.historyClear()
     return { ok: true }
   })

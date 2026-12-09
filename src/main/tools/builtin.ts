@@ -319,7 +319,7 @@ const imageProcessTool: BuiltinTool = {
     id: 'image.process',
     name: 'image_process',
     description:
-      '本地图片处理：压缩（调质量）、缩放（指定宽高）、格式互转（JPG/PNG/WebP/AVIF/HEIF/TIFF/GIF），支持批量。纯本地，零网络。输入必须是绝对路径，默认不覆盖源文件。上限：50MB 输入 / 30MB 输出 / 4096 像素。参数：input (string, 绝对路径) / operations (array) / batch (array, 可选批量)。',
+      '本地图片处理：压缩（调质量）、缩放（指定宽高）、格式互转（JPG/PNG/WebP/AVIF/HEIF/TIFF/GIF），支持批量（最多 20 张、2 张并发）。纯本地，零网络。输入必须是绝对路径，默认不覆盖源文件。上限：50MB 输入 / 30MB 输出 / 4096 像素。参数：input (string, 绝对路径) / operations (array) / batch (array, 可选批量)。',
     parameters: {
       type: 'object',
       properties: {
@@ -344,7 +344,8 @@ const imageProcessTool: BuiltinTool = {
         },
         batch: {
           type: 'array',
-          description: '批量模式：多组 input + operations 同时处理',
+          maxItems: 20,
+          description: '批量模式：多组 input + operations 同时处理（最多 20 项）',
           items: {
             type: 'object',
             properties: {

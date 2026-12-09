@@ -84,7 +84,7 @@ let reqs: Req[] = []
  */
 let stepEvents: AgentStepEvent[] = []
 /** 父 run 前 N 次要委派；子 run 前 N 步要调工具（之后一律给最终回答） */
-const script = { parentDelegations: 1, childToolSteps: 1, holdChild: false, childBlockedCall: false }
+const script = { parentDelegations: 1, childToolSteps: 1, holdChild: false, childBlockedCall: false, childBlockedTool: 'calendar_read' }
 /** 挂住的子请求（abort 测试用）：close 前一律放行，否则 server.close() 会卡在一个永不结束的响应上 */
 let pending: Array<(text: string) => void> = []
 
@@ -165,7 +165,7 @@ beforeAll(async () => {
         // 必须被闸门拒掉，而不是替用户弹一个不会来的确认框
         if (script.childBlockedCall) {
           script.childBlockedCall = false
-          return replyToolCall(res, 'calendar_read', {}, 'call_child_blocked')
+          return replyToolCall(res, script.childBlockedTool, {}, 'call_child_blocked')
         }
         if (script.childToolSteps > 0) {
           script.childToolSteps--
@@ -292,6 +292,7 @@ async function resetScript(): Promise<void> {
   script.childToolSteps = 1
   script.holdChild = false
   script.childBlockedCall = false
+  script.childBlockedTool = 'calendar_read'
 }
 
 describe('委派开关（决策③：默认关，用户点名才开）', () => {
@@ -457,6 +458,30 @@ describe('委派真链（开关打开后）', () => {
     expect(String(blocked!.content)).toContain('TOOL_NOT_ALLOWED')
     // 反向对照：这条工具在**父**面是可见的（父有 '*'），被摘掉只发生在子级
     expect(toolRegistry.listAll().find((t) => t.name === 'calendar_read')!.permission).toBe('confirm')
+  })
+
+  // 体检第三批 E1：模型在子 run 里凭空吐出 delegate_task（子清单里根本没有这个名字）。
+  // 旧版按名字直接截走 prepareDelegation，能越过 allowedToolIds/asChild 两道闸门建出孙会话。
+  it('子 run 凭空吐 delegate_task ⇒ 不截走、不建孙会话，按 TOOL_NOT_ALLOWED 拒绝', async () => {
+    script.childBlockedCall = true
+    script.childBlockedTool = DELEGATE_TOOL_NAME
+    script.childToolSteps = 0
+    const conv = freshParent()
+    await runParent(conv, 'req-child-delegate-hack')
+    const kid = conversationRepo
+      .list(undefined, undefined, { includeSubSessions: true })
+      .find((c) => c.parentConversationId === conv)!
+    const blocked = messageRepo
+      .listByConversation(kid.id)
+      .find((m) => m.role === 'tool' && String(m.content).includes('delegate_task'))
+    expect(blocked, '越权调用必须留下一条工具消息给子代理看').toBeTruthy()
+    expect(String(blocked!.content)).toContain('TOOL_NOT_ALLOWED')
+    expect(
+      conversationRepo
+        .list(undefined, undefined, { includeSubSessions: true })
+        .filter((c) => c.parentConversationId === kid.id),
+      '子 run 不许再派一层：孙会话一条都不许建'
+    ).toHaveLength(0)
   })
 
   it('父中止 ⇒ 子 run 一起停（运行态落在 aborted，不是留下一个还在占显存的孤儿）', async () => {

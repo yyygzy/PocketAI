@@ -13,6 +13,8 @@ import * as fs from 'node:fs'
 const MAX_INPUT_BYTES = 50 * 1024 * 1024
 const MAX_OUTPUT_BYTES = 30 * 1024 * 1024
 const MAX_DIM = 4096
+const MAX_BATCH_ITEMS = 20
+const MAX_BATCH_CONCURRENCY = 2
 const SUPPORTED_FORMATS = new Set(['jpeg', 'jpg', 'png', 'webp', 'heif', 'tiff', 'gif', 'avif'])
 const EXT_TO_FMT: Record<string, string> = {
   '.jpg': 'jpeg', '.jpeg': 'jpeg', '.png': 'png',
@@ -216,9 +218,35 @@ async function processOne(input: string, operations: Op[], output?: string): Pro
   }
 }
 
+/** 有界并发执行，结果按输入顺序回填；任一失败则整体拒绝（与 Promise.all 口径一致）。 */
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  const results = new Array<R>(items.length)
+  let next = 0
+  const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (true) {
+      const index = next++
+      if (index >= items.length) break
+      results[index] = await worker(items[index]!, index)
+    }
+  })
+  await Promise.all(runners)
+  return results
+}
+
 export async function runImageProcess(input: ImageProcessInput): Promise<ImageProcessResult | ImageProcessResult[]> {
   if (input.batch && Array.isArray(input.batch) && input.batch.length > 0) {
-    return Promise.all(input.batch.map((b) => processOne(b.input, b.operations, b.output)))
+    // 体检第三批 E6：单图输出可能到 30MB，无限并发会把所有 outBuf 同时驻留内存。
+    // 先卡死条目数，再用小并发池顺序回填结果，避免批量入口把内存打爆。
+    if (input.batch.length > MAX_BATCH_ITEMS) {
+      throw bad(`batch 最多 ${MAX_BATCH_ITEMS} 项，当前 ${input.batch.length} 项`)
+    }
+    return mapWithConcurrency(input.batch, MAX_BATCH_CONCURRENCY, (b) =>
+      processOne(b.input, b.operations, b.output)
+    )
   }
   return processOne(input.input, input.operations, input.output)
 }

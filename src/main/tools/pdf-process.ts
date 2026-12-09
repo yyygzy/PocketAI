@@ -47,6 +47,42 @@ async function normalizePdfInput(p: string): Promise<string> {
   return abs
 }
 
+/** Windows 路径大小写不敏感，比较"是否同一文件"时统一小写 */
+function pathKey(p: string): string {
+  const abs = path.resolve(p)
+  return process.platform === 'win32' ? abs.toLowerCase() : abs
+}
+
+const MAX_WRITE_CANDIDATES = 1000
+
+/**
+ * 体检第三批 E5：输出绝不静默覆盖——既不覆盖任何输入文件，也不覆盖已存在的输出。
+ * 用 `wx` 独占创建做原子占位：撞名就换 `_1` / `_2` / … 后缀再试，拿到占位才写字节。
+ * 返回最终实际落盘路径（调用方要把它回给模型，不能谎报成 desired 名）。
+ */
+async function writeUniquePdf(desired: string, bytes: Uint8Array, forbidden: Set<string>): Promise<string> {
+  const ext = path.extname(desired)
+  const stem = desired.slice(0, desired.length - ext.length)
+  for (let i = 0; i < MAX_WRITE_CANDIDATES; i++) {
+    const candidate = i === 0 ? desired : `${stem}_${i}${ext}`
+    if (forbidden.has(pathKey(candidate))) continue
+    let handle: fs.promises.FileHandle | undefined
+    try {
+      handle = await fs.promises.open(candidate, 'wx')
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'EEXIST') continue
+      throw e
+    }
+    try {
+      await handle.writeFile(bytes)
+    } finally {
+      await handle.close()
+    }
+    return path.resolve(candidate)
+  }
+  throw new Error(`输出路径冲突过多，无法为 ${desired} 找到可用文件名`)
+}
+
 export async function mergePdf(input: PdfMergeInput): Promise<PdfMergeResult | PdfMergeError> {
   try {
     if (!input.inputs || input.inputs.length === 0) {
@@ -92,9 +128,10 @@ async function doMerge(inputs: string[], output: string): Promise<PdfMergeResult
 
   const outBytes = await doc.save()
   await fs.promises.mkdir(path.dirname(output), { recursive: true })
-  await fs.promises.writeFile(output, outBytes)
+  const forbidden = new Set(inputs.map(pathKey))
+  const finalOutput = await writeUniquePdf(output, outBytes, forbidden)
 
-  return { ok: true, output, totalPages, sources }
+  return { ok: true, output: finalOutput, totalPages, sources }
 }
 
 // ─── 拆分 ──────────────────────────────────────────────────────
@@ -163,6 +200,8 @@ export async function splitPdf(input: PdfSplitInput): Promise<PdfSplitResult | P
     await fs.promises.mkdir(outDir, { recursive: true })
     const outputs: Array<{ file: string; pages: number[] }> = []
     const baseName = path.basename(file, path.extname(file))
+    // 体检第三批 E5：拆分输出绝不能覆盖输入源（同名 baseName 恰好撞上 input 的情况）
+    const forbidden = new Set([pathKey(file)])
 
     for (let i = 0; i < groups.length; i++) {
       const pageNums = groups[i]!
@@ -171,8 +210,9 @@ export async function splitPdf(input: PdfSplitInput): Promise<PdfSplitResult | P
       const copied = await outDoc.copyPages(src, indices)
       for (const page of copied) outDoc.addPage(page)
       const outBytes = await outDoc.save()
-      const outPath = path.join(outDir, `${baseName}_split_${i + 1}.pdf`)
-      await fs.promises.writeFile(outPath, outBytes)
+      const desired = path.join(outDir, `${baseName}_split_${i + 1}.pdf`)
+      const outPath = await writeUniquePdf(desired, outBytes, forbidden)
+      forbidden.add(pathKey(outPath))
       outputs.push({ file: outPath, pages: pageNums })
     }
 

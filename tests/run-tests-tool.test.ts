@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => {
       // run-tests 只用 existsSync 探测 vitest.mjs；realpathSync/lstatSync/readlinkSync
       // 供 resolveWorkspacePath 的符号链接守卫用（realpath 失败 → 守卫放行，与真机一致）
       existsSync: (p: string) => mocks.existsMap.get(p) ?? true,
+      readFileSync: () => '{"version":1}',
       realpathSync: (p: string) => {
         throw new Error(`ENOENT: no such file or directory, realpath '${p}'`)
       },
@@ -69,6 +70,14 @@ function fakeChild(opts: { exitCode?: number; stdout?: string; error?: string; e
       if (opts.emitClose !== false) c.emit('close', opts.exitCode ?? 0)
     }
   }, 0)
+  return c
+}
+
+function manualChild() {
+  const c = new EventEmitter() as EventEmitter & { pid: number; stdout: EventEmitter; stderr: EventEmitter }
+  c.pid = 54321
+  c.stdout = new EventEmitter()
+  c.stderr = new EventEmitter()
   return c
 }
 
@@ -146,6 +155,28 @@ describe('run_tests 工具', () => {
     expect(r.ok).toBe(false)
     expect(r.exitCode).toBe(1)
     expect(r.failed).toBe(true)
+  })
+
+  // 体检第三批 E4：用户点"停止"时 registry 传来的 signal 必须落到 vitest 子进程，
+  // 否则 Agent 停了、测试进程还在跑；随后即使子进程报 0 也不能算成功。
+  it('ctx.signal 中止 ⇒ killTree 且 aborted=true（退出码 0 也不翻案）', async () => {
+    const child = manualChild()
+    mocks.cp.impl = (...a: unknown[]) => {
+      const [cmd, args, opts] = a as [string, string[], { cwd?: string }]
+      mocks.spawns.push({ cmd, args, opts: opts ?? {} })
+      // killTree 在 Windows 上再 spawn 一次 taskkill，只需要 on/unref 两个方法
+      if (cmd === 'taskkill') return { on: () => {}, unref: () => {} }
+      return child
+    }
+    const controller = new AbortController()
+    const p = tool().execute({}, { signal: controller.signal })
+    controller.abort()
+    child.emit('close', 0)
+    const r = JSON.parse(await p)
+    expect(r.aborted).toBe(true)
+    expect(r.ok).toBe(false)
+    expect(r.exitCode).toBe(0)
+    if (process.platform === 'win32') expect(mocks.spawns.some((s) => s.cmd === 'taskkill')).toBe(true)
   })
 
   it('权限 auto、无需审批；未设工作目录时不注册', () => {

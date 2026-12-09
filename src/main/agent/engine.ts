@@ -2889,13 +2889,21 @@ class AgentEngine {
        * 而 registry.execute 永远碰不到它（delegate-tool.ts 里那条 execute 只是纵深防御）。
        */
       if (tc.function.name === DELEGATE_TOOL_NAME) {
-        const prepared = this.prepareDelegation(ctx, tc)
-        if ('result' in prepared) {
-          results[i] = prepared.result
+        // SEC（体检第三批 E1）：委派走的是"再跑一轮"的截走路径，位置在下方 deny 判定之前，
+        // 所以必须在这里自己补齐两道闸门，否则模型凭空吐出这个名字就能越权执行：
+        //  ① 子 run 结构性不许再往下派（asChild）——144 的硬规矩；
+        //  ② 助手没授权 delegate_task 时 classify 会判 deny(TOOL_NOT_ALLOWED)；复用
+        //     classification 的判定就等于复用 allowedToolIds 的同一口径，不会两处漂移。
+        // 任一不过 ⇒ 不截走，落回下方统一的 deny 分支记 policy_deny 并回"被安全策略拒绝"。
+        if (!ctx.asChild && classification.decision !== 'deny') {
+          const prepared = this.prepareDelegation(ctx, tc)
+          if ('result' in prepared) {
+            results[i] = prepared.result
+            continue
+          }
+          pendingDelegations.push({ idx: i, prepared: prepared.plan })
           continue
         }
-        pendingDelegations.push({ idx: i, prepared: prepared.plan })
-        continue
       }
 
       /**
@@ -3644,6 +3652,11 @@ class AgentEngine {
     const fail = (content: string): { result: ToolResult } => ({
       result: { toolCallId: tc.id, name: tc.function.name, content, isError: true }
     })
+
+    // SEC（体检第三批 E1）纵深防御：即便截走点的闸门被绕过，子 run 也绝不许再往下派一层。
+    // 正常父 run 的面里本就没有 delegate_task（子级工具面由 childToolSurface 去掉它），
+    // 这行拦的是"子 run 被诱导凭空吐出 delegate_task 名字"的越权路径。
+    if (ctx.asChild) return fail('DELEGATION_CHILD_FORBIDDEN: 子运行不允许再往下委派')
 
     let args: Record<string, unknown>
     try {
