@@ -212,7 +212,17 @@ async function killTree(proc: ChildProcess): Promise<void> {
   }
 }
 
-/** 启动便携 serve；若 11434 已有服务（系统 Ollama）则直接复用 */
+/**
+ * 启动便携 serve；若 11434 已有服务（系统 Ollama）则直接复用。
+ *
+ * 启动前做两件事兜住 Windows 上常见的崩溃：
+ *   ① manifests 目录预清理 — Ollama 0.40.17 在 Windows 上首次启动会清旧 manifest，
+ *      但如果目录是上个实例留下的残留，Go 的 os.Remove 会 race condition 秒崩
+ *      （Error: remove ... manifests-v2: Access is denied.）；预先空/删一次让 serve 从零建
+ *   ② 端口归属检查 — 如果 11434 被非我们自己 spawn 的进程占着（系统 Ollama 自启、
+ *      上次退出没杀干净、甚至其他程序），就不盲目 spawn —— 新 serve 会 bind 失败，
+ *      面板再报"启动后立即退出"，浪费用户排错时间
+ */
 async function startServe(): Promise<{ started: boolean; reused: boolean }> {
   if (await isApiUp()) return { started: false, reused: true }
 
@@ -222,6 +232,29 @@ async function startServe(): Promise<{ started: boolean; reused: boolean }> {
   }
 
   fs.mkdirSync(modelsDir(), { recursive: true })
+
+  // ① manifests 目录预清理（解决 race condition 秒崩）
+  for (const sub of ['manifests-v2', 'manifests']) {
+    const dir = path.join(modelsDir(), sub)
+    try {
+      if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true })
+    } catch {
+      // 删不掉就跳过——最坏 serve 会再次尝试，最多就是再崩一次，但主流程不阻塞
+      log.debug(`ollama 预清理跳过（目录可能被锁）: ${dir}`)
+    }
+  }
+
+  // ② 端口归属检查（非自己进程占着就不 spawn）
+  const pid = await findListenPid().catch(() => null)
+  if (pid != null && pid !== process.pid && !serveProc) {
+    // 有进程占着 11434，但 API 探测刚才又失败了 → 可能是系统 Ollama 启动中、
+    // 或别的东西挂着端口没应答。不等它了，直接报清楚让用户处理。
+    // （serveProc 分支：上次我们 spawn 的 serve 可能还在，允许继续走）
+    throw new Error(
+      `端口 ${PORT} 被进程 ${pid} 占用，但 Ollama API 无响应；请先在面板停止系统 Ollama 或重启 PocketAI 后再试`
+    )
+  }
+
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     OLLAMA_HOST: `${HOST}:${PORT}`,
