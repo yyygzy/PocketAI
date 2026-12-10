@@ -2121,6 +2121,21 @@ const MIGRATIONS: Migration[] = [
         updated_at INTEGER NOT NULL
       );
     `
+  },
+  {
+    // v93：会话记住「用户手选的目标」，与 modelLabel（本轮实际使用的模型）分家。
+    //
+    // 模型策略会在 Agent 模式改写 target：modelLabel 写路由后的实际模型，供导出/续跑用；
+    // 顶部下拉却应恢复用户手选的那一个。新列只存手选值，不参与任何路由/能力判定。
+    // 老会话没有这一列 ⇒ 读成 null，自动回退到旧的 modelLabel 恢复逻辑。
+    // 幂等：先查 PRAGMA，列已在就跳过（SQLite 的 ADD COLUMN 没有 IF NOT EXISTS）。
+    version: 93,
+    name: 'conversation_selected_model_label',
+    up: (db) => {
+      const cols = db.prepare('PRAGMA table_info(conversations)').all() as Array<{ name: string }>
+      if (cols.some((c) => c.name === 'selected_model_label')) return
+      db.exec('ALTER TABLE conversations ADD COLUMN selected_model_label TEXT;')
+    }
   }
 ]
 

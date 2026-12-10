@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import type { ChatAttachment, MessageRecord, MessageRetrieval, MessageSource, ReminderRepeatRule, UsagePricing, UsageStats } from '../../../../shared/types'
+import type { ChatAttachment, MessageRecord, MessageRetrieval, MessageSource, ProviderType, ReminderRepeatRule, UsagePricing, UsageStats } from '../../../../shared/types'
 import { computeUsageCost, currencySymbolOf, priceKey } from '../../../../shared/usage-pricing'
 import { useI18n } from '../../i18n'
 import { CopyButton } from '../../components/CopyButton'
@@ -42,6 +42,8 @@ interface Props {
   usage?: UsageStats | null
   /** 本条消息的 provider id（配合 model + pricing 计算气泡费用） */
   provider?: string | null
+  /** 服务商类型（来自 providers 表）；本地/云端标签只认它，不拿 provider id 猜 */
+  providerType?: ProviderType | null
   /** 本机单价配置（缺省/拉取失败时只显示 token 数） */
   pricing?: UsagePricing | null
   /** range=true 表示 Shift+点击（由父级执行锚点范围连选） */
@@ -90,6 +92,7 @@ const MessageBubbleImpl: React.FC<Props> = ({
   highlight,
   usage,
   provider,
+  providerType,
   pricing,
   onToggleSelect,
   onDelete,
@@ -256,17 +259,18 @@ const MessageBubbleImpl: React.FC<Props> = ({
           <div className="flex items-center gap-1.5 mb-1 text-[11px] text-[var(--color-text-muted)]">
             <span>🤖</span>
             {model && <span className="font-mono">{model}</span>}
-            {/* 路由来源 tag：provider 包含 'ollama' → 本地 Ollama；否则默认云端 */}
-            {provider && (
+            {/* 来源 tag 只认服务商类型：Ollama provider 的 id 是 UUID，拿 id 猜会把本地标成云端。
+                服务端类型没读到时不标，也不许默认成「云端」。 */}
+            {provider && providerType && (
               <span
                 className={`px-1 py-[1px] rounded text-[10px] font-medium ${
-                  provider.toLowerCase().includes('ollama')
+                  providerType === 'ollama'
                     ? 'bg-green-500/10 text-green-600 dark:text-green-400'
                     : 'bg-blue-500/10 text-blue-600 dark:text-blue-400'
                 }`}
-                title={provider.toLowerCase().includes('ollama') ? '本地 Ollama 模型' : '云端模型'}
+                title={providerType === 'ollama' ? '本地 Ollama 模型' : '云端模型'}
               >
-                {provider.toLowerCase().includes('ollama') ? '🦙 本地' : '☁️ 云端'}
+                {providerType === 'ollama' ? '🦙 本地' : '☁️ 云端'}
               </span>
             )}
           </div>

@@ -423,7 +423,10 @@ class ChatService {
         model: targets[0]!.model
       })
       conversationRepo.touch(conversationId, {
-        modelLabel: targets.map((t) => `${t.providerId}:${t.model}`).join(' | ')
+        // 普通模式两列相同；Agent 模式由引擎把 modelLabel 换成路由后的实际模型，
+        // selectedModelLabel 始终保留这里的用户手选值。
+        modelLabel: targets.map((t) => `${t.providerId}:${t.model}`).join(' | '),
+        selectedModelLabel: targets.map((t) => `${t.providerId}:${t.model}`).join(' | ')
       })
       // B-2：非 Agent 的普通对话也要进运行态注册表（以前只有渲染端本地知道自己在跑）
       markRunStarted({ conversationId, requestId, mode: 'chat' })

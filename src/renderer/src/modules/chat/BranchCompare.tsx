@@ -1,5 +1,5 @@
 import React from 'react'
-import type { MessageRecord, UsagePricing } from '../../../../shared/types'
+import type { MessageRecord, ProviderRecord, UsagePricing } from '../../../../shared/types'
 import { useI18n } from '../../i18n'
 import { MessageBubble } from './MessageBubble'
 
@@ -15,6 +15,8 @@ interface Props {
   onDelete: (id: string) => void
   /** 本机单价配置（透传气泡，分支间可横向比 token/费用） */
   pricing?: UsagePricing | null
+  /** 服务商记录（气泡的本地/云端标签按 type 判定，不按 provider id 猜） */
+  providers?: ProviderRecord[]
 }
 
 /**
@@ -28,9 +30,11 @@ export const BranchCompare: React.FC<Props> = ({
   selectedIds,
   onToggleSelect,
   onDelete,
-  pricing
+  pricing,
+  providers = []
 }) => {
   const { t } = useI18n()
+  const providerTypeById = new Map(providers.map((p) => [p.id, p.type] as const))
   return (
     <div className="-mx-1 px-1 overflow-x-auto pb-1">
       <div
@@ -82,6 +86,7 @@ export const BranchCompare: React.FC<Props> = ({
                     messageId={r.id}
                     usage={r.usage ?? null}
                     provider={r.provider ?? null}
+                    providerType={r.provider ? providerTypeById.get(r.provider) ?? null : null}
                     pricing={pricing ?? null}
                     selected={selectedIds.has(r.id)}
                     onToggleSelect={onToggleSelect}

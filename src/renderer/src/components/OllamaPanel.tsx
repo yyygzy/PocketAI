@@ -154,7 +154,7 @@ export const OllamaPanel: React.FC<{ compact?: boolean }> = ({ compact = false }
     }
   }, [refresh, loadMirror])
 
-  useEffect(() => {
+  const refreshRec = useCallback(() => {
     window.pocketai
       .recommendModels()
       .then((r) => {
@@ -164,6 +164,17 @@ export const OllamaPanel: React.FC<{ compact?: boolean }> = ({ compact = false }
       })
       .catch(reportIpcError('ollama.recommendModels'))
   }, [])
+
+  useEffect(() => {
+    refreshRec()
+  }, [refreshRec])
+
+  // §380 续：管家探针打 /api/tags，面板探针打 /api/version；面板 8s 轮询把「便携版运行中」翻绿后，
+  // 挂载时那发 ECONNREFUSED 写进 rec 的 no_ollama 还留着 ⇒ 绿徽标下面挂「未检测到运行中的 Ollama」。
+  // 这里按 liveness 迁移重取，让 installedModels 与 warnings 跟上服务当前状态。
+  useEffect(() => {
+    if (status?.liveness === 'up') refreshRec()
+  }, [status?.liveness, refreshRec])
 
   async function handleInstall() {
     setErr('')
@@ -266,6 +277,11 @@ export const OllamaPanel: React.FC<{ compact?: boolean }> = ({ compact = false }
   const chatPicks = (rec?.localPicks ?? []).filter((p) => p.tag !== 'embedding' && p.tag !== 'coder').slice(0, 3)
   const embedPick = (rec?.localPicks ?? []).find((p) => p.tag === 'embedding')
   const coderPick = rec?.coderPick
+  // status 已 up、rec 还停在挂载时那次 down/unknown 的过渡帧：先把两句"没探到"收起来，
+  // 硬件档位与总结照常显示；上面的 liveness 迁移刷新会把新 rec 换上来。
+  const bannerRec = rec && status?.liveness === 'up'
+    ? { ...rec, warnings: rec.warnings.filter((w) => w !== 'no_ollama' && w !== 'ollama_unknown') }
+    : rec
 
   /** 发起拉取并清掉上一次的完成提示（hook 不管调用方的 notice） */
   const doPull = (model: string): Promise<boolean> => {
@@ -668,7 +684,7 @@ export const OllamaPanel: React.FC<{ compact?: boolean }> = ({ compact = false }
       {status?.liveness === 'up' && (
         <div className="space-y-2 pt-1 border-t border-[var(--color-border)]">
           {/* Steward 硬件推荐 banner：小白一眼看到"你这台机器是什么档位" */}
-          {rec && <OllamaStewardBanner rec={rec} />}
+          {bannerRec && <OllamaStewardBanner rec={bannerRec} />}
           <div className="flex flex-wrap gap-1.5">
             {status.models.length === 0 && (
               <span className="text-[11px] text-[var(--color-text-muted)]">{t('ollama.noModels')}</span>

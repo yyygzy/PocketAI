@@ -13,7 +13,7 @@ import { mountWithProviders, calledFns, stubPocketai } from './helpers/renderer'
 import { OllamaPanel } from '../src/renderer/src/components/OllamaPanel'
 import { zh } from '../src/renderer/src/i18n/zh'
 import { OLLAMA_PROBE_TIMEOUT_MS } from '../src/shared/ollama-probe'
-import type { OllamaLiveness, OllamaRuntimeStatus } from '../src/shared/types'
+import type { ModelRecommendation, OllamaLiveness, OllamaRuntimeStatus } from '../src/shared/types'
 
 const L = (key: string): string => (zh as unknown as Record<string, string>)[key]!
 const RETRY = L('agent.retryRead')
@@ -136,5 +136,55 @@ describe('② 反向对照：另外两档都不许出现那句', () => {
     expect(screen.queryByTestId('ollama-liveness-retry')).toBeNull()
     expect(screen.queryByText(L('ollama.noModels'), { exact: false })).not.toBeNull()
     expect(screen.getByRole('button', { name: new RegExp(L('ollama.stop')) })).toBeTruthy()
+  })
+})
+
+describe('③ 服务起来了，挂载时那次 down 的警告不许留在绿徽标下面', () => {
+  const rec = (liveness: OllamaLiveness, warnings: string[] = []): ModelRecommendation => ({
+    tier: 'entry',
+    summary: 'cpu_low',
+    summaryParams: {},
+    localPicks: [{ id: 'STALE-PICK:latest', tag: 'primary', reason: 'qwen3b_q4_lowvram', installed: false }],
+    onlineHint: 'low_end',
+    ollamaLiveness: liveness,
+    installedModels: [],
+    warnings: warnings as ModelRecommendation['warnings']
+  })
+
+  it('down → up 后重拉 recommendModels；重拉未回来时旧警告也不上屏', async () => {
+    let current = status('down')
+    let recCalls = 0
+    let resolveFresh!: (value: unknown) => void
+    stubPocketai({
+      ...stubs(() => current),
+      recommendModels: () => {
+        recCalls += 1
+        if (recCalls === 1) return Promise.resolve({ ok: true, data: rec('down', ['no_ollama']) })
+        // 第二发故意挂住：这一帧里 status 已 up、rec 还是旧的 down，正是截图那一幕
+        return new Promise((resolve) => { resolveFresh = resolve })
+      },
+      startOllama: () => {
+        current = status('up')
+        return { ok: true, status: current }
+      }
+    } as never)
+
+    mountWithProviders(<OllamaPanel />)
+    await settle()
+    expect(callsOf('getOllamaStatus')).toBe(1)
+    expect(recCalls).toBe(1)
+
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(L('ollama.start')) }))
+    await settle()
+    expect(callsOf('recommendModels')).toBe(2)
+    expect(screen.queryByText(L('ollama.portableSource'), { exact: false })).not.toBeNull()
+    expect(screen.queryByText(L('modelRec.warn.no_ollama'), { exact: false })).toBeNull()
+
+    await act(async () => {
+      resolveFresh({ ok: true, data: rec('up') })
+      await Promise.resolve()
+    })
+    await settle()
+    expect(screen.queryByText(L('modelRec.warn.no_ollama'), { exact: false })).toBeNull()
   })
 })

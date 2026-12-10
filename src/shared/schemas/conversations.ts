@@ -21,6 +21,8 @@ const conversationRecordSchema = z.object({
   assistantId: z.string().nullable(),
   title: z.string(),
   modelLabel: z.string().nullable(),
+  /** v93：用户手选目标；旧导出包可能没有，必须可选 */
+  selectedModelLabel: z.string().nullable().optional(),
   status: z.string(),
   createdAt: z.number().int().nonnegative(),
   updatedAt: z.number().int().nonnegative()
@@ -59,7 +61,8 @@ export const conversationImportMessageSchema = z.object({
 export const conversationImportMetaSchema = z.object({
   assistantId: z.string().min(1).max(CONVERSATION_IMPORT_MAX_LABEL_CHARS).nullable().optional(),
   title: z.string().max(CONVERSATION_IMPORT_MAX_TITLE_CHARS).optional(),
-  modelLabel: z.string().max(CONVERSATION_IMPORT_MAX_LABEL_CHARS).nullable().optional()
+  modelLabel: z.string().max(CONVERSATION_IMPORT_MAX_LABEL_CHARS).nullable().optional(),
+  selectedModelLabel: z.string().max(CONVERSATION_IMPORT_MAX_LABEL_CHARS).nullable().optional()
 })
 
 /** CONVERSATION_IMPORT_ENCRYPTED 解密后内容校验（比完整导出 schema 宽松） */

@@ -177,6 +177,11 @@ export function registerConversationHandlers(): void {
   safeHandle(IPC.CONVERSATION_SET_AGENT_MODE, (_e, convId: string, on: boolean) =>
     ({ ok: conversationRepo.setAgentMode(String(convId ?? ''), on) }),
   argsSchema(idSchema, z.boolean()))
+  // v93：顶部手选目标选了即存。null 清空，回退到 modelLabel（老会话/无手选的语义）。
+  safeHandle(IPC.CONVERSATION_SET_SELECTED_MODEL, (_e, convId: string, label: string | null) => {
+    conversationRepo.setRunState(String(convId ?? ''), { selectedModelLabel: label })
+    return { ok: true }
+  }, argsSchema(idSchema, z.string().max(200).nullable()))
   safeHandle(IPC.CONVERSATION_EXPORT_MD, async (e, id: string) => {
     const win = BrowserWindow.fromWebContents(e.sender) ?? BrowserWindow.getAllWindows()[0]
     if (!win) return { ok: false, error: '窗口不可用' }
@@ -439,6 +444,7 @@ export function registerConversationHandlers(): void {
       assistantId: resolveImportOwnerId(c.assistantId),
       title: (c.title ?? '导入的会话') + ' (加密导入)',
       modelLabel: c.modelLabel ?? undefined,
+      selectedModelLabel: c.selectedModelLabel ?? undefined,
       titleDefault: false
     })
 
@@ -481,6 +487,7 @@ export function registerConversationHandlers(): void {
       assistantId: resolveImportOwnerId(c.assistantId),
       title: (c.title ?? '导入的会话') + ' (导入)',
       modelLabel: c.modelLabel ?? undefined,
+      selectedModelLabel: c.selectedModelLabel ?? undefined,
       titleDefault: false
     })
     // 为每条消息生成新 UUID + 构建 oldId→newId 映射（处理 parentId 链）

@@ -248,7 +248,9 @@ export interface ConversationRecord {
   id: string
   assistantId: string | null
   title: string
-  modelLabel: string | null // 形如 "providerId:model"
+  modelLabel: string | null // 本轮实际使用的模型，形如 "providerId:model"（多目标用 " | " 分隔）
+  /** v93：用户在顶部手选的目标；与可能被策略路由改写的 modelLabel 分开，缺省 null 表示老会话回退 */
+  selectedModelLabel?: string | null
   /**
    * D7：`conversations.status` 是**历史列，已停写**。v60 起运行态的唯一事实源是
    * runtime-registry + `conversation_runs`，侧栏与对话页一律读 `ChatRuntimeStateEvent`（B-2）。
@@ -3467,6 +3469,7 @@ export const IPC = {
   CONVERSATION_SET_NOTE: 'conversation:set-note', // 设置会话备注（trim 空串存 NULL）
   CONVERSATION_SET_SYSTEM_PROMPT_OVERRIDE: 'conversation:set-system-prompt-override', // 设置会话级系统提示词覆盖（trim 空串存 NULL）
   CONVERSATION_SET_AGENT_MODE: 'conversation:set-agent-mode', // v57：记住本会话的 Agent 模式开关（按会话各自记住）
+  CONVERSATION_SET_SELECTED_MODEL: 'conversation:set-selected-model', // v93：顶部手选目标，选了即存（与路由后的 modelLabel 分开）
 
   WINDOW_BEHAVIOR_GET: 'window-behavior:get', // 读取窗口行为设置（开机自启/关窗到托盘）
   WINDOW_BEHAVIOR_SET_LAUNCH: 'window-behavior:set-launch', // 设置开机自启

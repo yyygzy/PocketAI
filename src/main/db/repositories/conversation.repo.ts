@@ -9,6 +9,8 @@ interface ConversationRow {
   assistant_id: string | null
   title: string | null
   model: string | null
+  /** v93：用户手选目标；NULL=老会话，回退用 model */
+  selected_model_label?: string | null
   params: string | null
   status: string | null
   created_at: number
@@ -41,6 +43,7 @@ export function rowToRecord(row: ConversationRow): ConversationRecord {
     assistantId: row.assistant_id,
     title: row.title ?? '新对话',
     modelLabel: row.model,
+    selectedModelLabel: row.selected_model_label ?? null,
     status: row.status ?? 'idle',
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -143,6 +146,8 @@ export const conversationRepo = {
       assistantId?: string | null
       title?: string
       modelLabel?: string
+      /** v93：导入时还原用户手选目标；正常新建不传，发送时由 setRunState 写入 */
+      selectedModelLabel?: string
       titleDefault?: boolean
       /** 144：子代理会话的父会话 id；空串按"没有父"处理（存出空串会永远匹配不上） */
       parentConversationId?: string | null
@@ -161,14 +166,15 @@ export const conversationRepo = {
       .prepare(
         // conversations.status 已停写（v60 起运行态只认 runtime-registry / conversation_runs）；
         // 新行留 NULL，读出来由 rowToRecord 兜成 'idle'，外部读到的记录形状不变
-        `INSERT INTO conversations (id, assistant_id, title, model, params, created_at, updated_at, title_default, parent_conversation_id, role_key)
-         VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)`
+        `INSERT INTO conversations (id, assistant_id, title, model, selected_model_label, params, created_at, updated_at, title_default, parent_conversation_id, role_key)
+         VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)`
       )
       .run(
         id,
         input.assistantId ?? null,
         input.title ?? '新对话',
         input.modelLabel ?? null,
+        input.selectedModelLabel ?? null,
         now,
         now,
         titleDefault,
@@ -346,13 +352,17 @@ export const conversationRepo = {
    */
   setRunState(
     id: string,
-    patch: { modelLabel?: string; agentMode?: boolean } = {}
+    patch: { modelLabel?: string; selectedModelLabel?: string | null; agentMode?: boolean } = {}
   ): void {
     const sets: string[] = []
     const vals: unknown[] = []
     if (patch.modelLabel !== undefined) {
       sets.push('model=?')
       vals.push(patch.modelLabel)
+    }
+    if (patch.selectedModelLabel !== undefined) {
+      sets.push('selected_model_label=?')
+      vals.push(patch.selectedModelLabel)
     }
     if (patch.agentMode !== undefined) {
       sets.push('agent_mode=?')
@@ -366,13 +376,17 @@ export const conversationRepo = {
       .run(...vals)
   },
 
-  touch(id: string, patch: { modelLabel?: string; agentMode?: boolean } = {}): void {
+  touch(id: string, patch: { modelLabel?: string; selectedModelLabel?: string; agentMode?: boolean } = {}): void {
     // 用户可见消息活动：置顶并让归档会话回到主列表；会话配置变化请用 setRunState
     const sets = ['updated_at=?', 'archived=0', 'archived_at=NULL']
     const vals: unknown[] = [Date.now()]
     if (patch.modelLabel !== undefined) {
       sets.push('model=?')
       vals.push(patch.modelLabel)
+    }
+    if (patch.selectedModelLabel !== undefined) {
+      sets.push('selected_model_label=?')
+      vals.push(patch.selectedModelLabel)
     }
     if (patch.agentMode !== undefined) {
       sets.push('agent_mode=?')

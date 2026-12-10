@@ -1786,6 +1786,8 @@ class AgentEngine {
         })
       }
       conversationRepo.touch(conversationId, {
+        // modelLabel 记路由改写后的实际模型；selectedModelLabel 保留用户手选，供下次恢复下拉。
+        selectedModelLabel: targets.map((t) => `${t.providerId}:${t.model}`).join(' | '),
         modelLabel: `${target.providerId}:${target.model}`,
         // v2 P0：能力只认会话列，`model` 只存 `provider:model`（方案 §4.2）。
         // Agent 模块建的会话此前只有前缀、没有这一列，靠这里在运行开始时补齐。

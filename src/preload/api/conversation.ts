@@ -85,5 +85,8 @@ export function createConversationApi(IPC: typeof import('../../shared/types').I
     /** v57：记住本会话的 Agent 模式开关（按会话各自记住，重启/切会话都从这里恢复） */
     setConversationAgentMode: (convId: string, on: boolean): Promise<{ ok: boolean }> =>
       ipcRenderer.invoke(IPC.CONVERSATION_SET_AGENT_MODE, convId, on),
+    /** v93：顶部手选目标选了即存；null=清空（回退到实际使用的 modelLabel） */
+    setConversationSelectedModel: (convId: string, label: string | null): Promise<{ ok: boolean }> =>
+      ipcRenderer.invoke(IPC.CONVERSATION_SET_SELECTED_MODEL, convId, label),
   }
 }

@@ -1038,6 +1038,11 @@ export const ChatView: React.FC<Props> = ({
 
   // 每条回答「到本条为止的会话累计 token」（账单口径与 sumMessagesUsage 一致，含分支重跑全部批次）
   const sessionUpTo = useMemo(() => cumulativeTokensByMessage(messages), [messages])
+  // 气泡的本地/云端标签必须看服务商类型，不能看 provider id（Ollama 的 id 是 UUID）
+  const providerTypeById = useMemo(
+    () => new Map(providers.map((p) => [p.id, p.type] as const)),
+    [providers]
+  )
 
   return (
     <div className="flex-1 flex flex-col min-w-0">
@@ -1471,6 +1476,7 @@ export const ChatView: React.FC<Props> = ({
                         onToggleSelect={toggleSelect}
                         onDelete={handleDeleteOne}
                         pricing={pricing}
+                        providers={providers}
                       />
                     ) : activeBatch.length === 1 ? (
                       <MessageBubble
@@ -1485,6 +1491,7 @@ export const ChatView: React.FC<Props> = ({
                         usage={msg.usage ?? null}
                         sessionTokensUpTo={sessionUpTo.get(msg.id) ?? null}
                         provider={msg.provider ?? null}
+                        providerType={msg.provider ? providerTypeById.get(msg.provider) ?? null : null}
                         pricing={pricing}
                         replyTo={replyPreview(msg.replyToId)}
                         onJumpToReply={onJumpToReply}

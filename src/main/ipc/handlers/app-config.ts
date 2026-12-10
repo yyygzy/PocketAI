@@ -20,7 +20,8 @@ export function registerAppConfigHandlers(): void {
     IPC.APP_CONFIG_GET,
     (_e, key: string) => {
       checkKey(key)
-      return appConfigRepo.get(key)
+      // 与模型策略路由同口径：读当前平台生效值，override 优先
+      return appConfigRepo.getEffective(key)
     },
     argsSchema(z.string()),
   )

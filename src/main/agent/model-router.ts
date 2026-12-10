@@ -66,15 +66,24 @@ function findOllamaProvider() {
   return providerRepo.list().find(p => p.type === 'ollama') || null
 }
 
+/**
+ * 用户在顶部已经手选了某个 Ollama 模型时，策略只该决定「走本地」，不该再替他换模型。
+ * 返回 null 表示没有手选本地模型（例如手选的是云端模型）→ 仍按硬件自动选模。
+ */
+function explicitLocalModel(original: ChatTarget, ollamaId: string | undefined): string | null {
+  const model = original.model?.trim()
+  return ollamaId && original.providerId === ollamaId && model ? model : null
+}
+
 function isValidStrategy(s: unknown): s is ModelStrategy {
   return typeof s === 'string' &&
     (s === 'cloudOnly' || s === 'localOnly' || s === 'cloudPrimary' || s === 'localPrimary')
 }
 
-/** 读 model_strategy app_config（engine.ts 用的便捷函数） */
+/** 读 model_strategy 当前生效值（平台 override 优先，未覆盖时回落共享 app_config） */
 export function readStrategyConfig(): string | null {
   try {
-    return appConfigRepo.get('model_strategy')
+    return appConfigRepo.getEffective('model_strategy')
   } catch {
     return null
   }
@@ -162,28 +171,43 @@ function decideLocal(originalCloudTarget: ChatTarget, strategy: ModelStrategy): 
       fromFallback: true,
     }
   }
-  let model = 'qwen2.5:3b-instruct-q4_K_M' // 保守兜底
+  const explicit = explicitLocalModel(originalCloudTarget, ollama.id)
+  let model = explicit ?? 'qwen2.5:3b-instruct-q4_K_M' // 没手选本地模型才走保守兜底
   let tier: string = 'entry'
   try {
     const hw = getHardwareInfo() // 应用启动时已探测，这里是读缓存
     const rule = pickByHardware(hw)
-    if (rule.picks[0]?.id) model = rule.picks[0].id
+    if (!explicit && rule.picks[0]?.id) model = rule.picks[0].id
     tier = rule.tier
-  } catch { /* 硬件缓存还没好 → 用保守模型 */ }
+  } catch { /* 硬件缓存还没好 → 用保守模型；手选模型不受影响 */ }
 
   const result: RouteDecision = {
     target: { providerId: ollama.id, model },
-    reason: `${strategy === 'localPrimary' ? '本主线从' : '本地模式'}（Ollama · ${model} · tier=${tier}）`,
+    reason: `${strategy === 'localPrimary' ? '本主线从' : '本地模式'}（Ollama · ${model}${explicit ? ' · 沿用手选' : ' · 硬件选模'} · tier=${tier}）`,
     strategy,
     tier,
   }
-  // 模式 4：存云端降级目标，engine catch 里触发明确失败时用
-  if (strategy === 'localPrimary') result.cloudFallbackTarget = originalCloudTarget
+  // 模式 4：只有从「手选云端模型」被切到本地时才存云端降级目标。
+  // 手选的本来就是本地模型 ⇒ 没有云端目标可退，别把同一个本地 target 当云端降级。
+  if (strategy === 'localPrimary' && !explicit) result.cloudFallbackTarget = originalCloudTarget
   return result
 }
 
 // ─── 模式 3：云端为主 + 简单任务分流 Ollama ──────────────────────
 function decideCloudPrimary(originalCloudTarget: ChatTarget, ctx?: RouteContext): RouteDecision {
+  // 用户手选了本地模型：无论任务被判成"云端档"还是"本地档"，都维持这个本地 target。
+  // 旧代码在复杂任务/附件/无上下文分支里也返回同一个本地 target，理由却写"→ 云端"，
+  // 日志与实际数据流对不上。这里先收口，手选优先，不再进入分流判断。
+  const ollama = findOllamaProvider()
+  const explicit = ollama ? explicitLocalModel(originalCloudTarget, ollama.id) : null
+  if (explicit) {
+    return {
+      target: originalCloudTarget,
+      reason: `线主本从 · 已手选本地模型 ${explicit}，保持本地（跳过任务分流）`,
+      strategy: 'cloudPrimary',
+    }
+  }
+
   // 没传 RouteContext → 保守跟云端（分流需要上下文信息）
   if (!ctx) {
     return {
@@ -202,12 +226,11 @@ function decideCloudPrimary(originalCloudTarget: ChatTarget, ctx?: RouteContext)
   }
 
   // Ollama 连没配 → 直接云端
-  const ollama = findOllamaProvider()
   if (!ollama) {
     return { target: originalCloudTarget, reason: '线主本从 · Ollama 未配置 → 云端', strategy: 'cloudPrimary' }
   }
 
-  // 硬件选模 + context 门禁
+  // 到这里 explicit 必为空（上面已收口）；按硬件选模，再过 context 门禁。
   let model = 'qwen2.5:3b-instruct-q4_K_M'
   try {
     const hw = getHardwareInfo()

@@ -718,9 +718,9 @@ export const ChatModule: React.FC = () => {
         }
       }
 
-      // 优先用会话的 modelLabel："pid1:m1 | pid2:m2"，Agent 前缀 "agent:pid:model"
-      if (conv.modelLabel) {
-        const pairs = conv.modelLabel
+      const parsePairs = (label: string | null | undefined) => {
+        if (!label) return [] as Array<{ providerId: string; model: string }>
+        return label
           .split('|')
           .map((s) => s.trim())
           .filter(Boolean)
@@ -730,6 +730,21 @@ export const ChatModule: React.FC = () => {
             return i > 0 ? { providerId: rest.slice(0, i), model: rest.slice(i + 1) } : null
           })
           .filter((p): p is { providerId: string; model: string } => !!p)
+      }
+
+      // v93：先恢复用户手选目标。Agent 策略路由会改写 modelLabel（写实际使用的模型），
+      // 下拉不该跟着漂移；老会话没有新列时再回退到 modelLabel / 最后一条 assistant 消息。
+      if (conv.selectedModelLabel) {
+        const pairs = parsePairs(conv.selectedModelLabel)
+        if (pairs.length) {
+          applyPairs(pairs)
+          return
+        }
+      }
+
+      // 旧会话回退：modelLabel："pid1:m1 | pid2:m2"，Agent 前缀 "agent:pid:model"
+      if (conv.modelLabel) {
+        const pairs = parsePairs(conv.modelLabel)
         if (pairs.length) {
           applyPairs(pairs)
           return
@@ -1557,6 +1572,15 @@ export const ChatModule: React.FC = () => {
   const handleTargetsChange = (next: ChatTarget[]) => {
     userEditedTargetsRef.current = true
     setTargets(next)
+    // v93：选了即存。还没建会话（currentConvId=null）时没有可写的行，发送时由 chat-service 补写。
+    // 写失败只留日志：本次选择已生效在内存里，不该为一次配置落库失败弹 toast 打断用户。
+    if (currentConvId) {
+      const label = next.length
+        ? next.map((t) => `${t.providerId}:${t.model}`).join(' | ')
+        : null
+      void window.pocketai.setConversationSelectedModel(currentConvId, label)
+        .catch(reportIpcError('chat.setConversationSelectedModel'))
+    }
   }
 
   /**
