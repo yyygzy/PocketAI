@@ -31,8 +31,8 @@ export interface AgentQueueHost {
   isRunning: () => boolean
   /** 能否开始新一轮（模型/会话仍在，且宿主允许发送） */
   canStartRun: () => boolean
-  /** 发送一条文本（由宿主壳实现，自动发送下一条时调用） */
-  send: (text: string, attachments: ChatAttachment[]) => void
+  /** 发送一条文本（由宿主壳实现，自动发送下一条时调用）；clientRef 用于失败时精确归位 */
+  send: (text: string, attachments: ChatAttachment[], clientRef: string) => void
 }
 
 export interface AgentQueueApi {
@@ -47,7 +47,7 @@ export interface AgentQueueApi {
   /** 一轮结束后的结算：归位未送达的插队项，并按需自动发下一条 */
   settleAfterRun: (conversationId: string, requestId: string, autoSend: boolean) => void
   /** 自动发出的那条被主进程拒绝时归回队列（否则消息既不进对话也不回队列） */
-  restoreSent: (text: string) => void
+  restoreSent: (clientRef: string, text: string) => void
 }
 
 export function useAgentQueue(host: AgentQueueHost): AgentQueueApi {
@@ -161,7 +161,7 @@ export function useAgentQueue(host: AgentQueueHost): AgentQueueApi {
       }
       if (!hostRef.current.canStartRun()) return
       writeQueue(queueRef.current.filter((q) => q.clientRef !== clientRef))
-      hostRef.current.send(item.text, [])
+      hostRef.current.send(item.text, [], item.clientRef)
     },
     [requestInterject, writeQueue]
   )
@@ -199,7 +199,7 @@ export function useAgentQueue(host: AgentQueueHost): AgentQueueApi {
         ledgerRef.current
       )
       writeQueue(result.queue)
-      if (result.next) hostRef.current.send(result.next.text, [])
+      if (result.next) hostRef.current.send(result.next.text, [], result.next.clientRef)
     },
     [writeQueue]
   )
@@ -210,7 +210,7 @@ export function useAgentQueue(host: AgentQueueHost): AgentQueueApi {
    * 不复用旧 key，避免被本轮的幂等账本再次拦下。
    */
   const restoreSent = useCallback(
-    (text: string): void => {
+    (oldClientRef: string, text: string): void => {
       const conversationId = hostRef.current.getConversationId()
       if (!conversationId || !text.trim()) return
       const item: AgentQueueItem = {
@@ -219,7 +219,8 @@ export function useAgentQueue(host: AgentQueueHost): AgentQueueApi {
         text,
         interjecting: false
       }
-      writeQueue([...queueRef.current.filter((q) => q.text !== text), item])
+      // 只摘掉那一条真正失败的原项。旧写法按 text 过滤，会把另一条同文本排队项一起删掉。
+      writeQueue([...queueRef.current.filter((q) => q.clientRef !== oldClientRef), item])
     },
     [writeQueue]
   )

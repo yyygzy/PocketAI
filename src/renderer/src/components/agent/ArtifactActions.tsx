@@ -28,12 +28,12 @@ interface ArtifactResult {
 }
 
 /** 只认 artifact_create 的完整成功形状；解析不出来就当普通工具结果，不硬画成产物卡 */
-export function readArtifactResult(content: string): { id: string; kind: 'pptx' | 'docx' | 'xlsx' | 'md'; fileName: string; title: string; size: number; slideCount: number; sheetCount: number } | null {
+export function readArtifactResult(content: string): { id: string; kind: 'pptx' | 'docx' | 'xlsx' | 'pdf' | 'md'; fileName: string; title: string; size: number; slideCount: number; sheetCount: number } | null {
   try {
     const p = JSON.parse(content) as ArtifactResult
     if (typeof p.id !== 'string' || !p.id) return null
     if (typeof p.fileName !== 'string' || !p.fileName) return null
-    if (p.kind !== 'pptx' && p.kind !== 'docx' && p.kind !== 'xlsx' && p.kind !== 'md') return null
+    if (p.kind !== 'pptx' && p.kind !== 'docx' && p.kind !== 'xlsx' && p.kind !== 'pdf' && p.kind !== 'md') return null
     return {
       id: p.id,
       kind: p.kind,
@@ -142,7 +142,7 @@ export const ArtifactActions: React.FC<{ resultContent: string }> = ({ resultCon
     <div className="mt-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-2">
       <div className="flex items-center gap-2 min-w-0">
         <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
-          {info.kind === 'pptx' ? 'PPTX' : info.kind === 'docx' ? 'DOCX' : info.kind === 'xlsx' ? 'XLSX' : 'MD'}
+          {info.kind === 'pptx' ? 'PPTX' : info.kind === 'docx' ? 'DOCX' : info.kind === 'xlsx' ? 'XLSX' : info.kind === 'pdf' ? 'PDF' : 'MD'}
         </span>
         <span className="truncate text-[13px] font-medium text-[var(--color-text)]" title={info.title}>
           {info.title}
@@ -158,7 +158,9 @@ export const ArtifactActions: React.FC<{ resultContent: string }> = ({ resultCon
             ? t('agent.artifact.docxHint')
             : info.kind === 'xlsx'
               ? t('agent.artifact.xlsxHint', { n: info.sheetCount })
-              : t('agent.artifact.mdHint')}
+              : info.kind === 'pdf'
+                ? t('agent.artifact.pdfHint')
+                : t('agent.artifact.mdHint')}
       </div>
       <div className="mt-0.5 text-[10px] text-[var(--color-text-muted)]">
         {t('agent.artifact.backupHint')}
@@ -211,19 +213,21 @@ export const ArtifactActions: React.FC<{ resultContent: string }> = ({ resultCon
         >
           {t('agent.artifact.showInFolder')}
         </button>
-        <button className="btn-ghost text-[11px]" disabled={loading} onClick={() => void togglePreview()}>
-          {info.kind === 'docx'
-            ? previewOpen
-              ? t('agent.artifact.docxPreviewHide')
-              : t('agent.artifact.docxPreview')
-            : info.kind === 'xlsx'
+        {info.kind !== 'pdf' && (
+          <button className="btn-ghost text-[11px]" disabled={loading} onClick={() => void togglePreview()}>
+            {info.kind === 'docx'
               ? previewOpen
-                ? t('agent.artifact.xlsxPreviewHide')
-                : t('agent.artifact.xlsxPreview')
-              : previewOpen
-                ? t('agent.artifact.outlineHide')
-                : t('agent.artifact.outline')}
-        </button>
+                ? t('agent.artifact.docxPreviewHide')
+                : t('agent.artifact.docxPreview')
+              : info.kind === 'xlsx'
+                ? previewOpen
+                  ? t('agent.artifact.xlsxPreviewHide')
+                  : t('agent.artifact.xlsxPreview')
+                : previewOpen
+                  ? t('agent.artifact.outlineHide')
+                  : t('agent.artifact.outline')}
+          </button>
+        )}
       </div>
 
       {previewOpen && (

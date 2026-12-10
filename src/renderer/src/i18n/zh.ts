@@ -1412,6 +1412,7 @@ export const zh = {
   'agent.fsWrite.errNotText': '当前文件不是可读文本（过大或二进制），没有直接覆盖回去',
   'agent.artifact.pptxHint': '已生成 PowerPoint 演示文稿，共 {n} 页',
   'agent.artifact.mdHint': '已生成 Markdown 文档',
+  'agent.artifact.pdfHint': '已生成 PDF 文档，请用外部程序查看',
   'agent.artifact.open': '打开',
   'agent.artifact.saveAs': '另存为…',
   'agent.artifact.showInFolder': '打开所在目录',

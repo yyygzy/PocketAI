@@ -12,6 +12,7 @@
 // 4. 文件名时间戳，永不覆盖旧备份
 
 import { createCipheriv, createDecipheriv, randomBytes, createHash } from 'node:crypto'
+import { withBackupRuntime } from './backup-runtime'
 import { sha256Hex } from '../fs/hash'
 import { readFileSync, writeFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, statSync, readdirSync, rmSync, unlinkSync } from 'node:fs'
 import { writeFileAtomicSync } from '../files/atomic-write'
@@ -342,8 +343,25 @@ export function decryptBackup(
 }
 
 // ─── 公开 API ───────────────────────────────────────────────────
+// 所有真正会 checkpoint/切 journal_mode 的入口都走 withBackupRuntime，
+// 保证手动 IPC、定时任务、本地导出不会并发改同一个 DB 连接。
+export function createLocalBackup(outDir: string) {
+  return withBackupRuntime(() => doCreateLocalBackup(outDir))
+}
 
-export async function createLocalBackup(outDir: string): Promise<{ path: string; size: number; encrypted: boolean }> {
+export function createEncryptedLocalBackup(outDir: string) {
+  return withBackupRuntime(() => doCreateEncryptedLocalBackup(outDir))
+}
+
+export function createWebDAVBackup(cfg: WebDAVConfig) {
+  return withBackupRuntime(() => doCreateWebDAVBackup(cfg))
+}
+
+export function createWebDAVIncrementalBackup(cfg: WebDAVConfig) {
+  return withBackupRuntime(() => doCreateWebDAVIncrementalBackup(cfg))
+}
+
+async function doCreateLocalBackup(outDir: string): Promise<{ path: string; size: number; encrypted: boolean }> {
   z.string().min(1).parse(outDir)
   const { zip } = await createZipBuffer()
 
@@ -358,7 +376,7 @@ export async function createLocalBackup(outDir: string): Promise<{ path: string;
   return { path: outPath, size: zip.length, encrypted: false }
 }
 
-export async function createEncryptedLocalBackup(outDir: string): Promise<{ path: string; size: number; encrypted: boolean; saltB64: string }> {
+async function doCreateEncryptedLocalBackup(outDir: string): Promise<{ path: string; size: number; encrypted: boolean; saltB64: string }> {
   z.string().min(1).parse(outDir)
   const { zip } = await createZipBuffer()
   const { blob, salt } = encryptBackup(zip)
@@ -381,7 +399,7 @@ export function toCreds(cfg: WebDAVConfig): WebDAVCredentials {
   }
 }
 
-export async function createWebDAVBackup(cfg: WebDAVConfig): Promise<{ filename: string; size: number; encrypted: boolean }> {
+async function doCreateWebDAVBackup(cfg: WebDAVConfig): Promise<{ filename: string; size: number; encrypted: boolean }> {
   webdavConfigSchema.parse(cfg)
   const creds = toCreds(cfg)
   const { zip } = await createZipBuffer()
@@ -410,7 +428,8 @@ export async function createWebDAVBackup(cfg: WebDAVConfig): Promise<{ filename:
 //   blobs/att-<sha256>[.enc]   —— 附件内容，相同文件永不重复上传
 //   pocketai-inc-<ts>.json[.enc] —— 增量索引，记录本备份引用的 DB blob 与每个附件的映射
 // 恢复时按索引拉取缺失 blob；本地已有同 sha256 附件则跳过下载。
-// 加密模式下每个 blob 独立 AES-256-GCM 加密，blob 名仍取明文 sha256（去重依据）。
+// 加密模式下每个 blob 独立 AES-256-GCM 加密；blob 名取明文 sha256 + 主密钥指纹，
+// 同一明文换主密码后会落到新路径，避免继续引用旧密码加密的对象。
 
 interface IncrementalAttachment {
   name: string
@@ -435,9 +454,15 @@ export interface IncrementalIndex {
 
 export { sha256Hex }
 
-/** 加密时的 blob 后缀规则，集中管理避免不一致 */
-export function blobRelName(prefix: 'db' | 'att', sha: string, encrypted: boolean): string {
-  return `blobs/${prefix}-${sha}${encrypted ? '.enc' : '.bin'}`
+/**
+ * 加密时的 blob 后缀规则，集中管理避免不一致。
+ * keyFp 是主密钥指纹：加密 blob 的密文同时取决于明文和主密码，只按明文 SHA 去重会让
+ * 「改主密码后再备份」继续引用旧密码加密的 blob，恢复时解不开。新调用方必须传指纹；
+ * 不传时保持历史命名，避免旧索引/旧测试失效。
+ */
+export function blobRelName(prefix: 'db' | 'att', sha: string, encrypted: boolean, keyFp?: string): string {
+  const keyPart = encrypted && keyFp ? `-${keyFp}` : ''
+  return `blobs/${prefix}-${sha}${keyPart}${encrypted ? '.enc' : '.bin'}`
 }
 
 export function isEncryptedBlob(buf: Buffer, name: string): boolean {
@@ -445,13 +470,19 @@ export function isEncryptedBlob(buf: Buffer, name: string): boolean {
   return head === ENC_PREFIX_V1 || head === ENC_PREFIX_V2 || name.endsWith('.enc')
 }
 
-export async function createWebDAVIncrementalBackup(
+async function doCreateWebDAVIncrementalBackup(
   cfg: WebDAVConfig
 ): Promise<import('../../shared/types').IncrementalBackupResult> {
   webdavConfigSchema.parse(cfg)
   const creds = toCreds(cfg)
   // 同全量备份：以主密码密钥是否存在决定真加密（hasKey() 在 none 模式误报 true）
-  const encrypted = masterKeyManager.getDbKey() !== null
+  const dbKey = masterKeyManager.getDbKey()
+  const encrypted = dbKey !== null
+  // 加密 blob 的路径按主密钥分桶：改主密码后明文相同的附件必须重新上传，
+  // 否则索引继续指向旧密码加密的 blob，恢复时解密失败。指纹只进路径，不进日志。
+  const keyFp = encrypted && dbKey
+    ? createHash('sha256').update(dbKey).digest('hex').slice(0, 12)
+    : undefined
 
   // 1. checkpoint + 复制 DB（与全量备份一致的一致性保障）
   checkpointDB()
@@ -476,7 +507,7 @@ export async function createWebDAVIncrementalBackup(
 
   // 上传单个 blob（远端确认已有才跳过；探测没跑成一律按新传处理，并单独计数）
   const uploadBlob = async (sha: string, prefix: 'db' | 'att', data: Buffer): Promise<string> => {
-    const rel = blobRelName(prefix, sha, encrypted)
+    const rel = blobRelName(prefix, sha, encrypted, keyFp)
     const state = await remoteExists(creds, rel)
     if (state === 'exists') {
       blobsSkipped += 1
@@ -972,7 +1003,11 @@ export async function restoreBackupBlob(
     // 文件却没替换」的坏状态，后续 IPC 全撞 Database not opened。merge-service 的全量提取
     // 早有同样断言（'备份包缺少 app.db'），这条路径必须对齐。
     const dbInBackup = join(tmp, 'app.db')
-    if (!existsSync(dbInBackup)) return { ok: false, error: '备份包缺少 app.db，无法恢复' }
+    if (!existsSync(dbInBackup)) {
+      // 异机路径可能已在第 1 步切换会话密钥；这里早退必须还原，否则继续操作会用错密钥。
+      restoreSessionKey()
+      return { ok: false, error: '备份包缺少 app.db，无法恢复' }
+    }
 
     // 7. 关闭当前 DB
     //    先记下旧库的会话 id：整库替换后才知道哪些会话连行带冷数据一起没了。

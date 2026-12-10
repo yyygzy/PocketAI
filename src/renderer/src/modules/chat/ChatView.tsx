@@ -261,6 +261,8 @@ interface Props {
   focusBranch?: FocusBranch | null
   /** 搜索跳转定位：加载会话后滚动到匹配消息并临时高亮 */
   focusMessageId?: string | null
+  /** 同一条消息被再次点击时递增，确保 effect 重新执行 */
+  focusMessageNonce?: number
   /**
    * P2：刚跑完的那一轮 requestId。ChatModule 在 `onStreamsSettled` 里传下来，
    * 本视图找到对应轮次后滚动到它并临时高亮本轮摘要（要求「done 之后聚焦到该轮摘要」）。
@@ -366,6 +368,7 @@ export const ChatView: React.FC<Props> = ({
   onDeleteMessages,
   focusBranch,
   focusMessageId,
+  focusMessageNonce,
   focusRunRequestId,
   onOpenSubSession,
   childConversations,
@@ -684,7 +687,7 @@ export const ChatView: React.FC<Props> = ({
     setHighlightMsgId(focusMessageId)
     const timer = setTimeout(() => setHighlightMsgId(null), 2000)
     return () => clearTimeout(timer)
-  }, [focusMessageId, messages, renderedTurns, virtualizer])
+  }, [focusMessageId, focusMessageNonce, messages, renderedTurns, virtualizer])
 
   /**
    * P2：done 之后聚焦到本轮摘要。

@@ -1411,6 +1411,7 @@ export const en = {
   'agent.fsWrite.errNotText': 'The current file is not readable text (too large or binary), so nothing was overwritten',
   'agent.artifact.pptxHint': 'PowerPoint deck created ({n} slides)',
   'agent.artifact.mdHint': 'Markdown document created',
+  'agent.artifact.pdfHint': 'PDF generated; open it in an external viewer',
   'agent.artifact.open': 'Open',
   'agent.artifact.saveAs': 'Save as…',
   'agent.artifact.showInFolder': 'Show in folder',

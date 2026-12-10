@@ -7,7 +7,7 @@
 //   - 卡密问题：CODE_FORMAT_INVALID / CODE_NOT_FOUND / ALREADY_BOUND_OTHER / CODE_LOCKED
 //   - 服务端问题：RATE_LIMITED / ISSUE_FAILED / SERVER_ERROR
 //   - 安全问题：INVALID_LICENSE（下发 license 未通过本地验签/指纹比对）
-import { ACTIVATION_BASE_URL } from './server-config'
+import { ACTIVATION_ALLOW_PRIVATE_ORIGIN, ACTIVATION_BASE_URL } from './server-config'
 import { licenseService } from './license'
 import type { ActivationErrorCode, ActivationResult, UnbindOnlineResult } from '../../shared/types'
 import { isAbortError } from '../error'
@@ -78,6 +78,8 @@ export async function activateOnline(
       maxRedirects: 0,
       timeoutMs: REQUEST_TIMEOUT_MS,
       maxBytes: MAX_RESPONSE_BYTES,
+      // 只对用户/默认值显式配置的 origin 放行私网；3xx 不继承，下面仍是 maxRedirects:0
+      allowPrivateOrigin: ACTIVATION_ALLOW_PRIVATE_ORIGIN,
       useProxy: true
     })
   } catch (e) {
@@ -149,6 +151,8 @@ export async function unbindOnline(
       maxRedirects: 0,
       timeoutMs: REQUEST_TIMEOUT_MS,
       maxBytes: MAX_RESPONSE_BYTES,
+      // 只对用户/默认值显式配置的 origin 放行私网；3xx 不继承，下面仍是 maxRedirects:0
+      allowPrivateOrigin: ACTIVATION_ALLOW_PRIVATE_ORIGIN,
       useProxy: true
     })
   } catch (e) {

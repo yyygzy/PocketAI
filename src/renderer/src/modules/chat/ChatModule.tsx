@@ -159,8 +159,9 @@ export const ChatModule: React.FC = () => {
   const [targets, setTargets] = useState<ChatTarget[]>([])
   const [marketOpen, setMarketOpen] = useState(false)
   const [marketDetailId, setMarketDetailId] = useState<string | undefined>(undefined)
-  /** 搜索跳转定位的消息 id（消费后清空，传给 ChatView） */
+  /** 搜索跳转定位的消息 id（传给 ChatView）；nonce 让同一条消息第二次点击也能重新滚动/高亮 */
   const [focusMessageId, setFocusMessageId] = useState<string | null>(null)
+  const [focusMessageNonce, setFocusMessageNonce] = useState(0)
   /** 当前会话已加载的草稿文本（切会话同步清空，异步加载后回填） */
   const [activeDraft, setActiveDraft] = useState('')
   /**
@@ -177,11 +178,20 @@ export const ChatModule: React.FC = () => {
   currentConvRef.current = currentConvId
   /** P4 批次 0：运行中排队/插队迁到对话壳，host 需要的「此刻」取值全部走 ref */
   const agentModeRef = useRef(false)
-  const queueSendRef = useRef<(text: string, attachments: ChatAttachment[]) => void>(() => {})
+  const queueSendRef = useRef<(text: string, attachments: ChatAttachment[], clientRef: string) => void>(() => {})
   /** 最近一次队列自动发送是否被主进程拒绝（由 onChatSendFailed 置位） */
   const queueSendFailedRef = useRef(false)
   const queueAckRef = useRef<(clientRef: string) => void>(() => {})
   const queueSettleRef = useRef<(convId: string, requestId: string, autoSend: boolean) => void>(() => {})
+  // useConversationLists 在 loadMessages 定义之前就要拿到自动选中回调：
+  // 用 ref 转发，避免把 hook 调用顺序整个重排。
+  const loadMessagesRef = useRef<(convId: string) => void>(() => {})
+  const handleAutoSelect = useCallback((id: string) => {
+    // 异步回调发生在下一次 render 之前，ref 必须同步更新，否则 loadMessages 的归属守卫会误判。
+    currentConvRef.current = id
+    setCurrentConvId(id)
+    loadMessagesRef.current(id)
+  }, [])
   // §260：会话／归档／分组这三发读连同「失败对象绝不进 state」的收口一起抽到 hook 里
   const {
     conversations,
@@ -195,7 +205,7 @@ export const ChatModule: React.FC = () => {
     groupsUnread,
     listState,
     reloadConversations
-  } = useConversationLists({ assistantIdRef, currentConvRef, onAutoSelect: setCurrentConvId })
+  } = useConversationLists({ assistantIdRef, currentConvRef, onAutoSelect: handleAutoSelect })
   const activeModule = useAppStore((s) => s.activeModule)
   // B-2：运行态镜像（快照 + 增量），侧栏与对话页都从这里读；不再看 conversations.status（D7）
   useConversationRuntimeSync()
@@ -320,8 +330,10 @@ export const ChatModule: React.FC = () => {
     })
   }, [currentConvId])
 
+  const loadSeqRef = useRef(0)
   const loadMessages = useCallback(
     (convId: string) => {
+      const seq = ++loadSeqRef.current
       // 切到另一个会话：先清空可见消息并进入 loading，避免新响应到达前把旧会话消息画在新会话上
       const switched = messagesConvIdRef.current !== convId
       if (switched) {
@@ -337,7 +349,7 @@ export const ChatModule: React.FC = () => {
           // §309：判据抄本文件 loadDraft（:378 成功支／:383 失败支）与 §264 注释（:398）——
           // 「这一发是不是还给当前会话」。不挡就是：点大会话 A 再点 B，A 的迟到响应把 **A 的消息**
           // 画进 B 的屏（侧栏还高亮着 B），或把 A 的"读不到"留在 B 上——两种都是屏上说谎。
-          if (currentConvRef.current !== convId) return
+          if (seq !== loadSeqRef.current || currentConvRef.current !== convId) return
           if (hasIpcFailed(v)) {
             setMsgsReadErr(ipcFailText(v, t('common.unknownError')))
             if (switched) setMessagesState('error')
@@ -350,6 +362,7 @@ export const ChatModule: React.FC = () => {
           setMessagesState('ready')
         })
         .catch((e) => {
+          if (seq !== loadSeqRef.current) return
           if (switched && currentConvRef.current === convId && messagesConvIdRef.current === convId) {
             setMessagesState('error')
           }
@@ -358,6 +371,7 @@ export const ChatModule: React.FC = () => {
     },
     [t, currentConvRef]
   )
+  loadMessagesRef.current = loadMessages
 
   /**
    * PERF-04：向更早翻页。beforeTs 取当前最早一条的 created_at，返回按 created_at ASC 的
@@ -408,7 +422,7 @@ export const ChatModule: React.FC = () => {
   // 流式会话收口：6 个流式 ref + liveColumns + focusBranch + 事件订阅全部内聚于 hook
   // 解构取稳定回调（useCallback []），避免以对象形式入 useCallback 依赖致其每渲染重建
   const {
-    liveColumns, agentStream, agentRunning, liveSteps, focusBranch, isStreaming, getRequestId,
+    liveColumns, agentStream, agentRunning, liveSteps, focusBranch, isStreaming, getRequestId, getStreamingConvId,
     beginStream, beginAgentStream, failStream, focusNewBranch, abort, stopUnread
   } = useStreamSession({
     loadMessages,
@@ -492,7 +506,7 @@ export const ChatModule: React.FC = () => {
       agentModeRef.current &&
       targetsRef.current.some((target) => target.providerId && target.model) &&
       !isStreaming(),
-    send: (text, attachments) => queueSendRef.current(text, attachments)
+    send: (text, attachments, clientRef) => queueSendRef.current(text, attachments, clientRef)
   })
   queueAckRef.current = ackInterject
   queueSettleRef.current = settleQueueAfterRun
@@ -979,6 +993,7 @@ export const ChatModule: React.FC = () => {
       setCurrentConvId(convId)
       void loadMessages(convId)
       setFocusMessageId(messageId ?? null)
+      setFocusMessageNonce((n) => n + 1)
       if (conv) restoreLastModel(conv)
     }
 
@@ -1693,12 +1708,12 @@ export const ChatModule: React.FC = () => {
   // 队列的自动发送与排队条「发送」都走这里：始终指向当前渲染的 handleSend（含最新 agentMode/targets）。
   // 主进程可能在落库前拒绝（预算/无目标/正忙）：handleSend 走 onChatSendFailed 收口，
   // 这里据失败标记把已摘除的那条放回队列，避免静默丢消息。
-  queueSendRef.current = async (text, attachments) => {
+  queueSendRef.current = async (text, attachments, clientRef) => {
     queueSendFailedRef.current = false
     await handleSend(text, attachments)
     if (queueSendFailedRef.current) {
       queueSendFailedRef.current = false
-      restoreQueuedSent(text)
+      restoreQueuedSent(clientRef, text)
     }
   }
 
@@ -2123,6 +2138,10 @@ export const ChatModule: React.FC = () => {
     }
   }, [messages, currentConvId, toast, t])
 
+  // 普通流式虚拟列必须按会话隔离：流在 A 跑、用户切到 B 时不能把 A 的实时字画进 B。
+  // Agent 实时卡已有 convId 判据，这里对齐普通流。
+  const visibleLiveColumns = getStreamingConvId() === currentConvId ? liveColumns : null
+
   return (
     <div className="flex h-full min-w-0 relative">
       {/* 左栏：助手 + 该助手的会话 */}
@@ -2259,8 +2278,8 @@ export const ChatModule: React.FC = () => {
         hasOlder={hasOlder}
         loadingOlder={loadingOlder}
         onLoadOlder={loadOlder}
-        liveColumns={liveColumns}
-        streaming={liveColumns !== null || agentRunning}
+        liveColumns={visibleLiveColumns}
+        streaming={visibleLiveColumns !== null || agentRunning}
         agentMode={agentMode}
         onToggleAgentMode={handleToggleAgentMode}
         agentLive={agentStream && agentStream.convId === currentConvId ? agentStream.messages : null}
@@ -2302,6 +2321,7 @@ export const ChatModule: React.FC = () => {
         onDeleteMessages={handleDeleteMessages}
         focusBranch={focusBranch}
         focusMessageId={focusMessageId}
+        focusMessageNonce={focusMessageNonce}
         focusRunRequestId={focusRunRequestId}
         onOpenSubSession={handleOpenSubSession}
         childConversations={childConversations}

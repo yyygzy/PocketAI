@@ -93,12 +93,15 @@ async function rerankPerKbConfig(
   for (const g of groups.values()) {
     const inGroup = candidates.filter((c) => g.kbIds.includes(c.kbId))
     if (inGroup.length === 0) continue
-    // candidates 已按融合分降序 ⇒ 下标 i 就是该组第 i 名原本的分数
-    const origScores = inGroup.map((c) => c.score)
+    // candidates 已按融合分降序。这里刻意按「名次」而不是 chunk 身份回填分数：
+    // LLM 分（0~1）与 RRF 分（0.01~0.03）不同尺度，直接混排会让配了重排的库霸占前排；
+    // 把原始融合分按重排后的位置降序授予，既保留重排顺序，又让跨组比较仍在同一尺度。
+    // 因此不要改成按 chunkId 回填——那会抹掉重排结果（本函数上一版注释也写明了这一点）。
+    const rankScores = inGroup.map((c) => c.score)
     const reordered = await rerankChunks(query, inGroup, g.providerId, g.model, (reason) =>
       onDegrade(g.kbIds.join('+'), reason)
     )
-    out.push(...reordered.map((c, i) => ({ ...c, score: origScores[i] ?? c.score })))
+    out.push(...reordered.map((c, i) => ({ ...c, score: rankScores[i] ?? c.score })))
   }
   return [...out, ...candidates.filter((c) => !covered.has(c.kbId))].sort((a, b) => b.score - a.score)
 }

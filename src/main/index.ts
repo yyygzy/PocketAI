@@ -38,6 +38,7 @@ import {
   inspectUiDataRoot,
   setUiDataRootPointer,
   DATA_DIR,
+  DATA_DIR_SOURCE,
   LEGACY_DATA_DIR,
   LOGS_DIR
 } from './portable'
@@ -349,7 +350,11 @@ async function boot(): Promise<void> {
   // U-13：安装版在设置页手动选过共享数据目录时，这个目录此刻必须真的可用。
   // 拔了移动硬盘 / 目录被删 → 绝不静默回退本机默认目录（那等于把用户的数据"演丢"了，
   // 还会在本机新建一个空库）。给两条明确出口：改回本机数据（清指针后重启），或退出等盘。
-  const uiRoot = inspectUiDataRoot()
+  // 顶层 mkdir 之前就坏掉的 UI 数据目录不能被"事后存在"骗过去；以预检结果为准。
+  const inspectedUiRoot = inspectUiDataRoot()
+  const uiRoot = uiDataRootStartupReason
+    ? { ok: false as const, reason: uiDataRootStartupReason }
+    : inspectedUiRoot
   if (!uiRoot.ok) {
     const reason =
       uiRoot.reason === 'missing'
@@ -764,7 +769,27 @@ async function boot(): Promise<void> {
 // 若不提前设置，会落到 %APPDATA%/<app-name>/lockfile，
 // 在沙箱/受限环境下写入被拒导致启动失败。提前锚定到便携 data 目录。
 const userDataDir = path.join(DATA_DIR, USER_DATA_DIR_NAME)
-fs.mkdirSync(userDataDir, { recursive: true })
+// U-13 fail-closed：模块顶层的 recursive mkdir 必须在"目录本来就在"的前提下做。
+// 若 UI 指向的共享盘没插/目录被删，先记下原因给 boot()；否则 mkdir 会先造出空 data/userData，
+// inspectUiDataRoot() 随后看到"存在且可写"而放行，等于把用户数据演丢。
+let uiDataRootStartupReason: 'missing' | 'notdir' | 'inaccessible' | '' = ''
+if (DATA_DIR_SOURCE === 'ui') {
+  try {
+    const st = fs.statSync(DATA_DIR)
+    if (!st.isDirectory()) uiDataRootStartupReason = 'notdir'
+    else fs.accessSync(DATA_DIR, fs.constants.R_OK | fs.constants.W_OK)
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code
+    uiDataRootStartupReason = code === 'ENOTDIR' ? 'notdir' : code === 'ENOENT' ? 'missing' : 'inaccessible'
+  }
+}
+try {
+  fs.mkdirSync(userDataDir, { recursive: true })
+} catch (e) {
+  // 非 UI 目录沿用原来的硬失败；UI 目录的失败交给 boot() 弹统一的人话提示。
+  if (DATA_DIR_SOURCE !== 'ui') throw e
+  if (!uiDataRootStartupReason) uiDataRootStartupReason = 'inaccessible'
+}
 app.setPath('userData', userDataDir)
 
 // Windows 任务栏归组/图标：AUMID 决定任务栏按钮用哪个图标与名字。必须在 app ready 之前设，
@@ -855,8 +880,10 @@ app.on('before-quit', (e) => {
   // 体检第四批 G3：退出前清剪贴板敏感内容——用户复制恢复码后直接关应用时，
   // 不能等 TTL 30s 到期。放在 runCleanupOnce 里保证即使有后台清理链在跑也能等到。
   void clipboardGuard.purge()
-  // 第一次拦截：把异步链跑完（或等到超时放行）再硬退。第二次 before-quit 由上面的判据放行。
-  void runCleanupOnce().then(() => app.exit(0))
+  // 第一次拦截：把异步链跑完（或等到超时放行）再走 app.quit。
+  // 不能用 app.exit()：它不发出 will-quit，托盘 destroy 与兜底清理会被整个跳过。
+  // 第二次 before-quit 由上面的判据放行，随后正常触发 will-quit。
+  void runCleanupOnce().then(() => app.quit())
 })
 
 app.on('window-all-closed', () => {
@@ -865,6 +892,11 @@ app.on('window-all-closed', () => {
   if (process.platform === 'darwin') return
   if (isQuitting()) return // before-quit 已接管退出流程
   app.quit()
+})
+
+// 没有 activate 处理器时，macOS 关掉唯一窗口后点 Dock 图标只会亮一下进程，窗口再也不回来。
+app.on('activate', () => {
+  if (BrowserWindow.getAllWindows().length === 0) createMainWindow()
 })
 
 app.on('will-quit', () => {

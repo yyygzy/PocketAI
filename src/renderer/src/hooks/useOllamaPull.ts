@@ -44,9 +44,9 @@ const pullStore = (() => {
       listeners.add(listener)
       return () => {
         listeners.delete(listener)
-        // 最后一个跟踪界面卸载后不留残态，下次挂载从 null 开始。
-        // 多实例并存时不会走这一支（listeners 未归零），跨实例共享语义不变。
-        if (listeners.size === 0) pulling = null
+        // 不能因为"没有界面在看"就清空：主进程拉取是全局单例且仍在跑。
+        // 旧写法会让新挂载的界面以为空闲，第二发拉取掐掉第一发。
+        // pulling 只由 pull 的终态（或主进程终态事件）清除。
       }
     }
   }

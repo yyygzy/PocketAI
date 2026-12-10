@@ -243,7 +243,11 @@ export default function App() {
           </div>
         </div>
 
-        {!locked && <ToolApprovalDialog />}
+        {/* 锁屏只隐藏、不卸载：审批队列存在组件 state 里，卸载会丢掉主进程发出的 pending 请求，
+            解锁后无人应答只能等 5 分钟超时自动拒绝。 */}
+        <div className={locked ? 'hidden' : undefined}>
+          <ToolApprovalDialog />
+        </div>
 
         {/* 待发提醒中心（⏰ 入口在 Sidebar） */}
         {!locked && remindersOpen && (

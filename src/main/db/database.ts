@@ -2136,6 +2136,38 @@ const MIGRATIONS: Migration[] = [
       if (cols.some((c) => c.name === 'selected_model_label')) return
       db.exec('ALTER TABLE conversations ADD COLUMN selected_model_label TEXT;')
     }
+  },
+  {
+    // v94：artifacts.kind 的 CHECK 扩到 pdf（SQLite 不能改 CHECK，只能重建表）。
+    // 修复工具层已支持 pdf、但 DB 约束仍停在 v69 四选一，导致 PDF 先落盘后入库失败被回滚删除。
+    // 口径与 v67/v68/v69 一致：先删索引、改表名、建新表、迁行、drop 旧表、重建索引，可重复执行。
+    version: 94,
+    name: 'artifacts-pdf-kind',
+    up: `
+      DROP INDEX IF EXISTS idx_artifacts_created;
+      DROP INDEX IF EXISTS idx_artifacts_conversation;
+      DROP INDEX IF EXISTS idx_artifacts_run_step;
+      DROP TABLE IF EXISTS artifacts_v93;
+      ALTER TABLE artifacts RENAME TO artifacts_v93;
+      CREATE TABLE artifacts (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL CHECK (kind IN ('pptx','docx','xlsx','pdf','md')),
+        title TEXT NOT NULL,
+        file_name TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        conversation_id TEXT,
+        request_id TEXT,
+        step_index INTEGER,
+        created_at INTEGER NOT NULL
+      );
+      INSERT INTO artifacts (id, kind, title, file_name, size, conversation_id, request_id, step_index, created_at)
+        SELECT id, kind, title, file_name, size, conversation_id, request_id, step_index, created_at
+        FROM artifacts_v93;
+      DROP TABLE artifacts_v93;
+      CREATE INDEX IF NOT EXISTS idx_artifacts_created ON artifacts(created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_artifacts_conversation ON artifacts(conversation_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_artifacts_run_step ON artifacts(request_id, step_index);
+    `
   }
 ]
 

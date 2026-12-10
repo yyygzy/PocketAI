@@ -1360,6 +1360,7 @@ export const ja = {
   'agent.fsWrite.errNotText': '現在のファイルは読めるテキストでないため（大きすぎる／バイナリ）、上書きしませんでした',
   'agent.artifact.pptxHint': 'PowerPoint プレゼンテーションを生成しました（全 {n} ページ）',
   'agent.artifact.mdHint': 'Markdown ドキュメントを生成しました',
+  'agent.artifact.pdfHint': 'PDF を生成しました。外部ビューアで開いてください',
   'agent.artifact.open': '開く',
   'agent.artifact.saveAs': '名前を付けて保存…',
   'agent.artifact.showInFolder': '保存先フォルダを開く',

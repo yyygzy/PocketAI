@@ -28,7 +28,9 @@ function toMeta(r: ArtifactRow): ArtifactMeta {
         ? 'docx'
         : r.kind === 'xlsx'
           ? 'xlsx'
-          : 'pptx') as ArtifactKind,
+          : r.kind === 'pdf'
+            ? 'pdf'
+            : 'pptx') as ArtifactKind,
     title: r.title,
     fileName: r.file_name,
     relPath: artifactRelPath(r.file_name),

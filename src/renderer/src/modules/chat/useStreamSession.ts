@@ -84,6 +84,8 @@ export interface UseStreamSessionApi {
   isStreaming: () => boolean
   /** 当前运行的 requestId（ref 直读）；null = 没有运行。运行中插队需要它做归属 */
   getRequestId: () => string | null
+  /** 当前流所属的会话 id（ref 直读）；渲染层据此把 liveColumns 隔离到原会话 */
+  getStreamingConvId: () => string | null
   /** 发起流式：初始化 6 ref + liveColumns，返回 requestId；忙时返回 null */
   beginStream: (convId: string, targets: ChatTarget[]) => string | null
   /** 发起 Agent 模式事件流：不建虚拟列，改由 agentStream 收 step/chunk，返回 requestId；忙时返回 null */
@@ -478,6 +480,7 @@ export function useStreamSession(opts: UseStreamSessionOptions): UseStreamSessio
     focusBranch,
     isStreaming,
     getRequestId,
+    getStreamingConvId: () => streamingConvRef.current,
     beginStream,
     beginAgentStream,
     failStream,

@@ -126,9 +126,10 @@ const DENY_RULES: Array<[RegExp, ToolPolicyReasonCode]> = [
   // Windows %0|%0 自启动炸弹
   [/%0\s*\|%0/, 'BLOCKED_FORKBOMB'],
   // ── SEC-16-05 补齐：裸设备抹除 / 卷影删除（此前落 allow，无审批直跑）──
-  // dd 覆盖块设备：NVMe / eMMC / 分区后缀（/dev/sda、/dev/nvme0n1、/dev/nvme0n1p1、/dev/mmcblk0p1 等）。
-  // 只盯 of= 目标设备——dd if=/dev/sda of=backup.img（读出来做备份）不命中，交给后面的外部路径确认。
-  [/\bdd\b[^|&;\r\n]*\bof=\/dev\/(?:[sh]d[a-z]|nvme\d+n\d+(?:p\d+)?|mmcblk\d+(?:p\d+)?)\d*\b/i, REASON_RAW_DEVICE],
+  // dd 覆盖块设备：匹配 of= 后任意引号包裹的 /dev/ 目标（含 by-id/by-path/mapper 别名）。
+  // 旧规则只认裸 /dev/sda 这类字面量，of="/dev/sda"、of=/dev/disk/by-id/... 会落到 allow 直跑。
+  // dd if=/dev/sda of=backup.img（读出来做备份）仍不命中，由下面的 of= 确认规则兜住。
+  [/\bdd\b[^|&;\r\n]*\bof\s*=\s*["']?\/dev\//i, REASON_RAW_DEVICE],
   // Windows 抹盘：fsutil 的 setZeroData 子命令
   [/\bfsutil\b[^|&;\r\n]*\bsetzerodata\b/i, REASON_RAW_DEVICE],
   // POSIX 抹盘三件套：wipefs（抹文件系统签名）、shred（覆写文件）、blkdiscard（丢弃块设备扇区）
@@ -151,6 +152,9 @@ const ROOT_DELETE_RE = [
 // ---------- confirm（危险特征：需用户审批） ----------
 // 对拆分后的每个片段匹配；命中即确认
 const CONFIRM_RULES: Array<[RegExp, ToolPolicyReasonCode]> = [
+  // dd 的 of= 若是变量展开，静态规则猜不出最终设备，至少强制确认。
+  // 普通 `dd if=x of=backup.img` 仍保持 allow，测试与既有备份用法不受影响。
+  [/\bdd\b[^|&;\r\n]*\bof\s*=\s*["']?[$%]/i, 'DANGEROUS_WRITE'],
   [/\b(?:rm|del|erase|rd|rmdir|remove-item)\b/i, 'DANGEROUS_DELETE'],
   // 绕开 rm/del 词表的等效删除：git clean -f（-n 干跑不含 f，不误伤）、find -delete、rsync --delete
   [/\bgit\b[^|&;\r\n]*\bclean\b[^|&;\r\n]*(?:\s-[a-zA-Z]*f|--force\b)/i, 'DANGEROUS_DELETE'],

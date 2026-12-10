@@ -1360,6 +1360,7 @@ export const ko = {
   'agent.fsWrite.errNotText': '현재 파일은 읽을 수 있는 텍스트가 아니어서 덮어쓰지 않았습니다',
   'agent.artifact.pptxHint': 'PowerPoint 프레젠테이션을 생성했습니다(총 {n}장)',
   'agent.artifact.mdHint': 'Markdown 문서를 생성했습니다',
+  'agent.artifact.pdfHint': 'PDF를 생성했습니다. 외부 뷰어에서 열어 보세요',
   'agent.artifact.open': '열기',
   'agent.artifact.saveAs': '다른 이름으로 저장…',
   'agent.artifact.showInFolder': '저장 위치 열기',

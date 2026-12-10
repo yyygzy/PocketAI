@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import type { ProviderRecord, ProviderType } from '../../../../shared/types'
 import { enabledModelsOf } from '../../../../shared/provider-models'
 import { useI18n } from '../../i18n'
@@ -55,6 +55,10 @@ export const ProviderSettings: React.FC = () => {
   const { t } = useI18n()
   const [providers, setProviders] = useState<ProviderRecord[]>([])
   const [editing, setEditing] = useState<ProviderRecord | null>(null)
+  // reveal 是跨两次 await 的异步动作；闭包里的 editing 会停留在点击那一刻，
+  // 必须用 ref 读"现在编辑的是谁"，否则切到另一家后会把 A 的明文写进 B 的表单。
+  const editingIdRef = useRef<string | null>(null)
+  editingIdRef.current = editing?.id ?? null
   const [keysText, setKeysText] = useState('')
   // 密钥框当前是掩码视图还是已揭示的明文（主进程列表只回掩码，见 handlers/providers.ts）
   const [keysRevealed, setKeysRevealed] = useState(false)
@@ -348,17 +352,24 @@ export const ProviderSettings: React.FC = () => {
   // SEC-16-11：先取一次性令牌再 reveal（令牌消费一次即失效，防重放）；主防线是主进程的
   // 审计留痕 + 冷却，这里只是把「一次点击 = 一次兑换」的语义带上。
   const handleRevealKeys = async () => {
-    if (!editing?.id) {
+    const revealId = editing?.id
+    if (!revealId) {
       setNotice({ ok: false, text: t('provider.saveFirst') })
       return
     }
+    // 每次进入揭示都先清掉上一次的明文，避免失败/切对象后残留上一家密钥。
+    setKeysText('')
+    setKeysRevealed(false)
     try {
       const tok = await window.pocketai.requestProviderRevealToken()
+      if (editingIdRef.current !== revealId) return
       if (hasIpcFailed(tok) || !tok.token) {
         setNotice({ ok: false, text: ipcFailText(tok, t('common.unknownError')) })
         return
       }
-      const r = await window.pocketai.revealProviderKeys(editing.id, tok.token)
+      const r = await window.pocketai.revealProviderKeys(revealId, tok.token)
+      // 两次 await 之间用户可能切换到另一家服务商；迟到的明文一律丢弃。
+      if (editingIdRef.current !== revealId) return
       // 同一条合同：失败是 {ok:false}。旧写法会把失败当成"取到了空密钥"，
       // 结果是明文框显示为空并翻成"已显示"状态——**静默假成功**比报错更难查。
       if (hasIpcFailed(r)) {
@@ -368,7 +379,7 @@ export const ProviderSettings: React.FC = () => {
       setKeysText((r.apiKeys ?? []).join('\n'))
       setKeysRevealed(true)
     } catch (e) {
-      setNotice({ ok: false, text: errText(e) })
+      if (editingIdRef.current === revealId) setNotice({ ok: false, text: errText(e) })
     }
   }
 

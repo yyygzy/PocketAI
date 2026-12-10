@@ -234,7 +234,9 @@ export const ConversationList: React.FC<Props> = ({
   }
 
   // 日期筛选 → dateRange 参数
-  const dateRange = (() => {
+  // 必须是稳定引用：dateRange 进入下面搜索 effect 的依赖，若每次 render 新建对象，
+  // effect 内 setResults([]) 会制造新数组并再次触发 render ⇒ 日期筛选后陷入无限循环。
+  const dateRange = useMemo(() => {
     if (dateFilter === 'all') return undefined
     if (dateFilter === 'custom') {
       const r: { from?: number; to?: number } = {}
@@ -244,7 +246,7 @@ export const ConversationList: React.FC<Props> = ({
     }
     const days = dateFilter === '7d' ? 7 : 30
     return { from: Date.now() - days * 86_400_000 }
-  })()
+  }, [dateFilter, customFrom, customTo])
 
   // 搜索（首页）
   useEffect(() => {

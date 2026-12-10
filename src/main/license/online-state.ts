@@ -4,7 +4,7 @@ import { createPublicKey, verify as cryptoVerify } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { DATA_DIR } from '../portable'
-import { ACTIVATION_BASE_URL } from './server-config'
+import { ACTIVATION_ALLOW_PRIVATE_ORIGIN, ACTIVATION_BASE_URL } from './server-config'
 import { ED25519_PUBLIC_KEY_B64 } from './public-key'
 import { licenseService, type LicenseOnlineStatus, type LicensePayload } from './license'
 import { readTextLimited } from '../net/bounded-read'
@@ -149,6 +149,8 @@ export async function refreshOnlineState(
       maxRedirects: 0,
       timeoutMs: REQUEST_TIMEOUT_MS,
       maxBytes: MAX_RESPONSE_BYTES,
+      // 与激活/解绑同一口径：只放行显式配置的 origin，跳转仍被 maxRedirects:0 拒绝
+      allowPrivateOrigin: ACTIVATION_ALLOW_PRIVATE_ORIGIN,
       useProxy: true
     })
     const raw = await readTextLimited(res, MAX_RESPONSE_BYTES, '在线复核响应')

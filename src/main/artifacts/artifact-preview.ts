@@ -165,6 +165,8 @@ export async function buildArtifactPreview(id: string): Promise<ArtifactPreview 
   if (meta.kind === 'pptx') return readPptxOutline(meta)
   if (meta.kind === 'docx') return readDocxHtml(meta)
   if (meta.kind === 'xlsx') return readXlsxSheets(meta)
+  // PDF 是二进制成品，主进程不做文本抽取；返回明确的不支持提示，不让 UI 把 PDF 当 md 读。
+  if (meta.kind === 'pdf') return { id: meta.id, kind: 'pdf', missing: false, error: 'PDF 暂不支持内容预览' }
 
   const read = readArtifact(meta.id)
   if (!read) return { id: meta.id, kind: 'md', missing: true }

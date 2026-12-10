@@ -106,12 +106,14 @@ export async function* parseSseStream(
     while (true) {
       const { done, value } = await reader.read()
       if (done) break
-      pendingBytes += value.byteLength
+      buffer += decoder.decode(value, { stream: true })
+      // SSE 规范允许 CRLF/CR 换行；统一归一化后再按空行切分，否则 \r\n\r\n 永远匹配不到 \n\n。
+      buffer = buffer.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
+      pendingBytes = Buffer.byteLength(buffer, 'utf8')
       if (pendingBytes > maxBytes) {
         // 不回显任何内容，防错误路径把巨串带入日志
         throw new McpTransportError('protocol', `SSE 事件超过 ${maxBytes} 字节上限，已终止响应读取`)
       }
-      buffer += decoder.decode(value, { stream: true })
 
       // SSE 事件以空行（\n\n）分隔
       let sepIndex: number
@@ -322,9 +324,13 @@ export class HttpJsonRpcClient implements McpTransportClient {
     return this.opts.resolveAuth ? this.opts.resolveAuth() : undefined
   }
 
-  /** 站点策略钩子：拒绝时抛错，返回仅对该 origin 生效的私网放行标记 */
-  private checkHostAllowed(): string | undefined {
-    const allowedOrigin = this.opts.checkHostAllowed?.(this.opts.url)
+  /**
+   * 站点策略钩子：拒绝时抛错，返回仅对该 origin 生效的私网放行标记。
+   * 必须按**实际连接目标**调用：Mcp-Endpoint / endpoint 事件可能给出与 server URL 不同的
+   * origin，若沿用原 URL 的判断结果，私网放行会被错误继承到 attacker 指定的地址。
+   */
+  private checkHostAllowed(url: string = this.opts.url): string | undefined {
+    const allowedOrigin = this.opts.checkHostAllowed?.(url)
     return typeof allowedOrigin === 'string' ? allowedOrigin : undefined
   }
 
@@ -395,6 +401,10 @@ export class HttpJsonRpcClient implements McpTransportClient {
         // 401/403 只报状态码：不解析/不回显响应体，避免把 OAuth 错误详情或 token 带进日志
         if (res.status === 401 || res.status === 403) {
           throw new McpAuthError(res.status)
+        }
+        // 非 2xx 一律不算成功：错误页/网关响应不得推进 session、endpoint，也不得被当 JSON-RPC 解析。
+        if (res.status < 200 || res.status >= 300) {
+          throw new McpTransportError('network', `MCP HTTP ${res.status}`)
         }
 
         // 提取 session ID（initialize 响应通常带 Mcp-Session-Id；safeFetch 头名为小写）
@@ -623,7 +633,8 @@ export class HttpJsonRpcClient implements McpTransportClient {
         // 必须再次判站点策略，防止恶意 server 把端点指向白名单外的 host）
         let allowPrivateOrigin: string | undefined
         try {
-          allowPrivateOrigin = this.checkHostAllowed()
+          // 关键：按 endpoint URL 重新判，而不是复用原 server URL 的放行结果。
+          allowPrivateOrigin = this.checkHostAllowed(url)
         } catch {
           // 策略直接拒绝：不重连、不重试——需要用户先把 host 加入白名单
           this.sseLastEndpoint = undefined

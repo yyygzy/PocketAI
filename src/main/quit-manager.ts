@@ -3,6 +3,7 @@ import { app } from 'electron'
 import { mcpManager } from './mcp/manager'
 import { ollamaRuntime } from './ollama/ollama-runtime'
 import { stopBackupScheduler } from './backup/backup-scheduler'
+import { waitForBackupIdle } from './backup/backup-runtime'
 import { stopTaskScheduler } from './backup/task-scheduler'
 import { updateManager } from './update-manager'
 import { stopReminderScheduler } from './reminder/scheduler'
@@ -41,8 +42,9 @@ export function beginQuit(): void {
 // V4-Iter-197：`quiting` 表示「别再弹确认框」，它不等于「清理链跑过了」。两个含义共用一个标志
 // 的后果是：托盘退出与关窗确认这两条路径在 before-quit 第一行就被挡回，唯一 await
 // mcpManager.stopAll() 的那一步根本不跑 ⇒ MCP stdio 子进程成孤儿。下面这对标志把两件事分开。
-let chainStarted = false
 let chainDone = false
+/** 首次调用创建的整条竞速 Promise；并发退出必须 await 同一条，不能合成 timeout 提前放行 */
+let chainPromise: Promise<'done' | 'timeout'> | undefined
 
 /** 清理链是否已经结束（跑完或超时放行）——before-quit 只该用这个判断要不要放行真正退出 */
 export function isCleanupDone(): boolean {
@@ -53,29 +55,28 @@ export function isCleanupDone(): boolean {
  * 幂等地跑一次清理链，并给它一个总时限：链里任何一步挂住（最典型是 stopAll 等子进程应答）
  * 都不能把退出流程永久钉住——那比不清理更糟（用户只会看到「点了退出没反应」）。
  */
-export async function runCleanupOnce(timeoutMs = 10_000): Promise<'done' | 'timeout'> {
-  if (chainStarted) {
-    await Promise.resolve()
-    return chainDone ? 'done' : 'timeout'
-  }
-  chainStarted = true
-  const chain = runCleanupChain().then(
-    () => 'done' as const,
-    (err) => {
-      log.warn('清理链异常（按完成处理，不阻塞退出）:', err)
-      return 'done' as const
-    }
-  ).finally(() => {
-    chainDone = true
-  })
-  let timer: NodeJS.Timeout | undefined
-  const guard = new Promise<'timeout'>((resolve) => {
-    timer = setTimeout(() => resolve('timeout'), timeoutMs)
-  })
-  const raced = await Promise.race([chain, guard])
-  if (timer) clearTimeout(timer)
-  if (raced === 'timeout') log.warn(`清理链超过 ${timeoutMs}ms 未完成，按超时放行退出`)
-  return raced
+export function runCleanupOnce(timeoutMs = 10_000): Promise<'done' | 'timeout'> {
+  if (chainPromise) return chainPromise
+  chainPromise = (async () => {
+    const chain = runCleanupChain().then(
+      () => 'done' as const,
+      (err) => {
+        log.warn('清理链异常（按完成处理，不阻塞退出）:', err)
+        return 'done' as const
+      }
+    ).finally(() => {
+      chainDone = true
+    })
+    let timer: NodeJS.Timeout | undefined
+    const guard = new Promise<'timeout'>((resolve) => {
+      timer = setTimeout(() => resolve('timeout'), timeoutMs)
+    })
+    const raced = await Promise.race([chain, guard])
+    if (timer) clearTimeout(timer)
+    if (raced === 'timeout') log.warn(`清理链超过 ${timeoutMs}ms 未完成，按超时放行退出`)
+    return raced
+  })()
+  return chainPromise
 }
 
 export async function runCleanupChain(): Promise<void> {
@@ -100,6 +101,12 @@ export async function runCleanupChain(): Promise<void> {
   // 更新器那发启动延迟检查（V4-Iter-200）：清理链跑到一半时不该再发出网络检查
   try { updateManager.cancelStartupCheck() } catch { /* ignore */ }
   try { stopBackupScheduler() } catch { /* ignore */ }
+  // 在途 WebDAV PUT 可能还在写远端：有限等待，别让进程硬退留下同名半份备份。
+  try {
+    if (!(await waitForBackupIdle(3000))) log.warn('退出链：在途备份超过 3s 未结束，继续硬退（远端可能有半份文件）')
+  } catch (err) {
+    log.warn('退出链等待备份异常:', err)
+  }
   try { stopTaskScheduler() } catch { /* ignore */ }
   // 提醒调度器（V4-Iter-199）：30s tick 会读库，跟另外两个调度器一样停在 close 之前
   try { stopReminderScheduler() } catch { /* ignore */ }

@@ -15,6 +15,7 @@ import { clipboardGuard } from '../../crypto/clipboard-guard'
 import { unlockCoordinator } from '../../crypto/unlock-coordinator'
 import { authRateLimiter, AUTH_BUCKET } from '../../crypto/auth-ratelimit'
 import { appConfigRepo } from '../../db/repositories/app-config.repo'
+import { indexQueue } from '../../knowledge/index-queue'
 import { lockService } from '../../lock/lock'
 import { closeUnlockWindow, showUnlockWindow } from '../../windows/unlock-window'
 import { createLogger } from '../../logger'
@@ -186,6 +187,9 @@ export function registerEncryptionHandlers(): void {
       closeUnlockWindow()
       // 与隐私锁状态机同步（加密锁已把 lockService 置为 locked）
       lockService.unlock()
+      // 加密锁走的是 ENCRYPTION_LOCK，不会经过 LOCK_UNLOCK 那条已恢复队列的路径。
+      // 这里不 resume 的话，索引队列会永久停在 paused，直到应用重启。
+      indexQueue.resume()
       authRateLimiter.reset(AUTH_BUCKET.UNLOCK)
       return { ok: true as const }
     } catch {
@@ -206,11 +210,10 @@ export function registerEncryptionHandlers(): void {
     return { ok: true }
   }, argsSchema(newMasterPasswordSchema))
   safeHandle(IPC.ENCRYPTION_LOCK, () => {
-    // 先进隐私锁状态机（同步触发 onStateChange → 清密钥 + 关库），
-    // 使 IPC 网关与主窗口遮罩在加密锁期间同样生效
+    // 先进隐私锁状态机，使 IPC 网关与主窗口遮罩在加密锁期间同样生效。
+    // 清密钥/关库由 index.ts 的 state-change 订阅在 indexQueue.drain() 之后统一做；
+    // 这里若再同步 clear/close，会绕过 drain，把在途索引任务写成失败甚至写进已关闭的库。
     lockService.lock('manual')
-    masterKeyManager.clear()
-    dbService.close()
     // 显示解锁窗口供用户重新解锁。必须走与启动期同一份实现：那边有置顶、加载重试
     // 与显示兜底，之前这里自己 new 一份，锁屏后重弹会缺这些（白屏/被遮挡只在锁屏路径复现）
     showUnlockWindow('unlock')

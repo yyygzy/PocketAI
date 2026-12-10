@@ -81,6 +81,9 @@ const KbAskPanel: React.FC<{
   const [exportingId, setExportingId] = useState<string | null>(null)
   // 历史搜索关键词 + 防抖 timer
   const [searchKeyword, setSearchKeyword] = useState('')
+  // refreshSessions 用 ref 取最新关键词，避免 callback 随每次按键换引用、
+  // 让挂载 effect 绕过 200ms 防抖每键都发一次 IPC。
+  const searchKeywordRef = useRef('')
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   // 自动清理保留策略（双 0 = 关闭）；展开配置行
   const [retention, setRetention] = useState<KbAskRetention>({ keepCount: 0, keepDays: 0 })
@@ -101,7 +104,7 @@ const KbAskPanel: React.FC<{
   // 会把新关键词的列表顶掉，而空态那句按**当前**关键词取 ⇒ 屏上挂着不匹配的条目却说「无匹配」；
   // 旧那一发若是失败还会把当前屏的「读不到」挂上去。代次只看"这是不是最近发起的那一发"。
   const sessionsReqRef = useRef(0)
-  const refreshSessions = useCallback((kw = searchKeyword) => {
+  const refreshSessions = useCallback((kw = searchKeywordRef.current) => {
     const k = kw.trim()
     const seq = ++sessionsReqRef.current
     const p = k
@@ -128,10 +131,11 @@ const KbAskPanel: React.FC<{
         setSessionsUnread({ error: errText(e, '') })
         logIpcError('kb.searchKbAskSessions', e)
       })
-  }, [searchKeyword, kb.id])
+  }, [kb.id])
 
   /** 搜索输入：200ms 防抖后查询 */
   const onSearchInput = (kw: string) => {
+    searchKeywordRef.current = kw
     setSearchKeyword(kw)
     if (searchTimerRef.current) clearTimeout(searchTimerRef.current)
     searchTimerRef.current = setTimeout(() => refreshSessions(kw), 200)
@@ -373,8 +377,25 @@ const KbAskPanel: React.FC<{
     }
   }
 
-  const stop = () => {
-    if (requestRef.current) void window.pocketai.kbAskAbort(requestRef.current)
+  const stop = async () => {
+    const rid = requestRef.current
+    if (!rid) return
+    try {
+      const r = await window.pocketai.kbAskAbort(rid)
+      // safeHandle 的失败是已 resolve 的 {ok:false}；旧写法不判，失败时界面永远卡在"生成中"。
+      if (hasIpcFailed(r)) {
+        toast.error(ipcFailureText(r, t))
+        return
+      }
+    } catch (e) {
+      toast.error(errText(e))
+      return
+    }
+    // 终止成功：同步清掉本地请求归属，迟到的 done/error 事件也不会再写状态。
+    requestRef.current = null
+    setStreamText('')
+    setStreamSources([])
+    setPending(false)
   }
 
   /** 开始新会话：中止进行中的请求并清空当前对话 */
@@ -568,7 +589,8 @@ const KbAskPanel: React.FC<{
           onClick={() => {
             if (!showHistory) refreshSessions()
             else {
-              // 关闭历史面板时清空搜索态
+              // 关闭历史面板时清空搜索态（ref 与 state 一起清，防止后续默认参数读回旧词）
+              searchKeywordRef.current = ''
               setSearchKeyword('')
               if (searchTimerRef.current) clearTimeout(searchTimerRef.current)
               // §332：清词还得重拉，否则屏上留着的仍是上一份筛选结果（那颗按钮的「（N）」就是它）

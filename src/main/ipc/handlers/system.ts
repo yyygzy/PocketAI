@@ -5,6 +5,7 @@ import { handshakeChannelList } from '../../../shared/ipc-handshake'
 import { getPaths, getDataRootInfo, setUiDataRootPointer, validateDataRootSelection } from '../../portable'
 import { probeHardwareInfo } from '../../steward/hardware'
 import { buildAppMenu } from '../../menu'
+import { setTrayLang } from '../../tray'
 import { dbService } from '../../db/database'
 import { createDetachedWindow, DETACHED_MODULES } from '../../windows/detached'
 import { safeHandle, argsSchema, z } from '../safe-handle'
@@ -67,6 +68,8 @@ export function registerSystemHandlers(): void {
 
   safeHandle(IPC.MENU_SET_LANGUAGE, (_e, lang: string) => {
     buildAppMenu(lang === 'en' ? 'en' : 'zh')
+    // 之前只重建应用菜单，setTrayLang() 全树零调用 ⇒ 托盘右键菜单永远中文。
+    setTrayLang(lang === 'en' ? 'en' : 'zh')
     return { ok: true }
   }, argsSchema(z.string()))
   safeHandle(IPC.DB_RUN_MIGRATIONS, () => {

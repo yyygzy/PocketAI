@@ -29,3 +29,9 @@ function resolveActivationBase(): string {
 }
 
 export const ACTIVATION_BASE_URL = resolveActivationBase()
+/**
+ * 显式配置且已通过上面校验的 origin：传给 safeFetch 只放行这精确一个 origin 的私网访问。
+ * 不传的话默认 http://127.0.0.1:8787 会被 safeFetch 的 SSRF 闸直接拒绝，
+ * 本地开发/自托管激活服务器永远连不上。重定向换 origin 不会继承放行。
+ */
+export const ACTIVATION_ALLOW_PRIVATE_ORIGIN = new URL(ACTIVATION_BASE_URL).origin
