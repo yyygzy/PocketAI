@@ -357,9 +357,8 @@ export const ProviderSettings: React.FC = () => {
       setNotice({ ok: false, text: t('provider.saveFirst') })
       return
     }
-    // 每次进入揭示都先清掉上一次的明文，避免失败/切对象后残留上一家密钥。
-    setKeysText('')
-    setKeysRevealed(false)
+    // 不在发起时清空：失败必须保留原有掩码值（静默清空会被误读成"密钥本来就是空的"）。
+    // 切对象由 startEdit() 重置掩码；这里的 id 守卫保证迟到明文不会写进新服务商。
     try {
       const tok = await window.pocketai.requestProviderRevealToken()
       if (editingIdRef.current !== revealId) return

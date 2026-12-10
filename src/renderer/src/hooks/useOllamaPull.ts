@@ -52,6 +52,11 @@ const pullStore = (() => {
   }
 })()
 
+/** 仅供测试夹具在用例间复位共享 store；生产路径不得调用（会误清正在跑的全局拉取）。 */
+export function resetOllamaPullStoreForTests(): void {
+  pullStore.set(null)
+}
+
 export interface UseOllamaPullOptions {
   /** 拉取成功完成（pull 返回 ok）时回调，参数为模型名；调用方各自刷新 UI */
   onDone?: (model: string) => void

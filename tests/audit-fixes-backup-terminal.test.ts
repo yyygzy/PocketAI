@@ -24,7 +24,9 @@ describe('M3/M4 · 备份恢复', () => {
     const segment = src.slice(i, i + 500)
     expect(segment).toMatch(/!existsSync\(dbInBackup\)/)
     expect(segment).toMatch(/备份包缺少 app\.db/)
-    expect(segment).toMatch(/return result/)
+    // 早退前还原了这个审计项之后补上的会话密钥，所以不再是 `return result`（那曾是假成功）。
+    expect(segment).toMatch(/restoreSessionKey\(\)/)
+    expect(segment).toMatch(/return \{ ok: false/)
   })
 })
 

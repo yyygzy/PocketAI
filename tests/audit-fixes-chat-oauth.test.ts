@@ -33,14 +33,16 @@ describe('M5 · 清除授权取消进行中的流程', () => {
 describe('M6 · 队列自动发送失败回退', () => {
   it('useAgentQueue 暴露 restoreSent 并用新 clientRef 放回队尾', () => {
     const src = readFileSync('src/renderer/src/modules/chat/useAgentQueue.ts', 'utf8')
-    expect(src).toMatch(/restoreSent: \(text: string\) => void/)
+    // clientRef 必须一路透传：旧写法按 text 过滤，会把另一条同文本排队项一起删掉。
+    expect(src).toMatch(/restoreSent: \(clientRef: string, text: string\) => void/)
+    expect(src).toMatch(/q\.clientRef !== oldClientRef/)
     expect(src).toMatch(/q_restore_\$\{Date\.now\(\)\}/)
   })
 
   it('ChatModule 在发送失败置位并归回队列', () => {
     const src = readFileSync('src/renderer/src/modules/chat/ChatModule.tsx', 'utf8')
     expect(src).toMatch(/queueSendFailedRef\.current = true/)
-    expect(src).toMatch(/restoreQueuedSent\(text\)/)
+    expect(src).toMatch(/restoreQueuedSent\(clientRef, text\)/)
   })
 })
 

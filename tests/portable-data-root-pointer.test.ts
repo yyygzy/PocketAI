@@ -25,6 +25,7 @@ vi.mock('electron', () => ({
 const savedEnv = {
   appRoot: process.env.POCKETAI_APP_ROOT,
   portable: process.env.PORTABLE_EXECUTABLE_DIR,
+  appimage: process.env.APPIMAGE,
   dataDir: process.env.POCKETAI_DATA_DIR
 }
 let tmp: string
@@ -48,18 +49,20 @@ beforeEach(() => {
   fs.mkdirSync(roots.home, { recursive: true })
   delete process.env.POCKETAI_APP_ROOT
   delete process.env.PORTABLE_EXECUTABLE_DIR
+  delete process.env.APPIMAGE
   delete process.env.POCKETAI_DATA_DIR
   vi.resetModules()
 })
 
 afterEach(() => {
   fs.rmSync(tmp, { recursive: true, force: true })
-  const restore = (key: 'appRoot' | 'portable' | 'dataDir', name: string) => {
+  const restore = (key: 'appRoot' | 'portable' | 'appimage' | 'dataDir', name: string) => {
     if (savedEnv[key] === undefined) delete process.env[name]
     else process.env[name] = savedEnv[key]
   }
   restore('appRoot', 'POCKETAI_APP_ROOT')
   restore('portable', 'PORTABLE_EXECUTABLE_DIR')
+  restore('appimage', 'APPIMAGE')
   restore('dataDir', 'POCKETAI_DATA_DIR')
 })
 
@@ -95,6 +98,7 @@ describe('UI 指针参与数据目录解析', () => {
   it('便携形态忽略指针（数据跟 exe 走是它的语义）', async () => {
     writePointer(path.join(tmp, 'usb', 'data'))
     process.env.PORTABLE_EXECUTABLE_DIR = roots.exeDir
+    process.env.APPIMAGE = path.join(roots.exeDir, 'Moxia.AppImage')
     const m = await loadPortable()
     expect(m.DATA_DIR).toBe(path.join(roots.exeDir, 'data'))
     expect(m.DATA_DIR_SOURCE).toBe('portable')

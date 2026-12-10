@@ -8,12 +8,13 @@
 // 形状沿 §266 那三处（这颗键也是"句子在场时键还挂着"）：**不配重试键**、**只说后果不指出路**、
 // **随那一发落定作废**（下载真结束了还说"可能还在继续"＝新的谎）。
 // 两屏都真挂载（设置页那块面板＋管家页推荐卡片那一格）⇒ 本批没有"只有源码级判据"那一档。
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeEach } from 'vitest'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { act } from '@testing-library/react'
 import { mountWithProviders, stubPocketai, calledFns } from './helpers/renderer'
 import { OllamaPanel } from '../src/renderer/src/components/OllamaPanel'
 import { StewardModule } from '../src/renderer/src/modules/steward/StewardModule'
+import { resetOllamaPullStoreForTests } from '../src/renderer/src/hooks/useOllamaPull'
 import { zh } from '../src/renderer/src/i18n/zh'
 import type { ModelRecommendation, OllamaRuntimeStatus } from '../src/shared/types'
 
@@ -27,6 +28,10 @@ const ABORT_KEY = `✕ ${L('ollama.abort')}`
 const PULL_BTN = L('ollama.pullBtn')
 const REASON = 'IPC_TIMEOUT:中止超时'
 const settle = (): Promise<void> => act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+
+// pulling 是模块级全局单例（修复"最后一个订阅者卸载就清空"之后不再随订阅者复位），
+// 测试夹具必须在用例间显式复位，否则上一发的"正在拉取"会泄漏到下一发。
+beforeEach(() => resetOllamaPullStoreForTests())
 
 /** 拉取那一发开成可控闸门：用例自己决定它什么时候（不）落定 */
 const pullGate = (): { promise: Promise<unknown>; resolve: (v: unknown) => void } => {

@@ -24,7 +24,12 @@ vi.mock('electron', () => ({
   }
 }))
 
-const savedEnv = { appRoot: process.env.POCKETAI_APP_ROOT, portable: process.env.PORTABLE_EXECUTABLE_DIR }
+const savedEnv = {
+  appRoot: process.env.POCKETAI_APP_ROOT,
+  portable: process.env.PORTABLE_EXECUTABLE_DIR,
+  appimage: process.env.APPIMAGE,
+  dataDir: process.env.POCKETAI_DATA_DIR
+}
 let tmp: string
 
 beforeEach(() => {
@@ -36,6 +41,8 @@ beforeEach(() => {
   fs.mkdirSync(roots.appPath, { recursive: true })
   delete process.env.POCKETAI_APP_ROOT
   delete process.env.PORTABLE_EXECUTABLE_DIR
+  delete process.env.APPIMAGE
+  delete process.env.POCKETAI_DATA_DIR
   vi.resetModules()
 })
 
@@ -45,6 +52,10 @@ afterEach(() => {
   else process.env.POCKETAI_APP_ROOT = savedEnv.appRoot
   if (savedEnv.portable === undefined) delete process.env.PORTABLE_EXECUTABLE_DIR
   else process.env.PORTABLE_EXECUTABLE_DIR = savedEnv.portable
+  if (savedEnv.appimage === undefined) delete process.env.APPIMAGE
+  else process.env.APPIMAGE = savedEnv.appimage
+  if (savedEnv.dataDir === undefined) delete process.env.POCKETAI_DATA_DIR
+  else process.env.POCKETAI_DATA_DIR = savedEnv.dataDir
 })
 
 function seedLegacyData(): string {
@@ -143,14 +154,32 @@ describe('安装版数据目录迁移', () => {
     void legacy
   })
 
-  it('便携形态（PORTABLE_EXECUTABLE_DIR）不迁移，数据仍落在 exe 旁', async () => {
+  it('便携形态（PORTABLE_EXECUTABLE_DIR / APPIMAGE）不迁移，数据仍落在 exe 旁', async () => {
     seedLegacyData()
     process.env.PORTABLE_EXECUTABLE_DIR = roots.exeDir
+    // isPortableRuntime() 在非 win32 上认 APPIMAGE；测试原本只在 Windows 语义下成立。
+    process.env.APPIMAGE = path.join(roots.exeDir, 'Moxia.AppImage')
     vi.resetModules()
     const m = await loadModule()
 
     expect(m.DATA_DIR).toBe(path.join(roots.exeDir, 'data'))
     expect(await m.migrateInstalledDataDir()).toBeNull()
     expect(fs.existsSync(path.join(roots.exeDir, 'data', 'app.db'))).toBe(true)
+  })
+
+  it('目标目录带仓库特征文件时拒绝清理残留，绝不把工作目录当迁移半成品删掉', async () => {
+    seedLegacyData()
+    const fakeRepo = path.join(tmp, 'fake-repo')
+    fs.mkdirSync(fakeRepo, { recursive: true })
+    fs.writeFileSync(path.join(fakeRepo, 'package.json'), '{"name":"do-not-delete"}')
+    fs.writeFileSync(path.join(fakeRepo, 'keep.txt'), 'keep me')
+    fs.writeFileSync(path.join(fakeRepo, '.migrating'), '')
+    process.env.POCKETAI_DATA_DIR = fakeRepo
+    vi.resetModules()
+    const m = await loadModule()
+
+    await expect(m.migrateInstalledDataDir()).rejects.toThrow(/仓库特征文件/)
+    expect(fs.readFileSync(path.join(fakeRepo, 'keep.txt'), 'utf8')).toBe('keep me')
+    expect(fs.existsSync(path.join(fakeRepo, 'package.json'))).toBe(true)
   })
 })

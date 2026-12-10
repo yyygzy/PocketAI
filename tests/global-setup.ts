@@ -10,14 +10,24 @@
 // - 跳过 `pocketai-export`（客户端运行时的拖拽导出目录，归应用管，不归测试管）；
 // - 单项失败静默跳过，清扫失败绝不影响测试启动。
 import { readdirSync, statSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve, sep } from 'node:path'
 import { tmpdir } from 'node:os'
 
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 const RUNTIME_KEEP = new Set(['pocketai-export'])
 
+function isInside(child: string, parent: string): boolean {
+  const c = resolve(child).toLowerCase()
+  const p = resolve(parent).toLowerCase()
+  return c === p || c.startsWith(p + sep)
+}
+
 export default function sweepStaleTestTempDirs(): void {
-  const base = process.env.TEMP || process.env.TMP || tmpdir()
+  // TEMP/TMP 在 CI 上可能被指到工作区。清扫器只允许在真正的系统临时目录内活动，
+  // 否则 `pocketai-*` 前缀一旦命中源码目录名就会递归删掉测试工作副本。
+  const base = resolve(process.env.TEMP || process.env.TMP || tmpdir())
+  if (!isInside(base, tmpdir())) return
+  if (isInside(process.cwd(), base)) return
   let names: string[]
   try {
     names = readdirSync(base)

@@ -515,12 +515,37 @@ async function copyMigrationEntries(
   return created
 }
 
-/** 清掉上一次失败留下的半成品，但绝不递归删整个 DATA_DIR（Electron 缓存可能正被占用）。 */
+/**
+ * 清掉上一次失败留下的半成品，但绝不递归删整个 DATA_DIR（Electron 缓存可能正被占用）。
+ *
+ * 额外硬边界：DATA_DIR 若被误配成仓库根/应用根/文件系统根，readdir + rmSync
+ * 会把源码、.git、node_modules 全部当成"迁移残留"删掉。这里在删除前做
+ * 目标边界 + 仓库特征文件双重校验，命中就直接抛错，宁可迁移失败也不能删工作目录。
+ */
 function clearPartialMigration(dst: string): void {
   if (!fs.existsSync(dst)) return
-  for (const name of fs.readdirSync(dst)) {
+
+  const target = path.resolve(dst)
+  const cwd = path.resolve(process.cwd())
+  const appRoot = path.resolve(APP_ROOT)
+  const root = path.parse(target).root
+  if (target === cwd || target === appRoot || target === root) {
+    throw new Error(`拒绝清理迁移残留：目标不是数据目录 (${target})`)
+  }
+
+  const names = new Set(fs.readdirSync(target))
+  const repoMarkers = ['.git', 'package.json', 'src', 'tests', 'tsconfig.json']
+  const hit = repoMarkers.find((name) => names.has(name))
+  if (hit) {
+    throw new Error(`拒绝清理迁移残留：目标包含仓库特征文件 ${hit} (${target})`)
+  }
+  if (!fs.existsSync(path.join(target, MIGRATING_SENTINEL))) {
+    throw new Error(`拒绝清理迁移残留：目标缺少迁移哨兵 (${target})`)
+  }
+
+  for (const name of fs.readdirSync(target)) {
     if (isMigrationRuntimeEntry(name)) continue
-    fs.rmSync(path.join(dst, name), { recursive: true, force: true })
+    fs.rmSync(path.join(target, name), { recursive: true, force: true })
   }
 }
 

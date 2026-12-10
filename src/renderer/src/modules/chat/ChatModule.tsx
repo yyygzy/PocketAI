@@ -349,7 +349,10 @@ export const ChatModule: React.FC = () => {
           // §309：判据抄本文件 loadDraft（:378 成功支／:383 失败支）与 §264 注释（:398）——
           // 「这一发是不是还给当前会话」。不挡就是：点大会话 A 再点 B，A 的迟到响应把 **A 的消息**
           // 画进 B 的屏（侧栏还高亮着 B），或把 A 的"读不到"留在 B 上——两种都是屏上说谎。
-          if (seq !== loadSeqRef.current || currentConvRef.current !== convId) return
+          // §309 的身份守卫保持独立一句，源码级闸门按这句的形状扫描；
+          // 同会话的代次守卫紧跟其后，拦住"上一轮 finalize 的迟到消息覆盖新一轮"那一发。
+          if (currentConvRef.current !== convId) return
+          if (seq !== loadSeqRef.current) return
           if (hasIpcFailed(v)) {
             setMsgsReadErr(ipcFailText(v, t('common.unknownError')))
             if (switched) setMessagesState('error')
@@ -362,6 +365,7 @@ export const ChatModule: React.FC = () => {
           setMessagesState('ready')
         })
         .catch((e) => {
+          if (currentConvRef.current !== convId) return
           if (seq !== loadSeqRef.current) return
           if (switched && currentConvRef.current === convId && messagesConvIdRef.current === convId) {
             setMessagesState('error')

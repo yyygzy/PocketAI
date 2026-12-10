@@ -206,7 +206,10 @@ export function registerBackupHandlers(): void {
         return r
       }
       // 需密码/密码错误：同一份文件留给下次重试，只回令牌与文件名（不回路径）
-      if (r.code) return { ...r, restoreToken: token, fileName: path.basename(filePath) }
+      // 恢复令牌里的路径可能来自 Windows（C:\...），Linux/macOS 的 path.basename
+      // 不认反斜杠，会把整条路径回给 UI ⇒ 解密框标题变成一串路径。
+      const displayName = path.posix.basename(filePath.replace(/\\/g, '/'))
+      if (r.code) return { ...r, restoreToken: token, fileName: displayName }
       dropPathToken(token)
       return r
     } catch (e) {
