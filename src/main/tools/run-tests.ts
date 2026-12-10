@@ -21,6 +21,11 @@ const MAX_OUTPUT_CHARS = 32 * 1024
 const MAX_FILES = 50
 const MAX_FILE_CHARS = 200
 
+/** 供引擎在组装工具面时软标记 run_tests：工作区没装 vitest 时本轮不可用。 */
+export function isVitestInstalled(cwdAbs: string): boolean {
+  return fs.existsSync(path.join(cwdAbs, 'node_modules', 'vitest', 'vitest.mjs'))
+}
+
 interface RunTestsArgs {
   files?: unknown
   timeoutMs?: unknown
@@ -110,13 +115,13 @@ const runTestsTool: BuiltinTool = {
     // mjs 入口：路径作为独立 argv 传递，元字符永远 inert。
     // 注意两点：① 打包后 process.execPath 是 Electron 二进制，必须 ELECTRON_RUN_AS_NODE=1
     // 才是 Node；② 直跑入口没有 npx 的自动下载能力，要求 vitest 已安装在工作区。
-    const vitestEntry = path.join(cwdAbs, 'node_modules', 'vitest', 'vitest.mjs')
-    if (!fs.existsSync(vitestEntry)) {
+    if (!isVitestInstalled(cwdAbs)) {
       return JSON.stringify({
         ok: false,
         error: '工作区未安装 vitest（未找到 node_modules/vitest/vitest.mjs）。请先在项目里安装 vitest 再跑测试。'
       })
     }
+    const vitestEntry = path.join(cwdAbs, 'node_modules', 'vitest', 'vitest.mjs')
     const child = spawn(
       process.execPath,
       [vitestEntry, 'run', ...files, '--reporter=dot'],

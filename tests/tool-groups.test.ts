@@ -61,6 +61,8 @@ import {
   pickToolGroups,
   detectModelParamsB,
   markKbSearchUnavailable,
+  markSkillLoadUnavailable,
+  markToolUnavailable,
   resolveToolSurfaceMode,
   resolveToolSurfacePlan,
   scoreToolGroups,
@@ -101,6 +103,30 @@ describe('kb_search 未绑定知识库时的工具面标记', () => {
   it('已绑定知识库时原样返回，不污染 schema 描述', () => {
     const tools = [builtin('kb.search')]
     expect(markKbSearchUnavailable(tools, ['kb1'])).toBe(tools)
+  })
+})
+
+describe('其他工具不可用标记', () => {
+  it('skillIds 为空时只标记 skill.load，不改工具数量/顺序', () => {
+    const tools = [builtin('time.now'), builtin('skill.load'), builtin('fs.list')]
+    const out = markSkillLoadUnavailable(tools, [])
+    expect(out.map((t) => t.id)).toEqual(['time.now', 'skill.load', 'fs.list'])
+    expect(out[1]!.description).toContain('当前助手未绑定技能')
+    expect(out[1]!.description).toContain('不要调用')
+    expect(out[0]).toBe(tools[0])
+    expect(out[2]).toBe(tools[2])
+  })
+
+  it('有绑定技能时原样返回', () => {
+    const tools = [builtin('skill.load')]
+    expect(markSkillLoadUnavailable(tools, ['s1'])).toBe(tools)
+  })
+
+  it('通用标记可用于环境类工具', () => {
+    const tools = [builtin('mcp.symbol'), builtin('run_tests')]
+    const out = markToolUnavailable(markToolUnavailable(tools, 'mcp.symbol', '当前没有 MCP Server'), 'run_tests', '未安装 vitest')
+    expect(out[0]!.description).toContain('当前没有 MCP Server')
+    expect(out[1]!.description).toContain('未安装 vitest')
   })
 })
 

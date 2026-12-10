@@ -96,6 +96,7 @@ describe('四条不许放宽的边界', () => {
   it('这次运行没绑技能 ⇒ 一颗都读不到（不是"读所有技能"的口子）', async () => {
     bound.skills = [rec({})]
     await expect(tool.execute({ skill: '翻译助手' }, {})).rejects.toThrow(/没有绑定任何技能/)
+    await expect(tool.execute({ skill: '翻译助手' }, {})).rejects.toThrow(/翻译助手/)
   })
 
   it('名字对了但没绑定给这次运行 ⇒ 同样拒，并把可用的清单报回去（让模型下一步能自己纠正）', async () => {

@@ -6,6 +6,7 @@
 // fs-tools.ts，按工作目录配置动态注册；kb_search 知识库混合检索在
 // kb-search.ts，kbIds 由引擎按次运行经 ctx 透传。
 import vm from 'node:vm'
+import path from 'node:path'
 import type { ToolSchema } from '../../shared/types'
 import type { ToolPolicyReasonCode } from '../../shared/tool-policy-reasons'
 import { runWebSearch } from './websearch'
@@ -528,6 +529,40 @@ const archiveCreateTool: BuiltinTool = {
   },
 }
 
+/** archive_extract 结果的“这个目录在哪”说明：fs/shell 都锚定工作目录，归档工具却接受任意绝对路径 */
+interface ArchiveWorkspaceInfo {
+  configured: boolean
+  path: string | null
+  /** 工作目录内时为可传给 fs_list/shell_exec 的相对路径；工作目录外为 null */
+  relativePath: string | null
+  insideWorkspace: boolean
+  hint: string
+}
+
+function archiveWorkspaceInfo(outputDir: string, workspaceDir: string): ArchiveWorkspaceInfo {
+  if (!workspaceDir) {
+    return {
+      configured: false,
+      path: null,
+      relativePath: null,
+      insideWorkspace: false,
+      hint: '未设置 Agent 工作目录，shell_exec/fs_list 都不可用；只能用 archive_extract 返回的绝对路径访问该目录。'
+    }
+  }
+  const relRaw = path.relative(workspaceDir, outputDir)
+  const inside = relRaw === '' || (!relRaw.startsWith('..') && !path.isAbsolute(relRaw))
+  const relativePath = inside ? relRaw.replace(/\\/g, '/') || '.' : null
+  return {
+    configured: true,
+    path: workspaceDir,
+    relativePath,
+    insideWorkspace: inside,
+    hint: inside
+      ? `目录在工作目录内；后续 fs_list 可用 path="${relativePath}"，shell_exec 的 cwd 默认也是工作目录。`
+      : `目录不在当前工作目录内；shell_exec 的 cwd 锚定工作目录，不能用裸目录名访问。请用返回的绝对路径 "${outputDir}" 复查，或把 outputDir 放到工作目录内。`
+  }
+}
+
 // ---- ZIP 解压（unzipper 纯本地，零网络；防 zip slip + 防 zip bomb） ----
 const archiveExtractTool: BuiltinTool = {
   schema: {
@@ -554,7 +589,12 @@ const archiveExtractTool: BuiltinTool = {
     const outputDir = args.outputDir as string | undefined
     const overwrite = args.overwrite as boolean | undefined
     const result = await extractZip({ input, outputDir, overwrite })
-    return JSON.stringify(result, null, 2)
+    if (!result.ok) return JSON.stringify(result, null, 2)
+    // fs-tools 顶层会拉起 Electron/DB 依赖；只有真正执行解压时才动态载入，
+    // 避免纯计算类工具测试在 import builtin 时被工作目录配置拖下水。
+    const { getWorkspaceDir } = await import('./fs-tools')
+    const workspace = archiveWorkspaceInfo(result.outputDir, getWorkspaceDir())
+    return JSON.stringify({ ...result, workspace }, null, 2)
   },
 }
 

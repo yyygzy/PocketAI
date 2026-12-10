@@ -379,6 +379,8 @@ interface ShellExecResult {
   stderrTruncated: boolean
   timedOut: boolean
   durationMs: number
+  /** stderr 被命令里的 2>/2>>/2>&1 重定向；为空不代表没有错误 */
+  stderrRedirected: boolean
   /** 删除类命令执行后要求模型必须用 fs_list 复查，不能只凭 exitCode 声称成功 */
   requiresVerification?: boolean
   verification?: ShellDeleteVerification | null
@@ -405,12 +407,37 @@ const WINDOWS_POSIX_SYNTAX_RULES: Array<[RegExp, string]> = [
   [/\bunzip\b/i, 'unzip']
 ]
 
-/** Windows cmd 下检测到 POSIX/Git Bash 写法时返回结构化提示，否则返回 null。 */
+const NESTED_CMD_QUOTE_RE = /\bcmd(?:\.exe)?\b[^\r\n]*\/c\s*"/i
+const STDERR_REDIRECT_RE = /(^|[\s&|(])2\s*>>?/
+
+/** stderr 被 2>/2>>/2>&1 重定向时，stderr 为空不代表命令没有报错。 */
+export function hasStderrRedirect(command: string): boolean {
+  return STDERR_REDIRECT_RE.test(command)
+}
+
+/** cmd 里再套一层 cmd /c "..." 且内部还有引号时，/s /c 会改写引号，路径常被解析错。 */
+function nestedCmdQuoteError(command: string): string | null {
+  const match = command.match(NESTED_CMD_QUOTE_RE)
+  if (!match) return null
+  const from = match.index ?? 0
+  const quoteCount = (command.slice(from).match(/"/g) ?? []).length
+  // 单层 cmd /c "echo hi" 只有两个引号，不改义；内部再出现引号才拦。
+  if (quoteCount < 3) return null
+  return (
+    '当前 shell 已经是 cmd.exe，不要再套一层 cmd /c "..."；' +
+    '本工具执行链会把嵌套引号按 cmd /s /c 规则改写，容易报“系统找不到指定的路径”。' +
+    '直接用 &&/||/& 串联命令，Python 一行式写 python -c "print(1)" 即可。'
+  )
+}
+
+/** Windows cmd 下检测到写法问题时返回结构化提示，否则返回 null。 */
 export function checkWindowsShellSyntax(
   command: string,
   platform: NodeJS.Platform = process.platform
 ): string | null {
   if (platform !== 'win32') return null
+  const nested = nestedCmdQuoteError(command)
+  if (nested) return nested
   const hit = WINDOWS_POSIX_SYNTAX_RULES.find(([re]) => re.test(command))?.[1]
   if (!hit) return null
   return (
@@ -613,7 +640,8 @@ function runCommand(
         stdoutTruncated: out.truncated,
         stderrTruncated: err.truncated,
         timedOut,
-        durationMs: Date.now() - startedAt
+        durationMs: Date.now() - startedAt,
+        stderrRedirected: hasStderrRedirect(command)
       })
     }
 
@@ -661,12 +689,12 @@ const shellExecTool: BuiltinTool = {
     description:
       '在 Agent 工作目录内执行一条 shell 命令（Windows 默认 cmd.exe，macOS/Linux 用 /bin/sh；不会自动改用 bash/PowerShell）。' +
       'Windows 请使用 cmd 语法：多命令用 &&/||/&，删除用 del /q，查看上一步结果用 &&/|| 或 echo %ERRORLEVEL%，解压用 Expand-Archive；' +
-      '不要直接使用 rm -f、;、echo $?、unzip 等 POSIX/Git Bash 写法。删除后请用 fs_list 复查目标是否仍存在，不能只凭 exitCode 判断成功。' +
+      '不要直接使用 rm -f、;、echo $?、unzip 等 POSIX/Git Bash 写法。不要再套一层 cmd /c "..."（本工具已经在 cmd.exe 中，嵌套引号会被改义）。' +
+      '删除后请用 fs_list 复查目标是否仍存在，不能只凭 exitCode 判断成功。' +
       '每次调用是独立进程，不支持交互式/TTY 程序（如 vim、python REPL）。' +
-      '参数：command (string, 命令全文), timeoutMs (number, 可选 10000-120000，默认 30000), ' +
-      'cwd (string, 可选，相对工作目录的子目录，默认根)。' +
-      '返回 JSON：shell/shellPath/platform/exitCode/stdout/stderr/timedOut/durationMs 等；删除类命令额外返回 requiresVerification/verification，' +
-      '模型在最终回答前必须用 fs_list 复查。危险命令会被拒绝或要求用户确认。',
+      '参数：command (string, 命令全文), timeoutMs (number, 可选 10000-120000，默认 30000), cwd (string, 可选，相对工作目录的子目录，默认根)。' +
+      '返回 JSON：shell/shellPath/platform/exitCode/stdout/stderr/timedOut/durationMs/stderrRedirected 等；stderrRedirected=true 表示命令用了 2>/2>>/2>&1，此时 stderr 为空不代表无错误。' +
+      '删除类命令额外返回 requiresVerification/verification，模型在最终回答前必须用 fs_list 复查。危险命令会被拒绝或要求用户确认。',
     parameters: {
       type: 'object',
       properties: {

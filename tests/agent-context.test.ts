@@ -487,6 +487,7 @@ describe('buildReplanPrompt — 超步数重规划提示', () => {
     expect(out).toContain('追加 5 步预算')
     expect(out).toContain('评估进度')
     expect(out).toContain('直接给出最终回答')
+    expect(out).toContain('不要再说“最后一步”后继续调用工具')
   })
 
   it('参数化：不同步数与预算正确渲染', () => {

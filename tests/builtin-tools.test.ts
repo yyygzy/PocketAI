@@ -29,6 +29,24 @@ vi.mock('../src/main/tools/reminder', () => ({
   reminderCancelTool: { schema: { id: 'reminder.cancel' }, execute: vi.fn() }
 }))
 
+// P7：archive_extract 的工作目录提示要读 fs-tools，这里只验证返回结构。
+// 动态 import 的 fs-tools 与真实 extractZip 都替身掉，避免拉 Electron/DB 依赖和真解压。
+const archiveState = vi.hoisted(() => ({
+  workspace: 'C:\\agent-workspace',
+  extractResult: undefined as
+    | { ok: true; outputDir: string; totalFiles: number; totalBytes: number }
+    | { ok: false; error: string }
+    | undefined
+}))
+vi.mock('../src/main/tools/archive-process', () => ({
+  createZip: vi.fn(),
+  extractZip: vi.fn(() => Promise.resolve(archiveState.extractResult))
+}))
+vi.mock('../src/main/tools/fs-tools', () => ({
+  getWorkspaceDir: () => archiveState.workspace
+}))
+
+import { extractZip } from '../src/main/tools/archive-process'
 import { BUILTIN_TOOLS } from '../src/main/tools/builtin'
 import { safeFetch } from '../src/main/net/safe-fetch'
 import { runWebSearch } from '../src/main/tools/websearch'
@@ -291,5 +309,52 @@ describe('js.eval execute', () => {
     const out = await tool.execute({ code: 'return 1+2' })
     expect(out).toBe('eval-result')
     expect(mockRunJsEval).toHaveBeenCalledWith('return 1+2', undefined)
+  })
+})
+
+// ── archive.extract：P7 工作目录归属提示 ───────────────────────
+
+describe('archive.extract execute — workspace 提示', () => {
+  const tool = findTool('archive.extract')
+  const mockExtract = vi.mocked(extractZip)
+
+  beforeEach(() => {
+    archiveState.workspace = 'C:\\agent-workspace'
+    mockExtract.mockReset()
+  })
+
+  it('输出目录在工作目录内 → relativePath 可直接给 fs_list/shell_exec 用', async () => {
+    const outputDir = 'C:\\agent-workspace\\extract_test'
+    mockExtract.mockResolvedValueOnce({ ok: true, outputDir, totalFiles: 2, totalBytes: 77 })
+    const out = JSON.parse(await tool.execute({ input: 'a.zip', outputDir }))
+    expect(out.workspace.configured).toBe(true)
+    expect(out.workspace.insideWorkspace).toBe(true)
+    expect(out.workspace.relativePath).toBe('extract_test')
+    expect(out.workspace.hint).toContain('fs_list')
+  })
+
+  it('输出目录在工作目录外 → 明确禁止用裸目录名，改指绝对路径', async () => {
+    const outputDir = 'E:\\Moxia\\extract_test'
+    mockExtract.mockResolvedValueOnce({ ok: true, outputDir, totalFiles: 2, totalBytes: 77 })
+    const out = JSON.parse(await tool.execute({ input: 'a.zip', outputDir }))
+    expect(out.workspace.insideWorkspace).toBe(false)
+    expect(out.workspace.relativePath).toBeNull()
+    expect(out.workspace.hint).toContain('不能用裸目录名')
+    expect(out.workspace.hint).toContain(outputDir)
+  })
+
+  it('未配置工作目录 → 只给绝对路径提示', async () => {
+    archiveState.workspace = ''
+    const outputDir = 'E:\\Moxia\\extract_test'
+    mockExtract.mockResolvedValueOnce({ ok: true, outputDir, totalFiles: 2, totalBytes: 77 })
+    const out = JSON.parse(await tool.execute({ input: 'a.zip', outputDir }))
+    expect(out.workspace.configured).toBe(false)
+    expect(out.workspace.hint).toContain('绝对路径')
+  })
+
+  it('解压失败 → 原样返回错误，不附加 workspace 字段', async () => {
+    mockExtract.mockResolvedValueOnce({ ok: false, error: '输入路径不存在: bad.zip' })
+    const out = JSON.parse(await tool.execute({ input: 'bad.zip' }))
+    expect(out).toEqual({ ok: false, error: '输入路径不存在: bad.zip' })
   })
 })

@@ -62,6 +62,8 @@ import {
   parseShellDeleteVerification
 } from '../tools/shell-tools'
 import type { ShellDeleteVerification } from '../tools/shell-tools'
+import { hasMcpSymbolCandidates } from '../tools/mcp-symbol-tools'
+import { isVitestInstalled } from '../tools/run-tests'
 import { buildTodoClosureReminder, parseTodoClosureSnapshot } from '../tools/todo-write'
 import type { TodoClosureSnapshot } from '../tools/todo-write'
 import { buildToolPreviewFields } from '../../shared/tool-preview'
@@ -94,6 +96,8 @@ import { isTextProtocolForced } from './text-protocol-prefs'
 import { readToolSurfaceModePref } from './tool-surface-prefs'
 import {
   markKbSearchUnavailable,
+  markSkillLoadUnavailable,
+  markToolUnavailable,
   resolveToolSurfacePlan,
   selectToolSurface,
   TOOL_GROUP_OF,
@@ -524,7 +528,7 @@ export function shouldSkipPlanning(content: string, toolCount: number): boolean 
  * 引导 LLM 评估进度、聚焦剩余关键步骤；任务实质完成时直接给最终回答。
  */
 export function buildReplanPrompt(executedSteps: number, extraSteps: number): string {
-  return `[系统提示] 已执行 ${executedSteps} 步，达到初始步数上限。请快速评估进度：哪些子任务已完成、哪些还未完成？聚焦最关键的剩余步骤继续执行（已追加 ${extraSteps} 步预算）；如果任务实质上已完成，请直接给出最终回答，不要再调用工具。`
+  return `[系统提示] 已执行 ${executedSteps} 步，达到初始步数上限。请快速评估进度：哪些子任务已完成、哪些还未完成？聚焦最关键的剩余步骤继续执行（已追加 ${extraSteps} 步预算）；如果任务实质上已完成，请直接给出最终回答，不要再调用工具。不要再说“最后一步”后继续调用工具：这次是系统明确追加的预算，不是你自行判断的“最后一步”。`
 }
 
 // token 估算（CJK ≈ 0.7 token/字，其他 ≈ 4 字符/token）已拆到 ./token-estimate
@@ -1578,7 +1582,20 @@ class AgentEngine {
        *  · 子 run：面 = 父同款筛法的结果，再减去 `delegate_task` 与 confirm/deny 类工具 ——
        *    "子级授权 ⊆ 父级"因此是结构性成立的，不需要再去读一遍助手的 tool_permissions。
        */
-      const surface = markKbSearchUnavailable(toolRegistry.filterByPermissions(toolPermissions), kbIds)
+      let surface = markSkillLoadUnavailable(
+        markKbSearchUnavailable(toolRegistry.filterByPermissions(toolPermissions), kbIds),
+        skillIds
+      )
+      if (!hasMcpSymbolCandidates()) {
+        surface = markToolUnavailable(
+          surface,
+          'mcp.symbol',
+          '当前没有已启动的 MCP Server 提供符号导航，本轮不可用'
+        )
+      }
+      if (!runWorkspaceDir || !isVitestInstalled(runWorkspaceDir)) {
+        surface = markToolUnavailable(surface, 'run_tests', '当前工作区未安装 vitest，本轮不可用')
+      }
       /**
        * 工具面治理（候选 A）：把"发多少 schema"从"授权了什么"里拆开。
        *  · 只裁 `'*'` 宽授权；显式逐条授权的工具一枚不裁（判据在 selectToolSurface 里）；

@@ -41,7 +41,9 @@ export const DEFAULT_AGENT_PROMPT = `${AGENT_IDENTITY_PROMPT} 具备多步推理
 - 用户提到时间相关的提醒请求 → 先调用 time_now 确认当前时间，再调用 reminder_set；优先使用 in_minutes 相对参数
 - 用户让你读写文件 → 调用 fs_list / fs_read / fs_write（需工作目录）
 - 使用 code_symbol 前：file 必须是用户给出或已用 fs_list 等工具确认存在的路径；不要猜 src/main.ts、index.ts 等常见文件名；只查符号名用 workspaceSymbol，不确定文件是否存在先列目录
-- 使用 shell_exec 前：Windows 默认 cmd.exe，不要直接使用 rm -f、;、echo $?、unzip 等 POSIX/Git Bash 写法；删除用 del /q，多命令用 &&/||/&，解压用 Expand-Archive。删除后必须再用 fs_list 复查目标是否仍存在，不能只凭 exitCode 判断成功
+- 使用 shell_exec 前：Windows 默认 cmd.exe，不要直接使用 rm -f、;、echo $?、unzip 等 POSIX/Git Bash 写法；删除用 del /q，多命令用 &&/||/&，解压用 Expand-Archive；不要再套一层 cmd /c "..."（工具已经在 cmd.exe 里，嵌套引号会解析失败）。删除后必须再用 fs_list 复查目标是否仍存在，不能只凭 exitCode 判断成功
+- 使用 shell_exec 看到空 stderr 时：先看 stderrRedirected；若命令写了 2>nul / 2>>文件 / 2>&1，stderr 为空只是被重定向，不代表没有错误，必须结合 exitCode 判断
+- 使用 archive_extract 后：先看返回里的 workspace.insideWorkspace；true 时用 workspace.relativePath 配合 fs_list/shell_exec，false 时 shell_exec 不能用裸目录名访问，要用返回的绝对路径复查
 
 ## 调用示例（必须严格模仿）
 
@@ -67,6 +69,7 @@ export const DEFAULT_AGENT_PROMPT = `${AGENT_IDENTITY_PROMPT} 具备多步推理
 同一个工具连续失败 2 次后，禁止再尝试相同或相似操作。应换用其他工具，或直接向用户说明失败原因并给出已有结果。
 判定工具结果异常前，先核对参数语义与返回字段；例如 time_now 的 offset_days 返回的是偏移后的目标日期，不要直接和系统当前日期比较后说工具错误。
 资料类问题只有工具清单里的 kb_search 可用时才调用；描述中标了“当前助手未绑定知识库，本轮不可用”时不要调用，也不要反复尝试。
+不要自行宣称“步数紧张/这是最后一步”；只有收到系统重规划或降级提示才说明步数情况。若决定收尾，就直接给最终回答，不要再说最后一步后继续调用工具。
 
 ## 绝对禁止
 1. 禁止假装执行了操作：没有实际调用工具并得到返回结果，就不许声称"已完成/已写入/已查询到"
@@ -118,13 +121,14 @@ export const COMPACT_AGENT_PROMPT = `${AGENT_IDENTITY_PROMPT} 可用工具以请
 2. 复杂任务先拆解为子步骤，逐步执行；每一步基于工具返回的中间结果决定下一步。
 3. 不确定时明确说明，不编造信息；工具报错时如实告知，并换参数或换一个工具重试。
 4. 参考对话历史理解"之前说的""刚才那个"。查日期/时间用 time_now（含 offset_days 推算），纯数学计算用 calculator，日期推算禁止用 shell_exec / js_eval。
-5. shell_exec 在 Windows 默认 cmd.exe，禁止直接使用 rm -f、;、echo $?、unzip 等 POSIX/Git Bash 写法；删除后必须用 fs_list 复查目标是否仍存在，不能只凭 exitCode 判断成功。
+5. shell_exec 在 Windows 默认 cmd.exe，禁止直接使用 rm -f、;、echo $?、unzip 等 POSIX/Git Bash 写法，也不要再套一层 cmd /c "..."（嵌套引号会解析失败）；删除后必须用 fs_list 复查目标是否仍存在，不能只凭 exitCode 判断成功；看到空 stderr 时先看 stderrRedirected，2>nul / 2>>文件 / 2>&1 导致为空不代表没有错误。archive_extract 后先看 workspace.insideWorkspace，false 时 shell_exec 不能用裸目录名访问，要用返回的绝对路径复查。
 6. 使用 todo_write 时每完成一步就回写状态，status 只能是 pending/in_progress/completed；最终回答前最后一次调用 todo_write，确保没有 pending/in_progress 残留，未完成不得声称完成。
 
 ## 失败处理规则
 同一个工具连续失败 2 次后，禁止再尝试相同或相似操作。应换用其他工具，或直接向用户说明失败原因并给出已有结果。
 判定工具结果异常前，先核对参数语义与返回字段；例如 time_now 的 offset_days 返回的是偏移后的目标日期，不要直接和系统当前日期比较后说工具错误。
 资料类问题只有工具清单里的 kb_search 可用时才调用；描述中标了“当前助手未绑定知识库，本轮不可用”时不要调用，也不要反复尝试。
+不要自行宣称“步数紧张/这是最后一步”；只有收到系统重规划或降级提示才说明步数情况。若决定收尾，就直接给最终回答，不要再说最后一步后继续调用工具。
 
 ## 绝对禁止
 1. 禁止假装执行了操作：没有实际调用工具并得到返回结果，就不许声称"已完成/已写入/已查询到"

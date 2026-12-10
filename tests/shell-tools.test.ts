@@ -27,6 +27,7 @@ import {
   classifyCommand,
   findDangerRanges,
   checkWindowsShellSyntax,
+  hasStderrRedirect,
   getShellInfo,
   shellDeleteVerification,
   parseShellDeleteVerification,
@@ -350,6 +351,26 @@ describe('checkWindowsShellSyntax — Windows cmd 下的 POSIX 写法守卫', ()
     expect(checkWindowsShellSyntax('del /q workflow_test.zip && echo deleted', 'win32')).toBeNull()
     expect(checkWindowsShellSyntax('echo %ERRORLEVEL%', 'win32')).toBeNull()
     expect(checkWindowsShellSyntax('git status', 'win32')).toBeNull()
+  })
+
+  it('P8：拦截再套一层 cmd /c 且内部还有引号的命令', () => {
+    const nested = 'cmd /c "dir /b a.txt && python -c \\"print(1)\\""'
+    expect(nested).toContain('\\"')
+    const msg = checkWindowsShellSyntax(nested, 'win32')
+    expect(msg).toContain('不要再套一层')
+    expect(msg).toContain('系统找不到指定的路径')
+  })
+
+  it('单层 cmd /c "echo hi" 不改义，不拦截', () => {
+    expect(checkWindowsShellSyntax('cmd /c "echo hi"', 'win32')).toBeNull()
+  })
+
+  it('P8：识别 stderr 重定向 2> / 2>> / 2>&1', () => {
+    expect(hasStderrRedirect('dir /b *.png 2>nul')).toBe(true)
+    expect(hasStderrRedirect('python build.py 2>>err.log')).toBe(true)
+    expect(hasStderrRedirect('git status 2>&1')).toBe(true)
+    expect(hasStderrRedirect('dir /b *.png')).toBe(false)
+    expect(hasStderrRedirect('echo foo2>nul')).toBe(false)
   })
 })
 

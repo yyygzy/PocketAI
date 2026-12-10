@@ -244,6 +244,11 @@ const mcpSymbolTool: BuiltinTool = {
  * 每次 buildIndex 都会多打一次 listRuntimes（registry 自己还要打一次），
  * 且 server 刚起来时工具面会闪烁。调用期发现不到工具时给出明确报错即可。
  */
+/** 供引擎在组装工具面时软标记 mcp_symbol：探测一次当前是否有可用符号导航工具。 */
+export function hasMcpSymbolCandidates(): boolean {
+  return listCandidates().length > 0
+}
+
 export function getMcpSymbolTools(): BuiltinTool[] {
   return [mcpSymbolTool]
 }

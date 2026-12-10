@@ -37,6 +37,12 @@ describe('精简提示词安全段逐字锁定', () => {
     expect(COMPACT_AGENT_PROMPT).toContain(rule)
   })
 
+  it('P6：两种提示词都禁止自行宣称最后一步', () => {
+    const rule = '不要自行宣称“步数紧张/这是最后一步”'
+    expect(DEFAULT_AGENT_PROMPT).toContain(rule)
+    expect(COMPACT_AGENT_PROMPT).toContain(rule)
+  })
+
   it('精简版确实更短，且不再逐条点名工具场景长段（那些由 toolsHint 动态给出）', () => {
     expect(COMPACT_AGENT_PROMPT.length).toBeLessThan(DEFAULT_AGENT_PROMPT.length / 2)
     expect(COMPACT_AGENT_PROMPT).not.toContain('世界银行经济数据')

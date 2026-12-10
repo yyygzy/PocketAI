@@ -45,8 +45,12 @@ const loadSkillTool: BuiltinTool = {
   },
   async execute(args, ctx) {
     const skillIds = ctx?.skillIds ?? []
-    if (skillIds.length === 0) throw new Error('这次运行没有绑定任何技能')
     const want = String(args?.skill ?? '')
+    if (skillIds.length === 0) {
+      throw new Error(
+        `技能 "${want}" 不可用：这次运行没有绑定任何技能。请在助手设置中绑定并启用技能，或不要调用 load_skill。`
+      )
+    }
     if (!want.trim()) throw new Error('skill 不能为空')
     const bound = skillRepo.listEnabledByIds(skillIds)
     const needle = want.trim().toLowerCase()
