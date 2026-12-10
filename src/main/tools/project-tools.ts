@@ -44,7 +44,7 @@ const projectCreateTool: BuiltinTool = {
       '把一个多文件代码项目写成**一个文件夹**（不是单个文件）。' +
       '默认落在 PocketAI 自己的产物目录下；只有显式传 target（Agent 工作目录内的相对路径）时才写用户工作目录，' +
       '写工作目录前会**先请你确认**。只在用户明确要「做一个项目 / 网页 / 多文件代码」时调用；普通回答不要调用。' +
-      '参数 files 是 [{path, content}]：path 必须是项目内相对路径（如 src/main.ts），content 是 UTF-8 文本。' +
+      '参数 files 是 [{path, content}]：path 必须是项目内相对路径（如 src/app.ts），content 是 UTF-8 文本。' +
       '路径禁止绝对路径、盘符、..、Windows 保留名（CON/PRN/AUX/NUL/COM1-9/LPT1-9）、尾随点或空格；' +
       '禁止 .exe/.dll/.msi/.scr/.com/.pif/.lnk/.bat/.ps1 等可执行扩展名。' +
       '上限：≤200 个文件、总量 ≤50MB、单文件 ≤2MB、路径 ≤240 字符；超限直接拒绝，不截断。' +

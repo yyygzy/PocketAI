@@ -495,7 +495,12 @@ const archiveCreateTool: BuiltinTool = {
     parameters: {
       type: 'object',
       properties: {
-        inputs: { type: 'array', items: { type: 'string' }, description: '文件/目录绝对路径数组' },
+        inputs: {
+          type: 'array',
+          items: { type: 'string' },
+          minItems: 1,
+          description: '文件/目录绝对路径数组，至少一个'
+        },
         output: { type: 'string', description: '可选，输出 zip 绝对路径（省略则在第一个输入旁生成 archive_时间戳.zip）' },
         rootName: { type: 'string', description: '可选，归档根目录名（不填则平铺）' },
       },

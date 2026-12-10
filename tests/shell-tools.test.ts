@@ -23,7 +23,7 @@ vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => '', getAppPath: () => process.cwd() }
 }))
 
-import { classifyCommand, findDangerRanges } from '../src/main/tools/shell-tools'
+import { classifyCommand, findDangerRanges, checkWindowsShellSyntax, getShellInfo } from '../src/main/tools/shell-tools'
 
 const WS = 'C:\\agent-workspace'
 
@@ -317,6 +317,42 @@ describe('classifyCommand', () => {
       // c^: 不匹配盘符正则（^ 在中间），format 无盘符不命中 → 走其他规则 → allow
       expect(classifyCommand('format c^:', WS).decision).toBe('allow')
     })
+  })
+})
+
+describe('checkWindowsShellSyntax — Windows cmd 下的 POSIX 写法守卫', () => {
+  it('拦截用户报告的 rm -f + 分号 + echo 组合', () => {
+    const msg = checkWindowsShellSyntax('rm -f workflow_test.zip; echo "exit=$?"', 'win32')
+    expect(msg).toContain('cmd.exe')
+    expect(msg).toContain('del /q')
+    expect(msg).toContain('fs_list')
+  })
+
+  it('拦截单独的 echo $? 与 unzip', () => {
+    expect(checkWindowsShellSyntax('echo $?', 'win32')).toContain('echo $?')
+    expect(checkWindowsShellSyntax('unzip a.zip', 'win32')).toContain('Expand-Archive')
+  })
+
+  it('非 Windows 不拦截 POSIX 写法', () => {
+    expect(checkWindowsShellSyntax('rm -f workflow_test.zip; echo $?', 'linux')).toBeNull()
+    expect(checkWindowsShellSyntax('unzip a.zip', 'darwin')).toBeNull()
+  })
+
+  it('合法 cmd 写法不拦截', () => {
+    expect(checkWindowsShellSyntax('del /q workflow_test.zip && echo deleted', 'win32')).toBeNull()
+    expect(checkWindowsShellSyntax('echo %ERRORLEVEL%', 'win32')).toBeNull()
+    expect(checkWindowsShellSyntax('git status', 'win32')).toBeNull()
+  })
+})
+
+describe('getShellInfo — shell_exec 结果里的诊断字段', () => {
+  it('win32 使用 cmd.exe/ComSpec', () => {
+    expect(getShellInfo('win32')).toEqual({ shell: 'cmd', shellPath: process.env.ComSpec || 'cmd.exe' })
+  })
+
+  it('非 Windows 使用 /bin/sh', () => {
+    expect(getShellInfo('linux')).toEqual({ shell: 'sh', shellPath: '/bin/sh' })
+    expect(getShellInfo('darwin')).toEqual({ shell: 'sh', shellPath: '/bin/sh' })
   })
 })
 

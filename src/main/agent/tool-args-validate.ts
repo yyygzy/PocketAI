@@ -5,8 +5,9 @@
 // 只能靠猜再试一次。这里在**执行前**做一次轻量校验，把结构化错误作为工具结果回注给模型，
 // 模型据此可以自行修正（是否重试仍由模型决定，重复调用另有 MAX_REPEAT_TOOL_CALLS 兜底）。
 //
-// 刻意只校验 JSON 合法性、必填项与顶层类型：不实现完整 JSON Schema（工具自身仍做业务校验），
-// 也不对未知/缺省字段扩大限制——宁可漏报，不能把原本能跑通的调用挡在门外。
+// 轻量校验而非完整 JSON Schema：JSON 合法性、必填项、顶层类型，以及项目里已实际用到的
+// minItems / maxItems / enum / items.type。其余约束仍由工具自身做业务校验，宁可漏报，
+// 不能把原本能跑通的调用挡在门外。
 import type { ToolSchema } from '../../shared/types'
 
 export interface ToolArgsValidation {
@@ -15,14 +16,34 @@ export interface ToolArgsValidation {
   error?: string
 }
 
+interface JsonSchemaField {
+  type?: string
+  enum?: unknown[]
+  minItems?: number
+  maxItems?: number
+  items?: {
+    type?: string
+    enum?: unknown[]
+  }
+}
+
 interface JsonSchemaLike {
   type?: string
-  properties?: Record<string, { type?: string }>
+  properties?: Record<string, JsonSchemaField>
   required?: string[]
 }
 
 function typeLabel(type: string | undefined): string {
   return type ? type : '值'
+}
+
+function valueTypeLabel(value: unknown): string {
+  if (value === null) return 'null'
+  return Array.isArray(value) ? 'array' : typeof value
+}
+
+function enumLabel(values: unknown[]): string {
+  return values.map((v) => JSON.stringify(v)).join(' / ')
 }
 
 function matchesType(value: unknown, type: string): boolean {
@@ -86,10 +107,50 @@ export function validateToolArguments(
   for (const [key, def] of Object.entries(params.properties ?? {})) {
     const v = args[key]
     if (v === undefined) continue
-    if (!def?.type || matchesType(v, def.type)) continue
+    if (!def?.type || matchesType(v, def.type)) {
+      // 顶层 enum：项目里的 schema 都是标量/字符串枚举，按 JSON 值直接比较即可
+      if (Array.isArray(def?.enum) && !def.enum.includes(v)) {
+        return {
+          ok: false,
+          error: `参数校验失败：${key} 必须是以下值之一：${enumLabel(def.enum)}。请修正后重新调用。`
+        }
+      }
+      if (Array.isArray(v)) {
+        if (typeof def?.minItems === 'number' && v.length < def.minItems) {
+          return {
+            ok: false,
+            error: `参数校验失败：${key} 至少需要 ${def.minItems} 项，收到 ${v.length} 项。请补齐后重新调用。`
+          }
+        }
+        if (typeof def?.maxItems === 'number' && v.length > def.maxItems) {
+          return {
+            ok: false,
+            error: `参数校验失败：${key} 最多允许 ${def.maxItems} 项，收到 ${v.length} 项。请精简后重新调用。`
+          }
+        }
+        if (def?.items?.type || Array.isArray(def?.items?.enum)) {
+          for (let i = 0; i < v.length; i++) {
+            const item = v[i]
+            if (def.items!.type && !matchesType(item, def.items!.type)) {
+              return {
+                ok: false,
+                error: `参数校验失败：${key}[${i}] 必须是 ${def.items!.type}，收到 ${valueTypeLabel(item)}。请修正后重新调用。`
+              }
+            }
+            if (Array.isArray(def.items!.enum) && !def.items!.enum.includes(item)) {
+              return {
+                ok: false,
+                error: `参数校验失败：${key}[${i}] 必须是以下值之一：${enumLabel(def.items!.enum)}。请修正后重新调用。`
+              }
+            }
+          }
+        }
+      }
+      continue
+    }
     return {
       ok: false,
-      error: `参数校验失败：${key} 必须是 ${def.type}，收到 ${Array.isArray(v) ? 'array' : typeof v}。请修正后重新调用。`
+      error: `参数校验失败：${key} 必须是 ${def.type}，收到 ${valueTypeLabel(v)}。请修正后重新调用。`
     }
   }
   return { ok: true }

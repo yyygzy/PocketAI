@@ -57,6 +57,8 @@ import { buildApplyPatchPreview } from '../tools/patch-tools'
 import { buildProjectApprovalPreview } from '../tools/project-tools'
 import { buildCalendarApprovalPreview } from '../tools/calendar-ics'
 import { findDangerRanges } from '../tools/shell-tools'
+import { buildTodoClosureReminder, parseTodoClosureSnapshot } from '../tools/todo-write'
+import type { TodoClosureSnapshot } from '../tools/todo-write'
 import { buildToolPreviewFields } from '../../shared/tool-preview'
 import { injectAttachments, appendTextAttachments, buildImageParts } from '../chat/context-attachments'
 import { errMsg, isAbortError } from '../error'
@@ -407,6 +409,10 @@ interface AgentRunContext {
   recentToolSignatures: string[] // 最近几步工具调用签名，用于检测死循环（相同工具+参数重复调用）
   /** v66：已经进入过几次工具步。>0 ⇒ 可能已有副作用，重启对账只能判"重来" */
   toolStepsDone: number
+  /** 本轮最近一次 todo_write 的清单状态；final 前用于防止“验证做了但 todo 没闭环” */
+  latestTodoClosure: TodoClosureSnapshot | null
+  /** todo 收尾提醒只注入一次，避免模型忽略后无限循环 */
+  todoClosureReminded: boolean
   // ---- U-07 目录模式（默认关；off 时下面三格保持空档形状） ----
   /** 本 run 已通过 tools_load 显式装载的组；关键词命中之外的模型自取通道 */
   loadedToolGroups: Set<ToolGroupId>
@@ -2008,7 +2014,9 @@ class AgentEngine {
         finalMessageId: '',
         lastAssistantMsgId: '',
         recentToolSignatures: [],
-        toolStepsDone: resume?.startToolStepsDone ?? 0
+        toolStepsDone: resume?.startToolStepsDone ?? 0,
+        latestTodoClosure: null,
+        todoClosureReminded: false
       }
 
       /** v73：所有检查点都带上起点快照（checkpoint 用 COALESCE，重复写同值不会覆盖成空） */
@@ -2738,8 +2746,33 @@ class AgentEngine {
     })
     logger.info(`[agent] step=${stepIndex} emit thought 完成`)
 
-    // 无 tool_calls → 最终回答
+    // 无 tool_calls → 准备最终回答前做一次 todo 闭环检查（只提醒一次，不自动 completed）
     if (!toolCalls || toolCalls.length === 0) {
+      const closureReminder = buildTodoClosureReminder(ctx.latestTodoClosure, ctx.todoClosureReminded)
+      if (closureReminder) {
+        ctx.todoClosureReminded = true
+        messages.push({ role: 'user', content: closureReminder })
+        emit(IPC.AGENT_STEP_EVENT, {
+          requestId: ctx.requestId,
+          conversationId,
+          stepIndex,
+          type: 'thought',
+          text: '_（todo 收尾检查：仍有未闭环项，已要求模型回写或说明）_'
+        })
+        safeTrace({
+          requestId: ctx.requestId,
+          conversationId,
+          stepIndex,
+          stepType: 'llm',
+          durationMs: Date.now() - stepStart,
+          tokenUsage,
+          promptTokens,
+          completionTokens,
+          status: 'success'
+        })
+        return 'llm'
+      }
+
       ctx.finalContent = stepText
       ctx.finalMessageId = assistantMsg.id
       emit(IPC.AGENT_STEP_EVENT, {
@@ -3091,6 +3124,17 @@ class AgentEngine {
     }
 
     await Promise.all(allowTasks)
+
+    // 跟踪本轮最新 todo 状态：final 分支据此做一次性收尾检查。
+    // 只认 todo_write 成功返回的 JSON；失败结果不改状态，避免把未闭环误判成已闭环。
+    for (let i = 0; i < toolCalls.length; i++) {
+      const name = toolCalls[i]!.function.name
+      if (name !== 'todo_write' && name !== 'todo.write') continue
+      const r = results[i]
+      if (!r || r.isError) continue
+      const snapshot = parseTodoClosureSnapshot(r.content)
+      if (snapshot) ctx.latestTodoClosure = snapshot
+    }
 
     // 编辑后自动验证（默认关）：只在写入工具成功后跑，结果追加进回执；
     // 不把验证失败改成工具失败——文件已经写进去了，模型需要看到的是"改成没过哪一项"。

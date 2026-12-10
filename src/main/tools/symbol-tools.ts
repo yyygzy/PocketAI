@@ -284,7 +284,7 @@ const symbolTool: BuiltinTool = {
     id: 'code.symbol',
     name: 'code_symbol',
     description:
-      '在工作目录内做语义符号导航（只读，基于 TypeScript Language Service）。operation 取 workspaceSymbol / definition / references / implementation。查全仓库符号只需 query；查定义/引用/实现需 query（按名字定位）或 file + line + character（两者均从 1 开始）。可选 maxResults（1-100，默认 20）。返回相对路径、行列与代码预览。',
+      '在工作目录内做语义符号导航（只读，基于 TypeScript Language Service）。operation 取 workspaceSymbol / definition / references / implementation。查全仓库符号只需 query；查定义/引用/实现需 query（按名字定位）或 file + line + character（两者均从 1 开始）。file 必须是工作目录内已存在的相对路径；不确定时先用 fs_list 列出目录，不要用 code_symbol 探测猜测的文件是否存在。可选 maxResults（1-100，默认 20）。返回相对路径、行列与代码预览。',
     parameters: {
       type: 'object',
       properties: {
@@ -311,7 +311,17 @@ const symbolTool: BuiltinTool = {
 
     const files = collectFiles(root, ctx?.signal)
     if (a.file !== undefined && a.file !== null && String(a.file).trim() !== '') {
-      const targetFile = resolveWorkspacePath(String(a.file))
+      const rawFile = String(a.file)
+      const targetFile = resolveWorkspacePath(rawFile)
+      let isExistingFile = false
+      try {
+        isExistingFile = statSync(targetFile).isFile()
+      } catch {
+        isExistingFile = false
+      }
+      if (!isExistingFile) {
+        throw new Error(`文件不存在：${rawFile}；请先用 fs_list 确认路径`)
+      }
       if (!files.includes(targetFile)) files.push(targetFile)
     }
     const texts = new Map<string, string>()

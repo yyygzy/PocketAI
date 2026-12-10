@@ -37,6 +37,7 @@ import {
   sameToolSet
 } from '../agent/run-tool-scope'
 import { resolveAgentToolPermissions, toolPermissionsSignature } from '../agent/tool-permissions'
+import { withAgentIdentity } from '../agent/default-agent-prompt'
 import { compareWorkspaceFingerprint } from '../agent/resume-workspace-fingerprint'
 import { getWorkspaceDir } from '../tools/fs-tools'
 import { getUsagePricing } from '../usage/pricing-config'
@@ -351,6 +352,9 @@ class ChatService {
       assistantKbIds = assistant?.knowledgeBaseIds ?? []
       assistantSkillIds = assistant?.skillIds ?? []
     }
+
+    // 平台身份统一：会话覆盖/助手模板决定具体角色，未声明平台身份时补统一兜底
+    effectivePrompt = withAgentIdentity(effectivePrompt)
 
     // 合并 @ 引用的知识库（kbRefs）与助手默认关联知识库，去重
     const extraKbIds = payload.kbRefs ?? []

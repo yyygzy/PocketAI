@@ -6,6 +6,7 @@ import { describe, it, expect } from 'vitest'
 import {
   DEFAULT_AGENT_PROMPT,
   COMPACT_AGENT_PROMPT,
+  withAgentIdentity,
   resolveSystemPrompt
 } from '../src/main/agent/default-agent-prompt'
 
@@ -38,11 +39,11 @@ describe('精简提示词安全段逐字锁定', () => {
 })
 
 describe('resolveSystemPrompt 选择口径', () => {
-  it('助手自定义模板优先：任何开关组合都不动它', () => {
+  it('助手自定义模板优先：任何开关组合都不动它，仅补统一平台身份', () => {
     const custom = '我是自定义助手'
     for (const grouped of [true, false]) {
       for (const compactEnabled of [true, false]) {
-        expect(resolveSystemPrompt({ assistantPrompt: custom, grouped, compactEnabled })).toBe(custom)
+        expect(resolveSystemPrompt({ assistantPrompt: custom, grouped, compactEnabled })).toBe(withAgentIdentity(custom))
       }
     }
   })

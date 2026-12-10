@@ -8,7 +8,7 @@ import { validateToolArguments } from '../src/main/agent/tool-args-validate'
 import type { ToolSchema } from '../src/shared/types'
 
 function schema(partial: {
-  properties?: Record<string, { type?: string }>
+  properties?: Record<string, Record<string, unknown>>
   required?: string[]
 }): ToolSchema {
   return {
@@ -66,6 +66,41 @@ describe('validateToolArguments — 必填与类型', () => {
       properties: { days: { type: 'integer' }, flag: { type: 'boolean' }, items: { type: 'array' } }
     })
     expect(validateToolArguments(s, '{"days":3,"flag":true,"items":[1,2]}').ok).toBe(true)
+  })
+})
+
+describe('validateToolArguments — schema 子约束', () => {
+  it('minItems：空数组在执行前被拦住', () => {
+    const s = schema({
+      properties: { inputs: { type: 'array', minItems: 1, items: { type: 'string' } } },
+      required: ['inputs']
+    })
+    const r = validateToolArguments(s, '{"inputs":[]}')
+    expect(r.ok).toBe(false)
+    expect(r.error).toContain('inputs')
+    expect(r.error).toContain('至少')
+  })
+
+  it('maxItems：超长数组在执行前被拦住', () => {
+    const s = schema({ properties: { inputs: { type: 'array', maxItems: 2 } } })
+    const r = validateToolArguments(s, '{"inputs":["a","b","c"]}')
+    expect(r.ok).toBe(false)
+    expect(r.error).toContain('最多')
+  })
+
+  it('items.type：数组元素类型不对时定位到下标', () => {
+    const s = schema({ properties: { inputs: { type: 'array', items: { type: 'string' } } } })
+    const r = validateToolArguments(s, '{"inputs":["a",2]}')
+    expect(r.ok).toBe(false)
+    expect(r.error).toContain('inputs[1]')
+  })
+
+  it('enum：非枚举值在执行前被拦住', () => {
+    const s = schema({ properties: { mode: { type: 'string', enum: ['fast', 'safe'] } } })
+    const r = validateToolArguments(s, '{"mode":"other"}')
+    expect(r.ok).toBe(false)
+    expect(r.error).toContain('mode')
+    expect(r.error).toContain('fast')
   })
 })
 

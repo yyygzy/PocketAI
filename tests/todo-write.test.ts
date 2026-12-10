@@ -1,7 +1,7 @@
 // todo_write 内置工具测试
 // 覆盖：normalizeTodos 规范化、事件 emit、统计返回、边界与异常
 import { describe, it, expect, vi } from 'vitest'
-import { todoWriteTool, normalizeTodos } from '../src/main/tools/todo-write'
+import { todoWriteTool, normalizeTodos, buildTodoClosureReminder, parseTodoClosureSnapshot } from '../src/main/tools/todo-write'
 import { IPC } from '../src/shared/types'
 import type { AgentStepEvent } from '../src/shared/types'
 
@@ -60,6 +60,47 @@ describe('normalizeTodos — 清单规范化', () => {
   })
 })
 
+describe('todo_write 闭环反馈', () => {
+  it('非法 status 直接报错，不再静默归一为 pending', async () => {
+    await expect(
+      todoWriteTool.execute({ todos: [{ content: '验证归档', status: 'done' }] }, makeCtx())
+    ).rejects.toThrow('todo status 非法')
+  })
+
+  it('工具结果可解析为 engine 闭环快照，并生成一次性收尾提醒', async () => {
+    const out = await todoWriteTool.execute({
+      todos: [
+        { content: '执行归档', status: 'completed' },
+        { content: '验证归档', status: 'pending' }
+      ]
+    })
+    const snapshot = parseTodoClosureSnapshot(out)
+    expect(snapshot?.allDone).toBe(false)
+    expect(snapshot?.remainingItems).toEqual([{ content: '验证归档', status: 'pending' }])
+
+    const reminder = buildTodoClosureReminder(snapshot, false)
+    expect(reminder).toContain('验证归档')
+    expect(reminder).toContain('todo_write')
+    expect(buildTodoClosureReminder(snapshot, true)).toBeNull()
+  })
+
+  it('全部 completed 时不再注入收尾提醒', () => {
+    const snapshot = parseTodoClosureSnapshot(
+      JSON.stringify({
+        ok: true,
+        total: 1,
+        completed: 1,
+        inProgress: 0,
+        pending: 0,
+        allDone: true,
+        remainingItems: [],
+        items: [{ content: '验证归档', status: 'completed' }]
+      })
+    )
+    expect(buildTodoClosureReminder(snapshot, false)).toBeNull()
+  })
+})
+
 describe('todo_write 工具 execute', () => {
   it('正常执行：emit todo 步骤事件并返回统计 JSON', async () => {
     const { emit, agent } = makeCtx()
@@ -67,7 +108,19 @@ describe('todo_write 工具 execute', () => {
       { todos: [{ content: '检索资料', status: 'completed' }, { content: '撰写答案', status: 'in_progress' }] },
       { agent }
     )
-    expect(JSON.parse(out)).toEqual({ ok: true, total: 2, completed: 1, inProgress: 1, pending: 0 })
+    expect(JSON.parse(out)).toEqual({
+      ok: true,
+      total: 2,
+      completed: 1,
+      inProgress: 1,
+      pending: 0,
+      allDone: false,
+      remainingItems: [{ content: '撰写答案', status: 'in_progress' }],
+      items: [
+        { content: '检索资料', status: 'completed' },
+        { content: '撰写答案', status: 'in_progress' }
+      ]
+    })
     expect(emit).toHaveBeenCalledTimes(1)
     const [channel, payload] = emit.mock.calls[0]! as unknown as [string, AgentStepEvent]
     expect(payload).toMatchObject({
@@ -86,7 +139,16 @@ describe('todo_write 工具 execute', () => {
 
   it('无 agent 上下文（防御路径）→ 不 emit，仍返回统计', async () => {
     const out = await todoWriteTool.execute({ todos: [{ content: 'a', status: 'pending' }] })
-    expect(JSON.parse(out)).toEqual({ ok: true, total: 1, completed: 0, inProgress: 0, pending: 1 })
+    expect(JSON.parse(out)).toEqual({
+      ok: true,
+      total: 1,
+      completed: 0,
+      inProgress: 0,
+      pending: 1,
+      allDone: false,
+      remainingItems: [{ content: 'a', status: 'pending' }],
+      items: [{ content: 'a', status: 'pending' }]
+    })
   })
 
   it('空 todos / 过滤后为空 → 抛错', async () => {

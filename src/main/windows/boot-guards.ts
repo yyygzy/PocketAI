@@ -9,6 +9,7 @@
 import { app, dialog, BrowserWindow } from 'electron'
 import path from 'node:path'
 import { createLogger } from '../logger'
+import { APP_ROOT } from '../portable'
 
 const log = createLogger('boot')
 
@@ -112,7 +113,10 @@ export function installLoadRetry(win: BrowserWindow, label: string, reload: () =
             detail:
               '常见原因：安全软件（电脑管家/杀毒软件）拦截了应用的网络组件。\n' +
               '请在安全软件中把本应用所在目录加入「信任区/白名单」后重新打开应用。\n' +
-              `应用目录：${app.getAppPath()}`
+              // 提示目录必须用户能加白名单：便携版的 app.getAppPath() 是 %TEMP% 下每次
+      // 启动都变的自解压目录（加白无意义），真正该加白的是 exe 所在目录。
+      // APP_ROOT 在便携版锚定 PORTABLE_EXECUTABLE_DIR、安装版锚定安装目录，恰好正确。
+      `应用目录：${APP_ROOT}`
           })
         } catch { /* dialog 不可用时忽略 */ }
       }

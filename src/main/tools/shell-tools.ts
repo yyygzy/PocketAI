@@ -368,6 +368,9 @@ interface ShellExecArgs {
 interface ShellExecResult {
   command: string
   cwd: string
+  platform: NodeJS.Platform
+  shell: 'cmd' | 'sh'
+  shellPath: string
   exitCode: number | null
   signal: string | null
   stdout: string
@@ -376,6 +379,42 @@ interface ShellExecResult {
   stderrTruncated: boolean
   timedOut: boolean
   durationMs: number
+}
+
+export interface ShellInfo {
+  shell: 'cmd' | 'sh'
+  shellPath: string
+}
+
+/** 当前平台实际使用的壳；回传给模型，避免把 Windows cmd 误当成 sh。 */
+export function getShellInfo(platform: NodeJS.Platform = process.platform): ShellInfo {
+  return platform === 'win32'
+    ? { shell: 'cmd', shellPath: process.env.ComSpec || 'cmd.exe' }
+    : { shell: 'sh', shellPath: '/bin/sh' }
+}
+
+// Windows 下这些写法会被 cmd 静默改义：rm 的 -f 会吞掉不存在目标，分号也不会拆出 echo。
+// 只拦高精度模式，避免把字符串里的普通分号或合法 cmd 命令误伤。
+const WINDOWS_POSIX_SYNTAX_RULES: Array<[RegExp, string]> = [
+  [/\brm\b[^|&;\r\n]*(?:\s-[a-z]*f[a-z]*\b|\s--force\b)/i, 'rm -f / rm -rf'],
+  [/;\s*(?:echo|ls|cd|cat|rm|cp|mv|mkdir|rmdir|tar|unzip|git|npm|node|python|powershell|pwsh)\b/i, '; 连接命令'],
+  [/\becho\b[^|&;\r\n]*\$\?/i, 'echo $?'],
+  [/\bunzip\b/i, 'unzip']
+]
+
+/** Windows cmd 下检测到 POSIX/Git Bash 写法时返回结构化提示，否则返回 null。 */
+export function checkWindowsShellSyntax(
+  command: string,
+  platform: NodeJS.Platform = process.platform
+): string | null {
+  if (platform !== 'win32') return null
+  const hit = WINDOWS_POSIX_SYNTAX_RULES.find(([re]) => re.test(command))?.[1]
+  if (!hit) return null
+  return (
+    `当前 shell 是 cmd.exe，命令中的 "${hit}" 属于 POSIX/Git Bash 写法，cmd 不会按预期解释，可能静默不生效。` +
+    '请改用 cmd 语法：删除用 del /q <文件>，多命令用 &&/||/&，查看结果用 &&/|| 或 echo %ERRORLEVEL%，解压用 Expand-Archive。' +
+    '删除后请用 fs_list 复查目标是否仍存在。'
+  )
 }
 
 /** 杀掉整个进程树（Windows 用系统自带 taskkill，POSIX 杀进程组） */
@@ -443,8 +482,9 @@ function runCommand(
   abortSignal?: AbortSignal
 ): Promise<ShellExecResult> {
   return new Promise((resolve) => {
-    const isWin = process.platform === 'win32'
-    const file = isWin ? process.env.ComSpec || 'cmd.exe' : '/bin/sh'
+    const { shell, shellPath } = getShellInfo()
+    const isWin = shell === 'cmd'
+    const file = shellPath
     const args = isWin ? ['/d', '/s', '/c', command] : ['-c', command]
     // Python 输出到管道时默认按区域编码（中文系统为 GBK）写字节，强制 UTF-8。
     // 其余 Windows 程序（cmd 内建命令、老程序）仍会输出 GBK，由 decodeOutput 回退解码。
@@ -502,6 +542,9 @@ function runCommand(
       resolve({
         command,
         cwd: cwdAbs,
+        platform: process.platform,
+        shell,
+        shellPath,
         exitCode,
         signal: signal ?? null,
         stdout: out.text,
@@ -532,6 +575,8 @@ function classifyShellArgs(args: Record<string, unknown>): CommandClassification
 
   const command = String((args as ShellExecArgs)?.command ?? '').trim()
   if (!command) return { decision: 'deny', reason: 'BAD_ARGS' }
+  // Windows 下 sh 写法可能静默改义（rm -f 吞掉不存在目标、分号不拆命令），先按参数错误处理。
+  if (checkWindowsShellSyntax(command)) return { decision: 'deny', reason: 'BAD_ARGS' }
 
   // 黑名单在任何策略下都硬拒（deny 最高优先，先于策略分支）
   const verdict = classifyCommand(command, getWorkspaceDir() || process.cwd())
@@ -553,11 +598,13 @@ const shellExecTool: BuiltinTool = {
     id: 'shell.exec',
     name: 'shell_exec',
     description:
-      '在 Agent 工作目录内执行一条 shell 命令（Windows 用 cmd，macOS/Linux 用 sh）。' +
+      '在 Agent 工作目录内执行一条 shell 命令（Windows 默认 cmd.exe，macOS/Linux 用 /bin/sh；不会自动改用 bash/PowerShell）。' +
+      'Windows 请使用 cmd 语法：多命令用 &&/||/&，删除用 del /q，查看上一步结果用 &&/|| 或 echo %ERRORLEVEL%，解压用 Expand-Archive；' +
+      '不要直接使用 rm -f、;、echo $?、unzip 等 POSIX/Git Bash 写法。删除后请用 fs_list 复查目标是否仍存在，不能只凭 exitCode 判断成功。' +
       '每次调用是独立进程，不支持交互式/TTY 程序（如 vim、python REPL）。' +
       '参数：command (string, 命令全文), timeoutMs (number, 可选 10000-120000，默认 30000), ' +
       'cwd (string, 可选，相对工作目录的子目录，默认根)。' +
-      '返回 JSON：exitCode/stdout/stderr/timedOut/durationMs 等。删除、格式化等危险命令会被拒绝或要求用户确认。',
+      '返回 JSON：shell/shellPath/platform/exitCode/stdout/stderr/timedOut/durationMs 等。危险命令会被拒绝或要求用户确认。',
     parameters: {
       type: 'object',
       properties: {
@@ -586,6 +633,10 @@ const shellExecTool: BuiltinTool = {
     const a = args as ShellExecArgs
     const command = String(a.command ?? '').trim()
     if (!command) throw new Error('command 不能为空')
+
+    // Windows 下的 sh 写法给出可操作替代方案，而不是等 cmd 静默改义后再让用户猜原因
+    const syntaxError = checkWindowsShellSyntax(command)
+    if (syntaxError) throw new Error(syntaxError)
 
     // 执行前再次以当前策略分类（防止「判定后、执行前」配置被改松）
     const classification = classifyShellArgs(args)
