@@ -31,6 +31,12 @@ describe('精简提示词安全段逐字锁定', () => {
     }
   })
 
+  it('P3：两种提示词都禁止在未绑定知识库时调用 kb_search', () => {
+    const rule = '资料类问题只有工具清单里的 kb_search 可用时才调用'
+    expect(DEFAULT_AGENT_PROMPT).toContain(rule)
+    expect(COMPACT_AGENT_PROMPT).toContain(rule)
+  })
+
   it('精简版确实更短，且不再逐条点名工具场景长段（那些由 toolsHint 动态给出）', () => {
     expect(COMPACT_AGENT_PROMPT.length).toBeLessThan(DEFAULT_AGENT_PROMPT.length / 2)
     expect(COMPACT_AGENT_PROMPT).not.toContain('世界银行经济数据')

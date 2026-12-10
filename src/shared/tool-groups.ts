@@ -259,6 +259,25 @@ export function pickToolGroups(message: string): ToolGroupId[] {
 }
 
 /**
+ * 当前助手未绑定知识库时，保留 kb_search 的工具名/位置，但在 schema 描述里标成“本轮不可用”。
+ *
+ * 为什么不直接从工具面移除：工具面是否被裁剪还有「面里有 kb_search 但没绑库」这类判据依赖，
+ * 直接移除会改变运行级工具面的语义。这里只改工具描述，让原生 function calling 和文本协议都能
+ * 看到“不要调用”，同时不改变工具数量/顺序/权限判定。
+ */
+export function markKbSearchUnavailable(tools: ToolSchema[], kbIds: string[]): ToolSchema[] {
+  if (kbIds.length > 0) return tools
+  return tools.map((t) =>
+    t.id === 'kb.search'
+      ? {
+          ...t,
+          description: `【当前助手未绑定知识库，本轮不可用；不要调用，调用只会返回提示】${t.description}`
+        }
+      : t
+  )
+}
+
+/**
  * 运行级工具面选择。纯函数：同一组入参恒得同一结果（trace 与用例都靠这个）。
  *
  * 不裁剪的三种情况要原样返回：`mode==='full'`（用户关掉治理）、`permissions` 不含 `'*'`

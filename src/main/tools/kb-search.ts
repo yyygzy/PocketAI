@@ -47,7 +47,7 @@ export const kbSearchTool: BuiltinTool = {
       return JSON.stringify({
         query,
         results: [],
-        note: '当前助手未绑定知识库，无法检索。请先在助手设置中绑定知识库。'
+        note: '当前助手未绑定知识库，无法检索。请先在助手设置中绑定知识库；本轮不要再调用 kb_search。'
       })
     }
 

@@ -47,6 +47,7 @@ describe('kb_search 工具', () => {
     const parsed = JSON.parse(out) as { results: unknown[]; note: string }
     expect(parsed.results).toEqual([])
     expect(parsed.note).toContain('未绑定知识库')
+    expect(parsed.note).toContain('不要再调用 kb_search')
     expect(retrieveMock).not.toHaveBeenCalled()
   })
 

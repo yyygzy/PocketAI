@@ -92,7 +92,13 @@ import { buildAvailableToolsHint } from './tool-prompt-hint'
 import { validateToolArguments } from './tool-args-validate'
 import { isTextProtocolForced } from './text-protocol-prefs'
 import { readToolSurfaceModePref } from './tool-surface-prefs'
-import { resolveToolSurfacePlan, selectToolSurface, TOOL_GROUP_OF, type ToolGroupId } from '../../shared/tool-groups'
+import {
+  markKbSearchUnavailable,
+  resolveToolSurfacePlan,
+  selectToolSurface,
+  TOOL_GROUP_OF,
+  type ToolGroupId
+} from '../../shared/tool-groups'
 import { buildToolsLoadSchema, parseToolsLoadArgs, pickMissedGroups, refreshCatalogInPrompt, TOOLS_LOAD_TOOL_NAME } from './tool-catalog'
 import { agentGroupLoadStatsRepo } from '../db/repositories/agent-group-load-stats.repo'
 import { isToolCatalogEnabled } from './tool-catalog-prefs'
@@ -1572,7 +1578,7 @@ class AgentEngine {
        *  · 子 run：面 = 父同款筛法的结果，再减去 `delegate_task` 与 confirm/deny 类工具 ——
        *    "子级授权 ⊆ 父级"因此是结构性成立的，不需要再去读一遍助手的 tool_permissions。
        */
-      const surface = toolRegistry.filterByPermissions(toolPermissions)
+      const surface = markKbSearchUnavailable(toolRegistry.filterByPermissions(toolPermissions), kbIds)
       /**
        * 工具面治理（候选 A）：把"发多少 schema"从"授权了什么"里拆开。
        *  · 只裁 `'*'` 宽授权；显式逐条授权的工具一枚不裁（判据在 selectToolSurface 里）；
