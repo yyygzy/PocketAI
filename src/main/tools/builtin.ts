@@ -89,7 +89,7 @@ const timeNowTool: BuiltinTool = {
     id: 'time.now',
     name: 'time_now',
     description:
-      '获取本地时间（ISO 8601 与人类可读格式 + Unix 毫秒时间戳）。可选 offset_days 参数做日期偏移：如查"100天后"传 {"offset_days": 100}，"3天前"传 {"offset_days": -3}。无参数时返回当前时间。',
+      '获取本地时间（ISO 8601 与人类可读格式 + Unix 毫秒时间戳）。可选 offset_days 参数做日期偏移：如查"100天后"传 {"offset_days": 100}，"3天前"传 {"offset_days": -3}。无参数时返回当前时间。返回中的 baseIso/baseLocal 是未偏移基准时间，offset_days 非 0 时 iso/local 是目标时间，不要和基准时间混淆。',
     parameters: {
       type: 'object',
       properties: {
@@ -106,14 +106,22 @@ const timeNowTool: BuiltinTool = {
   },
   async execute(args) {
     const offsetDays = typeof args.offset_days === 'number' && Number.isFinite(args.offset_days) ? args.offset_days : 0
-    const now = new Date(Date.now() + offsetDays * 86_400_000)
+    const base = new Date()
+    const target = new Date(base.getTime() + offsetDays * 86_400_000)
+    const formatLocal = (d: Date) => d.toLocaleString('zh-CN', { hour12: false })
     const weekdays = ['日', '一', '二', '三', '四', '五', '六']
     return JSON.stringify({
-      iso: now.toISOString(),
-      local: now.toLocaleString('zh-CN', { hour12: false }),
-      weekday: `星期${weekdays[now.getDay()]}`,
-      timestamp: now.getTime(),
+      iso: target.toISOString(),
+      local: formatLocal(target),
+      weekday: `星期${weekdays[target.getDay()]}`,
+      timestamp: target.getTime(),
       offset_days: offsetDays,
+      baseIso: base.toISOString(),
+      baseLocal: formatLocal(base),
+      note:
+        offsetDays === 0
+          ? 'offset_days=0，iso/local 为当前时间'
+          : `offset_days=${offsetDays}，iso/local 是从当前时间偏移 ${offsetDays} 天后的目标时间，不是当前日期`,
       tz: Intl.DateTimeFormat().resolvedOptions().timeZone
     })
   }

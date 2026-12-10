@@ -95,6 +95,34 @@ describe('validateToolArguments — schema 子约束', () => {
     expect(r.error).toContain('inputs[1]')
   })
 
+  it('items.required：数组元素缺字段时定位到下标', () => {
+    const s = schema({
+      properties: {
+        todos: {
+          type: 'array',
+          items: { type: 'object', required: ['content', 'status'] }
+        }
+      },
+      required: ['todos']
+    })
+    const r = validateToolArguments(
+      s,
+      '{"todos":[{"content":"a","status":"pending"},{"status":"pending"}]}'
+    )
+    expect(r.ok).toBe(false)
+    expect(r.error).toContain('todos[1]')
+    expect(r.error).toContain('content')
+  })
+
+  it('items.required：空字符串也视为缺失', () => {
+    const s = schema({
+      properties: { todos: { type: 'array', items: { type: 'object', required: ['content'] } } }
+    })
+    const r = validateToolArguments(s, '{"todos":[{"content":"  "}]}')
+    expect(r.ok).toBe(false)
+    expect(r.error).toContain('content')
+  })
+
   it('enum：非枚举值在执行前被拦住', () => {
     const s = schema({ properties: { mode: { type: 'string', enum: ['fast', 'safe'] } } })
     const r = validateToolArguments(s, '{"mode":"other"}')

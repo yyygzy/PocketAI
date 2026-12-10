@@ -186,7 +186,7 @@ export const weatherTool: BuiltinTool = {
     id: 'weather.query',
     name: 'weather_query',
     description:
-      '查询指定城市的实时天气与未来预报（含温度/体感/湿度/风速/降水与天气现象）。免费公共服务，无需配置。参数：location (string，城市名，中英文均可)，days (number, 可选, 预报天数 1-3, 默认 1=仅当天)。',
+      '查询指定城市的实时天气与自然日预报（含温度/体感/湿度/风速/降水与天气现象）。current 是实时观测（带 observedAt），daily 是各自然日的全天预报；两者口径不同，同一天可能不同。免费公共服务，无需配置。参数：location (string，城市名，中英文均可)，days (number, 可选, 预报天数 1-3, 默认 1=仅当天)。',
     parameters: {
       type: 'object',
       properties: {
@@ -242,6 +242,8 @@ export const weatherTool: BuiltinTool = {
     }
 
     const c = data.current
+    const currentMeta = c ? (c as unknown as Record<string, unknown>) : null
+    const observedAt = typeof currentMeta?.time === 'string' ? currentMeta.time : null
     const daily = (data.daily?.time ?? []).map((date, i) => ({
       date,
       weather: describeCode(data.daily?.weather_code?.[i]),
@@ -254,6 +256,7 @@ export const weatherTool: BuiltinTool = {
       location: { name: hit.name, admin1: hit.admin1 ?? null, country: hit.country ?? null },
       current: c
         ? {
+            observedAt,
             temperature: c.temperature_2m,
             feelsLike: c.apparent_temperature,
             humidity: c.relative_humidity_2m,
@@ -263,6 +266,7 @@ export const weatherTool: BuiltinTool = {
           }
         : null,
       daily,
+      note: 'current 为实时观测；daily 为各自然日的全天预报，可能与当前实时天气或当前降水量不同。',
       unit: '°C'
     })
   }

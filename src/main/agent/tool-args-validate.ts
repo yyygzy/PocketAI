@@ -24,6 +24,7 @@ interface JsonSchemaField {
   items?: {
     type?: string
     enum?: unknown[]
+    required?: string[]
   }
 }
 
@@ -128,19 +129,39 @@ export function validateToolArguments(
             error: `参数校验失败：${key} 最多允许 ${def.maxItems} 项，收到 ${v.length} 项。请精简后重新调用。`
           }
         }
-        if (def?.items?.type || Array.isArray(def?.items?.enum)) {
+        const itemsDef = def?.items
+        if (itemsDef?.type || Array.isArray(itemsDef?.enum) || Array.isArray(itemsDef?.required)) {
           for (let i = 0; i < v.length; i++) {
             const item = v[i]
-            if (def.items!.type && !matchesType(item, def.items!.type)) {
+            if (itemsDef?.type && !matchesType(item, itemsDef.type)) {
               return {
                 ok: false,
-                error: `参数校验失败：${key}[${i}] 必须是 ${def.items!.type}，收到 ${valueTypeLabel(item)}。请修正后重新调用。`
+                error: `参数校验失败：${key}[${i}] 必须是 ${itemsDef.type}，收到 ${valueTypeLabel(item)}。请修正后重新调用。`
               }
             }
-            if (Array.isArray(def.items!.enum) && !def.items!.enum.includes(item)) {
+            if (Array.isArray(itemsDef?.enum) && !itemsDef!.enum!.includes(item)) {
               return {
                 ok: false,
-                error: `参数校验失败：${key}[${i}] 必须是以下值之一：${enumLabel(def.items!.enum)}。请修正后重新调用。`
+                error: `参数校验失败：${key}[${i}] 必须是以下值之一：${enumLabel(itemsDef!.enum!)}。请修正后重新调用。`
+              }
+            }
+            if (Array.isArray(itemsDef?.required)) {
+              if (!item || typeof item !== 'object' || Array.isArray(item)) {
+                return {
+                  ok: false,
+                  error: `参数校验失败：${key}[${i}] 必须是 object，收到 ${valueTypeLabel(item)}。请修正后重新调用。`
+                }
+              }
+              const itemObj = item as Record<string, unknown>
+              for (const nestedKey of itemsDef!.required!) {
+                const nestedValue = itemObj[nestedKey]
+                const nestedBlank = typeof nestedValue === 'string' && nestedValue.trim() === ''
+                if (nestedValue === undefined || nestedValue === null || nestedBlank) {
+                  return {
+                    ok: false,
+                    error: `参数校验失败：${key}[${i}] 缺少必填字段 ${nestedKey}。请补齐后重新调用。`
+                  }
+                }
               }
             }
           }
