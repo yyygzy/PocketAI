@@ -139,9 +139,15 @@ function fromCsv(text: string, asObject: boolean): unknown {
   const headers = rows[0]!
   const result: Record<string, unknown>[] = []
   for (let r = 1; r < rows.length; r++) {
+    const cells = rows[r]!
+    if (cells.length !== headers.length) {
+      throw new Error(
+        `[CSV_COLUMN_COUNT_MISMATCH] CSV 第 ${r + 1} 行有 ${cells.length} 列，但表头有 ${headers.length} 列；请修正该行后重试（不静默丢弃或补空数据）`
+      )
+    }
     const row: Record<string, unknown> = {}
     for (let c = 0; c < headers.length; c++) {
-      row[headers[c]!] = rows[r]![c] ?? ''
+      row[headers[c]!] = cells[c] ?? ''
     }
     result.push(row)
   }

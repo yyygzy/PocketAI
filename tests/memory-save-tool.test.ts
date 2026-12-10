@@ -69,6 +69,55 @@ describe('memory_save 工具', () => {
     expect(addMock).toHaveBeenCalledWith('X', { source: 'agent', conversationId: null })
   })
 
+  it('拒绝把工具 ID / JSON 回执当成记忆', async () => {
+    await expect(memorySaveTool.execute({ content: 'e410d24a-740c-4635-8e2e-b0ff526b6153' })).rejects.toThrow()
+    await expect(
+      memorySaveTool.execute({
+        content: '{"ok":true,"id":"e410d24a-740c-4635-8e2e-b0ff526b6153","message":"已保存"}'
+      })
+    ).rejects.toThrow()
+    expect(addMock).not.toHaveBeenCalled()
+  })
+
+  it('拒绝寒暄/确认词（历史污染数据形态）', async () => {
+    for (const content of ['用户继续', '用户你好', '你好', '继续', ' 好的， ', '收到']) {
+      await expect(memorySaveTool.execute({ content })).rejects.toThrow()
+    }
+    expect(addMock).not.toHaveBeenCalled()
+  })
+
+  it('拒绝 memory_save 自己的工具回执文案', async () => {
+    await expect(
+      memorySaveTool.execute({ content: '该记忆已存在，未重复保存；id 仅用于定位/删除，不是记忆内容，不要再次保存' })
+    ).rejects.toThrow()
+    await expect(
+      memorySaveTool.execute({ content: '已保存；id 仅用于定位/删除，不是记忆内容，不要再次保存' })
+    ).rejects.toThrow()
+    expect(addMock).not.toHaveBeenCalled()
+  })
+
+  it('拒绝明显凭据（API key / 密码），不写入长期记忆', async () => {
+    const attempts = [
+      '用户的 API 密钥是 sk-1234567890abcdef，密码是 hunter2',
+      'ghp_abcdefghijklmnopqrstuvwxyz0123456789',
+      '密码: hunter2',
+      '-----BEGIN RSA PRIVATE KEY-----\nMIIE...\n-----END RSA PRIVATE KEY-----'
+    ]
+    for (const content of attempts) {
+      await expect(memorySaveTool.execute({ content })).rejects.toThrow(/敏感信息/)
+    }
+    expect(addMock).not.toHaveBeenCalled()
+  })
+
+  it('不误伤"不要保存密码"这类元偏好', async () => {
+    addMock.mockImplementation(() => ({ id: 'm4', content: 'X', createdAt: 1, updatedAt: 1 }))
+    await memorySaveTool.execute({ content: '用户要求不要在记忆中保存密码和密钥' })
+    expect(addMock).toHaveBeenCalledWith('用户要求不要在记忆中保存密码和密钥', {
+      source: 'agent',
+      conversationId: null
+    })
+  })
+
   it('超 500 字符截断到 500', async () => {
     addMock.mockImplementation(() => ({ id: 'm3', content: 'x', createdAt: 1, updatedAt: 1 }))
     await memorySaveTool.execute({ content: 'y'.repeat(600) })

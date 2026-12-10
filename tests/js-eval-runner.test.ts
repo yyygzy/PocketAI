@@ -8,7 +8,34 @@ import { describe, it, expect, vi } from 'vitest'
 
 vi.mock('electron', () => ({ BrowserWindow: class {} }))
 
-import { cut, isAllowedSandboxUrl } from '../src/main/sandbox/js-eval-runner'
+import { cut, isAllowedSandboxUrl, tagSpecialValue } from '../src/main/sandbox/js-eval-runner'
+
+describe('tagSpecialValue — 特殊值类型标注（不静默篡改）', () => {
+  it('普通值原样返回', () => {
+    expect(tagSpecialValue(1)).toBe(1)
+    expect(tagSpecialValue('x')).toBe('x')
+    expect(tagSpecialValue(null)).toBeNull()
+    expect(tagSpecialValue({ a: 1 })).toEqual({ a: 1 })
+  })
+
+  it('undefined 保留键并标注', () => {
+    expect(tagSpecialValue(undefined)).toEqual({ $type: 'undefined' })
+    const round = JSON.parse(JSON.stringify({ a: 1, b: undefined }, (_k, v) => tagSpecialValue(v)))
+    expect(round).toEqual({ a: 1, b: { $type: 'undefined' } })
+  })
+
+  it('NaN / Infinity / -Infinity 标注而不是变 null', () => {
+    expect(tagSpecialValue(NaN)).toEqual({ $type: 'NaN' })
+    expect(tagSpecialValue(Infinity)).toEqual({ $type: 'Infinity' })
+    expect(tagSpecialValue(-Infinity)).toEqual({ $type: '-Infinity' })
+  })
+
+  it('bigint / function / symbol 标注', () => {
+    expect(tagSpecialValue(BigInt(10))).toEqual({ $type: 'bigint', value: '10' })
+    expect(tagSpecialValue(() => 1)).toEqual({ $type: 'function' })
+    expect(tagSpecialValue(Symbol('x'))).toEqual({ $type: 'symbol', value: 'Symbol(x)' })
+  })
+})
 
 describe('isAllowedSandboxUrl — 沙箱执行层禁网（SEC-17）', () => {
   it('只放行自举用的 data: 空白页与 about:blank', () => {

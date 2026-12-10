@@ -257,7 +257,7 @@ const jsEvalTool: BuiltinTool = {
     id: 'js.eval',
     name: 'js_eval',
     description:
-      '在隔离沙箱中执行 JavaScript 进行计算或数据处理（无受信网络与文件访问、无 DOM、无 Node API；5 秒超时；结果序列化后截断 2000 字符）。代码是异步函数体，用 return 返回结果，例如 return [1,2,3].reduce((a,b)=>a+b,0)。',
+      '在隔离沙箱中执行 JavaScript 进行计算或数据处理（无受信网络与文件访问、无 DOM、无 Node API；5 秒超时；结果序列化后截断 2000 字符）。代码是异步函数体，用 return 返回结果，例如 return [1,2,3].reduce((a,b)=>a+b,0)。结果为 JSON；JSON 无法表达的值会标注为 {\"$type\":...}：undefined / NaN / Infinity / -Infinity / bigint（值在 value 字段，不带 n 后缀）/ function / symbol / circular（循环引用），不会静默变成 null 或丢键。',
     parameters: {
       type: 'object',
       properties: {

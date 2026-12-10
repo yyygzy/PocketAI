@@ -191,7 +191,7 @@ export const weatherTool: BuiltinTool = {
       type: 'object',
       properties: {
         location: { type: 'string', description: '城市名，如 北京 / Shanghai' },
-        days: { type: 'number', description: '预报天数 1-3，默认 1' }
+        days: { type: 'number', description: '预报天数 1-3，默认 1', minimum: 1, maximum: 3 }
       },
       required: ['location'],
       additionalProperties: false
@@ -204,7 +204,11 @@ export const weatherTool: BuiltinTool = {
   async execute(args, ctx) {
     const location = String(args?.location ?? '').trim()
     if (!location) throw new Error('location 不能为空')
-    const days = Math.min(3, Math.max(1, Math.floor(Number(args?.days) || 1)))
+    const daysRaw = args?.days === undefined ? 1 : Number(args?.days)
+    if (!Number.isInteger(daysRaw) || daysRaw < 1 || daysRaw > 3) {
+      throw new Error(`days 必须是 1-3 的整数，收到 ${JSON.stringify(args?.days)}`)
+    }
+    const days = daysRaw
     const deadline = Date.now() + TOTAL_BUDGET_MS
 
     const hit = await geocode(location, deadline, ctx?.signal).catch((e: unknown) => {

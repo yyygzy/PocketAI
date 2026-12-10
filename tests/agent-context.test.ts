@@ -34,10 +34,14 @@ vi.mock('../src/main/tools/registry', () => ({
     getSchema: () => undefined
   },
   // badArgsError 为纯字符串函数，与 src/main/tools/registry.ts 实现保持一致；
-  // 此处锁定 [BAD_ARGS] 前缀契约（engine 的修正引导检测依赖该前缀）。
+  // 此处锁定统一格式契约（code=BAD_ARGS 供 engine 的修正引导检测识别）。
   badArgsError: (argsJson: string, detail: string) => {
     const raw = argsJson ? argsJson.slice(0, 200) : '(空)'
-    return `[BAD_ARGS] 参数 JSON 解析失败：${detail}\n原始参数：${raw}\n请修正 JSON 格式（确保引号、逗号、括号正确）后重新调用该工具，不要使用相同的错误参数。`
+    return JSON.stringify({
+      ok: false,
+      code: 'BAD_ARGS',
+      error: `参数 JSON 解析失败：${detail}\n原始参数：${raw}\n请修正 JSON 格式（确保引号、逗号、括号正确）后重新调用该工具，不要使用相同的错误参数。`
+    })
   }
 }))
 vi.mock('../src/main/tools/fs-tools', () => ({
@@ -345,13 +349,15 @@ describe('buildImageParts — 图片 multimodal parts（收口层）', () => {
   })
 })
 
-describe('badArgsError — BAD_ARGS 富文本收口', () => {
-  it('[BAD_ARGS] 前缀 + 原始参数 + 修正引导', () => {
+describe('badArgsError — BAD_ARGS 统一错误收口', () => {
+  it('{ok:false,code:BAD_ARGS} + 原始参数 + 修正引导', () => {
     const out = badArgsError('{"q":"x"', 'Unexpected end')
-    expect(out.startsWith('[BAD_ARGS]')).toBe(true)
-    expect(out).toContain('参数 JSON 解析失败：Unexpected end')
-    expect(out).toContain('原始参数：{"q":"x"')
-    expect(out).toContain('不要使用相同的错误参数')
+    const payload = JSON.parse(out)
+    expect(payload.ok).toBe(false)
+    expect(payload.code).toBe('BAD_ARGS')
+    expect(payload.error).toContain('参数 JSON 解析失败：Unexpected end')
+    expect(payload.error).toContain('原始参数：{"q":"x"')
+    expect(payload.error).toContain('不要使用相同的错误参数')
   })
 
   it('空参数显示 (空)；超长参数截断到 200 字符', () => {

@@ -102,6 +102,22 @@ export function cut(s: string, max = MAX_RESULT_CHARS): string {
   return s.slice(0, Math.max(0, max - suffix.length)) + suffix
 }
 
+/**
+ * 特殊值标注：JSON 原生会把 undefined 键丢掉、NaN/Infinity 变 null、BigInt 直接抛错。
+ * 这里显式标注类型，避免"数据处理"场景下静默篡改结果。
+ * 必须是无闭包的纯函数——源码会被 toString() 注入沙箱页面执行，因此不能引用模块级变量。
+ */
+export function tagSpecialValue(v: unknown): unknown {
+  if (v === undefined) return { $type: 'undefined' }
+  if (typeof v === 'number' && !Number.isFinite(v)) {
+    return { $type: Number.isNaN(v) ? 'NaN' : v > 0 ? 'Infinity' : '-Infinity' }
+  }
+  if (typeof v === 'bigint') return { $type: 'bigint', value: v.toString() }
+  if (typeof v === 'function') return { $type: 'function' }
+  if (typeof v === 'symbol') return { $type: 'symbol', value: String(v) }
+  return v
+}
+
 async function doRunEval(code: string, signal?: AbortSignal): Promise<string> {
   const src = String(code ?? '')
   if (!src.trim()) throw new Error('code 不能为空')
@@ -114,17 +130,15 @@ async function doRunEval(code: string, signal?: AbortSignal): Promise<string> {
       const __fn = new __AsyncFunction(${JSON.stringify(src)});
       const __result = await __fn();
       const __seen = new WeakSet();
+      const __tag = ${tagSpecialValue.toString()};
       const __json = JSON.stringify(__result, (_k, v) => {
-        if (typeof v === 'function') return '[Function]';
-        if (typeof v === 'symbol') return String(v);
-        if (typeof v === 'bigint') return v.toString() + 'n';
         if (typeof v === 'object' && v !== null) {
-          if (__seen.has(v)) return '[Circular]';
+          if (__seen.has(v)) return { $type: 'circular' };
           __seen.add(v);
         }
-        return v;
+        return __tag(v);
       });
-      return { ok: true, text: __json === undefined ? 'undefined' : __json };
+      return { ok: true, text: __json === undefined ? '{"$type":"undefined"}' : __json };
     } catch (__err) {
       return { ok: false, error: String((__err && __err.message) || __err) };
     }

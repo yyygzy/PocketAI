@@ -132,6 +132,24 @@ describe('validateToolArguments — schema 子约束', () => {
   })
 })
 
+describe('validateToolArguments — 统一错误格式', () => {
+  it('错误是 {ok:false,code:"INVALID_ARGUMENTS",error} 的 JSON 字符串', () => {
+    const s = schema({ properties: { location: { type: 'string' } }, required: ['location'] })
+    const r = validateToolArguments(s, '{}')
+    expect(r.ok).toBe(false)
+    const payload = JSON.parse(r.error!)
+    expect(payload).toEqual({
+      ok: false,
+      code: 'INVALID_ARGUMENTS',
+      error: expect.stringContaining('缺少必填参数 location')
+    })
+  })
+
+  it('合法调用不产生 error 字段', () => {
+    expect(validateToolArguments(schema({}), '').error).toBeUndefined()
+  })
+})
+
 describe('validateToolArguments — 宽松边界', () => {
   it('schema 未声明类型 → 不拦（enum/oneOf 等交给工具自身）', () => {
     const s = schema({ properties: { mode: {} } })

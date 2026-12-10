@@ -1,5 +1,5 @@
 // kb_search 内置工具测试
-// 覆盖：kbIds 透传、top_k 钳制、片段截断与空白折叠、未绑定/空结果提示、错误透传
+// 覆盖：kbIds 透传、top_k 越界明确报错、片段截断与空白折叠、未绑定/空结果提示、错误透传
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 vi.mock('../src/main/knowledge/rag', () => ({
@@ -70,16 +70,24 @@ describe('kb_search 工具', () => {
     expect(retrieveMock).toHaveBeenCalledWith(['kb1', 'kb2'], '退款', { topN: 4 })
   })
 
-  it('top_k 钳制：超上限取 8，非法值（0/负数/非数字）取默认 4', async () => {
+  it('top_k 越界 / 非整数 / 非数字 → 明确报错（即使未绑定知识库也先校验）', async () => {
+    for (const top_k of [99, 0, -2, 2.5, 'abc']) {
+      await expect(
+        kbSearchTool.execute({ query: 'q', top_k }, { kbIds: ['kb1'] })
+      ).rejects.toThrow('top_k 必须是 1-8 的整数')
+    }
+    await expect(
+      kbSearchTool.execute({ query: 'q', top_k: 999 })
+    ).rejects.toThrow('top_k 必须是 1-8 的整数')
+    expect(retrieveMock).not.toHaveBeenCalled()
+  })
+
+  it('top_k 边界 1 / 8 正常透传', async () => {
     retrieveMock.mockResolvedValue({ query: 'q', chunks: [] })
-    await kbSearchTool.execute({ query: 'q', top_k: 99 }, { kbIds: ['kb1'] })
+    await kbSearchTool.execute({ query: 'q', top_k: 1 }, { kbIds: ['kb1'] })
+    expect(retrieveMock).toHaveBeenLastCalledWith(['kb1'], 'q', { topN: 1 })
+    await kbSearchTool.execute({ query: 'q', top_k: 8 }, { kbIds: ['kb1'] })
     expect(retrieveMock).toHaveBeenLastCalledWith(['kb1'], 'q', { topN: 8 })
-    await kbSearchTool.execute({ query: 'q', top_k: 0 }, { kbIds: ['kb1'] })
-    expect(retrieveMock).toHaveBeenLastCalledWith(['kb1'], 'q', { topN: 4 })
-    await kbSearchTool.execute({ query: 'q', top_k: -2 }, { kbIds: ['kb1'] })
-    expect(retrieveMock).toHaveBeenLastCalledWith(['kb1'], 'q', { topN: 4 })
-    await kbSearchTool.execute({ query: 'q', top_k: 'abc' }, { kbIds: ['kb1'] })
-    expect(retrieveMock).toHaveBeenLastCalledWith(['kb1'], 'q', { topN: 4 })
   })
 
   it('结果映射：docTitle/docId/chunkId/kbId/seq 逐个透传，分数四舍五入到 4 位', async () => {

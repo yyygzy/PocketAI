@@ -51,6 +51,7 @@ import { ragService } from '../knowledge/rag'
 import { chunksToSources } from '../../shared/kb-sources'
 import { noteRetrievalDegradation } from '../knowledge/retrieval-degrade'
 import { toolRegistry, badArgsError } from '../tools/registry'
+import { normalizeToolError, toolError, toolErrorCode } from '../tools/tool-error'
 import type { ToolAgentContext, ToolClassification } from '../tools/builtin'
 import { getWorkspaceDir, resolveWorkspacePath, buildFsWritePreview } from '../tools/fs-tools'
 import { buildApplyPatchPreview } from '../tools/patch-tools'
@@ -3328,7 +3329,7 @@ class AgentEngine {
 
     // BAD_ARGS 自动修正引导
     const hasBadArgs = results.some(
-      (r) => r?.isError && r.content.startsWith('[BAD_ARGS]')
+      (r) => r?.isError && toolErrorCode(r.content) === 'BAD_ARGS'
     )
     if (hasBadArgs) {
       messages.push({
@@ -3966,7 +3967,7 @@ class AgentEngine {
       return {
         toolCallId: tc.id,
         name: tc.function.name,
-        content: argCheck.error ?? '参数校验失败',
+        content: argCheck.error ?? toolError('INVALID_ARGUMENTS', '参数校验失败'),
         isError: true
       }
     }
@@ -4031,7 +4032,7 @@ class AgentEngine {
       return {
         toolCallId: tc.id,
         name: tc.function.name,
-        content: `工具执行失败: ${errMsg(e)}`,
+        content: normalizeToolError(e),
         isError: true
       }
     } finally {

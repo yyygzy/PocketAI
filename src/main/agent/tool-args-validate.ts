@@ -9,6 +9,7 @@
 // minItems / maxItems / enum / items.type。其余约束仍由工具自身做业务校验，宁可漏报，
 // 不能把原本能跑通的调用挡在门外。
 import type { ToolSchema } from '../../shared/types'
+import { toolError } from '../tools/tool-error'
 
 export interface ToolArgsValidation {
   ok: boolean
@@ -67,7 +68,7 @@ function matchesType(value: unknown, type: string): boolean {
 }
 
 /** 校验工具参数；schema 缺失时只校验 JSON 形态 */
-export function validateToolArguments(
+function validateToolArgumentsRaw(
   schema: ToolSchema | null | undefined,
   argsJson: string
 ): ToolArgsValidation {
@@ -175,4 +176,20 @@ export function validateToolArguments(
     }
   }
   return { ok: true }
+}
+
+/**
+ * 对外入口：把纯文本校验错误包装成统一工具错误格式。
+ * 内部逻辑保持原来的纯文本（便于测试与复用），只在边界上做一次结构化。
+ */
+export function validateToolArguments(
+  schema: ToolSchema | null | undefined,
+  argsJson: string
+): ToolArgsValidation {
+  const result = validateToolArgumentsRaw(schema, argsJson)
+  if (!result.ok && result.error) {
+    const detail = result.error.replace(/^参数校验失败[：:]\s*/, '')
+    return { ok: false, error: toolError('INVALID_ARGUMENTS', detail) }
+  }
+  return result
 }

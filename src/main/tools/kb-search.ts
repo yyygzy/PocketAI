@@ -27,7 +27,7 @@ export const kbSearchTool: BuiltinTool = {
       type: 'object',
       properties: {
         query: { type: 'string', description: '检索问题或关键词' },
-        top_k: { type: 'number', description: '返回片段数，默认 4，最多 8' }
+        top_k: { type: 'number', description: '返回片段数，默认 4，最多 8', minimum: 1, maximum: MAX_TOP_K }
       },
       required: ['query'],
       additionalProperties: false
@@ -42,6 +42,13 @@ export const kbSearchTool: BuiltinTool = {
     const query = String(args?.query ?? '').trim()
     if (!query) throw new Error('query 不能为空')
 
+    // top_k 先校验再判空知识库：否则"未绑定知识库"的提前返回会掩盖越界参数
+    const topKRaw = args?.top_k === undefined ? DEFAULT_TOP_K : Number(args?.top_k)
+    if (!Number.isInteger(topKRaw) || topKRaw < 1 || topKRaw > MAX_TOP_K) {
+      throw new Error(`top_k 必须是 1-${MAX_TOP_K} 的整数，收到 ${JSON.stringify(args?.top_k)}`)
+    }
+    const topK = topKRaw
+
     const kbIds = ctx?.kbIds ?? []
     if (kbIds.length === 0) {
       return JSON.stringify({
@@ -50,12 +57,6 @@ export const kbSearchTool: BuiltinTool = {
         note: '当前助手未绑定知识库，无法检索。请先在助手设置中绑定知识库；本轮不要再调用 kb_search。'
       })
     }
-
-    const topKRaw = Number(args?.top_k)
-    const topK =
-      Number.isFinite(topKRaw) && topKRaw > 0
-        ? Math.min(Math.floor(topKRaw), MAX_TOP_K)
-        : DEFAULT_TOP_K
 
     const { chunks } = await ragService.retrieve(kbIds, query, { topN: topK })
     if (chunks.length === 0) {

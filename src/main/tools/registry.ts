@@ -27,6 +27,7 @@ import type {
 import { EXTERNAL_CONTENT_NOTICE } from '../../shared/external-content'
 import type { ToolPolicyReasonCode } from '../../shared/tool-policy-reasons'
 import { errMsg } from '../error'
+import { normalizeToolError, toolError } from './tool-error'
 import { assertToolExecutionAllowed } from '../agent/dry-run-scope'
 import { recordPerf, logPerfDebug } from '../steward/perf-probe'
 
@@ -540,18 +541,21 @@ class ToolRegistry {
       const content = stringifyMcpResult(raw)
       return { toolCallId: '', name: toolName, content, isError: mcpResultIsError(raw) }
     } catch (e) {
-      return { toolCallId: '', name: toolName, content: errMsg(e), isError: true }
+      return { toolCallId: '', name: toolName, content: normalizeToolError(e), isError: true }
     }
   }
 }
 
 /**
- * BAD_ARGS 富文本错误（[BAD_ARGS] 前缀供引擎识别并追加修正引导）。
+ * BAD_ARGS 富文本错误（code=BAD_ARGS 供引擎识别并追加修正引导）。
  * classify 解析失败（deny 路径）与 execute 解析失败共用，保证引导文案一致。
  */
 export function badArgsError(argsJson: string, detail: string): string {
   const raw = argsJson ? argsJson.slice(0, 200) : '(空)'
-  return `[BAD_ARGS] 参数 JSON 解析失败：${detail}\n原始参数：${raw}\n请修正 JSON 格式（确保引号、逗号、括号正确）后重新调用该工具，不要使用相同的错误参数。`
+  return toolError(
+    'BAD_ARGS',
+    `参数 JSON 解析失败：${detail}\n原始参数：${raw}\n请修正 JSON 格式（确保引号、逗号、括号正确）后重新调用该工具，不要使用相同的错误参数。`
+  )
 }
 
 /** 取两个判定中更严格者（deny > confirm > allow），reason 随更严结果 */

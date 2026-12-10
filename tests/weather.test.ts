@@ -2,7 +2,7 @@
 //
 // 覆盖 src/main/tools/weather.ts 的 weatherTool.execute：
 //  - location 校验：空串抛错
-//  - days clamp：<1 → 1、>3 → 3、1-3 → 原值、非数字 → 1
+//  - days 合法性：<1 / >3 / 非整数 / 非数字 → 明确抛错（不再静默钳位）
 //  - geocode 分支：非 200 抛错、无效 JSON 抛错、results 空抛错
 //  - forecast 分支：非 200 抛错、无效 JSON 抛错
 //  - 正常流程：geocode 返回 hit + forecast 返回 current + daily → 输出结构
@@ -70,35 +70,30 @@ describe('weatherTool.execute location 校验', () => {
 
 // ── days clamp ───────────────────────────────────────────
 
-describe('weatherTool.execute days clamp', () => {
-  const baseForecast = { current: { temperature_2m: 20 }, daily: { time: [], weather_code: [], temperature_2m_max: [], temperature_2m_min: [], precipitation_sum: [] } }
-
-  it('days < 1 → 1', async () => {
-    mockGeocode({ name: '北京', latitude: 39.9, longitude: 116.4 })
-    mockForecast(baseForecast)
-    await weatherTool.execute({ location: '北京', days: 0 })
-    // forecast_days=1 应出现在第二次 safeFetch 调用 url
-    expect(String(mockSafeFetch.mock.calls[1]![0]!)).toContain('forecast_days=1')
+describe('weatherTool.execute days 合法性校验', () => {
+  it('days < 1 / > 3 → 明确报错，不发网络请求', async () => {
+    await expect(weatherTool.execute({ location: '北京', days: 0 })).rejects.toThrow('days 必须是 1-3 的整数')
+    await expect(weatherTool.execute({ location: '北京', days: 10 })).rejects.toThrow('days 必须是 1-3 的整数')
+    expect(mockSafeFetch).not.toHaveBeenCalled()
   })
 
-  it('days > 3 → 3', async () => {
-    mockGeocode({ name: '北京', latitude: 39.9, longitude: 116.4 })
-    mockForecast(baseForecast)
-    await weatherTool.execute({ location: '北京', days: 10 })
-    expect(String(mockSafeFetch.mock.calls[1]![0]!)).toContain('forecast_days=3')
+  it('days 非整数 / 非数字 → 明确报错', async () => {
+    await expect(weatherTool.execute({ location: '北京', days: 2.5 })).rejects.toThrow('days 必须是 1-3 的整数')
+    await expect(weatherTool.execute({ location: '北京', days: 'abc' })).rejects.toThrow('days 必须是 1-3 的整数')
+    expect(mockSafeFetch).not.toHaveBeenCalled()
   })
 
   it('days 1-3 → 透传', async () => {
     mockGeocode({ name: '北京', latitude: 39.9, longitude: 116.4 })
-    mockForecast(baseForecast)
+    mockForecast({ current: null, daily: {} })
     await weatherTool.execute({ location: '北京', days: 2 })
     expect(String(mockSafeFetch.mock.calls[1]![0]!)).toContain('forecast_days=2')
   })
 
-  it('days 非数字 → 1', async () => {
+  it('days 缺省 → 1', async () => {
     mockGeocode({ name: '北京', latitude: 39.9, longitude: 116.4 })
-    mockForecast(baseForecast)
-    await weatherTool.execute({ location: '北京', days: 'abc' })
+    mockForecast({ current: null, daily: {} })
+    await weatherTool.execute({ location: '北京' })
     expect(String(mockSafeFetch.mock.calls[1]![0]!)).toContain('forecast_days=1')
   })
 })
@@ -192,7 +187,8 @@ describe('weatherTool.execute 正常流程', () => {
       humidity: 45,
       windSpeed: 3.2,
       precipMm: 0,
-      weather: '晴' // WMO 0
+      weather: '晴', // WMO 0
+      observedAt: null
     })
     expect(out.daily).toHaveLength(2)
     expect(out.daily[0]).toEqual({
