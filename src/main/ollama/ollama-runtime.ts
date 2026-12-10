@@ -234,10 +234,22 @@ async function startServe(): Promise<{ started: boolean; reused: boolean }> {
   fs.mkdirSync(modelsDir(), { recursive: true })
 
   // ① manifests 目录预清理（解决 race condition 秒崩）
+  //    **只删空目录**。如果目录里有 manifest（用户已拉过模型），绝对不能删 ——
+  //    删了 serve 就看不到任何模型，用户在面板里又得重新 pull。
+  //    我们要解决的 race condition 场景是「空目录」，正常有内容的 manifests 永远不动。
   for (const sub of ['manifests-v2', 'manifests']) {
     const dir = path.join(modelsDir(), sub)
     try {
-      if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true })
+      if (!fs.existsSync(dir)) continue
+      const entries = fs.readdirSync(dir)
+      if (entries.length === 0) {
+        // 空目录 —— race condition 场景，删掉让 serve 从零建
+        fs.rmSync(dir, { recursive: true, force: true })
+        log.debug(`ollama 预清理空目录: ${dir}`)
+      } else {
+        // 有 manifest —— 跳过，不要碰用户已拉的模型
+        log.debug(`ollama 预清理跳过（有 ${entries.length} 个 manifest）: ${dir}`)
+      }
     } catch {
       // 删不掉就跳过——最坏 serve 会再次尝试，最多就是再崩一次，但主流程不阻塞
       log.debug(`ollama 预清理跳过（目录可能被锁）: ${dir}`)
