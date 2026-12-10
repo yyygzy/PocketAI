@@ -60,7 +60,10 @@ const WIKIPEDIA_HOSTS = [
   'https://it.wikipedia.org'
 ]
 const OLLAMA_LOOPBACK = 'http://127.0.0.1:11434'
-const OLLAMA_RECOMMEND_LOOPBACK = 'http://localhost:11434'
+// §2026-12-10: 注意不要再写 localhost:11434 当常量 —— Windows 上 localhost 默认解析成 ::1（IPv6），
+// 但我们启动 Ollama 时用 OLLAMA_HOST=127.0.0.1:11434（IPv4 only），两者不连。
+// 推荐探测也必须用 127.0.0.1：
+const OLLAMA_RECOMMEND_LOOPBACK = 'http://127.0.0.1:11434'
 const OLLAMA_OFFICIAL = 'https://github.com/ollama/ollama'
 const OLLAMA_REGISTRY = 'https://registry.ollama.ai'
 const PYTHON_STANDALONE = 'https://github.com/astral-sh/python-build-standalone'

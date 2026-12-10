@@ -23,7 +23,7 @@ import { classifyProbeFailure } from '../../shared/ollama-probe'
 import { getHardwareInfoAsync } from './hardware'
 
 const GB = 1024 * 1024 * 1024
-const OLLAMA_TAGS_URL = 'http://localhost:11434/api/tags'
+const OLLAMA_TAGS_URL = 'http://127.0.0.1:11434/api/tags'
 const PROBE_TIMEOUT_MS = 2500
 
 interface OllamaTag {

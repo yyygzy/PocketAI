@@ -15,12 +15,19 @@ import { safeHandle, argsSchema, z } from '../safe-handle'
  * 用户已手动配置过（含 LM Studio 等其他本地端口）时不动其记录，只补缺失的 ollama 条目。
  */
 function ensureOllamaProvider(model: string): string {
-  const localBaseUrl = 'http://localhost:11434/v1'
+  const localBaseUrl = 'http://127.0.0.1:11434/v1'
   // U-12 用 URL 解析精确匹配端口和 host，避免 includes('11434') 子串命中非标准端口
   const isLocalOllamaUrl = (baseUrl: string): boolean => {
     try {
       const u = new URL(baseUrl)
-      return (u.hostname === 'localhost' || u.hostname === '127.0.0.1') && u.port === '11434'
+      // §2026-12-10: 接受 127.0.0.1 / localhost / [::1] 三种写法作为本地 Ollama。
+      // 代码内部一律写死 127.0.0.1（IPv4 only —— 因为我们启动 Ollama 时用 OLLAMA_HOST=127.0.0.1:11434），
+      // 但数据库里可能有用户以前手动填的 localhost，去重与识别时不能不认它。
+      return (
+        u.hostname === '127.0.0.1' ||
+        u.hostname === 'localhost' ||
+        u.hostname === '::1'
+      ) && u.port === '11434'
     } catch {
       return false
     }

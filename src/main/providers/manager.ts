@@ -31,7 +31,19 @@ class ProviderManager {
     const record = providerRepo.get(id)
     if (!record) throw new Error(`Provider 不存在: ${id}`)
     if (!record.enabled) throw new Error(`Provider 已禁用: ${record.name}`)
-    const baseUrl = normalizeBaseUrl(record.baseUrl)
+    // §2026-12-10: Ollama 类型做 hostname 归一化 —— Windows 上 localhost 默认解析 ::1（IPv6），
+    // 但 Ollama 只监听 127.0.0.1（OLLAMA_HOST=127.0.0.1:11434），两者不连。
+    // 数据库里可能有历史记录写 localhost 或 [::1]，这里统一折成 127.0.0.1 再交给 adapter。
+    let baseUrl = normalizeBaseUrl(record.baseUrl)
+    if (record.type === 'ollama') {
+      try {
+        const u = new URL(baseUrl)
+        if (u.hostname === 'localhost' || u.hostname === '::1' || u.hostname === '[::1]') {
+          u.hostname = '127.0.0.1'
+          baseUrl = u.toString()
+        }
+      } catch { /* 坏 URL 不在这里吞，让下游报 */ }
+    }
     // Anthropic / Gemini 走各自原生协议：真实 tool_use / functionCall 形状与 token 用量，
     // 不再靠 OpenAI 兼容层猜字段。其余类型（含 ollama）仍走 OpenAI 兼容端点。
     let adapter: ProviderAdapter
