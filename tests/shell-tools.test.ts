@@ -23,7 +23,15 @@ vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => '', getAppPath: () => process.cwd() }
 }))
 
-import { classifyCommand, findDangerRanges, checkWindowsShellSyntax, getShellInfo } from '../src/main/tools/shell-tools'
+import {
+  classifyCommand,
+  findDangerRanges,
+  checkWindowsShellSyntax,
+  getShellInfo,
+  shellDeleteVerification,
+  parseShellDeleteVerification,
+  buildShellDeleteVerificationReminder
+} from '../src/main/tools/shell-tools'
 
 const WS = 'C:\\agent-workspace'
 
@@ -469,5 +477,45 @@ describe('P0-3b 会写盘命令补进 CONFIRM', () => {
       expect(classifyCommand('node --version', WS)).toEqual({ decision: 'allow' })
       expect(classifyCommand('bash --version', WS)).toEqual({ decision: 'allow' })
     })
+  })
+})
+
+describe('删除类命令后的 fs_list 复查约束', () => {
+  it('识别常见删除类命令', () => {
+    const commands = [
+      'del /q workflow_test.zip',
+      'rm -rf dist',
+      'rmdir build',
+      'Remove-Item -Force temp.txt',
+      'git clean -fd',
+      'find . -name "*.tmp" -delete',
+      'rsync -a --delete src/ dest/'
+    ]
+    for (const cmd of commands) {
+      expect(shellDeleteVerification(cmd)?.reason).toBe('DANGEROUS_DELETE')
+    }
+  })
+
+  it('非删除命令不要求复查', () => {
+    expect(shellDeleteVerification('git status')).toBeNull()
+    expect(shellDeleteVerification('dir')).toBeNull()
+    expect(shellDeleteVerification('echo %ERRORLEVEL%')).toBeNull()
+  })
+
+  it('shell_exec 结果可解析为复查要求，并生成一次性提醒', () => {
+    const verification = shellDeleteVerification('del /q workflow_test.zip')!
+    const content = JSON.stringify({ requiresVerification: true, verification })
+    const parsed = parseShellDeleteVerification(content)
+
+    expect(parsed?.command).toBe('del /q workflow_test.zip')
+    const reminder = buildShellDeleteVerificationReminder(parsed, false)
+    expect(reminder).toContain('fs_list')
+    expect(reminder).toContain('workflow_test.zip')
+    expect(buildShellDeleteVerificationReminder(parsed, true)).toBeNull()
+  })
+
+  it('缺少标记或坏 JSON 不解析为复查要求', () => {
+    expect(parseShellDeleteVerification('not json')).toBeNull()
+    expect(parseShellDeleteVerification(JSON.stringify({ ok: true }))).toBeNull()
   })
 })

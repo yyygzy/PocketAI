@@ -379,6 +379,9 @@ interface ShellExecResult {
   stderrTruncated: boolean
   timedOut: boolean
   durationMs: number
+  /** 删除类命令执行后要求模型必须用 fs_list 复查，不能只凭 exitCode 声称成功 */
+  requiresVerification?: boolean
+  verification?: ShellDeleteVerification | null
 }
 
 export interface ShellInfo {
@@ -414,6 +417,64 @@ export function checkWindowsShellSyntax(
     `当前 shell 是 cmd.exe，命令中的 "${hit}" 属于 POSIX/Git Bash 写法，cmd 不会按预期解释，可能静默不生效。` +
     '请改用 cmd 语法：删除用 del /q <文件>，多命令用 &&/||/&，查看结果用 &&/|| 或 echo %ERRORLEVEL%，解压用 Expand-Archive。' +
     '删除后请用 fs_list 复查目标是否仍存在。'
+  )
+}
+
+/** 删除类命令执行后的复查标记：只做流程约束，不自动替模型判断目标是否已删除。 */
+export interface ShellDeleteVerification {
+  command: string
+  reason: 'DANGEROUS_DELETE'
+  hint: string
+}
+
+const SHELL_DELETE_HINT =
+  '请用 fs_list 复查删除目标所在目录，确认目标是否仍存在；不要只凭 exitCode 或命令回显声称删除成功。'
+
+/**
+ * 识别会改变磁盘内容、可能因 shell 语法/路径/权限问题“假成功”的删除类命令。
+ * 这里只判断是否需要在最终回答前复查，不改变 classifyCommand 的 allow/confirm/deny 判定。
+ */
+const DELETE_VERIFICATION_RE =
+  /\b(?:rm|del|erase|rd|rmdir|remove-item|git\s+clean|find\b[^\n]*\s-delete\b|rsync\b[^\n]*\s--delete\b)/i
+
+export function shellDeleteVerification(command: string): ShellDeleteVerification | null {
+  const trimmed = command.trim()
+  if (!trimmed || !DELETE_VERIFICATION_RE.test(trimmed)) return null
+  return { command: trimmed, reason: 'DANGEROUS_DELETE', hint: SHELL_DELETE_HINT }
+}
+
+/** 从 shell_exec 工具结果里还原复查标记；失败/格式不符时返回 null。 */
+export function parseShellDeleteVerification(content: string): ShellDeleteVerification | null {
+  let obj: unknown
+  try {
+    obj = JSON.parse(content)
+  } catch {
+    return null
+  }
+  if (!obj || typeof obj !== 'object') return null
+  const raw = obj as Record<string, unknown>
+  if (raw.requiresVerification !== true) return null
+  const value = raw.verification
+  if (!value || typeof value !== 'object') return null
+  const verification = value as Record<string, unknown>
+  if (typeof verification.command !== 'string' || verification.reason !== 'DANGEROUS_DELETE') return null
+  return {
+    command: verification.command,
+    reason: 'DANGEROUS_DELETE',
+    hint: typeof verification.hint === 'string' ? verification.hint : SHELL_DELETE_HINT
+  }
+}
+
+/** final 前一次性提醒：要求模型先 fs_list 复查，或如实说明未验证。 */
+export function buildShellDeleteVerificationReminder(
+  verification: ShellDeleteVerification | null,
+  reminded: boolean
+): string | null {
+  if (!verification || reminded) return null
+  return (
+    `删除复查检查：本轮执行过删除命令：${verification.command}\n` +
+    `但你还没有用 fs_list 复查删除目标是否仍存在。请先调用 fs_list 复查；` +
+    `如果无法复查，不要声称删除成功，并在最终回答中说明未验证。${verification.hint}`
   )
 }
 
@@ -604,7 +665,8 @@ const shellExecTool: BuiltinTool = {
       '每次调用是独立进程，不支持交互式/TTY 程序（如 vim、python REPL）。' +
       '参数：command (string, 命令全文), timeoutMs (number, 可选 10000-120000，默认 30000), ' +
       'cwd (string, 可选，相对工作目录的子目录，默认根)。' +
-      '返回 JSON：shell/shellPath/platform/exitCode/stdout/stderr/timedOut/durationMs 等。危险命令会被拒绝或要求用户确认。',
+      '返回 JSON：shell/shellPath/platform/exitCode/stdout/stderr/timedOut/durationMs 等；删除类命令额外返回 requiresVerification/verification，' +
+      '模型在最终回答前必须用 fs_list 复查。危险命令会被拒绝或要求用户确认。',
     parameters: {
       type: 'object',
       properties: {
@@ -650,7 +712,12 @@ const shellExecTool: BuiltinTool = {
 
     const cwdAbs = resolveWorkspacePath(String(a.cwd ?? '.'))
     const result = await runCommand(command, cwdAbs, timeoutMs, ctx?.signal)
-    return JSON.stringify(result)
+    const verification = shellDeleteVerification(command)
+    return JSON.stringify({
+      ...result,
+      requiresVerification: verification !== null,
+      verification
+    })
   }
 }
 

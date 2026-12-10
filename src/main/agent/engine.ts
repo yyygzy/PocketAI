@@ -56,7 +56,12 @@ import { getWorkspaceDir, resolveWorkspacePath, buildFsWritePreview } from '../t
 import { buildApplyPatchPreview } from '../tools/patch-tools'
 import { buildProjectApprovalPreview } from '../tools/project-tools'
 import { buildCalendarApprovalPreview } from '../tools/calendar-ics'
-import { findDangerRanges } from '../tools/shell-tools'
+import {
+  findDangerRanges,
+  buildShellDeleteVerificationReminder,
+  parseShellDeleteVerification
+} from '../tools/shell-tools'
+import type { ShellDeleteVerification } from '../tools/shell-tools'
 import { buildTodoClosureReminder, parseTodoClosureSnapshot } from '../tools/todo-write'
 import type { TodoClosureSnapshot } from '../tools/todo-write'
 import { buildToolPreviewFields } from '../../shared/tool-preview'
@@ -413,6 +418,10 @@ interface AgentRunContext {
   latestTodoClosure: TodoClosureSnapshot | null
   /** todo 收尾提醒只注入一次，避免模型忽略后无限循环 */
   todoClosureReminded: boolean
+  /** 本轮最近一次删除类 shell 命令的复查要求；final 前防止“口头声称已删除但没查” */
+  pendingDeleteVerification: ShellDeleteVerification | null
+  /** 删除复查提醒只注入一次，避免模型忽略后无限循环 */
+  deleteVerificationReminded: boolean
   // ---- U-07 目录模式（默认关；off 时下面三格保持空档形状） ----
   /** 本 run 已通过 tools_load 显式装载的组；关键词命中之外的模型自取通道 */
   loadedToolGroups: Set<ToolGroupId>
@@ -2016,7 +2025,9 @@ class AgentEngine {
         recentToolSignatures: [],
         toolStepsDone: resume?.startToolStepsDone ?? 0,
         latestTodoClosure: null,
-        todoClosureReminded: false
+        todoClosureReminded: false,
+        pendingDeleteVerification: null,
+        deleteVerificationReminded: false
       }
 
       /** v73：所有检查点都带上起点快照（checkpoint 用 COALESCE，重复写同值不会覆盖成空） */
@@ -2773,6 +2784,35 @@ class AgentEngine {
         return 'llm'
       }
 
+      // 删除类命令后若没有 fs_list 复查，再做一次一次性收尾检查（只提醒一次，不自动判定删除成功）
+      const deleteReminder = buildShellDeleteVerificationReminder(
+        ctx.pendingDeleteVerification,
+        ctx.deleteVerificationReminded
+      )
+      if (deleteReminder) {
+        ctx.deleteVerificationReminded = true
+        messages.push({ role: 'user', content: deleteReminder })
+        emit(IPC.AGENT_STEP_EVENT, {
+          requestId: ctx.requestId,
+          conversationId,
+          stepIndex,
+          type: 'thought',
+          text: '_（删除复查检查：已要求模型先用 fs_list 复查，或说明未验证）_'
+        })
+        safeTrace({
+          requestId: ctx.requestId,
+          conversationId,
+          stepIndex,
+          stepType: 'llm',
+          durationMs: Date.now() - stepStart,
+          tokenUsage,
+          promptTokens,
+          completionTokens,
+          status: 'success'
+        })
+        return 'llm'
+      }
+
       ctx.finalContent = stepText
       ctx.finalMessageId = assistantMsg.id
       emit(IPC.AGENT_STEP_EVENT, {
@@ -3125,16 +3165,31 @@ class AgentEngine {
 
     await Promise.all(allowTasks)
 
-    // 跟踪本轮最新 todo 状态：final 分支据此做一次性收尾检查。
-    // 只认 todo_write 成功返回的 JSON；失败结果不改状态，避免把未闭环误判成已闭环。
+    // 跟踪本轮最新 todo 状态与删除复查状态：final 分支据此做一次性收尾检查。
+    // 只认成功返回的结构化 JSON；失败结果不改状态，避免把未闭环/未验证误判成已完成。
+    let fsListSucceeded = false
+    let deleteVerificationThisStep: ShellDeleteVerification | null = null
     for (let i = 0; i < toolCalls.length; i++) {
       const name = toolCalls[i]!.function.name
-      if (name !== 'todo_write' && name !== 'todo.write') continue
       const r = results[i]
       if (!r || r.isError) continue
-      const snapshot = parseTodoClosureSnapshot(r.content)
-      if (snapshot) ctx.latestTodoClosure = snapshot
+
+      if (name === 'fs_list' || name === 'fs.list') fsListSucceeded = true
+
+      if (name === 'todo_write' || name === 'todo.write') {
+        const snapshot = parseTodoClosureSnapshot(r.content)
+        if (snapshot) ctx.latestTodoClosure = snapshot
+      }
+
+      if (name === 'shell_exec' || name === 'shell.exec') {
+        const verification = parseShellDeleteVerification(r.content)
+        if (verification) deleteVerificationThisStep = verification
+      }
     }
+    // 同一批里同时出现删除和 fs_list 时不算复查：fs_list 可能与删除并行、实际先跑完。
+    // 必须等后续工具步里的 fs_list 成功结果才清掉这条待复查状态。
+    if (deleteVerificationThisStep) ctx.pendingDeleteVerification = deleteVerificationThisStep
+    else if (fsListSucceeded) ctx.pendingDeleteVerification = null
 
     // 编辑后自动验证（默认关）：只在写入工具成功后跑，结果追加进回执；
     // 不把验证失败改成工具失败——文件已经写进去了，模型需要看到的是"改成没过哪一项"。
