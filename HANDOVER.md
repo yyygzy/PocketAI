@@ -262,7 +262,7 @@ npm run build        # electron-vite build，产物在 out/
 
 ## 6. 提交与推送状态
 
-> 当前复核（2026-12-11）：`main` HEAD 为 `09811820`（`feat(mcp): U-02 验收 4 补全工具完整定义入口`）；`origin/main` 停在 `68baa2b8`，本地 ahead 1（未推送）。Windows NSIS + Portable 已重出但实际批次为 `68baa2b8`（构建产物早于 HEAD 提交），`check:update-yml` 双目录通过；待代码项收口后统一重出，详见上方 2026-12-11 复核块。
+> 当前复核（2026-12-11）：`main` HEAD 为 `b4c8b8ea`（`feat(mcp): U-10 落地 resource 参数与换授权服务器重置`），已推送至 `origin/main`（`68baa2b8..b4c8b8ea`），工作区干净。Windows NSIS + Portable 已重出但实际批次为 `68baa2b8`（构建产物早于 14:22:54 的 U-02 提交），`check:update-yml` 双目录通过；待代码项收口后统一重出，详见上方 2026-12-11 复核块。
 
 > 当前复核（2026-12-08）：`main` HEAD 为 `1100bdd332c39659e060f4f3843df4fa50d1cdf4`（`1100bdd3`，`fix(review): 修复代码审查发现的 13 项缺陷`）。交付基线 `b64ccb11` 冻结于 12-05，`b64ccb11..HEAD` 为 53 个交付后增量提交。`gitee/main` 与本地一致（`1100bdd3`）；`origin/main`（GitHub）停在 `0c8ff1d0`，本地 ahead 1（未推送 `1100bdd3`）。全量用例规模 8507（4 skipped 文件 / 19 skipped 用例），`npm run typecheck` 零错误。冻结产物侧 Windows 安装包为 `b64ccb11` 批次、Linux 产物为 `9eb0877` 批次（Windows 无法交叉编译原生模块，待 Linux/CI 重打），均不含 12-06 起的增量。标签 22 个（`v0.1.0`–`v1.3.0`），本轮未推送。
 
