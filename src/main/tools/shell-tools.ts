@@ -592,7 +592,11 @@ function runCommand(
       windowsHide: true, // 不弹控制台窗口
       detached: !isWin, // POSIX 独立进程组，便于整组杀掉
       env: childEnv,
-      stdio: ['ignore', 'pipe', 'pipe']
+      stdio: ['ignore', 'pipe', 'pipe'],
+      // Windows 下 Node 默认会给 args 里的引号加反斜杠转义（cmd /s 不会还原），
+      // 于是 echo "x" 会输出 \"x\"。verbatim 让命令行按原样交给 CreateProcess；
+      // POSIX 的 ['-c', command] 本来就没有这个问题，不动。
+      ...(isWin ? { windowsVerbatimArguments: true } : {})
     })
 
     const jobPid = child.pid
@@ -682,7 +686,7 @@ function classifyShellArgs(args: Record<string, unknown>): CommandClassification
   return verdict
 }
 
-const shellExecTool: BuiltinTool = {
+export const shellExecTool: BuiltinTool = {
   schema: {
     id: 'shell.exec',
     name: 'shell_exec',

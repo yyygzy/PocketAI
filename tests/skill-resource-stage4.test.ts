@@ -57,8 +57,11 @@ describe('白名单', () => {
     expect(isReadableSkillResourcePath('scripts/run.sh')).toBe(false)
     expect(isReadableSkillResourcePath('SKILL.md')).toBe(false)
     expect(isReadableSkillResourcePath('references')).toBe(false)
+    expect(isReadableSkillResourcePath('assets')).toBe(false)
     expect(isReadableSkillResourcePath('references/../../secret.txt')).toBe(false)
     expect(() => isReadableSkillResourcePath('references/../../secret.txt')).not.toThrow()
+    expect(isReadableSkillResourcePath('references/a/../../assets/note.txt')).toBe(true)
+    expect(isReadableSkillResourcePath('references\\api.md')).toBe(true)
   })
 
   it('清单只列可读文件；scripts 仍随包复制，但不给预览入口', () => {

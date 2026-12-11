@@ -105,9 +105,16 @@ const runTestsTool: BuiltinTool = {
   async execute(args, ctx) {
     const a = args as RunTestsArgs
     const files = parseFiles(a.files)
-    let timeout = Number(a.timeoutMs ?? DEFAULT_TIMEOUT_MS)
-    if (!Number.isFinite(timeout)) timeout = DEFAULT_TIMEOUT_MS
-    timeout = Math.min(MAX_TIMEOUT_MS, Math.max(MIN_TIMEOUT_MS, timeout))
+    let timeout: number
+    if (a.timeoutMs === undefined) {
+      timeout = DEFAULT_TIMEOUT_MS
+    } else {
+      const raw = a.timeoutMs
+      if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < MIN_TIMEOUT_MS || raw > MAX_TIMEOUT_MS) {
+        throw new Error(`timeoutMs 必须是 ${MIN_TIMEOUT_MS}-${MAX_TIMEOUT_MS} 的整数`)
+      }
+      timeout = raw
+    }
 
     const cwdAbs = resolveWorkspacePath('.') // 工作目录守卫（未设置会抛）
     // SEC-16-01：不再经 cmd.exe / npx 执行——模型提供的 files 参数曾可拼进 cmd 命令行，

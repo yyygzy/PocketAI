@@ -6,7 +6,7 @@
 // 模型据此可以自行修正（是否重试仍由模型决定，重复调用另有 MAX_REPEAT_TOOL_CALLS 兜底）。
 //
 // 轻量校验而非完整 JSON Schema：JSON 合法性、必填项、顶层类型，以及项目里已实际用到的
-// minItems / maxItems / enum / items.type。其余约束仍由工具自身做业务校验，宁可漏报，
+// minimum / maximum / minItems / maxItems / enum / items.type。其余约束仍由工具自身做业务校验，宁可漏报，
 // 不能把原本能跑通的调用挡在门外。
 import type { ToolSchema } from '../../shared/types'
 import { toolError } from '../tools/tool-error'
@@ -20,6 +20,8 @@ export interface ToolArgsValidation {
 interface JsonSchemaField {
   type?: string
   enum?: unknown[]
+  minimum?: number
+  maximum?: number
   minItems?: number
   maxItems?: number
   items?: {
@@ -96,13 +98,18 @@ function validateToolArgumentsRaw(
   const args = parsed as Record<string, unknown>
   for (const key of params.required ?? []) {
     const v = args[key]
-    // 必填字符串全空白也按缺失处理：下游工具只会回"xx 不能为空"，不如在这里一次说清楚
-    const blank = typeof v === 'string' && v.trim() === ''
-    if (v === undefined || v === null || blank) {
-      const t = params.properties?.[key]?.type
+    const t = params.properties?.[key]?.type
+    if (v === undefined || v === null) {
       return {
         ok: false,
         error: `参数校验失败：缺少必填参数 ${key}（${typeLabel(t)}）。请按工具 schema 补齐后重新调用。`
+      }
+    }
+    // 必填字符串传了但全是空白：明确说"不能为空"，别让 Agent 误以为自己没传参数
+    if (typeof v === 'string' && v.trim() === '') {
+      return {
+        ok: false,
+        error: `参数校验失败：必填参数 ${key}（${typeLabel(t)}）不能为空。请提供有效值后重新调用。`
       }
     }
   }
@@ -110,6 +117,21 @@ function validateToolArgumentsRaw(
     const v = args[key]
     if (v === undefined) continue
     if (!def?.type || matchesType(v, def.type)) {
+      // schema 写了 minimum/maximum 就执行前拦住，别等工具自己截断或兜底
+      if (typeof v === 'number') {
+        if (typeof def?.minimum === 'number' && v < def.minimum) {
+          return {
+            ok: false,
+            error: `参数校验失败：${key} 不能小于 ${def.minimum}，收到 ${v}。请修正后重新调用。`
+          }
+        }
+        if (typeof def?.maximum === 'number' && v > def.maximum) {
+          return {
+            ok: false,
+            error: `参数校验失败：${key} 不能大于 ${def.maximum}，收到 ${v}。请修正后重新调用。`
+          }
+        }
+      }
       // 顶层 enum：项目里的 schema 都是标量/字符串枚举，按 JSON 值直接比较即可
       if (Array.isArray(def?.enum) && !def.enum.includes(v)) {
         return {

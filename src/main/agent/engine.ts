@@ -1029,18 +1029,20 @@ export function wrapUntrusted(content: string): string {
 export function contextToolResultWithRef(
   messageKey: string,
   content: string,
-  conversationId?: string | null
+  conversationId?: string | null,
+  /** 本轮可用的文件读取工具名；没有就不推荐工具，只给路径 */
+  readToolName: string | null = null
 ): { text: string; coldRef: string | null } {
   const off = offloadToolOutput(defaultOffloadRoot(), messageKey, content, conversationId)
-  return { text: contextTextOf(content, off?.ref ?? null), coldRef: off?.ref ?? null }
+  return { text: contextTextOf(content, off?.ref ?? null, readToolName), coldRef: off?.ref ?? null }
 }
 
 /** 上下文那一份的取法（预览门槛与落文件门槛分开后，只此一处） */
-function contextTextOf(content: string, coldRef: string | null): string {
+function contextTextOf(content: string, coldRef: string | null, readToolName: string | null = null): string {
   if (!coldRef) return compressToolResult(content, MAX_TOOL_RESULT_CHARS)
   // 4,001–20,000 这一段：文件已落（供回放/诊断），但上下文照旧放原文，不改模型看到的形状
   return content.length > OFFLOAD_PREVIEW_MIN_CHARS
-    ? compressToolResult(buildOffloadPreview(content, coldRef), MAX_TOOL_RESULT_CHARS)
+    ? compressToolResult(buildOffloadPreview(content, coldRef, readToolName), MAX_TOOL_RESULT_CHARS)
     : compressToolResult(content, MAX_TOOL_RESULT_CHARS)
 }
 
@@ -3277,7 +3279,14 @@ class AgentEngine {
         status: 'done'
       })
 
-      const ctxResult = contextToolResultWithRef(toolMsg.id, toolResult.content, conversationId)
+      // 截断提示只能推荐本轮真的可用的工具，否则模型照着调会撞"工具不存在"死胡同
+      const readToolName = ctx.tools.some((t) => t.name === 'fs_read') ? 'fs_read' : null
+      const ctxResult = contextToolResultWithRef(
+        toolMsg.id,
+        toolResult.content,
+        conversationId,
+        readToolName
+      )
       const truncatedResult = ctxResult.text
       if (traceTruncated) {
         coldMessageIds.push(toolMsg.id)

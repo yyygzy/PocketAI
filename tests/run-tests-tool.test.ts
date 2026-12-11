@@ -123,6 +123,23 @@ describe('run_tests 工具', () => {
     ])
   })
 
+  it('timeoutMs 越界 / 非整数 / 非数字 → 明确报错且不 spawn', async () => {
+    for (const timeoutMs of [1, 9999, 120001, 2.7, '10000']) {
+      await expect(
+        tool().execute({ files: ['tests/foo.test.ts'], timeoutMs })
+      ).rejects.toThrow('timeoutMs 必须是 10000-120000 的整数')
+    }
+    expect(mocks.spawns).toHaveLength(0)
+  })
+
+  it('timeoutMs 边界值 10000 / 120000 可执行', async () => {
+    for (const timeoutMs of [10000, 120000]) {
+      const r = JSON.parse(await tool().execute({ files: ['tests/foo.test.ts'], timeoutMs }))
+      expect(r.ok).toBe(true)
+    }
+    expect(mocks.spawns).toHaveLength(2)
+  })
+
   it('穿越 / 绝对路径 / 空路径 / 元字符 / 非测试后缀 → 拒绝，不 spawn', async () => {
     for (const bad of [
       ['../x.test.ts'],

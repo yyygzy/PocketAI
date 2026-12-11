@@ -20,6 +20,84 @@ function bad(msg: string): Error {
   return new Error(`[FORMAT_INVALID] ${msg}`)
 }
 
+function badCode(code: string, msg: string): never {
+  throw new Error(`[${code}] ${msg}`)
+}
+
+/**
+ * JSON 必须在 JSON.parse 前检查：JS Number 在 2^53 以上会静默改变数值，解析后再看已经晚了。
+ * 这里只处理 JSON；YAML 用 JSON_SCHEMA 解析后按值检查，避免把块标量或数字样式的普通字符串误判成数字。
+ */
+function assertNoUnsafeIntegers(text: string): void {
+  let quote: string | null = null
+  let escaped = false
+  for (let i = 0; i < text.length; ) {
+    const ch = text[i]!
+
+    if (quote) {
+      if (escaped) {
+        escaped = false
+      } else if (ch === '\\') {
+        escaped = true
+      } else if (ch === quote) {
+        quote = null
+      }
+      i++
+      continue
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch
+      i++
+      continue
+    }
+    if (ch !== '-' && ch !== '+' && !(ch >= '0' && ch <= '9')) {
+      i++
+      continue
+    }
+
+    const match = /^[+-]?(?:0[xX][0-9a-fA-F]+|0[oO][0-7]+|0[bB][01]+|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/.exec(
+      text.slice(i)
+    )
+    if (!match) {
+      i++
+      continue
+    }
+    const token = match[0]
+    const isInteger =
+      /^[+-]?\d+$/.test(token) ||
+      /^[+-]?0[xXoObB][0-9a-fA-F]+$/.test(token) ||
+      /^[+-]?\d+\.0+$/.test(token) ||
+      (/^[+-]?\d+(?:\.0+)?[eE]\+?\d+$/.test(token) && Number.isInteger(Number(token)))
+    if (isInteger && !Number.isSafeInteger(Number(token))) {
+      badCode(
+        'FORMAT_UNSAFE_INTEGER',
+        `输入包含超出 JS 安全整数范围的数字：${token}；请改成字符串后再转换，避免静默改值。`
+      )
+    }
+    i += token.length
+  }
+}
+
+/** 递归检查解析后的 YAML 值：字符串/块标量不会被误判，只有真的数字才拦。 */
+function assertNoUnsafeValues(value: unknown): void {
+  if (typeof value === 'number') {
+    if (Number.isInteger(value) && !Number.isSafeInteger(value)) {
+      badCode(
+        'FORMAT_UNSAFE_INTEGER',
+        `输入包含超出 JS 安全整数范围的数字：${value}；请改成字符串后再转换，避免静默改值。`
+      )
+    }
+    return
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) assertNoUnsafeValues(item)
+    return
+  }
+  if (value && typeof value === 'object') {
+    for (const item of Object.values(value)) assertNoUnsafeValues(item)
+  }
+}
+
 /** 读文本并校验大小 */
 function readText(input: unknown, name: string): string {
   const s = String(input ?? '')
@@ -157,6 +235,7 @@ function fromCsv(text: string, asObject: boolean): unknown {
 // ─── JSON ↔ 中间值 ───────────────────────────────
 
 function fromJson(text: string): unknown {
+  assertNoUnsafeIntegers(text)
   try {
     return JSON.parse(text)
   } catch (e) {
@@ -179,8 +258,11 @@ function toJson(value: unknown, pretty: boolean): string {
 
 function fromYaml(text: string): unknown {
   try {
-    return yaml.load(text, { schema: yaml.JSON_SCHEMA })
+    const data = yaml.load(text, { schema: yaml.JSON_SCHEMA })
+    assertNoUnsafeValues(data)
+    return data
   } catch (e) {
+    if (e instanceof Error && e.message.startsWith('[FORMAT_UNSAFE_INTEGER]')) throw e
     throw bad(`YAML 解析失败: ${e instanceof Error ? e.message : String(e)}`)
   }
 }

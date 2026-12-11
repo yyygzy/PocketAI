@@ -39,3 +39,78 @@ describe('convertFormat — CSV 列数一致性', () => {
     expect(JSON.parse(out.output)).toEqual([['a', 'b'], ['1', '2', '3', '4']])
   })
 })
+
+describe('convertFormat — 大整数与 YAML schema', () => {
+  it('JSON 输入 2^53+1 → 明确拒绝，不静默改成 2^53', () => {
+    expect(() =>
+      convertFormat({ from: 'json', to: 'yaml', input: '{"n":9007199254740993}' })
+    ).toThrow(/超出 JS 安全整数范围/)
+  })
+
+  it('归一化后 code=FORMAT_UNSAFE_INTEGER', () => {
+    try {
+      convertFormat({ from: 'json', to: 'yaml', input: '{"n":9007199254740993}' })
+      throw new Error('预期抛错')
+    } catch (e) {
+      expect(JSON.parse(normalizeToolError(e))).toMatchObject({
+        ok: false,
+        code: 'FORMAT_UNSAFE_INTEGER'
+      })
+    }
+  })
+
+  it('YAML 输入里的不安全整数也拒绝', () => {
+    expect(() =>
+      convertFormat({ from: 'yaml', to: 'json', input: 'n: 9007199254740993' })
+    ).toThrow(/FORMAT_UNSAFE_INTEGER/)
+  })
+
+  it('YAML 块标量里的同款大整数是字符串，不误拒', () => {
+    const out = convertFormat({
+      from: 'yaml',
+      to: 'json',
+      input: 'n: |\n  9007199254740993\n'
+    })
+    expect(JSON.parse(out.output)).toEqual({ n: '9007199254740993\n' })
+  })
+
+  it('YAML 数字前缀后跟字母是字符串，不误拒', () => {
+    const out = convertFormat({
+      from: 'yaml',
+      to: 'json',
+      input: 'n: 9007199254740993abc'
+    })
+    expect(JSON.parse(out.output)).toEqual({ n: '9007199254740993abc' })
+  })
+
+  it('YAML 不安全整数经过 normalizeToolError 仍保留 code', () => {
+    try {
+      convertFormat({ from: 'yaml', to: 'json', input: 'n: 9007199254740993' })
+      throw new Error('预期抛错')
+    } catch (e) {
+      expect(JSON.parse(normalizeToolError(e))).toMatchObject({
+        ok: false,
+        code: 'FORMAT_UNSAFE_INTEGER'
+      })
+    }
+  })
+
+  it('字符串形式的大整数正常转换', () => {
+    const out = convertFormat({ from: 'json', to: 'yaml', input: '{"n":"9007199254740993"}' })
+    expect(out.output).toContain("'9007199254740993'")
+  })
+
+  it('YAML 注释里的大整数不算输入数字', () => {
+    const out = convertFormat({ from: 'yaml', to: 'json', input: 'a: 1 # 9007199254740993' })
+    expect(JSON.parse(out.output)).toEqual({ a: 1 })
+  })
+
+  it('YAML 固定为 JSON_SCHEMA（YAML 1.2 / JSON 风格）', () => {
+    const out = convertFormat({
+      from: 'yaml',
+      to: 'json',
+      input: 'a: yes\nb: no\nc: on\nd: off\ne: 0123\nf: 0o123\ng: 0x1f'
+    })
+    expect(JSON.parse(out.output)).toEqual({ a: 'yes', b: 'no', c: 'on', d: 'off', e: 123, f: 83, g: 31 })
+  })
+})

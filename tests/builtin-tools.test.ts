@@ -139,10 +139,24 @@ describe('time.now execute', () => {
     expect(out.timestamp).toBeLessThan(before)
   })
 
-  it('offset_days 非数字 / NaN / Infinity → 当 0 处理', async () => {
-    expect(JSON.parse(await tool.execute({ offset_days: 'abc' })).offset_days).toBe(0)
-    expect(JSON.parse(await tool.execute({ offset_days: NaN })).offset_days).toBe(0)
-    expect(JSON.parse(await tool.execute({ offset_days: Infinity })).offset_days).toBe(0)
+  it('schema 声明 offset_days 为整数并带范围', () => {
+    const params = tool.schema.parameters as { properties: Record<string, Record<string, unknown>> }
+    expect(params.properties.offset_days).toMatchObject({
+      type: 'integer',
+      minimum: -365000,
+      maximum: 365000
+    })
+  })
+
+  it('小数 / 非数字 / NaN / Infinity → 明确拒绝', async () => {
+    for (const bad of [0.5, 1.9, -0.5, 'abc', NaN, Infinity]) {
+      await expect(tool.execute({ offset_days: bad })).rejects.toThrow(/TIME_OFFSET_INVALID/)
+    }
+  })
+
+  it('超出 ±365000 天 → 明确拒绝，不再产出负年份时间戳', async () => {
+    await expect(tool.execute({ offset_days: -1000000 })).rejects.toThrow(/超出允许范围/)
+    await expect(tool.execute({ offset_days: 365001 })).rejects.toThrow(/TIME_OFFSET_INVALID/)
   })
 })
 
@@ -333,14 +347,24 @@ describe('archive.extract execute — workspace 提示', () => {
     expect(out.workspace.hint).toContain('fs_list')
   })
 
-  it('输出目录在工作目录外 → 明确禁止用裸目录名，改指绝对路径', async () => {
+  it('输出目录在工作目录外 → 解压前拒绝，不落盘', async () => {
     const outputDir = 'E:\\Moxia\\extract_test'
-    mockExtract.mockResolvedValueOnce({ ok: true, outputDir, totalFiles: 2, totalBytes: 77 })
-    const out = JSON.parse(await tool.execute({ input: 'a.zip', outputDir }))
-    expect(out.workspace.insideWorkspace).toBe(false)
-    expect(out.workspace.relativePath).toBeNull()
-    expect(out.workspace.hint).toContain('不能用裸目录名')
-    expect(out.workspace.hint).toContain(outputDir)
+    await expect(tool.execute({ input: 'a.zip', outputDir })).rejects.toThrow(/ARCHIVE_OUTPUT_OUTSIDE_WORKSPACE/)
+    expect(mockExtract).not.toHaveBeenCalled()
+  })
+
+  it('outputDir 的 .. 规范化后越界 → 拒绝', async () => {
+    const outputDir = 'C:\\agent-workspace\\depth1\\..\\..\\escape_test'
+    await expect(tool.execute({ input: 'a.zip', outputDir })).rejects.toThrow(/ARCHIVE_OUTPUT_OUTSIDE_WORKSPACE/)
+    expect(mockExtract).not.toHaveBeenCalled()
+  })
+
+  it('相对 outputDir 按工作目录解析，仍在工作目录内 → 允许', async () => {
+    const outputDir = 'C:\\agent-workspace\\rel_out'
+    mockExtract.mockResolvedValueOnce({ ok: true, outputDir, totalFiles: 1, totalBytes: 9 })
+    const out = JSON.parse(await tool.execute({ input: 'a.zip', outputDir: 'rel_out' }))
+    expect(mockExtract).toHaveBeenCalledWith({ input: 'a.zip', outputDir: outputDir, overwrite: undefined })
+    expect(out.workspace.insideWorkspace).toBe(true)
   })
 
   it('未配置工作目录 → 只给绝对路径提示', async () => {
@@ -354,7 +378,7 @@ describe('archive.extract execute — workspace 提示', () => {
 
   it('解压失败 → 原样返回错误，不附加 workspace 字段', async () => {
     mockExtract.mockResolvedValueOnce({ ok: false, error: '输入路径不存在: bad.zip' })
-    const out = JSON.parse(await tool.execute({ input: 'bad.zip' }))
+    const out = JSON.parse(await tool.execute({ input: 'bad.zip', outputDir: 'C:\\agent-workspace\\bad_out' }))
     expect(out).toEqual({ ok: false, error: '输入路径不存在: bad.zip' })
   })
 })

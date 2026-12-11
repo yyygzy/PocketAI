@@ -85,18 +85,27 @@ export interface ToolExecuteContext {
   agent?: ToolAgentContext
 }
 
+const TIME_OFFSET_MIN_DAYS = -365_000
+const TIME_OFFSET_MAX_DAYS = 365_000
+
+function invalidTimeOffset(message: string): never {
+  throw new Error(`[TIME_OFFSET_INVALID] ${message}`)
+}
+
 const timeNowTool: BuiltinTool = {
   schema: {
     id: 'time.now',
     name: 'time_now',
     description:
-      '获取本地时间（ISO 8601 与人类可读格式 + Unix 毫秒时间戳）。可选 offset_days 参数做日期偏移：如查"100天后"传 {"offset_days": 100}，"3天前"传 {"offset_days": -3}。无参数时返回当前时间。返回中的 baseIso/baseLocal 是未偏移基准时间，offset_days 非 0 时 iso/local 是目标时间，不要和基准时间混淆。',
+      '获取本地时间（ISO 8601 与人类可读格式 + Unix 毫秒时间戳）。可选 offset_days 参数做整数天数偏移：如查"100天后"传 {"offset_days": 100}，"3天前"传 {"offset_days": -3}。offset_days 必须是 -365000 到 365000 之间的整数（约 ±1000 年），不接受小数或超范围值。无参数时返回当前时间。返回中的 baseIso/baseLocal 是未偏移基准时间，offset_days 非 0 时 iso/local 是目标时间，不要和基准时间混淆。',
     parameters: {
       type: 'object',
       properties: {
         offset_days: {
-          type: 'number',
-          description: '日期偏移天数（可负）。例如 100 表示 100 天后，-7 表示一周前。'
+          type: 'integer',
+          minimum: TIME_OFFSET_MIN_DAYS,
+          maximum: TIME_OFFSET_MAX_DAYS,
+          description: '整数偏移天数（可负，范围 -365000 到 365000）。例如 100 表示 100 天后，-7 表示一周前；小数会被拒绝。'
         }
       },
       additionalProperties: false
@@ -106,26 +115,41 @@ const timeNowTool: BuiltinTool = {
     timeoutMs: 3_000 // 纯本地操作，3s 足够
   },
   async execute(args) {
-    const offsetDays = typeof args.offset_days === 'number' && Number.isFinite(args.offset_days) ? args.offset_days : 0
-    const base = new Date()
-    const target = new Date(base.getTime() + offsetDays * 86_400_000)
-    const formatLocal = (d: Date) => d.toLocaleString('zh-CN', { hour12: false })
-    const weekdays = ['日', '一', '二', '三', '四', '五', '六']
-    return JSON.stringify({
-      iso: target.toISOString(),
-      local: formatLocal(target),
-      weekday: `星期${weekdays[target.getDay()]}`,
-      timestamp: target.getTime(),
-      offset_days: offsetDays,
-      baseIso: base.toISOString(),
-      baseLocal: formatLocal(base),
-      note:
-        offsetDays === 0
-          ? 'offset_days=0，iso/local 为当前时间'
-          : `offset_days=${offsetDays}，iso/local 是从当前时间偏移 ${offsetDays} 天后的目标时间，不是当前日期`,
-      tz: Intl.DateTimeFormat().resolvedOptions().timeZone
-    })
+    const raw = args.offset_days
+    if (raw === undefined) {
+      return timeNowPayload(0)
+    }
+    if (typeof raw !== 'number' || !Number.isFinite(raw) || !Number.isInteger(raw)) {
+      invalidTimeOffset(`offset_days 必须是整数天数，收到：${String(raw)}`)
+    }
+    if (raw < TIME_OFFSET_MIN_DAYS || raw > TIME_OFFSET_MAX_DAYS) {
+      invalidTimeOffset(
+        `offset_days 超出允许范围 ${TIME_OFFSET_MIN_DAYS} 到 ${TIME_OFFSET_MAX_DAYS}，收到：${raw}`
+      )
+    }
+    return timeNowPayload(raw)
   }
+}
+
+function timeNowPayload(offsetDays: number): string {
+  const base = new Date()
+  const target = new Date(base.getTime() + offsetDays * 86_400_000)
+  const formatLocal = (d: Date) => d.toLocaleString('zh-CN', { hour12: false })
+  const weekdays = ['日', '一', '二', '三', '四', '五', '六']
+  return JSON.stringify({
+    iso: target.toISOString(),
+    local: formatLocal(target),
+    weekday: `星期${weekdays[target.getDay()]}`,
+    timestamp: target.getTime(),
+    offset_days: offsetDays,
+    baseIso: base.toISOString(),
+    baseLocal: formatLocal(base),
+    note:
+      offsetDays === 0
+        ? 'offset_days=0，iso/local 为当前时间'
+        : `offset_days=${offsetDays}，iso/local 是从当前时间偏移 ${offsetDays} 天后的目标时间，不是当前日期`,
+    tz: Intl.DateTimeFormat().resolvedOptions().timeZone
+  })
 }
 
 const calculatorTool: BuiltinTool = {
@@ -282,7 +306,7 @@ const formatConvertTool: BuiltinTool = {
     id: 'format.convert',
     name: 'format_convert',
     description:
-      'JSON / YAML / CSV 格式互转，以及 JSON 美化或压缩（纯本地、零网络、零 API Key）。参数：from (json|yaml|csv) 源格式；to (json|yaml|csv) 目标格式；input (string) 要转换的文本；pretty (boolean, 可选, 默认 true) 输出 JSON 时是否美化；csvAsObject (boolean, 可选, 默认 true) CSV 解析后是否展开为对象数组（首行当表头）。输入上限 200KB。',
+      'JSON / YAML / CSV 格式互转，以及 JSON 美化或压缩（纯本地、零网络、零 API Key）。参数：from (json|yaml|csv) 源格式；to (json|yaml|csv) 目标格式；input (string) 要转换的文本；pretty (boolean, 可选, 默认 true) 输出 JSON 时是否美化；csvAsObject (boolean, 可选, 默认 true) CSV 解析后是否展开为对象数组（首行当表头）。输入上限 200KB。YAML 采用 js-yaml JSON_SCHEMA（YAML 1.2 / JSON 风格）：yes/no/on/off 当字符串，0123 是十进制 123、0o123 是八进制 83；超出 JS 安全整数范围的整数会明确拒绝，不静默改值。',
     parameters: {
       type: 'object',
       properties: {
@@ -563,18 +587,24 @@ function archiveWorkspaceInfo(outputDir: string, workspaceDir: string): ArchiveW
   }
 }
 
-// ---- ZIP 解压（unzipper 纯本地，零网络；防 zip slip + 防 zip bomb） ----
+/** outputDir 必须落在配置的工作目录内；工作目录本身也算在内 */
+function isInsideWorkspace(target: string, workspaceDir: string): boolean {
+  const rel = path.relative(workspaceDir, target)
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel))
+}
+
+// ---- ZIP 解压（unzipper 纯本地，零网络；防 zip slip + 防 zip bomb + outputDir 边界） ----
 const archiveExtractTool: BuiltinTool = {
   schema: {
     id: 'archive.extract',
     name: 'archive_extract',
     description:
-      '解压 ZIP 到指定目录。纯本地（unzipper），零网络。参数：input (string) zip 文件绝对路径；outputDir (string, 可选) 输出目录（省略则用 zip 同名目录）；overwrite (boolean, 可选) 是否覆盖已存在文件，默认 false。内置防 zip slip（路径穿越）+ 防 zip bomb（单文件 200MB / 总量 500MB）。',
+      '解压 ZIP 到指定目录。纯本地（unzipper），零网络。参数：input (string) zip 文件绝对路径；outputDir (string, 可选) 输出目录（省略则用 zip 同名目录；配置了 Agent 工作目录时必须位于工作目录内，相对路径按工作目录解析）；overwrite (boolean, 可选) 是否覆盖已存在文件，默认 false。内置防 zip slip（路径穿越）+ 防 zip bomb（单文件 200MB / 总量 500MB）+ outputDir 工作目录边界校验。',
     parameters: {
       type: 'object',
       properties: {
         input: { type: 'string', description: 'zip 文件绝对路径' },
-        outputDir: { type: 'string', description: '可选，输出目录（省略则用 zip 同名去掉 .zip 的目录）' },
+        outputDir: { type: 'string', description: '可选，输出目录；配置工作目录时必须在工作目录内，.. 规范化后越界会被拒绝' },
         overwrite: { type: 'boolean', description: '可选，是否覆盖已存在文件，默认 false' },
       },
       required: ['input'],
@@ -586,14 +616,28 @@ const archiveExtractTool: BuiltinTool = {
   },
   async execute(args) {
     const input = args.input as string
-    const outputDir = args.outputDir as string | undefined
+    const outputDirRaw = args.outputDir as string | undefined
     const overwrite = args.overwrite as boolean | undefined
-    const result = await extractZip({ input, outputDir, overwrite })
+    const { getWorkspaceDir } = await import('./fs-tools')
+    const workspaceDir = getWorkspaceDir()
+
+    const defaultOutputDir = path.resolve(input).replace(/\.zip$/i, '')
+    const outputDirAbs = path.isAbsolute(outputDirRaw ?? defaultOutputDir)
+      ? path.resolve(outputDirRaw ?? defaultOutputDir)
+      : path.resolve(workspaceDir || process.cwd(), outputDirRaw ?? defaultOutputDir)
+
+    // 工作目录是 Agent 可见文件的边界；解压前先拦住 normalize 后越界的 outputDir。
+    if (workspaceDir && !isInsideWorkspace(outputDirAbs, workspaceDir)) {
+      throw new Error(
+        `[ARCHIVE_OUTPUT_OUTSIDE_WORKSPACE] outputDir 必须位于 Agent 工作目录内：${workspaceDir}；实际解析为 ${outputDirAbs}（原始输入：${outputDirRaw ?? input}）`
+      )
+    }
+
+    const result = await extractZip({ input, outputDir: outputDirAbs, overwrite })
     if (!result.ok) return JSON.stringify(result, null, 2)
     // fs-tools 顶层会拉起 Electron/DB 依赖；只有真正执行解压时才动态载入，
     // 避免纯计算类工具测试在 import builtin 时被工作目录配置拖下水。
-    const { getWorkspaceDir } = await import('./fs-tools')
-    const workspace = archiveWorkspaceInfo(result.outputDir, getWorkspaceDir())
+    const workspace = archiveWorkspaceInfo(result.outputDir, workspaceDir)
     return JSON.stringify({ ...result, workspace }, null, 2)
   },
 }

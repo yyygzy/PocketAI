@@ -90,6 +90,15 @@ describe('取正文与取文件', () => {
     expect(file.content).toContain('API 说明在此')
     expect(file.truncated).toBe(false)
   })
+
+  it('技能名含连续点按名字命中，不被误判成路径', async () => {
+    bound.skills = [rec({ id: 's-dots', name: 'Release..Notes', content: '连续点正文' })]
+    const out = JSON.parse(
+      await tool.execute({ skill: 'Release..Notes' }, { skillIds: ['s-dots'] })
+    )
+    expect(out.skill).toBe('Release..Notes')
+    expect(out.content).toContain('连续点正文')
+  })
 })
 
 describe('四条不许放宽的边界', () => {
@@ -97,6 +106,16 @@ describe('四条不许放宽的边界', () => {
     bound.skills = [rec({})]
     await expect(tool.execute({ skill: '翻译助手' }, {})).rejects.toThrow(/没有绑定任何技能/)
     await expect(tool.execute({ skill: '翻译助手' }, {})).rejects.toThrow(/翻译助手/)
+  })
+
+  it('未绑技能但传了路径穿越样式参数 ⇒ 先报参数不合法，不退化为"没有绑定任何技能"', async () => {
+    bound.skills = [rec({})]
+    await expect(
+      tool.execute({ skill: '../references/secret', path: '../../etc/passwd' }, {})
+    ).rejects.toThrow(/skill 参数不合法/)
+    await expect(
+      tool.execute({ skill: '翻译助手', path: '../../etc/passwd' }, {})
+    ).rejects.toThrow(/path 参数不合法/)
   })
 
   it('名字对了但没绑定给这次运行 ⇒ 同样拒，并把可用的清单报回去（让模型下一步能自己纠正）', async () => {
@@ -135,7 +154,7 @@ describe('四条不许放宽的边界', () => {
     expect(out.verified).toBe(true)
     await expect(
       tool.execute({ skill: id, path: 'scripts/run.sh' }, { skillIds: [id] })
-    ).rejects.toThrow(/references\/ 或 assets\//)
+    ).rejects.toThrow(/path 参数不合法/)
   })
 
   it('禁用中的技能读不到（与注入那一档同一条口径：enabled=false 就不该出现）', async () => {

@@ -47,9 +47,23 @@ describe('validateToolArguments — 必填与类型', () => {
     expect(r.error).toContain('string')
   })
 
-  it('必填为空串同样视为缺失（避免下游报"xxx 不能为空"）', () => {
+  it('必填空字符串 → 明确报"不能为空"而不是"缺少参数"', () => {
     const s = schema({ properties: { query: { type: 'string' } }, required: ['query'] })
-    expect(validateToolArguments(s, '{"query":"  "}').ok).toBe(false)
+    const r = validateToolArguments(s, '{"query":"  "}')
+    expect(r.ok).toBe(false)
+    expect(r.error).toContain('必填参数 query（string）不能为空')
+    expect(r.error).not.toContain('缺少必填参数')
+  })
+
+  it('minimum/maximum → 越界数值执行前拦截', () => {
+    const s = schema({ properties: { days: { type: 'number', minimum: 1, maximum: 3 } } })
+    const low = validateToolArguments(s, '{"days":0}')
+    expect(low.ok).toBe(false)
+    expect(low.error).toContain('days 不能小于 1')
+    const high = validateToolArguments(s, '{"days":4}')
+    expect(high.ok).toBe(false)
+    expect(high.error).toContain('days 不能大于 3')
+    expect(validateToolArguments(s, '{"days":2}').ok).toBe(true)
   })
 
   it('类型不匹配 → 报实际类型', () => {

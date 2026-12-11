@@ -102,6 +102,18 @@ describe('① 卸载：过阈值才落，落下来的必须读得回来', () => 
     expect(preview).toContain('甲段：')
   })
 
+  it('截断提示只推荐本轮可用的读取工具；不可用时只给路径', () => {
+    const content = long('丁段：')
+    const ref = '@outputs/msg-x.txt'
+    const withTool = buildOffloadPreview(content, ref, 'fs_read')
+    expect(withTool).toContain('用 fs_read 读这个路径')
+    const withoutTool = buildOffloadPreview(content, ref, null)
+    expect(withoutTool).toContain(ref)
+    expect(withoutTool).not.toContain('fs_read')
+    // 默认值同样不推荐工具（跨轮重建历史拿不到本轮工具面）
+    expect(buildOffloadPreview(content, ref)).not.toContain('fs_read')
+  })
+
   it('同一个 key 再来一次不重写（跨轮重建历史会反复拿到同一条消息）', () => {
     const content = long('乙段：')
     const first = offloadToolOutput(root, 'msg-3', content)!

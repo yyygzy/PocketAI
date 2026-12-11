@@ -14,6 +14,7 @@
 import type { BuiltinTool } from './builtin'
 import { skillRepo } from '../db/repositories/skill.repo'
 import { listSkillFiles, readSkillFile } from '../skills/skill-files'
+import { isReadableSkillResourcePath } from '../skills/skill-path'
 import { EXTERNAL_CONTENT_NOTICE } from '../../shared/external-content'
 
 /** 同一条技能名撞上两条时给模型看的那一句里的 id 截断长度（够它回选，不够它拼路径） */
@@ -44,14 +45,27 @@ const loadSkillTool: BuiltinTool = {
     permission: 'auto'
   },
   async execute(args, ctx) {
-    const skillIds = ctx?.skillIds ?? []
     const want = String(args?.skill ?? '')
+    if (!want.trim()) throw new Error('skill 不能为空')
+    // 这两个参数即使本轮没绑定技能，也要先给出准确原因；否则路径穿越输入会被
+    // 误报成"这次运行没有绑定任何技能"，模型看不出自己把参数拼错了。
+    if (want.includes('/') || want.includes('\\')) {
+      throw new Error('skill 参数不合法：只能传已绑定技能的名字或 id，不接受路径')
+    }
+    const rel = args?.path === undefined || args?.path === null ? '' : String(args.path)
+    if (rel) {
+      // 与 skill-files 共用同一份纯路径判定；这里提前校验，避免"没绑技能"的提示盖住参数错误。
+      if (!isReadableSkillResourcePath(rel)) {
+        throw new Error('path 参数不合法：只允许读取技能自带的 references/** 或 assets/** 下的相对路径')
+      }
+    }
+
+    const skillIds = ctx?.skillIds ?? []
     if (skillIds.length === 0) {
       throw new Error(
         `技能 "${want}" 不可用：这次运行没有绑定任何技能。请在助手设置中绑定并启用技能，或不要调用 load_skill。`
       )
     }
-    if (!want.trim()) throw new Error('skill 不能为空')
     const bound = skillRepo.listEnabledByIds(skillIds)
     const needle = want.trim().toLowerCase()
     const hits = bound.filter((s) => s.id.toLowerCase() === needle || s.name.toLowerCase() === needle)
@@ -65,7 +79,6 @@ const loadSkillTool: BuiltinTool = {
       )
     }
     const skill = hits[0]!
-    const rel = args?.path === undefined || args?.path === null ? '' : String(args.path)
     if (rel) {
       const file = readSkillFile(skill.id, rel)
       return JSON.stringify({

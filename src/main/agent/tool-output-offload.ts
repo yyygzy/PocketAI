@@ -178,11 +178,17 @@ function writeAtomic(absPath: string, content: string): void {
  * 顺序是刻意的：预览随后还要被 `MAX_TOOL_RESULT_CHARS` 截一刀，把引用放在末尾就等于
  * 模型拿到的那段里"全文在哪"被截掉了——那句才是这一层存在的全部意义。
  */
-export function buildOffloadPreview(content: string, ref: string): string {
+export function buildOffloadPreview(
+  content: string,
+  ref: string,
+  /** 本轮可用的文件读取工具名；没有就只给路径，不推荐调不动的工具 */
+  readToolName: string | null = null
+): string {
   const lines = content.split('\n')
   const head = lines.slice(0, OFFLOAD_PREVIEW_LINES).join('\n')
   const more = lines.length > OFFLOAD_PREVIEW_LINES ? `\n…（预览到此，共 ${lines.length} 行）` : ''
-  return `（本次返回 ${content.length} 字符，太长已截给模型看的部分；全文在 ${ref}，用 fs_read 读这个路径可以看后面的内容。这一层只读，写不进去。）\n\n${head}${more}`
+  const readHint = readToolName ? `，用 ${readToolName} 读这个路径可以看后面的内容` : ''
+  return `（本次返回 ${content.length} 字符，太长已截给模型看的部分；全文在 ${ref}${readHint}。这一层只读，写不进去。）\n\n${head}${more}`
 }
 
 /**

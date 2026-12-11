@@ -105,6 +105,15 @@ describe('落文件门槛与 trace 截断上限对齐', () => {
     expect(ctxText).toContain(OFFLOAD_PREFIX)
   })
 
+  it('截断提示的读取工具名按本轮工具面传进去（默认不推荐工具）', () => {
+    const content = text(20_001, '戊')
+    const withTool = contextToolResultWithRef('m-tool-hint', content, null, 'fs_read').text
+    expect(withTool).toContain('用 fs_read 读这个路径')
+    const withoutTool = contextToolResultWithRef('m-no-tool-hint', content).text
+    expect(withoutTool).toContain(OFFLOAD_PREFIX)
+    expect(withoutTool).not.toContain('fs_read')
+  })
+
   it('同一 key 再落一次：长度一致就不重写（跨轮重建历史不重复写盘）', () => {
     const content = text(5000, '丁')
     const first = offloadToolOutput(root, 'm-idem', content)!
