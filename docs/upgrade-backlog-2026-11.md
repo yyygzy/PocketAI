@@ -24,7 +24,7 @@
 
 ## 一、P0：先做
 
-### U-01 本地 MCP Server 沙箱 + 凭据进系统钥匙串（P0 / L / 代码侧收口）
+### U-01 本地 MCP Server 沙箱 + 凭据进系统钥匙串（P0 / L / 代码侧收口，OS 强制已否决）
 
 - **现状**：stdio 启动前的命令确认、每 server 独立 cwd（`serverDir()` 严格校验）、危险 env 键拦截与启动审计已落地。凭据以字段密文落库；Electron `safeStorage` 封装随机字段密钥（Windows Credential Manager / macOS Keychain / Linux Secret Service），首启向导 OS 钥匙串 / 主密码 / 不保护三选一，跳过按钮不再静默选择不保护。v89 为每 server 增加 `allowed_dirs` / `allowed_hosts` / `network_mode` 策略列（默认空 + deny），McpForm 可编辑，启动确认弹窗与启动审计如实标注「尚未由 OS 强制」。
 - **收口决策（2026-11-30，用户拍板）**：接受「OS 级强制的可移植性不成立」的现实——探针实测 AC 子进程创建被本机安全软件（腾讯电脑管家系统防护）拦截返回伪造 193，且 per-domain 网络强制需要管理员权限（防火墙规则被拒）。OS 级沙箱 enforcement 不再作为本项的实现目标，转为 U-05 真机清单的评估项；第 1/2 条验收按「策略已保存 + 启动确认/审计留痕 + UI 如实标注未强制」收口，不宣称隔离。
@@ -33,6 +33,15 @@
   - **已实锤（Q2）**：不提权创建出站防火墙规则直接被拒（"拒绝访问"）⇒ per-domain 网络白名单的 enforcement 需要**管理员权限**（或 WFP/驱动方案）。按既定决策这需要回来重新拍板：默认断网 + 显式全放/不放，或接受安装期一次提权。
   - **已实锤（Q1，本机）**：零能力 AppContainer 档案可按当前用户创建；但带 `SECURITY_CAPABILITIES` 的 `CreateProcessW` 一律 GLE=193。已系统排除：镜像 ACL（cmd.exe 有 ALL APPLICATION PACKAGES RX）、镜像位置（放已授权目录同败）、cwd（换 C:\Windows 同败）、属性表机制（C-7 仅句柄表成功）、本会话沙箱（无沙箱复跑同败）。当前令牌为正常 Medium 完整性。本机 SecurityCenter 显示**腾讯电脑管家系统防护**活跃（Defender 已停用）——第三方安全软件进程钩子拦截 AC 子进程并返回伪造 193 是已知模式，**高度疑似元凶**。
   - **判定办法**：临时退出腾讯电脑管家后复跑探针，C-2/C-3 转成功即坐实；若退出后仍 193，则 AppContainer enforcement 判定为不可移植（不同机器表现不一致），U-01 第 1/2 条验收继续按"策略已保存、透明留痕、不宣称隔离"执行，OS 强制挪到发布门禁（U-05）真机清单再评估。
+
+> **2026-12-11 OS 强制可行性评估（只读 + 探针复跑；未改产品代码）**：
+> - **复跑环境**：Windows 11 专业版 26100；Defender 全停（`AMRunningMode=Not running`、`RealTimeProtectionEnabled=False`），腾讯电脑管家实时防护在跑（`QQPCRTP` PID 2924）。结果与 2026-11-30 一致：`appcontainer-creatable=YES`；C-2/C-3/C-4/C-5 带 `SECURITY_CAPABILITIES` 的 `CreateProcessW` 全部 GLE=193（BAD_EXE_FORMAT）；同机制对照 C-7（仅 HANDLE_LIST）/C-8 成功 ⇒ 属性表本身无误，是第三方安全软件进程钩子拦截。`firewall-rule-without-admin=NO`（Access is denied）。
+> - **探针保真度缺陷（本次发现并修正）**：原脚本 `icacls /grant "<SID>:(OI)(CI)(RX)"` 缺 `*` 前缀，SID 字符串被当账户名解析失败（"No mapping between account names and security IDs"）⇒「ACL 授权」这一步在此前运行中实际未生效；已改为 `*<SID>` 并单独验证 ACE 可正常写入。该修正只影响证据工具，不改产品行为。
+> - **Q1（AppContainer 文件隔离 + stdio 管道）**：本机不可验证（被安全软件拦截），需无第三方安全软件的干净真机才能回答；即便通过，零能力 AC 的网络语义是「全通/全断」，拿不到 per-domain 白名单；且 AC 启动失败是静默的（GLE=193），在装有管家/360 的消费机上无法在安装期判定，同一版本会因机器而异——不适合作为默认安全承诺。
+> - **Q2（per-domain 网络白名单）**：前提不成立，**正式否决**。Windows 防火墙出站规则没有 FQDN/域名条件（`-RemoteAddress` 只收 IP/范围/关键字），per-domain 只能靠 WFP callout 驱动（需签名驱动 + 管理员安装）或本地代理 + DNS 固定；前者超出 Electron 应用的可交付范围，后者等价于给每个 server 强制走代理（新功能、新失败面）。「接受管理员权限即可 per-domain」这条假设被推翻。
+> - **结论**：维持 2026-11-30 决策——`allowed_dirs`/`allowed_hosts`/`network_mode` 只做「策略保存 + 启动确认/审计留痕 + UI 如实标注未强制」，不宣称隔离；U-05 验收 5 记为「已评估：不可用 ⇒ 维持收口口径」。
+> - **若要继续的唯一路径（记录，不立项）**：在干净真机跑修正后的探针回答 Q1；Q2 需另立 WFP 或代理方案，工作量与交付形态都要重新评估。
+
 - **证据**：
   - 内部：`docs/security-audit-ledger.md:224`（SEC-Batch-15 明确未做 OS 级沙箱 / 网络白名单 / CPU 内存限额）；`src/main/mcp/outbound-policy.ts:18-21`（stdio 网络由 OS 直连，当前无法按域名拦截）；`src/main/crypto/os-keychain.ts`（safeStorage 字段密钥封装）；`src/renderer/src/modules/wizard/FirstRunWizard.tsx`（三选一）；`docs/perf-security-audit-2026-11.md:784-828`（SEC-16-08）。
   - 外部：OWASP MCP Security Cheat Sheet §3 Sandbox and Isolate MCP Servers、§6 Authentication / Authorization / Transport Security；https://cheatsheetseries.owasp.org/cheatsheets/MCP_Security_Cheat_Sheet.html
@@ -111,7 +120,7 @@
 
 - **现状**：Linux 资产已于 2026-12-04 按 HEAD `2f07f35` 重出；Windows **NSIS 装机版 + Portable** 已于 2026-12-11 重出并收拢到 `artifacts/`，但实际批次为 `68baa2b8`（构建产物早于 HEAD `09811820`），落后 HEAD 一个提交，待代码项收口后统一重出。WPS 打开 CSV（B260）与带公式 XLSX（B241）均已于 2026-12-04 在 Linux WPS 真机补验（见第十三、十四节）；macOS 截图授权真机、跨 DPI 多屏、Windows WPS COM 三路仍未闭合。
 - **建议方向**：Linux 资产已重出并对齐 `latest*.yml`；Windows NSIS + Portable 已于 2026-12-11 重出（批次 `68baa2b8`，落后 HEAD 一个提交）；WPS CSV 与 XLSX 公式已按 B260/B241 口径在 Linux WPS 真机补验；剩余按平台分组跑发布闸门——**代码项收口后 Windows 包统一重出一次（对齐当时 HEAD）**、macOS 截图授权真机、混合 DPI 多屏、Windows WPS COM 三路（在 Windows 跑 `scripts/wps-com-probe.ps1 -XlsxPath data\tmp\wps-b241-sample.xlsx -OpenWorkbook`）；tag / Release 状态复核。
-- **U-01 转入的 OS 强制评估（2026-11-30）**：在多台干净真机（无第三方安全软件 / 有腾讯管家或 360 等各一台）复跑 `scripts/u01-sandbox-probe/win-sandbox-probe.ps1`，回答两问：① `SECURITY_CAPABILITIES` 子进程（文件隔离 + stdio 管道）在无安全软件机器上是否可用；② 接受管理员权限的前提下防火墙 per-domain 规则是否可稳定下发。两问均通过才重新立项 OS 强制实现；任一不通过则维持「策略保存 + 透明留痕」收口口径。
+- **U-01 转入的 OS 强制评估（2026-11-30，2026-12-11 已评估）**：在多台干净真机（无第三方安全软件 / 有腾讯管家或 360 等各一台）复跑 `scripts/u01-sandbox-probe/win-sandbox-probe.ps1`，回答两问：① `SECURITY_CAPABILITIES` 子进程（文件隔离 + stdio 管道）在无安全软件机器上是否可用；② 接受管理员权限的前提下防火墙 per-domain 规则是否可稳定下发。两问均通过才重新立项 OS 强制实现；任一不通过则维持「策略保存 + 透明留痕」收口口径。**2026-12-11 结论：② 前提不成立（防火墙无 FQDN 出站条件，per-domain 需 WFP 驱动或代理）⇒ 正式否决；① 本机被管家拦截无法验证，且即使可用也只是全通/全断网络语义，不作为产品承诺。详见 U-01 节 2026-12-11 评估条。**
 - **证据**：
   - 内部：`HANDOVER.md:259,326`；`docs/release-notes-1.3.0.md:10,153`；`docs/product-plan-2026-11.md:56,160`；`docs/agent-multi-role-plan.md:3`；`scripts/u01-sandbox-probe/win-sandbox-probe.ps1`（U-01 转入）。
 - **验收标准**：
@@ -119,7 +128,7 @@
   2. `check:update-yml` 对每个平台的 sha512/size 通过。
   3. 真机清单中 macOS 授权、跨屏 DPI、WPS CSV/XLSX 均有明确通过/失败记录；WPS CSV（B260）与 XLSX 公式（B241）于 2026-12-04 Linux WPS 真机有通过记录，macOS 授权、跨屏 DPI 与 Windows WPS COM 三路仍无记录。
   4. HANDOVER 当前 HEAD、资产批次、未验项三项同步更新。
-  5. U-01 转入的 OS 强制评估有明确结论（可用 ⇒ 重新立项；不可用 ⇒ 维持收口口径）。
+  5. U-01 转入的 OS 强制评估有明确结论（可用 ⇒ 重新立项；不可用 ⇒ 维持收口口径）。**（2026-12-11 已评估：Q2 前提不成立、Q1 不可验证 ⇒ 维持收口口径）**
 
 ---
 

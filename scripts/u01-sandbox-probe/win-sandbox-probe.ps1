@@ -264,7 +264,8 @@ try {
   $secretFile  = Join-Path $env:TEMP 'u01-probe-secret.txt'
   Set-Content -Path $allowedFile -Value 'ALLOWED-CONTENT' -Encoding ascii
   Set-Content -Path $secretFile  -Value 'SECRET-CONTENT'  -Encoding ascii
-  icacls $probeRoot /grant "${sidStr}:(OI)(CI)(RX)" | Out-Null
+  # icacls 必须用 *SID 形式，否则会把 S-1-15-… 当账户名解析失败（No mapping between account names and security IDs）
+  icacls $probeRoot /grant "*${sidStr}:(OI)(CI)(RX)" | Out-Null
 
   $cmd = 'cmd /c whoami /user & type "' + $allowedFile + '" & type "' + $secretFile + '" & curl -m 8 -s -o NUL -w "%{http_code}" https://example.com'
   $cmdExe = "$env:SystemRoot\System32\cmd.exe"
