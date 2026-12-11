@@ -2585,7 +2585,9 @@ class AgentEngine {
     //   原生 finish_reason=stop + toolCalls=[] 但 content 里是 JSON 片段 → 尝试从 content 里抽工具调用。
     // 典型场景：Qwen3-8B 等模型想调 read_file 但输出的是裸 arguments JSON 而非标准 tool_calls 格式。
     // 旧：只有 textProtocolMode 才跑 extractTextToolCalls（已有的 if 块不冲突，下面这个 || 条件叠加即可）
-    if ((!toolCalls || toolCalls.length === 0) && tools.length > 0 && stepText.trim()) {
+    // 文本协议模式必须跳过本兜底：下方分支会对本兜底改写后的 stepText 再抽一次，围栏已被抹掉 ⇒
+    // 二次抽取为空 ⇒ 2655 行清空 toolCalls ⇒ 工具不执行、无第二轮请求。两块职责互斥。
+    if ((!toolCalls || toolCalls.length === 0) && tools.length > 0 && stepText.trim() && !ctx.textProtocolMode) {
       const known = new Set(ctx.tools.map((tt) => tt.name))
       const ext = extractTextToolCalls(stepText, known)
       if (ext.calls.length > 0) {
