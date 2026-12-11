@@ -232,10 +232,12 @@ function decideCloudPrimary(originalCloudTarget: ChatTarget, ctx?: RouteContext)
 
   // 到这里 explicit 必为空（上面已收口）；按硬件选模，再过 context 门禁。
   let model = 'qwen2.5:3b-instruct-q4_K_M'
+  let tier: string = 'entry'
   try {
     const hw = getHardwareInfo()
     const rule = pickByHardware(hw)
     if (rule.picks[0]?.id) model = rule.picks[0].id
+    tier = rule.tier
   } catch { /* 保守兜底 */ }
 
   const ollamaContext = estimateOllamaContext(model)
@@ -264,9 +266,9 @@ function decideCloudPrimary(originalCloudTarget: ChatTarget, ctx?: RouteContext)
     // 但 Ollama 模型不支持 tool use 时 + agentMode —— 已经在硬禁区挡住了
     return {
       target: { providerId: ollama.id, model },
-      reason: `线主本从 · 简单任务分流 Ollama（${model}）`,
+      reason: `线主本从 · 简单任务分流 Ollama（${model} · tier=${tier}）`,
       strategy: 'cloudPrimary',
-      tier: 'entry',
+      tier,
     }
   }
 
@@ -278,15 +280,28 @@ function decideCloudPrimary(originalCloudTarget: ChatTarget, ctx?: RouteContext)
   }
 }
 
-/** 明确失败信号识别（模式 4 降级用）——engine.ts 第二阶段接入 */
+/**
+ * 明确失败信号识别（模式 4 降级用）——engine.ts 第二阶段接入。
+ *
+ * 重要：Ollama 端点的"模型未安装"通常返回 HTTP 400 + {"error":"model 'xxx' not found"}
+ * （不是 404、不是下划线形式的 model_not_found），必须覆盖 haystack 里的 "not found"。
+ * 顺序安全：调用方 engine.ts 先判 isDefiniteFail 触发降级，再判 isToolsUnsupportedError
+ * 触发文本协议——400 被两条都命中时，降级分支（切云端继续）优先级更高，不会误走到文本协议。
+ */
 export function isDefiniteFail(e: unknown): boolean {
   const msg = (e as { message?: string; cause?: { code?: string } })?.message || ''
   const code = (e as { cause?: { code?: string } })?.cause?.code || ''
   const hay = (msg + ' ' + code).toLowerCase()
   const SIGNS = [
+    // 网络 / OS 层失败
     'econnrefused', 'enetunreach', 'etimedout',
-    'model_not_found', 'context length exceeded', 'context_length_exceeded',
-    '404', 'provider unreachable', 'provider disabled',
+    // HTTP 4xx/5xx（400 对 Ollama 常见：模型不存在、参数非法、tools 不支持）
+    '400', '404', '500', '502', '503',
+    // 模型 / 上下文失败
+    'model_not_found', 'model not found', 'not found',
+    'context length exceeded', 'context_length_exceeded',
+    // Provider 级
+    'provider unreachable', 'provider disabled',
   ]
   return SIGNS.some(s => hay.includes(s.toLowerCase()))
 }
