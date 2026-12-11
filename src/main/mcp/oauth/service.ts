@@ -429,17 +429,26 @@ export class McpOauthService {
       (revocationEndpoint ? oauthEndpointProblem(revocationEndpoint, '撤销端点') : null)
     if (problem) throw new Error(problem)
 
+    // 换 AS 检测（resolveConfig 内部就能做，因为 existing 还没被 beginAuth 清）：
+    // 新 discovered 结果里 issuer 与 existing.issuer 不等时，resource / scope 也不能从 existing 兜底——
+    // 旧 AS 的 resource（audience 锁定）或 scope 对新 AS 可能无效甚至危险。
+    const issuerChanged = oauthIssuerChanged(existing?.issuer, issuer)
+
     return {
       issuer,
       authorizationEndpoint,
       tokenEndpoint,
       registrationEndpoint,
       revocationEndpoint,
-      scope,
-      resource: discovered?.resource ?? existing?.resource ?? normalizeOauthResource(record.url),
-      clientId: m.clientId ?? existing?.clientId ?? null,
-      clientSecret: m.clientSecret ?? existing?.clientSecret ?? '',
-      tokenEndpointAuthMethod: existing?.tokenEndpointAuthMethod ?? null
+      scope: issuerChanged
+        ? (m.scope ?? discovered?.scope ?? null)
+        : (m.scope ?? discovered?.scope ?? existing?.scope ?? null),
+      resource: issuerChanged
+        ? (discovered?.resource ?? normalizeOauthResource(record.url))
+        : (discovered?.resource ?? existing?.resource ?? normalizeOauthResource(record.url)),
+      clientId: m.clientId ?? (issuerChanged ? null : existing?.clientId) ?? null,
+      clientSecret: m.clientSecret ?? (issuerChanged ? '' : existing?.clientSecret) ?? '',
+      tokenEndpointAuthMethod: issuerChanged ? null : existing?.tokenEndpointAuthMethod ?? null
     }
   }
 

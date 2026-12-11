@@ -89,4 +89,17 @@ describe('service 接线（换 AS 作废 + 两个 token 请求都带 resource）
     expect(source).toContain('...(rec.resource ? { resource: rec.resource } : {})')
     expect(source).toContain('resource: cfg.resource')
   })
+
+  it('resolveConfig 内部换 AS 时 resource/scope/client 都不从 existing 兜底（防旧 AS 凭据沿用到新 AS）', () => {
+    expect(source).toContain('const issuerChanged = oauthIssuerChanged(existing?.issuer, issuer)')
+    // issuerChanged=true 时 resource 只从 discovered 或 server url 推导，不碰 existing.resource
+    expect(source).toContain(
+      'resource: issuerChanged\n        ? (discovered?.resource ?? normalizeOauthResource(record.url))'
+    )
+    // clientId/clientSecret/tokenEndpointAuthMethod 同样条件跳过 existing
+    expect(source).toContain('clientId: m.clientId ?? (issuerChanged ? null : existing?.clientId) ?? null')
+    expect(source).toContain(
+      'tokenEndpointAuthMethod: issuerChanged ? null : existing?.tokenEndpointAuthMethod ?? null'
+    )
+  })
 })
