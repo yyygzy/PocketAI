@@ -49,8 +49,9 @@
 - `skill-files-236.test.ts` ×1（log L6779，`TestTimeoutError`）
 全量摘要自身给出旁证：`Isolate 832 workers spawned · ~3.66s startup each`、`environment 42%`，单文件 worker 启动即 3.66s，叠加 act() overlap 告警与 5-9s 用例耗时 → 5s `testTimeout` 在并发下余量不足。判定：环境（测试基建并发），非产品 bug。
 
-### B. 测试自身超时预算与实现重试节奏不匹配（2 项，非 bug，但始终失败）
-- `node-runtime.test.ts` ×2（log L6387/6400）：单文件隔离仍各 **10030ms / 10018ms**，`TestTimeoutError` 5000ms（带 `retry x1`）。mock fetch 返回 500/哈希不过时产品 `downloadPortableNode` 重试 2 次、每次退避 5s ⇒ 单测 5s 预算天然不够。测试应给 `it(..., 15000)` 或缩短退避；产品行为正确。
+### B. 测试自身超时预算与实现重试节奏不匹配（2 项，非 bug，但始终失败）——已处理
+- `node-runtime.test.ts` ×2（log L6387/6400）：单文件隔离仍各 **10030ms / 10018ms**，`TestTimeoutError` 5000ms（带 `retry x1`）。mock fetch 返回 500/哈希不过时产品 `downloadPortableNode` 共试 3 次、按 1s/2s/3s 递增退避 ⇒ 单测 5s 预算天然不够；产品行为正确。
+  - **2026-12-11 已处理**：两例各加 `15_000` 用例预算，产品退避节奏不动；单文件复跑 **20/20 通过**（17.90s）。
 
 ### C. 测试基线过期 / 契约过期（6 项，非 bug）
 - `agent-static-token-probe.test.ts` ×3（log L6078/6090/6102）：实测 13713>12800、6510>5650、2131>2048。测试注释自身规定“超线必须显式抬门槛并记原因”，加工具/提示词后未同步基线。断言处 `tests/agent-static-token-probe.test.ts:160/169/198`。
@@ -90,11 +91,11 @@
 - 全量 `npx vitest run`：**8435 passed / 14 failed / 28 errors**；28 个 error 全部是 `Failed to start forks worker ... Timeout waiting for worker`（805 workers，单 worker 启动约 12s），属测试基建并发耗尽。
 - 隔离复跑 11 个失败文件：6 个全绿（`builtin-tools`、`knowledge-chunk`、`attachment-document-parse`、`skill-resource-stage4`、`chat-failure-codes`、`update-manager`）→ 证实为全量并发/网络噪声。
 
-### 隔离后仍失败项（2 例，均为 B 类）
-- B 类：`node-runtime` ×2（5s 用例预算 vs 1s+2s 退避重试），产品行为正确，仅需放宽 timeout。
+### 隔离后仍失败项（0 例）
+- B 类 2 例已处理：`node-runtime` 两例放宽用例预算至 15s，产品重试节奏不动，2026-12-11 12:21 复跑 20/20 通过。
 - C 类 3 项（`config-json-gate-367`、`config-json-tmpname-368`、`shell-write-confirm-auto-safe-426`）已按实现契约修正测试期望，2026-12-11 12:17 三文件复跑 **35/35 通过**。
 - C 类 token 探针 3 项已随基线回写转为通过。
 - D 类 `agent-text-protocol-real-endpoint`：已由 `e7bb804c` 修复，2026-12-11 12:14 隔离复跑 7/7 通过，不再是欠账。
 
 ### 结论
-本次 schema 约束补齐未引入新失败；C 类 6 项全部清零，剩余仅 `node-runtime` 2 例超时预算问题。
+本次 schema 约束补齐未引入新失败；B/C/D 三类已知失败全部清零。

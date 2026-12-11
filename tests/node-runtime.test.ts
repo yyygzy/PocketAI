@@ -260,7 +260,8 @@ describe('downloadPortableNode', { retry: 1 }, () => {
       await expect(downloadPortableNode()).rejects.toThrow(/便携 Node 下载失败/)
     })
     expect(calls).toBe(3)
-  })
+    // 产品按 1s/2s/3s 递增退避重试 3 次，默认 5s 用例预算天然不够；这里只放宽预算，不改产品节奏
+  }, 15_000)
 
   it('哈希校验不过 → 不解压、按下载失败重试 3 次', async () => {
     let calls = 0
@@ -273,5 +274,5 @@ describe('downloadPortableNode', { retry: 1 }, () => {
       await expect(downloadPortableNode()).rejects.toThrow(/便携 Node 下载失败/)
     })
     expect(calls).toBe(3)
-  })
+  }, 15_000)
 })
