@@ -156,23 +156,8 @@ const mcpSymbolTool: BuiltinTool = {
     const serverId = a.serverId === undefined || a.serverId === null ? '' : String(a.serverId).trim()
     const toolName = a.toolName === undefined || a.toolName === null ? '' : String(a.toolName).trim()
 
-    let candidates = listCandidates(serverId || undefined)
-    if (toolName) {
-      candidates = candidates.filter((c) =>
-        c.schema.name === toolName || (c.schema.remoteName ?? c.schema.name) === toolName
-      )
-      if (candidates.length === 0) throw new Error(`MCP Server 上没有可用工具：${toolName}`)
-    } else {
-      candidates = candidates.filter((c) => c.operation === operation)
-      if (candidates.length === 0) {
-        throw new Error(
-          '没有已启动的 MCP Server 提供该类符号导航工具；请启动 LSP bridge，或用 toolName 指定工具'
-        )
-      }
-    }
-    const chosen = candidates[0]!
-    const schema = chosen.schema
-
+    // 先把所有不依赖 MCP 的本地参数校验走完，再探测 Server / toolName 可用性。
+    // 否则 Agent 传错参数时只会收到"没有 Server"，无法定位到究竟哪个参数非法。
     const payload: Record<string, unknown> = {
       operation,
       ...sanitizeExtra(a.extra)
@@ -212,6 +197,23 @@ const mcpSymbolTool: BuiltinTool = {
       if (!Number.isFinite(maxResults) || maxResults < 1) throw new Error('maxResults 必须是正数')
       payload.maxResults = Math.min(100, Math.floor(maxResults))
     }
+
+    let candidates = listCandidates(serverId || undefined)
+    if (toolName) {
+      candidates = candidates.filter((c) =>
+        c.schema.name === toolName || (c.schema.remoteName ?? c.schema.name) === toolName
+      )
+      if (candidates.length === 0) throw new Error(`MCP Server 上没有可用工具：${toolName}`)
+    } else {
+      candidates = candidates.filter((c) => c.operation === operation)
+      if (candidates.length === 0) {
+        throw new Error(
+          '没有已启动的 MCP Server 提供该类符号导航工具；请启动 LSP bridge，或用 toolName 指定工具'
+        )
+      }
+    }
+    const chosen = candidates[0]!
+    const schema = chosen.schema
 
     try {
       const raw = await mcpManager.callTool(

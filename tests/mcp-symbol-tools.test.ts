@@ -67,6 +67,62 @@ afterAll(() => {
   if (state.ws) rmSync(state.ws, { recursive: true, force: true })
 })
 
+describe('mcp.symbol 参数校验先于 Server 可用性探测', () => {
+  const tool = () => getMcpSymbolTools()[0]!
+
+  it('无 Server 时，非法 line/character 报具体参数错误，而非"没有已启动的 MCP Server"', async () => {
+    state.runtimes = []
+    for (const nc of [
+      { line: 0, character: 1 },
+      { line: -1, character: 5 },
+      { line: 1, character: -5 },
+      { line: 2.7, character: 3.9 }
+    ]) {
+      await expect(
+        tool().execute({ operation: 'definition', query: 'x', file: 'src/a.ts', ...nc })
+      ).rejects.toThrow('line 与 character 必须是 >= 1 的整数')
+    }
+  })
+
+  it('无 Server 时，缺少 query 报具体参数错误，而非"没有已启动的 MCP Server"', async () => {
+    state.runtimes = []
+    for (const op of ['definition', 'references', 'implementation', 'hover']) {
+      await expect(tool().execute({ operation: op })).rejects.toThrow(
+        '非 workspaceSymbol 操作必须提供 query 或 file'
+      )
+    }
+  })
+
+  it('无 Server 时，maxResults 非法报具体参数错误，而非"没有已启动的 MCP Server"', async () => {
+    state.runtimes = []
+    for (const maxResults of [0, -5, Number.NaN]) {
+      await expect(
+        tool().execute({ operation: 'workspaceSymbol', query: 'x', maxResults })
+      ).rejects.toThrow('maxResults 必须是正数')
+    }
+  })
+
+  it('无效 toolName 时，非法参数仍先报参数错误，而非被"没有可用工具"掩盖', async () => {
+    state.runtimes = [{ id: 'fake', status: 'running', tools: [schema('lsp_definition')] }]
+    await expect(
+      tool().execute({ operation: 'definition', query: 'x', maxResults: -5, toolName: 'some_tool' })
+    ).rejects.toThrow('maxResults 必须是正数')
+    await expect(
+      tool().execute({ operation: 'definition', toolName: 'some_tool' })
+    ).rejects.toThrow('非 workspaceSymbol 操作必须提供 query 或 file')
+  })
+
+  it('extra 中的 __proto__ 载荷被过滤，且不污染对象原型', async () => {
+    state.runtimes = [{ id: 'fake', status: 'running', tools: [schema('lsp_definition')] }]
+    const evil = JSON.parse('{"__proto__":{"polluted":true},"depth":3}')
+    const raw = await tool().execute({ operation: 'definition', query: 'x', extra: evil })
+    const args = (raw as { args?: Record<string, unknown> }).args ?? {}
+    expect(args).not.toHaveProperty('polluted')
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined()
+    expect(JSON.stringify(args)).not.toContain('polluted')
+  })
+})
+
 describe('mcp.symbol 注册与安全筛选', () => {
   it('恒定注册统一入口，不在注册期探测 MCP 运行时', () => {
     state.runtimes = [{ id: 'lsp', status: 'running', tools: [schema('files_read')] }]
