@@ -134,7 +134,7 @@ export function decideRoute(
 
   // ── 模式 2：本地模型模式（强制 Ollama + 硬件选模） ──
   if (strategy === 'localOnly') {
-    return decideLocal(originalCloudTarget, strategy)
+    return decideLocal(originalCloudTarget, strategy, ctx)
   }
 
   // ── 模式 3：线主本从（云端为主，简单任务分流 Ollama） ──
@@ -144,14 +144,42 @@ export function decideRoute(
 
   // ── 模式 4：本主线从（Ollama 为主 + 明确失败降级云端） ──
   if (strategy === 'localPrimary') {
-    return decideLocal(originalCloudTarget, strategy)
+    return decideLocal(originalCloudTarget, strategy, ctx)
   }
 
   return { target: originalCloudTarget, reason: '未知策略，兜底线上模型', strategy: 'cloudOnly' }
 }
 
 // ─── 模式 2/4：Ollama 硬件选模 ──────────────────────────────────────
-function decideLocal(originalCloudTarget: ChatTarget, strategy: ModelStrategy): RouteDecision {
+function decideLocal(originalCloudTarget: ChatTarget, strategy: ModelStrategy, ctx?: RouteContext): RouteDecision {
+  // 硬禁区（跟 decideCloudPrimary 一致）：agentMode + 附件 → Ollama 不支持
+  if (ctx?.agentMode) {
+    if (strategy === 'localOnly') {
+      return {
+        target: originalCloudTarget,
+        reason: '本地模式 + ReAct Agent（需 tool use）→ Ollama 普遍不支持原生工具调用，硬失败',
+        strategy,
+        hardFail: true,
+      }
+    }
+    return {
+      target: originalCloudTarget,
+      reason: '本主线从 + ReAct Agent（需 tool use）→ 云端',
+      strategy,
+    }
+  }
+  if (ctx?.hasAttachments) {
+    if (strategy === 'localOnly') {
+      return {
+        target: originalCloudTarget,
+        reason: '本地模式 + 有附件 → Ollama 无 vision 支持，硬失败',
+        strategy,
+        hardFail: true,
+      }
+    }
+    return { target: originalCloudTarget, reason: '本主线从 + 有附件 → 云端', strategy }
+  }
+
   const ollama = findOllamaProvider()
   if (!ollama) {
     if (strategy === 'localOnly') {
@@ -283,25 +311,30 @@ function decideCloudPrimary(originalCloudTarget: ChatTarget, ctx?: RouteContext)
 /**
  * 明确失败信号识别（模式 4 降级用）——engine.ts 第二阶段接入。
  *
- * 重要：Ollama 端点的"模型未安装"通常返回 HTTP 400 + {"error":"model 'xxx' not found"}
- * （不是 404、不是下划线形式的 model_not_found），必须覆盖 haystack 里的 "not found"。
  * 顺序安全：调用方 engine.ts 先判 isDefiniteFail 触发降级，再判 isToolsUnsupportedError
- * 触发文本协议——400 被两条都命中时，降级分支（切云端继续）优先级更高，不会误走到文本协议。
+ * 触发文本协议——前者命中后 continue，后者永远不走。因此 HTTP 400 不能裸认，
+ * 否则 Ollama "400 + tools not supported" 会误降级云端（本地小模型本来该走同端文本协议）。
+ * 这里只把 400 跟模型级失败信号组合时才算明确失败。
  */
 export function isDefiniteFail(e: unknown): boolean {
   const msg = (e as { message?: string; cause?: { code?: string } })?.message || ''
   const code = (e as { cause?: { code?: string } })?.cause?.code || ''
   const hay = (msg + ' ' + code).toLowerCase()
-  const SIGNS = [
-    // 网络 / OS 层失败
-    'econnrefused', 'enetunreach', 'etimedout',
-    // HTTP 4xx/5xx（400 对 Ollama 常见：模型不存在、参数非法、tools 不支持）
-    '400', '404', '500', '502', '503',
-    // 模型 / 上下文失败
+  // 模型/上下文/网络层失败（跟 400 组合或独立信号）
+  const MODEL_SIGNS = [
     'model_not_found', 'model not found', 'not found',
     'context length exceeded', 'context_length_exceeded',
-    // Provider 级
     'provider unreachable', 'provider disabled',
   ]
-  return SIGNS.some(s => hay.includes(s.toLowerCase()))
+  if (MODEL_SIGNS.some((s) => hay.includes(s.toLowerCase()))) return true
+  // 网络层（不跟 HTTP 绑定）
+  if (['econnrefused', 'enetunreach', 'etimedout'].some((s) => hay.includes(s))) return true
+  // HTTP 4xx/5xx 纯码：只在"不是 tools 不支持"的 400 才算（tools 不支持走文本协议，不降级）
+  const HTTP_SIGNS = ['404', '500', '502', '503']
+  if (HTTP_SIGNS.some((s) => hay.includes(s))) return true
+  // HTTP 400 必须同时命中模型级失败
+  if (hay.includes('400')) {
+    if (MODEL_SIGNS.some((s) => hay.includes(s.toLowerCase()))) return true
+  }
+  return false
 }

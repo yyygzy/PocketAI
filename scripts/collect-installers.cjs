@@ -6,7 +6,7 @@ const crypto = require('node:crypto')
 
 const distDir = path.join(__dirname, '..', 'dist')
 const outDir = path.join(__dirname, '..', 'artifacts')
-const INSTALLER_EXT = ['.exe', '.AppImage', '.deb', '.rpm']
+const INSTALLER_EXT = ['.exe', '.msi', '.AppImage', '.deb', '.rpm', '.dmg', '.pkg']
 const META_NAME = /^latest.*\.yml$/
 const RETRY_CODES = new Set(['EBUSY', 'EPERM', 'EACCES'])
 const RETRY_ATTEMPTS = 12

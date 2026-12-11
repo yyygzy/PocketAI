@@ -262,6 +262,15 @@ npm run build        # electron-vite build，产物在 out/
 
 ## 6. 提交与推送状态
 
+> 当前复核（2026-12-11，21:15）：`main` HEAD 为 `7f2e6fcc`（`chore: 分流关键词 regex 收窄 + collect-installers 自动生成 SHA256SUMS.txt`）。本地 ahead 1（**未推送**）——最后一次 push 被 GitHub 边缘节点重置（`Connection was reset` / `Failed to connect to github.com:443 after 2111ms`，DNS 正常解析 `20.247.166.64`，tcp 三次握手超时；环境无代理，瞬时/临断网）。之前 5 个提交已推送到 `origin/main`：
+> - `358c5070` docs(release-notes): 漂移修正
+> - `f3e154ce` docs(release-notes): v1.3.0-hotfix.1 tag 状态回写
+> - `726b29c0` fix(model-router): 分流 tier 对齐硬件档位 + isDefiniteFail 补 Ollama 400/not found
+> - `8253e767` test(model-router): tier 对齐 + isDefiniteFail + 分流关键词边界 8 例
+> - `7f2e6fcc` chore: regex 收窄 + SHA256SUMS（**未推**）
+>
+> 远端 tag 两个：`v1.3.0`（c75f19fb，2026-11-25 基线保留不动）+ `v1.3.0-hotfix.1`（已推，HEAD 358c5070 → 创建后 HEAD 继续前进了两批）。Windows NSIS 320.4MB + Portable 259.9MB 已按 `d9863640` 重出、批次对齐、`check:update-yml` 双目录通过；`artifacts/SHA256SUMS.txt` 已由 collect-installers.cjs 自动生成（2 个安装包，sha256sum 双空格标准格式）。
+
 > 当前复核（2026-12-11，16:10 最终）：`main` HEAD 为 `d9863640`（`docs(u01): 收口 OS 强制可行性评估并修正探针 ACL 授权`），已推送至 `origin/main`（`68baa2b8..d9863640`，含 U-02/U-10/U-01 三批），工作区干净。Windows **NSIS 装机版**（320.4MB，15:51:46）+ **Portable**（259.9MB，16:03:08）均已按 `d9863640` 重出并收拢到 `artifacts/`，批次对齐 HEAD（app.asar 15:48:47 > HEAD 15:44:22），内含 U-02/U-10 锚点 + Ed25519 新公钥、无私钥字符串；`check:update-yml` 对 `dist/` 与 `artifacts/` **双目录通过**（sha512/size 一致）。台账 U-03/U-05 已回写验收结论。
 
 > 当前复核（2026-12-08）：`main` HEAD 为 `1100bdd332c39659e060f4f3843df4fa50d1cdf4`（`1100bdd3`，`fix(review): 修复代码审查发现的 13 项缺陷`）。交付基线 `b64ccb11` 冻结于 12-05，`b64ccb11..HEAD` 为 53 个交付后增量提交。`gitee/main` 与本地一致（`1100bdd3`）；`origin/main`（GitHub）停在 `0c8ff1d0`，本地 ahead 1（未推送 `1100bdd3`）。全量用例规模 8507（4 skipped 文件 / 19 skipped 用例），`npm run typecheck` 零错误。冻结产物侧 Windows 安装包为 `b64ccb11` 批次、Linux 产物为 `9eb0877` 批次（Windows 无法交叉编译原生模块，待 Linux/CI 重打），均不含 12-06 起的增量。标签 22 个（`v0.1.0`–`v1.3.0`），本轮未推送。

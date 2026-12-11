@@ -146,12 +146,20 @@ describe('cloudPrimary · 分流命中时 tier 必须对齐硬件档位', () => 
 })
 
 describe('isDefiniteFail 覆盖 Ollama 400 + model not found', () => {
-  it('Ollama HTTP 400 + JSON 里 model xxx not found → 明确失败（模式 4 降级要触发）', () => {
-    // Ollama 端点把 JSON 正文直接拼到 message 里的典型形态
+  it('400 + 模型级失败 → 明确失败（模式 4 降级要触发）', () => {
+    // Ollama 端点把 JSON 正文直接拼到 message 里的典型形态：400 + model not found → 命中
     expect(isDefiniteFail({ message: "Request failed with status code 400: {\"error\":\"model 'unknown:latest' not found\"}" })).toBe(true)
-    // 单独 400 也要算（端点在 tools 不支持、参数非法时同样返回 400）
-    expect(isDefiniteFail({ message: 'HTTP 400 Bad Request' })).toBe(true)
+    // 400 + context length exceeded → 命中
     expect(isDefiniteFail({ message: '{"error":"context length exceeded (requested 40000, max 32768)"}' })).toBe(true)
+    // HTTP 500/502/503 → 直接命中（不依赖 model 级信号）
+    expect(isDefiniteFail({ message: 'HTTP 500 Internal Server Error' })).toBe(true)
+  })
+
+  it('裸 400（只有码没有模型级信号）→ 不算明确失败，留给文本协议分支', () => {
+    // 400 + tools not supported 这类"端点能响应但不支持 tools"的错误
+    // 应该走文本协议（同端）而不是切云端降级
+    expect(isDefiniteFail({ message: 'HTTP 400 Bad Request' })).toBe(false)
+    expect(isDefiniteFail({ message: 'HTTP 400: model does not support tools' })).toBe(false)
   })
 
   it('网络层信号三档都识别', () => {
