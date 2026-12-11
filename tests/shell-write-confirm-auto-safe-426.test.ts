@@ -49,11 +49,24 @@ describe('auto-safe 档：新规则仍为 confirm（没有被降级成自动执�
       'tee out.txt',
       "sed -i 's/a/b/' f.txt",
       'tar -xzf a.tgz',
-      'unzip a.zip',
       'python build.py',
       'node scripts/gen.js'
     ]) {
       expect(classifyShell(command), command).toEqual({
+        decision: 'confirm',
+        reason: 'DANGEROUS_WRITE',
+        risk: 'danger',
+        forceConfirm: true
+      })
+    }
+  })
+
+  it('unzip 按平台分档：Windows cmd 下前置拒绝 BAD_ARGS（改用 Expand-Archive），POSIX 下才是 confirm', () => {
+    const result = classifyShell('unzip a.zip')
+    if (process.platform === 'win32') {
+      expect(result).toEqual({ decision: 'deny', reason: 'BAD_ARGS' })
+    } else {
+      expect(result).toEqual({
         decision: 'confirm',
         reason: 'DANGEROUS_WRITE',
         risk: 'danger',

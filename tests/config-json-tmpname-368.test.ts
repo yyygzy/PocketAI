@@ -126,7 +126,7 @@ describe('①同毫秒连写：撞的是文件名还是并发', { retry: 1 }, ()
 })
 
 describe('②真并发那一侧：wx 挡下第二发、且不碰目标文件', { retry: 1 }, () => {
-  it('W3 另一进程已占住同名临时文件（EEXIST）⇒ salt 这一发 warn 且不抛、config.json 逐字不变', async () => {
+  it('W3 另一进程已占住同名临时文件（EEXIST）⇒ salt 这一发 throw（解锁前唯一来源，不许降级为 warn）、config.json 逐字不变', async () => {
     const good = JSON.stringify({ masterPasswordSalt: 'AAA', kdfParams: { N: 131072, r: 8, p: 1 } }, null, 2)
     writeFileSync(CONFIG_PATH, good, 'utf8')
     const seen: string[] = []
@@ -144,7 +144,7 @@ describe('②真并发那一侧：wx 挡下第二发、且不碰目标文件', {
       }) as never
     })
 
-    expect(() => repo.setMasterPasswordSalt(Buffer.alloc(16, 9))).not.toThrow()
+    expect(() => repo.setMasterPasswordSalt(Buffer.alloc(16, 9))).toThrow(/salt 写 config\.json 失败/)
 
     expect(seen.length, '这一发确实该走独占临时文件').toBe(1)
     const first = seen[0] ?? ''
@@ -155,7 +155,7 @@ describe('②真并发那一侧：wx 挡下第二发、且不碰目标文件', {
     expect(o.mode, '权限 0600（这份文件装的是解锁钥匙）').toBe(0o600)
     expect(first, '名字要带 pid＝两个进程各写各的，不互相顶掉').toContain(String(process.pid))
     expect(readFileSync(CONFIG_PATH, 'utf8'), '目标文件一个字都不许动').toBe(good)
-    expect(warnLines.join('\n')).toContain('salt 写 config.json 失败')
+    expect(warnLines.join('\n'), 'salt 主通道失败不再降级为 warn').toBe('')
     // 这里不断言"没留下临时文件残骸"：这一发的桩是在 create 之前就抛的，磁盘上本来就没有那个文件 ⇒ 那句恒真＝没牙。
     // 残骸的牙在 W4（那里临时文件真的建成了，靠 rename 失败才走清理分支）。
   })

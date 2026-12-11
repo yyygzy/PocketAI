@@ -5,7 +5,7 @@
 //  · 三个写点必须都经 mutateConfigFile，体内不许再有 JSON.parse（改前正是各自 parse 一次、
 //    解析失败就 catch 里一句"损坏则重建"把整份文件按空对象重写＝抹掉兄弟键）
 //  · 三个读点必须都经 readConfigFile，且「没有文件／读不出／解析失败」三档各有一句
-//  · swallow 侧（salt／KDF）不许静默：catch 里要有 log.warn；恢复包那侧不许咽：要 throw
+//  · swallow 侧按各通道契约分口径：salt 是解锁前唯一来源⇒throw；KDF 有 DB 回退⇒log.warn；恢复包不许咽⇒throw
 // 读法先钉（不证读法，下面所有 0 与 1 都可能是分类器瞎了）：函数名逐个读得到、调用点与第一
 // 实参取到一颗已知函数；再把改前的三种形状喂进同一套读法，必须各报出来。
 // 本文件一律用字符扫描而不是含斜杠的正则——`(//…)` 这种写法会让词法器在正则里看到"注释"。
@@ -275,16 +275,22 @@ describe('④ 三个读点都经 readConfigFile，三种事实分三档说话', 
 })
 
 describe('⑤ 吞与不吞按各通道自己的契约钉死', () => {
-  it.each(['writeSaltToConfigFile', 'writeKdfToConfigFile'])(
-    '%s：回退副本仍在，所以可以不当失败抛，但 catch 里必须留痕（静默是改前的形状）',
-    (name) => {
-      const body = FN.get(name) ?? ''
-      const inner = catchBodyOf(body, 'catch (e) {')
-      expect(inner, name + ' 的 catch 取不到').toBeTruthy()
-      expect(inner, name + ' 必须说一句').toContain('log.warn')
-      expect(inner).toContain('写 config.json 失败')
-    }
-  )
+  it('writeSaltToConfigFile：config.json 是解锁前唯一 salt 来源，catch 必须 throw 不许降级成 warn', () => {
+    const body = FN.get('writeSaltToConfigFile') ?? ''
+    const inner = catchBodyOf(body, 'catch (e) {')
+    expect(inner, 'catch 取不到').toBeTruthy()
+    expect(inner, '这一侧不许咽').toContain('throw new Error')
+    expect(inner).toContain('salt 写 config.json 失败')
+    expect(inner, '降级成 warn 会让 DB 副本写成功、下次开库 salt 不符 ⇒ 原密码失效').not.toContain('log.warn')
+  })
+
+  it('writeKdfToConfigFile：DB 里仍有回退副本，所以不抛，但 catch 里必须留痕（静默是改前的形状）', () => {
+    const body = FN.get('writeKdfToConfigFile') ?? ''
+    const inner = catchBodyOf(body, 'catch (e) {')
+    expect(inner, 'catch 取不到').toBeTruthy()
+    expect(inner, '必须说一句').toContain('log.warn')
+    expect(inner).toContain('写 config.json 失败')
+  })
 
   it('writeRecoveryBlobToConfigFile：恢复包没有第二份，catch 必须 throw 不许降级成 warn', () => {
     const body = FN.get('writeRecoveryBlobToConfigFile') ?? ''

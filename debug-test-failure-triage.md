@@ -56,18 +56,22 @@
 - `agent-static-token-probe.test.ts` ×3（log L6078/6090/6102）：实测 13713>12800、6510>5650、2131>2048。测试注释自身规定“超线必须显式抬门槛并记原因”，加工具/提示词后未同步基线。断言处 `tests/agent-static-token-probe.test.ts:160/169/198`。
   - **2026-12-11 已处理**：按该规则回写基线（full 14050 / 裸配 7650 / 满命中 11050 / compact 6650 / 目录裸配 2150），8 例通过；明细见文末复核记录。
 - `config-json-gate-367.test.ts` ×1（log L6183）：测试要求 catch 里 `log.warn`，实现 `app-config.repo.ts:190-192` 明确改为 `throw new Error`（salt 是解锁前唯一来源，静默会让 DB 副本成功但下次开库 salt 不符 → 原密码失效）。真正 warn 的是有 DB 回退副本的 KDF 通道 `app-config.repo.ts:277-287`。测试契约过期。
+  - **2026-12-11 已处理**：按各通道真实契约拆成两例——salt 断言 `throw new Error` + `salt 写 config.json 失败` 且**不得**含 `log.warn`；KDF 保持 `log.warn` 断言。
 - `config-json-tmpname-368.test.ts` ×1（log L6199，W3 EEXIST）：同样要求「warn 且不抛」，实现 `app-config.repo.ts:182-193` 明确主通道失败必须抛。测试契约过期。
+  - **2026-12-11 已处理**：W3 改为断言 `toThrow(/salt 写 config\.json 失败/)` 且 warn 为空，目标文件逐字不变。
 - `shell-write-confirm-auto-safe-426.test.ts` ×1（log L6754）：Windows 下 `unzip` 被 `checkWindowsShellSyntax` 提前判 `BAD_ARGS`（`shell-tools.ts:407` 规则 + 433-448），测试期望 `confirm`；平台差异下测试期望写死为 POSIX 语义。测试期望问题，非产品 bug。
+  - **2026-12-11 已处理**：判定为「改测试，不改规则」——Windows cmd 无 `unzip`，前置拒绝并提示 `Expand-Archive` 是刻意设计，比放行后报 `'unzip' 不是内部或外部命令` 更可行动。`unzip` 移出 confirm 列表，新增按平台分档用例（win32 → `deny/BAD_ARGS`，POSIX → `confirm`）。
 
-### D. 真实产品 bug（4 项，同一根因）
+### D. 真实产品 bug（4 项，同一根因）——已修复
 - `agent-text-protocol-real-endpoint.test.ts` ×4（log L6114/6126/6145/6164）：隔离单跑仍 **4 failed / 3 passed / 4.96s**，稳定复现，本地 127.0.0.1 端点（测试 `:108-132`），与外网/并发无关。
 - 根因：`src/main/agent/engine.ts:2588-2601` 的通用兜底先把 `tool_call` 围栏解析并把 `stepText` 改写成“已自动接管执行”；紧接着 `:2616-2657` 文本协议分支对**同一段已被改写的文本二次解析**，围栏消失后在 `:2655` 把 `toolCalls` 清空 ⇒ `:2883` 不交接 `pendingToolCalls` → 工具未执行（`:2139 usedTools=false`）→ 无第二轮请求（故 `test:220 bodies.length=1`）。跨轮 strip、400 降级抹除、按 `providerId::model` 作用域隔离本身都正确（`text-protocol-prefs.ts:22-24,56-78`；`engine.ts:1999-2000,3313-3319,2409,2471-2472`），四项失败同源于围栏被通用兜底提前消费。属真实 bug，需另行授权后修复。
+  - **2026-12-11 已修复**：提交 `e7bb804c` 阻止通用兜底提前消费 `tool_call` 围栏，文本协议分支不再对已改写文本二次解析。2026-12-11 12:14 隔离复跑 `agent-text-protocol-real-endpoint.test.ts`：**7/7 通过**（15.19s）。
 
 ### 假设裁决
 - H1 沙箱 FS：不支持（权威跑与隔离跑均非沙箱，失败项与写权限无关）。
 - H2 网络/远端：不支持（唯一涉及端点的用例是 127.0.0.1 mock；GitHub 推送失败属另一议题）。
 - H3 顺序/状态污染：**部分支持**——17 项 renderer/ipc/skill 失败在全量并发下出现、隔离后全绿，属并发资源竞争而非跨用例状态残留。
-- H4 真实代码 bug：**支持**，但范围收窄到 text-protocol 一项（4 个测试，同一根因）。
+- H4 真实代码 bug：**支持**，但范围收窄到 text-protocol 一项（4 个测试，同一根因）；已由 `e7bb804c` 修复，复测 7/7 通过。
 - H5 旧清单过期：**支持**——旧 7 files/13 tests 已被 12 files/29 tests 取代，以本次为准。
 - 未做业务逻辑改动；未改测试断言。所有修复需用户另行授权。
   - 例外说明：2026-12-11 的 token 探针基线回写是用户授权的预算更新，只改上限常量与注释，未改任何断言语义。
@@ -86,11 +90,11 @@
 - 全量 `npx vitest run`：**8435 passed / 14 failed / 28 errors**；28 个 error 全部是 `Failed to start forks worker ... Timeout waiting for worker`（805 workers，单 worker 启动约 12s），属测试基建并发耗尽。
 - 隔离复跑 11 个失败文件：6 个全绿（`builtin-tools`、`knowledge-chunk`、`attachment-document-parse`、`skill-resource-stage4`、`chat-failure-codes`、`update-manager`）→ 证实为全量并发/网络噪声。
 
-### 隔离后仍失败项（5 例，归属不变）
-- C 类：`config-json-gate-367` ×1、`config-json-tmpname-368` ×1、`shell-write-confirm-auto-safe-426` ×1。
-- B 类：`node-runtime` ×2（5s 用例预算 vs 1s+2s 退避重试）。
+### 隔离后仍失败项（2 例，均为 B 类）
+- B 类：`node-runtime` ×2（5s 用例预算 vs 1s+2s 退避重试），产品行为正确，仅需放宽 timeout。
+- C 类 3 项（`config-json-gate-367`、`config-json-tmpname-368`、`shell-write-confirm-auto-safe-426`）已按实现契约修正测试期望，2026-12-11 12:17 三文件复跑 **35/35 通过**。
 - C 类 token 探针 3 项已随基线回写转为通过。
-- D 类 `agent-text-protocol-real-endpoint` 4 项本轮未复跑（改动不涉及 `engine.ts`），上轮根因结论仍有效。
+- D 类 `agent-text-protocol-real-endpoint`：已由 `e7bb804c` 修复，2026-12-11 12:14 隔离复跑 7/7 通过，不再是欠账。
 
 ### 结论
-本次 schema 约束补齐未引入新失败；剩余 5 项均为既有 B/C 类问题，处理需另行授权。
+本次 schema 约束补齐未引入新失败；C 类 6 项全部清零，剩余仅 `node-runtime` 2 例超时预算问题。
