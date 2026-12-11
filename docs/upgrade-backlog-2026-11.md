@@ -42,7 +42,7 @@
   3. 凭据不出现在配置文件、日志和模型上下文；重启后无需重填。**（完成：safeStorage 保护字段密钥，密文仍落库，备份不带 config.json）**
   4. 首启向导中“不设主密码”是用户显式选择且有风险说明，不再是不可见的默认路径。**（完成：三选一 + 风险勾选）**
 
-### U-02 工具定义变更检测 / rug pull 防护（P0 / M / 待决策）
+### U-02 工具定义变更检测 / rug pull 防护（P0 / M / 已落地）
 
 > 2026-11-30 实施评估（只读摸底，未动代码）：**本项主体已经落地**——迁移 v86 建了 `mcp_tool_definitions` / `mcp_tool_definition_baselines` 两张表；`mcpToolDefinitionFingerprint`（`stableJson` 覆盖 name/description/parameters/mcpAnnotations，sha256，不含本机判定结果）在 `doStart` 内 tools/list 规范化之后对账，start/restart/stdio 自动重启/HTTP 重连/开机恢复五条路径全经过同一收口；命中变更走 `applyDefinitionChangeState` 降级 `permission:'confirm' + forceConfirm:true`（trustReadOnly 词表 auto 与会话级"总是允许"全失效，无人值守直接 UNATTENDED 拒），唯一恢复路径是用户显式 `acknowledgeToolDefinitions`；UI 有 `mcp-def-changed-*` 徽标、变更横幅、全局 toast（事件只带哈希摘要不带自报原文）；`mcp-manager.test.ts` 七组用例钉住建基线/不降级/描述变更/schema 变更+确认恢复/新增工具/告警口径。**残余缺口（评估为 S 档批次，可拍板后一次做掉）**：
 > 1. **outputSchema 未纳入指纹**：`normalizeMcpTool` 不读 outputSchema，structured output 投毒指纹看不见。落点：normalize 增收（设长度上限）+ 纳入指纹 payload；旧基线随之全部失配 ⇒ 升级后首轮所有 server 触发一次重新确认（fail-safe，可接受），或指纹 payload 带算法版本择机平滑重算——二选一需拍板。
@@ -51,6 +51,8 @@
 > 4. （记录在案 → 2026-11-30 拍板「做」并落地）WebDAV 合并/全量恢复替换 server 实体时，基线表不在 `reconcileRuntimes` 的身份清单里。落地：身份清单放行后追加「在跑 entry 工具指纹 vs 库里基线」比对——同一 id 被 `DELETE` 后原样写回（身份字段没变）但基线被云端那份换掉、或基线整条消失 ⇒ 摘掉在跑进程，下次 start 按新基线重新对账并如实告警（fail-closed，不静默沿用旧连接的信任）；基线一致不误杀。本方法只在合并/恢复后被调用，日常「定义变化待确认」不受影响。测试：§315 describe 补三条（换基线摘/一致不停/基线没了摘）。
 >
 > 2026-11-30 落地（缺口 2/3 已实施；缺口 1 已实施，全项收口）：**工具移除差集告警**——对账时对 baseline 键集做差集，server 删工具进 `definition-alert` 事件（新增可选 `removedCount`，digests 用基线哈希，事件体仍不含自报原文）；运行时挂账 `toolsRemovedAwaitingAck`（确认入口依据），MCP 面板横幅在"只有移除、没有定义变化"时也出现（新键 `agent.toolDefRemovedHint`），ack 用当前清单重建基线闭环收窄，确认前每次重连重复告警（与定义变化同一口径）；toast 补 `agent.definitionAlertRemoved` 句。**v86 real-db 测试**（`mcp-tool-definition-v86-real-db.test.ts`）：全新库路径（表存在 + 迁移登记 + 基线往返 + FK CASCADE）与升级路径（drop 后从 database.ts 源码抽取 v86 up 原文重放，不手抄 DDL）。**缺口 1（outputSchema 纳入指纹，fail-safe 口径已拍板）**：`normalizeToolList` 对每个 exposed 工具的 `outputSchema`（非对象 → 无条目）做 `stableJson` 后 sha256，超 `MAX_MCP_TOOL_OUTPUT_SCHEMA_CHARS`（64K，与 inputSchema 同口径）**拒绝启动**——截断会让指纹对截断点之后的变化失明，不如说清楚；指纹 payload 升 v2（`{v:2, name, description, parameters, annotations, outputSchemaHash}`），运行时只存哈希 hex（不存原文，内存边界可控）。**fail-safe 拍板理由**：v2 payload 与 v1 基线必然失配 ⇒ 升级后每台 server 首轮一次「重新确认」——平滑重算会静默换基线、弱化 rug pull 语义（新指纹从未被用户确认就自动当基线＝静默续期旧授权），一次良性打扰换安全正确；对账与 ack 同参取 `outputSchemaHashes`（不一致会导致 ack 后基线与下次对账失配、告警死循环），stop/handleExit 清连接态哈希。测试补四条：outputSchema 变化降级+ack 后闭环、手塞 v1 旧基线升级首轮全量重确认、未声明 outputSchema 不误报、超限拒启动。
+
+> 2026-12-11 验收 4 收口（完整定义入口）：MCP 面板工具行在既有的注解人话摘要（`describeMcpAnnotations`）与两行描述之外，补一个折叠入口「查看完整定义」——展开后只读展示 Server 自报的 `name / remoteName / description / inputSchema / annotations`（JSON 原文，不加工）；`outputSchema` 按 U-02 已拍板口径只存哈希、不保留原文，故展示块下方固定一句说明（`agent.mcpToolDefNote`）而不是渲染占位。状态按 `${serverId}:${toolName}` 与试运行同口径，切换工具不串。四语 key 同步（`agent.mcpToolDefShow/Hide/Note`）；用例 `tests/mcp-tool-definition-viewer.test.tsx` 钉「默认收起 → 展开见 schema/注解 → 再点收回」。
 
 - **现状**：工具名、描述、参数 schema 由 Server 自报；注解已按“只收紧不放宽”处理，但注解本身不可信。没有对完整工具定义做哈希锁定，也没有定义变化后的重新同意。
 - **建议方向**：首次授权时保存工具名 + 描述 + inputSchema/outputSchema 的规范哈希；重连时比对；变化时暂停自动授权并弹窗重新确认；UI 用“会读哪些目录 / 是否联网 / 是否删除发送支付”表达风险，保留“查看完整定义”高级入口。
@@ -78,7 +80,7 @@
   3. 有 v1/v2 兼容矩阵测试：旧证在新客户端、旧客户端遇新证均有明确结果。
   4. 签发脚本在没有私钥的环境下不能签发。
 
-### U-04 已实现能力的用户入口（P0 / M / 待决策）
+### U-04 已实现能力的用户入口（P0 / M / 已落地，⑤ 已否决）
 
 > 2026-11-30 实施评估（只读摸底，未动代码）：逐条核对后的现状与落点，按改动面从小到大排列（台账旧写的 `src/main/run-tool-scope.ts` 实际在 `src/main/agent/run-tool-scope.ts`）：
 > ① **dry-run 徽标旁入口（S）**：dry-run 回放后端/IPC/preload 全通，入口已藏在轮次检查器 `AgentRunInspector.tsx` 两层折叠之后（`agent-run-dry-replay` testid），四态徽标 `TraceReplayStatus.tsx` 纯展示（注释即契约「不提供执行入口」）。落点：徽标旁为 `replayable` 态加按钮复用 `replayTraceDryRun`；i18n `agent.traceReplay.*` 键已齐，需补四语 + 改 `renderer-trace-replay-status-437.test.tsx` 断言。真机验收仍要跑一轮。
@@ -122,7 +124,7 @@
 
 ## 二、P1：高价值
 
-### U-06 `.mcpb` 一键安装 + 内置运行时 + 可信目录（P1 / L–XL / 待决策）
+### U-06 `.mcpb` 一键安装 + 内置运行时 + 可信目录（P1 / L–XL / 已落地 2026-12-02）
 
 > 2026-11-30 实施评估（只读摸底 + `.mcpb` 规范调研，未动代码；供拍板）：
 >
@@ -366,7 +368,7 @@
   3. v1/v2 兼容矩阵覆盖新旧客户端 × 新旧证。
   4. 解绑、续期、过期三条路径有真机或可回源测试记录。
 
-### U-12 体积与启动成本（P2 / M–L / 待决策）
+### U-12 体积与启动成本（P2 / M–L / 已落地，② 按改拍范围落地，正式 B 档评测待跑）
 
 > 2026-12-01 实施评估（只读摸底 + Explore 代理全链路核查，未动代码；供拍板）：
 >

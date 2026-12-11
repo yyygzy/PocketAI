@@ -70,6 +70,8 @@ export const McpPanel: React.FC = () => {
   const [installingIds, setInstallingIds] = useState<ReadonlySet<string>>(new Set())
   // 工具列表展开状态（按 serverId）
   const [expandedServers, setExpandedServers] = useState<Record<string, boolean>>({})
+  // U-02 验收 4：工具完整定义展开（key 与试运行同口径 = `${serverId}:${toolName}`）
+  const [expandedToolDefs, setExpandedToolDefs] = useState<ReadonlySet<string>>(new Set())
   // 工具试运行状态（输入与结果都按工具维度暂存，切换不丢）
   const [toolRuns, setToolRuns] = useState<Record<string, ToolRunState>>({})
   const [importOpen, setImportOpen] = useState(false)
@@ -934,6 +936,55 @@ export const McpPanel: React.FC = () => {
                                 <p className="text-[10px] text-[var(--color-text-muted)] line-clamp-2 break-all">
                                   {tool.description}
                                 </p>
+                              )}
+                              {/* U-02 验收 4：人话注解摘要之外，再给原始定义入口。
+                                  只读展示 Server 自报的字段；outputSchema 运行时只存哈希，不展示原文。 */}
+                              <button
+                                type="button"
+                                data-testid={`mcp-tool-def-toggle-${tool.name}`}
+                                className="mt-0.5 text-[10px] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+                                onClick={() =>
+                                  setExpandedToolDefs((prev) => {
+                                    const next = new Set(prev)
+                                    if (next.has(runKey)) next.delete(runKey)
+                                    else next.add(runKey)
+                                    return next
+                                  })
+                                }
+                              >
+                                {expandedToolDefs.has(runKey) ? '▾ ' : '▸ '}
+                                {t(
+                                  expandedToolDefs.has(runKey)
+                                    ? 'agent.mcpToolDefHide'
+                                    : 'agent.mcpToolDefShow'
+                                )}
+                              </button>
+                              {expandedToolDefs.has(runKey) && (
+                                <>
+                                  <pre
+                                    data-testid={`mcp-tool-def-${tool.name}`}
+                                    className="mt-1 max-h-48 overflow-auto bg-[var(--color-input-bg)] rounded p-1.5 text-[10px] whitespace-pre-wrap break-all"
+                                  >
+                                    {JSON.stringify(
+                                      {
+                                        name: tool.name,
+                                        ...(tool.remoteName && tool.remoteName !== tool.name
+                                          ? { remoteName: tool.remoteName }
+                                          : {}),
+                                        description: tool.description,
+                                        inputSchema: tool.parameters,
+                                        ...(tool.mcpAnnotations
+                                          ? { annotations: tool.mcpAnnotations }
+                                          : {})
+                                      },
+                                      null,
+                                      2
+                                    )}
+                                  </pre>
+                                  <p className="mt-0.5 text-[9px] text-[var(--color-text-muted)]">
+                                    {t('agent.mcpToolDefNote')}
+                                  </p>
+                                </>
                               )}
                               <textarea
                                 className="input font-mono text-[10px] mt-1 min-h-[36px] py-1"
