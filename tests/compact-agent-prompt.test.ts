@@ -44,7 +44,10 @@ describe('精简提示词安全段逐字锁定', () => {
   })
 
   it('精简版确实更短，且不再逐条点名工具场景长段（那些由 toolsHint 动态给出）', () => {
-    expect(COMPACT_AGENT_PROMPT.length).toBeLessThan(DEFAULT_AGENT_PROMPT.length / 2)
+    // 2026-12-11 提示词去重（A 保守）回写：默认版删掉与 toolsHint 重复的免费 API 工具清单两行、
+    // 并把 ReAct 段并入核心原则后，DEFAULT 从 3787 字缩到约 3398 字；旧的「< 默认版一半」比例
+    // 闸门（默认变短后反而更难满足，属被去重本身打穿）改为绝对差额——精简版仍省下 1500+ 字。
+    expect(DEFAULT_AGENT_PROMPT.length - COMPACT_AGENT_PROMPT.length).toBeGreaterThan(1500)
     expect(COMPACT_AGENT_PROMPT).not.toContain('世界银行经济数据')
     expect(COMPACT_AGENT_PROMPT).not.toContain('## 调用示例（必须严格模仿）')
   })

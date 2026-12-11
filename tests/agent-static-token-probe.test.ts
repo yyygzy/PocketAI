@@ -167,6 +167,8 @@ describe('U-07 静态开销探针（estimateTokens 代理口径，防回涨闸�
     // 2026-12-11 三回写（常驻组收口：7 枚本地加工工具 core → 可裁剪组 media，见 tool-groups.ts）：
     // 实测 full 14033（不变）/ 裸配 5481 / 满命中 8941；按同一口径收到 5550 / 8950。
     // 注意：这是**下调**后的新基线，改动常驻面必须同时动这里，不许借"松量"回填。
+    // 2026-12-11 四回写（提示词去重 A：删与 toolsHint 重复的免费 API 工具清单两行 + ReAct 并入核心原则）：
+    // DEFAULT prompt 1872→1724 token；实测 full 13885 / 裸配 5333 / 满命中 8793，上限不动（只会更低）。
     expect(mFull.total).toBeLessThanOrEqual(14050)
     expect(mBare.total).toBeLessThanOrEqual(5550)
     expect(mMax.total).toBeLessThanOrEqual(8950)
@@ -177,6 +179,7 @@ describe('U-07 静态开销探针（estimateTokens 代理口径，防回涨闸�
     // 2026-12-08 同上回写：裸配 6342 / compact 5567，仍省 775 > 700，compact 上限抬到 5650。
     // 2026-12-11 同上回写：compact 实测 6637（本次 schema 约束 +127），上限抬到 6650。
     // 2026-12-11 三回写（media 移出常驻）：compact 实测 4533，上限收到 4550；schema 从 5164 降到 3197。
+    // 2026-12-11 四回写（提示词去重 A）：DEFAULT 缩 148 token ⇒ 裸配 5333、compact 4533，差 800 仍 > 700。
     expect(mCompact.total).toBeLessThan(mBare.total - 700)
     expect(mCompact.total).toBeLessThanOrEqual(4550)
     // 剩余差额是常驻面工具 schema（media 移出后新口径 3197）——再往下动要改能力面，须单独决策
