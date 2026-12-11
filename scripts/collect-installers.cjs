@@ -2,6 +2,7 @@
 // （dist 同时也是 electron-builder 的暂存目录，混有 linux-unpacked 等中间产物，不作对外目录）
 const fs = require('node:fs')
 const path = require('node:path')
+const crypto = require('node:crypto')
 
 const distDir = path.join(__dirname, '..', 'dist')
 const outDir = path.join(__dirname, '..', 'artifacts')
@@ -64,3 +65,22 @@ for (const name of EXTRA_FILES) {
   n++
 }
 console.log(`[collect-installers] 共收拢 ${n} 个文件到 artifacts/`)
+
+// 自动生成 SHA256SUMS.txt（标准 `sha256sum -c` 格式，桌面用户可验证完整性）
+// 只对安装包文件生成，latest.yml / README / 使用说明 这些 meta 不进清单
+const installerFiles = fs
+  .readdirSync(outDir)
+  .filter((f) => INSTALLER_EXT.includes(path.extname(f)))
+  .sort()
+if (installerFiles.length > 0) {
+  const sums = installerFiles
+    .map((f) => {
+      const hash = crypto.createHash('sha256')
+      hash.update(fs.readFileSync(path.join(outDir, f)))
+      return `${hash.digest('hex')}  ${f}` // 标准双空格，GNU coreutils / sha256sum 兼容
+    })
+    .join('\n')
+  const sumsPath = path.join(outDir, 'SHA256SUMS.txt')
+  fs.writeFileSync(sumsPath, sums + '\n')
+  console.log(`[collect-installers] SHA256SUMS.txt 已生成（${installerFiles.length} 个安装包）`)
+}

@@ -22,7 +22,7 @@ const SIMPLE_TASK_PATTERNS = [
   /解释|explain|what is|什么是/,
   /改写|paraphrase|rephrase/,
   /检查语法|grammar check/,
-  /格式.*转换|format.*convert|转.*json|转.*markdown/,
+  /格式.*转换|format.*convert|转成?\s*(json|markdown)/,
   /算|计算|calculate|compute/,
   /写.*正则|regex|正则表达式/,
 ]
