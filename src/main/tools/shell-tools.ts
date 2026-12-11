@@ -703,7 +703,7 @@ export const shellExecTool: BuiltinTool = {
       type: 'object',
       properties: {
         command: { type: 'string', description: '要执行的命令，如 "git status" 或 "python build.py"' },
-        timeoutMs: { type: 'number', description: '超时毫秒，10000-120000，默认 30000' },
+        timeoutMs: { type: 'number', minimum: MIN_TIMEOUT_MS, maximum: MAX_TIMEOUT_MS, description: '超时毫秒，10000-120000，默认 30000' },
         cwd: { type: 'string', description: '相对工作目录的子目录，默认 "."（根）' }
       },
       required: ['command'],

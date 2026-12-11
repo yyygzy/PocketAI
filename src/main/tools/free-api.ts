@@ -22,6 +22,7 @@ import type { BuiltinTool, ToolExecuteContext } from './builtin'
 import { SafeFetchError, safeFetch } from '../net/safe-fetch'
 import { OUTBOUND_FIXED_ENDPOINTS } from '../net/outbound-registry'
 import { geocode } from './weather'
+import { requireRange } from './args-guard'
 
 /** 单次请求超时与字节上限（与 weather 对齐） */
 const REQUEST_TIMEOUT_MS = 15_000
@@ -347,7 +348,8 @@ export const publicHolidayTool: BuiltinTool = {
 // ── wiki_summary：wikipedia REST ────────────────────────────
 
 /** 语言子域白名单：不放开任意子域，防止把 lang 参数当成跳板 */
-const WIKI_LANGS = new Set(['zh', 'en', 'ja', 'ko', 'fr', 'de', 'es', 'ru', 'pt', 'it'])
+const WIKI_LANG_LIST = ['zh', 'en', 'ja', 'ko', 'fr', 'de', 'es', 'ru', 'pt', 'it'] as const
+const WIKI_LANGS = new Set<string>(WIKI_LANG_LIST)
 
 interface WikiSummaryResponse {
   title?: string
@@ -366,7 +368,7 @@ export const wikiSummaryTool: BuiltinTool = {
       type: 'object',
       properties: {
         title: { type: 'string', description: '词条标题，如 北京 / Beijing / 量子计算' },
-        lang: { type: 'string', description: '语言代码，默认 zh，支持 zh/en/ja/ko/fr/de/es/ru/pt/it' }
+        lang: { type: 'string', enum: [...WIKI_LANG_LIST], description: '语言代码，默认 zh，支持 zh/en/ja/ko/fr/de/es/ru/pt/it' }
       },
       required: ['title'],
       additionalProperties: false
@@ -415,8 +417,8 @@ export const airQualityTool: BuiltinTool = {
       type: 'object',
       properties: {
         location: { type: 'string', description: '城市名，如 北京 / Shanghai（与经纬度二选一）' },
-        latitude: { type: 'number', description: '纬度（与 location 二选一）' },
-        longitude: { type: 'number', description: '经度（与 location 二选一）' }
+        latitude: { type: 'number', minimum: -90, maximum: 90, description: '纬度（-90~90，与 location 二选一）' },
+        longitude: { type: 'number', minimum: -180, maximum: 180, description: '经度（-180~180，与 location 二选一）' }
       },
       additionalProperties: false
     },
@@ -426,10 +428,15 @@ export const airQualityTool: BuiltinTool = {
     timeoutMs: 45_000
   },
   async execute(args, ctx) {
-    const lat = Number(args?.latitude)
-    const lon = Number(args?.longitude)
-    const hasCoord =
-      Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180
+    // 前置闸：显式传了纬度或经度却非法时直接拒绝，不静默降级成 location 查询。
+    const coordGiven = (args?.latitude !== undefined && args?.latitude !== null && String(args.latitude).trim() !== '')
+      || (args?.longitude !== undefined && args?.longitude !== null && String(args.longitude).trim() !== '')
+    const lat = coordGiven ? requireRange(args.latitude, -90, 90, 'latitude') : NaN
+    const lon = coordGiven ? requireRange(args.longitude, -180, 180, 'longitude') : NaN
+    if (coordGiven && (!Number.isFinite(lat) || !Number.isFinite(lon))) {
+      throw new Error('latitude 与 longitude 必须同时提供')
+    }
+    const hasCoord = coordGiven
     let where: { name: string; country: string | null; admin1: string | null } | { latitude: number; longitude: number }
     let queryLat: number
     let queryLon: number
@@ -633,7 +640,7 @@ export const worldBankTool: BuiltinTool = {
       properties: {
         indicator: { type: 'string', description: '世界银行指标代码，如 NY.GDP.MKTP.CD（GDP）' },
         country: { type: 'string', description: '国家码，如 CN / USA / CHN，默认 CN' },
-        years: { type: 'number', description: '返回最近几年，1-10，默认 5' }
+        years: { type: 'number', minimum: 1, maximum: 10, description: '返回最近几年，1-10，默认 5' }
       },
       required: ['indicator'],
       additionalProperties: false
@@ -751,7 +758,7 @@ export const metalPriceTool: BuiltinTool = {
     parameters: {
       type: 'object',
       properties: {
-        metal: { type: 'string', description: 'gold 或 silver，默认 gold' }
+        metal: { type: 'string', enum: ['gold', 'silver'], description: 'gold 或 silver，默认 gold' }
       },
       additionalProperties: false
     },
@@ -807,8 +814,8 @@ export const earthquakeTool: BuiltinTool = {
     parameters: {
       type: 'object',
       properties: {
-        min_magnitude: { type: 'number', description: '最低震级，默认 4.5（>=5 用显著地震源）' },
-        days: { type: 'number', description: '时间范围：1 或 7 天，默认 1' }
+        min_magnitude: { type: 'number', minimum: 2.5, maximum: 9, description: '最低震级，2.5~9，默认 4.5（>=5 用显著地震源）' },
+        days: { type: 'number', enum: [1, 7], description: '时间范围：1 或 7 天，默认 1' }
       },
       additionalProperties: false
     },
@@ -879,9 +886,9 @@ export const sunTimesTool: BuiltinTool = {
       type: 'object',
       properties: {
         location: { type: 'string', description: '城市名，如 北京 / Shanghai（与经纬度二选一）' },
-        latitude: { type: 'number', description: '纬度（与 location 二选一）' },
-        longitude: { type: 'number', description: '经度（与 location 二选一）' },
-        days: { type: 'number', description: '预报天数 1-3，默认 1' }
+        latitude: { type: 'number', minimum: -90, maximum: 90, description: '纬度（-90~90，与 location 二选一）' },
+        longitude: { type: 'number', minimum: -180, maximum: 180, description: '经度（-180~180，与 location 二选一）' },
+        days: { type: 'number', minimum: 1, maximum: 3, description: '预报天数 1-3，默认 1' }
       },
       additionalProperties: false
     },
@@ -891,10 +898,15 @@ export const sunTimesTool: BuiltinTool = {
     timeoutMs: 45_000
   },
   async execute(args, ctx) {
-    const lat = Number(args?.latitude)
-    const lon = Number(args?.longitude)
-    const hasCoord =
-      Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180
+    // 前置闸：显式传了纬度或经度却非法时直接拒绝，不静默降级成 location 查询。
+    const coordGiven = (args?.latitude !== undefined && args?.latitude !== null && String(args.latitude).trim() !== '')
+      || (args?.longitude !== undefined && args?.longitude !== null && String(args.longitude).trim() !== '')
+    const lat = coordGiven ? requireRange(args.latitude, -90, 90, 'latitude') : NaN
+    const lon = coordGiven ? requireRange(args.longitude, -180, 180, 'longitude') : NaN
+    if (coordGiven && (!Number.isFinite(lat) || !Number.isFinite(lon))) {
+      throw new Error('latitude 与 longitude 必须同时提供')
+    }
+    const hasCoord = coordGiven
     let where: { name: string; admin1: string | null; country: string | null } | { latitude: number; longitude: number }
     let queryLat: number
     let queryLon: number

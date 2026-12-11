@@ -93,8 +93,8 @@ const runTestsTool: BuiltinTool = {
     parameters: {
       type: 'object',
       properties: {
-        files: { type: 'array', items: { type: 'string' } },
-        timeoutMs: { type: 'number' }
+        files: { type: 'array', items: { type: 'string' }, maxItems: MAX_FILES },
+        timeoutMs: { type: 'number', minimum: MIN_TIMEOUT_MS, maximum: MAX_TIMEOUT_MS }
       },
       additionalProperties: false
     },

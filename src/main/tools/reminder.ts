@@ -21,7 +21,7 @@ export const reminderSetTool: BuiltinTool = {
       type: 'object',
       properties: {
         text: { type: 'string', description: '提醒内容，如「开会」「喝水」' },
-        in_minutes: { type: 'number', description: '多少分钟后触发（1-43200），优先用这个' },
+        in_minutes: { type: 'number', minimum: MIN_MINUTES, maximum: MAX_REMINDER_MINUTES, description: '多少分钟后触发（1-43200），优先用这个' },
         at: { type: 'string', description: 'ISO 8601 绝对触发时间（与 in_minutes 二选一）' }
       },
       required: ['text'],
@@ -68,8 +68,8 @@ export const reminderListTool: BuiltinTool = {
     parameters: {
       type: 'object',
       properties: {
-        status: { type: 'string', description: 'pending | fired | cancelled | missed，默认 pending' },
-        limit: { type: 'number', description: '返回条数上限（1-50，默认 20）' }
+        status: { type: 'string', enum: ['pending', 'fired', 'cancelled', 'missed'], description: 'pending | fired | cancelled | missed，默认 pending' },
+        limit: { type: 'number', minimum: 1, maximum: 50, description: '返回条数上限（1-50，默认 20）' }
       },
       additionalProperties: false
     },

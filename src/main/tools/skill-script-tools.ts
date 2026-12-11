@@ -12,6 +12,7 @@ import { listSkillScripts, readSkillScript } from '../skills/skill-files'
 import { isSkillScriptExecutionEnabled } from './skill-script-config'
 import { runJsEval, cut } from '../sandbox/js-eval-runner'
 import { EXTERNAL_CONTENT_NOTICE } from '../../shared/external-content'
+import { requireNonEmpty } from './args-guard'
 
 const MAX_ARGS_CHARS = 8192
 const MAX_OUTPUT_CHARS = 2000
@@ -93,6 +94,12 @@ const runSkillScriptTool: BuiltinTool = {
     ? { decision: 'confirm', risk: 'danger', forceConfirm: true }
     : { decision: 'deny' },
   async execute(args, ctx) {
+    // 前置闸：skill / script / args 都是纯本地参数，先于特性开关、运行绑定与技能仓库查询校验。
+    // 不在这里拦，参数错误会先表现为"未开启 / 没绑定技能"，模型无法定位是自己传错了。
+    const want = requireNonEmpty(args?.skill, 'skill').toLowerCase()
+    const rel = normalizeScriptPath(args?.script)
+    const parsedArgs = parseArgs(args?.args)
+
     if (!isSkillScriptExecutionEnabled()) {
       throw new Error('技能脚本执行未开启；请先在设置中打开 skill_script_enabled 开关')
     }
@@ -100,8 +107,6 @@ const runSkillScriptTool: BuiltinTool = {
     if (skillIds.length === 0) throw new Error('这次运行没有绑定任何技能')
 
     const bound = skillRepo.listEnabledByIds(skillIds)
-    const want = String(args?.skill ?? '').trim().toLowerCase()
-    if (!want) throw new Error('skill 不能为空')
     const hits = bound.filter((s) => s.id.toLowerCase() === want || s.name.toLowerCase() === want)
     if (hits.length === 0) throw new Error(`没有这条技能或它未启用。可用的有：${bound.map((s) => s.name).join('、') || '（无）'}`)
     if (hits.length > 1) {
@@ -109,11 +114,9 @@ const runSkillScriptTool: BuiltinTool = {
     }
     const skill = hits[0]!
 
-    const rel = normalizeScriptPath(args?.script)
     const registered = listSkillScripts(skill.id).find((f) => f.path === rel)
     if (!registered) throw new Error('脚本不在该技能的安装清单内，或不是允许的 JS 脚本')
     const source = readSkillScript(skill.id, registered.path)
-    const parsedArgs = parseArgs(args?.args)
 
     const raw = await runJsEval(
       buildSkillScriptEvalSource(source.content, JSON.stringify(parsedArgs)),

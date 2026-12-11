@@ -314,7 +314,7 @@ describe('rangeWindow — 时间窗口', () => {
     expect(w.to).toBeNull()
   })
 
-  it('未知 range → 回退 all', () => {
+  it('未知 range → rangeWindow 纯函数仍回退 all（工具入口会用前置闸拒绝）', () => {
     const w = rangeWindow('unknown-range')
     expect(w.label).toBe('全部')
     expect(w.to).toBeNull()

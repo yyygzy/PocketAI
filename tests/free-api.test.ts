@@ -334,8 +334,8 @@ describe('air_quality', () => {
     expect(mockSafeFetch).not.toHaveBeenCalled()
   })
 
-  it('经纬度越界 → 按 location 处理（缺失则报错）', async () => {
-    await expect(airQualityTool.execute({ latitude: 999, longitude: 0 })).rejects.toThrow('必须提供一个')
+  it('经纬度越界 → 直接拒绝（不静默降级成 location 查询）', async () => {
+    await expect(airQualityTool.execute({ latitude: 999, longitude: 0 })).rejects.toThrow('latitude 必须在 -90-90 之间')
   })
 
   it('服务缺 current → 报未返回当前数据', async () => {

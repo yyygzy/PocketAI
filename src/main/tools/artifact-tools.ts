@@ -89,6 +89,8 @@ const artifactCreateTool: BuiltinTool = {
         subtitle: { type: 'string', description: '副标题（pptx/docx 可选，≤200 字）' },
         slides: {
           type: 'array',
+          minItems: 1,
+          maxItems: 60,
           description: 'kind=pptx 必填：1~60 页。每页一个对象。',
           items: {
             type: 'object',
@@ -132,13 +134,15 @@ const artifactCreateTool: BuiltinTool = {
         pageNumbers: { type: 'boolean', description: 'docx / pdf 页码：默认开；传 false 才关' },
         sections: {
           type: 'array',
+          minItems: 1,
+          maxItems: 30,
           description:
             'kind=docx / kind=pdf 必填：1~30 章。每章一个对象，至少给 paragraphs / bullets / numbered / table 之一。',
           items: {
             type: 'object',
             properties: {
               heading: { type: 'string', description: '章节标题（≤120 字）' },
-              level: { type: 'number', description: '标题级别 1~3，默认 1' },
+              level: { type: 'number', minimum: 1, maximum: 3, description: '标题级别 1~3，默认 1' },
               paragraphs: {
                 type: 'array',
                 description: '正文段落（≤6 段，每段 ≤600 字）',
@@ -179,6 +183,8 @@ const artifactCreateTool: BuiltinTool = {
         },
         sheets: {
           type: 'array',
+          minItems: 1,
+          maxItems: 10,
           description:
             'kind=xlsx 必填：1~10 张工作表。每张一个对象；首行由 headers 生成，rows 为数据行。' +
             '注意：SheetJS CE 不支持单元格字体/底色/边框，本工具不做单元格样式。',

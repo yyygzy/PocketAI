@@ -228,10 +228,12 @@ describe('web.fetch execute', () => {
     expect(out.content).toMatch(/…$/)
   })
 
-  it('maxChars 默认 8000（不传或非正数）', async () => {
+  it('maxChars 不传 → 默认 8000；非正数 → 拒绝而非静默回退', async () => {
     mockSafeFetch.mockResolvedValueOnce({ status: 200, body: Buffer.from(sampleHtml, 'utf8') } as any)
-    const out = JSON.parse(await tool.execute({ url: 'https://example.com', maxChars: -5 }))
+    const out = JSON.parse(await tool.execute({ url: 'https://example.com' }))
     expect(out.content).toContain('这是正文内容')
+    await expect(tool.execute({ url: 'https://example.com', maxChars: -5 }))
+      .rejects.toThrow('maxChars 必须在 1-100000 之间')
   })
 })
 

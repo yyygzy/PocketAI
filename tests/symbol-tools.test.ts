@@ -88,11 +88,13 @@ describe('code.symbol 语义查询', () => {
     expect(res.symbols.some((h) => h.file === 'impl.ts' && h.preview.includes('Dog'))).toBe(true)
   })
 
-  it('maxResults 被夹到 1-100', async () => {
-    const res = await run({ operation: 'workspaceSymbol', query: 'greet', maxResults: 0 })
-    expect(res.symbols.length).toBeGreaterThan(0)
-    expect(res.symbols.length).toBeLessThanOrEqual(100)
-    expect(res.truncated).toBe(false)
+  it('maxResults 越界 → 拒绝而非静默夹取', async () => {
+    await expect(tool.execute({ operation: 'workspaceSymbol', query: 'greet', maxResults: 0 }))
+      .rejects.toThrow('maxResults 必须在 1-100 之间')
+    await expect(tool.execute({ operation: 'workspaceSymbol', query: 'greet', maxResults: 101 }))
+      .rejects.toThrow('maxResults 必须在 1-100 之间')
+    await expect(tool.execute({ operation: 'workspaceSymbol', query: 'greet', maxResults: 2.7 }))
+      .rejects.toThrow('maxResults 必须是整数')
   })
 })
 
@@ -102,7 +104,21 @@ describe('code.symbol 参数守卫', () => {
   })
 
   it('没有 file 也没有 query 时拒绝', async () => {
-    await expect(tool.execute({ operation: 'definition' })).rejects.toThrow('必须提供 query')
+    await expect(tool.execute({ operation: 'definition' })).rejects.toThrow('该 operation 需要 query')
+  })
+
+  it('line / character 非正整数 → 在整仓扫描前拒绝', async () => {
+    for (const bad of [0, -1, 2.7]) {
+      await expect(tool.execute({ operation: 'definition', file: 'b.ts', line: bad, character: 1 }))
+        .rejects.toThrow(/line 必须是/)
+    }
+    await expect(tool.execute({ operation: 'definition', file: 'b.ts', line: 1, character: -5 }))
+      .rejects.toThrow('character 必须是 >= 1 的整数')
+  })
+
+  it('line 与 character 只给其一 → 拒绝', async () => {
+    await expect(tool.execute({ operation: 'definition', file: 'b.ts', line: 1 }))
+      .rejects.toThrow('line 与 character 必须同时提供')
   })
 
   it('file 穿越工作目录时拒绝', async () => {

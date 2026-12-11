@@ -14,6 +14,7 @@ import { resolveSharedPathList, serializeSharedPath, resolveSharedPath } from '.
 import type { ApprovalPreviewField, CalendarConfig } from '../../shared/types'
 import { errMsg } from '../error'
 import { peekPathToken } from '../ipc/dialog-path-token'
+import { requireEnum } from './args-guard'
 
 const KEY_ENABLED = 'agent.calendar_enabled'
 const KEY_PATHS = 'agent.calendar_ics_paths'
@@ -285,7 +286,7 @@ export const calendarReadTool: BuiltinTool = {
     parameters: {
       type: 'object',
       properties: {
-        range: { type: 'string', description: 'today / tomorrow / this-week / upcoming / all' }
+        range: { type: 'string', enum: ['today', 'tomorrow', 'this-week', 'upcoming', 'all'], description: 'today / tomorrow / this-week / upcoming / all' }
       },
       required: [],
       additionalProperties: false
@@ -294,11 +295,13 @@ export const calendarReadTool: BuiltinTool = {
     permission: 'confirm'
   },
   async execute(args) {
+    // 前置闸：range 是纯本地枚举，先于 getCalendarConfig（外部配置探测）校验。
+    // 不在这里拦，拼错的 range 会先读配置再被 rangeWindow 静默吞成"全部"。
+    const range = requireEnum(args?.range ?? 'today', ['today', 'tomorrow', 'this-week', 'upcoming', 'all'], 'range')
     const cfg = getCalendarConfig()
     if (!cfg.enabled) throw new Error('日历工具未启用：请到 Agent 页勾选「日历」并添加 .ics 日历文件')
     if (cfg.paths.length === 0) throw new Error('未添加日历文件：请到 Agent 页点击「添加 .ics」选择日历导出文件')
 
-    const range = String(args?.range ?? 'today').trim() || 'today'
     const win = rangeWindow(range)
 
     const all: (IcsEvent & { source: string })[] = []

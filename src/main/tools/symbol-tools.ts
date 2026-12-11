@@ -15,6 +15,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
 import type { BuiltinTool } from './builtin'
 import { resolveWorkspacePath } from './fs-tools'
+import { requireRange } from './args-guard'
 
 type Operation = 'workspaceSymbol' | 'definition' | 'references' | 'implementation'
 
@@ -72,9 +73,46 @@ function parseOperation(raw: unknown): Operation {
 
 function parseMaxResults(raw: unknown): number {
   if (raw === undefined || raw === null || raw === '') return DEFAULT_RESULTS
-  const n = Number(raw)
-  if (!Number.isFinite(n)) throw new Error('maxResults 必须是数字')
-  return Math.max(1, Math.min(MAX_RESULTS, Math.floor(n)))
+  // 越界/浮点一律拒绝，不静默夹取——模型需要知道自己传错了而不是拿到被改写的结果。
+  return requireRange(raw, 1, MAX_RESULTS, 'maxResults', { integer: true })
+}
+
+/**
+ * execute 入口的全部纯本地校验，先于 collectFiles + createService（整仓扫描 + 建索引）。
+ * 只依赖入参，不碰工作目录/文件系统；文件的存在性检查仍留在重型准备前后合适的位置。
+ */
+function validateSymbolArgs(a: SymbolArgs): {
+  operation: Operation
+  maxResults: number
+  query: string
+  file: string
+  line: number | undefined
+  character: number | undefined
+} {
+  const operation = parseOperation(a.operation)
+  const maxResults = parseMaxResults(a.maxResults)
+  const query = a.query === undefined || a.query === null ? '' : String(a.query).trim()
+  const file = a.file === undefined || a.file === null ? '' : String(a.file).trim()
+  const hasLine = a.line !== undefined && a.line !== null && String(a.line).trim() !== ''
+  const hasChar = a.character !== undefined && a.character !== null && String(a.character).trim() !== ''
+  if (hasLine !== hasChar) throw new Error('line 与 character 必须同时提供（两者均从 1 开始）')
+  const line = hasLine ? parsePositiveInt(a.line, 'line') : undefined
+  const character = hasChar ? parsePositiveInt(a.character, 'character') : undefined
+  if (operation === 'workspaceSymbol') {
+    if (!query) throw new Error('workspaceSymbol 必须提供 query')
+  } else {
+    // definition/references/implementation：query 或 file+line+character 至少其一
+    if (!query && !(file && line !== undefined && character !== undefined)) {
+      throw new Error('该 operation 需要 query，或 file + line + character（两者均从 1 开始）')
+    }
+    if (file && (line === undefined || character === undefined)) {
+      throw new Error('传了 file 就必须同时传 line + character（两者均从 1 开始）')
+    }
+    if (!file && (line !== undefined || character !== undefined)) {
+      throw new Error('传了 line/character 就必须同时传 file')
+    }
+  }
+  return { operation, maxResults, query, file, line, character }
 }
 
 function parsePositiveInt(raw: unknown, label: string): number {
@@ -289,11 +327,11 @@ const symbolTool: BuiltinTool = {
       type: 'object',
       properties: {
         operation: { type: 'string', enum: [...OPERATIONS] },
-        query: { type: 'string' },
-        file: { type: 'string' },
-        line: { type: 'number' },
-        character: { type: 'number' },
-        maxResults: { type: 'number' }
+        line: { type: 'integer', minimum: 1, description: '从 1 开始的行号' },
+        character: { type: 'integer', minimum: 1, description: '从 1 开始的列号' },
+        query: { type: 'string', description: '符号名；workspaceSymbol 必填，其它 operation 可与 file+line+character 二选一' },
+        file: { type: 'string', description: '工作目录内已存在的相对路径；与 line+character 配套' },
+        maxResults: { type: 'integer', minimum: 1, maximum: 100, description: '1-100，默认 20；越界会被拒绝而非静默夹取' }
       },
       required: ['operation'],
       additionalProperties: false
@@ -304,15 +342,15 @@ const symbolTool: BuiltinTool = {
   },
   async execute(args, ctx) {
     const a = args as SymbolArgs
-    const operation = parseOperation(a.operation)
-    const maxResults = parseMaxResults(a.maxResults)
+    // 前置闸：全部纯本地参数校验先于 resolveWorkspacePath + collectFiles + createService。
+    // 参数错了不该先付整仓扫描与建索引的成本，更不该让错误被工作目录问题掩盖。
+    const { operation, maxResults, query, file } = validateSymbolArgs(a)
     const root = resolveWorkspacePath('.')
     assertAlive(ctx?.signal)
 
     const files = collectFiles(root, ctx?.signal)
-    if (a.file !== undefined && a.file !== null && String(a.file).trim() !== '') {
-      const rawFile = String(a.file)
-      const targetFile = resolveWorkspacePath(rawFile)
+    if (file) {
+      const targetFile = resolveWorkspacePath(file)
       let isExistingFile = false
       try {
         isExistingFile = statSync(targetFile).isFile()
@@ -320,7 +358,7 @@ const symbolTool: BuiltinTool = {
         isExistingFile = false
       }
       if (!isExistingFile) {
-        throw new Error(`文件不存在：${rawFile}；请先用 fs_list 确认路径`)
+        throw new Error(`文件不存在：${file}；请先用 fs_list 确认路径`)
       }
       if (!files.includes(targetFile)) files.push(targetFile)
     }
@@ -339,8 +377,7 @@ const symbolTool: BuiltinTool = {
     let hits: Hit[] = []
     let rawCount = 0
     if (operation === 'workspaceSymbol') {
-      const query = a.query === undefined || a.query === null ? '' : String(a.query).trim()
-      if (!query) throw new Error('workspaceSymbol 必须提供 query')
+      // query 已由前置闸 validateSymbolArgs 校验非空
       // 多取一条用于判断截断，不要靠 hits.length >= maxResults 猜（正好取满时会误报）
       const items = service.getNavigateToItems(query, maxResults + 1, undefined, true)
       rawCount = items.length

@@ -15,6 +15,7 @@ import { safeFetch } from '../net/safe-fetch'
 import { extractReadableText, extractTitle } from '../net/readable'
 import { weatherTool } from './weather'
 import { errMsg } from '../error'
+import { requireNonEmpty, requireRange } from './args-guard'
 import {
   exchangeRateTool,
   ipLookupTool,
@@ -187,7 +188,7 @@ const webFetchTool: BuiltinTool = {
       type: 'object',
       properties: {
         url: { type: 'string', description: '要抓取的 URL（http/https）' },
-        maxChars: { type: 'number', description: '返回文本最大字符数，默认 8000' }
+        maxChars: { type: 'integer', minimum: 1, maximum: 100000, description: '返回文本最大字符数 1-100000，默认 8000；非正数/越界会拒绝而非回退' }
       },
       required: ['url'],
       additionalProperties: false
@@ -198,7 +199,8 @@ const webFetchTool: BuiltinTool = {
   },
   async execute(args, ctx) {
     const url = String(args?.url ?? '').trim()
-    const maxChars = Number(args?.maxChars) > 0 ? Number(args.maxChars) : 8000
+    // 前置闸：maxChars 显式给出时必须合法，不静默回退默认值。
+    const maxChars = requireRange(args?.maxChars ?? 8000, 1, 100000, 'maxChars', { integer: true })
     if (!url) throw new Error('url 不能为空')
     if (!/^https?:\/\//i.test(url)) throw new Error('url 必须以 http:// 或 https:// 开头')
 
@@ -228,7 +230,7 @@ const webSearchTool: BuiltinTool = {
       type: 'object',
       properties: {
         query: { type: 'string', description: '搜索关键词' },
-        count: { type: 'number', description: '返回结果条数，默认 5，最多 8' },
+        count: { type: 'number', minimum: 1, maximum: 8, description: '返回结果条数，默认 5，最多 8' },
         depth: {
           type: 'string',
           enum: ['quick', 'deep'],
@@ -615,7 +617,8 @@ const archiveExtractTool: BuiltinTool = {
     timeoutMs: 60_000,
   },
   async execute(args) {
-    const input = args.input as string
+    // 前置闸：input 是纯本地必填参数，先于动态 import(fs-tools) 与工作目录解析校验。
+    const input = requireNonEmpty(args.input, 'input')
     const outputDirRaw = args.outputDir as string | undefined
     const overwrite = args.overwrite as boolean | undefined
     const { getWorkspaceDir } = await import('./fs-tools')

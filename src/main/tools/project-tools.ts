@@ -65,6 +65,8 @@ const projectCreateTool: BuiltinTool = {
         },
         files: {
           type: 'array',
+          minItems: 1,
+          maxItems: 200,
           description: '项目文件列表（1~200 个）',
           items: {
             type: 'object',
