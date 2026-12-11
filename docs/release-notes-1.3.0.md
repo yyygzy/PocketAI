@@ -1,7 +1,7 @@
 # 墨匣 1.3.0 发布说明
 
-> 状态：本文是 **1.3.0 历史发布说明**；当时代码已提交并推送至 `main`，Windows 安装包（NSIS / Portable）已构建，尚未打 `v1.3.0` 标签、尚未发布 Release。tag / Release 当前状态请另行复核。
-> 变更区间：`v1.2.8..1.3.0 基线`。历史 HEAD ``83e1706``（2026-12-04 复核）；**当前 HEAD ``62bcf6ab``（2026-12-11）**，Windows NSIS + Portable 已于 2026-12-11 按 ``d9863640`` 重出并收拢到 artifacts/（批次对齐、check:update-yml 双目录通过），Linux AppImage/deb 已于 12-04 按 ``2f07f35`` 对齐。1.3.0 之后的升级见下方“后续升级”指引。
+> 状态：本文是 **1.3.0 历史发布说明**；当时代码已提交并推送至 `main`，Windows 安装包（NSIS / Portable）已构建，v1.3.0 历史 tag 保留在 c75f19fb（2026-11-25 基线）不动；Hotfix 批次 tag **v1.3.0-hotfix.1** 已打在 HEAD 358c5070（2026-12-11，含 U-02/U-10/U-01/U-03/U-05 全部收口）。Release 未发布。
+> 变更区间：`v1.2.8..1.3.0 基线`。历史 HEAD `83e1706`（2026-12-04 复核）；**当前 HEAD `358c5070`（`v1.3.0-hotfix.1`，2026-12-11）**，Windows NSIS + Portable 已于 2026-12-11 按 `d9863640` 重出并收拢到 artifacts/（批次对齐、check:update-yml 双目录通过），Linux AppImage/deb 已于 12-04 按 `2f07f35` 对齐。1.3.0 之后的升级见下方“后续升级”指引。
 
 ## 1.3.0 后续升级（截至 2026-12-11）
 
@@ -10,7 +10,7 @@
 - 截图升级三刀已完成（`554f82c`）：macOS 整屏捕获、双平台浮窗区域框选、主窗 `+ → 截图` 的 window/screen 入口；Windows 真机验收与安装包重建已完成，macOS 授权/捕获与多显示器跨 DPI 仍未验。详见 `HANDOVER.md` 第 5.2 节。
 - 2026-11-27 追加：P2-2 第三支维护任务、流程模板从会话沉淀、出网清单 v2 allowlist 阻断、冷 blob 引用计数保护、P1-3 续跑 a–e、P2-3 v82 导入结果审计均已交付并推送；当时源码 HEAD 为 `19743f3`，Windows 与 Linux 安装包均按该 HEAD 重建并同步到 `artifacts/`。
 - 2026-11-29 追加：按 `dd386c4` 重建 Windows NSIS / portable 两个包并同步到 `artifacts/`（含折叠侧栏 logo 修复）；`latest.yml` 的 sha512/大小与新 NSIS 一致，asar 内已确认含新构建产物。tag / Release 仍未发布，安装包未代码签名；**2026-12-11 追加**：U-01 OS 强制已评估否决（per-domain 前提不成立）、U-02 验收 4（完整定义入口）已落地、U-09 discover 半边否决、U-10 resource + 换 AS 重置已落地（CIMD/增量 scope 暂缓）、U-11 商业化已落地、U-05 验收 1/2/5 通过（3/4 未验：macOS 授权/跨 DPI/Windows WPS COM）。
-- 2026-12-04 追加：Linux 资产按当前 HEAD `3064fc0` 重出（AppImage 307,794,881 字节 / deb 241,588,552 字节 / `latest-linux.yml`，已收拢到 `artifacts/`，`check:update-yml` 通过；空 root 源码实例与打包产物实例均真机启动成功、无解锁窗；Linux 截图入口实测 `unsupported-platform`）。Windows 包已按 HEAD ``d9863640`` 重出（2026-12-11，NSIS 320.4MB + Portable 259.9MB，批次对齐、check:update-yml 双目录通过；旧批次 ``68baa2b8`` 已清理）。macOS 截图授权/多显示器跨 DPI 仍列未验。详见 `docs/upgrade-backlog-2026-11.md` 第九、十、十一节。**勘误（2026-12-04，HEAD `45069fa`）**：本条「当前 HEAD `3064fc0`」指当日重出资产时的 HEAD；截至 `45069fa` 该批资产未随后续文档/测试提交重出，哈希复核一致。同日另补 B260 CSV 与 B241 带公式 XLSX 的 Linux WPS 真机目视，Windows WPS COM 三路脚本已备但未实跑。**再勘误（2026-12-04 17:48，HEAD `2f07f35`）**：Linux AppImage/deb + `latest-linux.yml` 与 Windows Portable 已按此 HEAD 重出（AppImage 307,794,859 B / `A8994F77…`、deb 241,588,380 B / `5D3793EC…`、Portable 264,580,571 B / `40BBF74E…`），`check:update-yml` 通过；Windows NSIS 装机版仍为 2026-12-02 批次（本机无 `wine`，`spawn wine ENOENT`），未假称重出。
+- 2026-12-04 追加：Linux 资产按当前 HEAD `3064fc0` 重出（AppImage 307,794,881 字节 / deb 241,588,552 字节 / `latest-linux.yml`，已收拢到 `artifacts/`，`check:update-yml` 通过；空 root 源码实例与打包产物实例均真机启动成功、无解锁窗；Linux 截图入口实测 `unsupported-platform`）。Windows 包已按 HEAD `d9863640` 重出（2026-12-11，NSIS 320.4MB + Portable 259.9MB，批次对齐、check:update-yml 双目录通过；旧批次 `68baa2b8` 已清理）。macOS 截图授权/多显示器跨 DPI 仍列未验。详见 `docs/upgrade-backlog-2026-11.md` 第九、十、十一节。**勘误（2026-12-04，HEAD `45069fa`）**：本条「当前 HEAD `3064fc0`」指当日重出资产时的 HEAD；截至 `45069fa` 该批资产未随后续文档/测试提交重出，哈希复核一致。同日另补 B260 CSV 与 B241 带公式 XLSX 的 Linux WPS 真机目视，Windows WPS COM 三路脚本已备但未实跑。**再勘误（2026-12-04 17:48，HEAD `2f07f35`）**：Linux AppImage/deb + `latest-linux.yml` 与 Windows Portable 已按此 HEAD 重出（AppImage 307,794,859 B / `A8994F77…`、deb 241,588,380 B / `5D3793EC…`、Portable 264,580,571 B / `40BBF74E…`），`check:update-yml` 通过；Windows NSIS 装机版仍为 2026-12-02 批次（本机无 `wine`，`spawn wine ENOENT`），未假称重出。
 - 上述升级不是历史原始 1.3.0 发布包内容；工作区已按 `554f82c` 重新打包并补做 Windows 真机复核，但 tag / Release 尚未发布。
 
 ## 安装前请先看：安装包未签名
@@ -35,9 +35,9 @@
 
 `latest.yml` 里给了安装包的 `sha512`，可自行核对下载是否完整：
 
-```powershell
+``powershell
 Get-FileHash .\Moxia-1.3.0-x64.exe -Algorithm SHA512
-```
+``
 
 ## 主要变化（1.2.8 → 1.3.0）
 
@@ -125,12 +125,12 @@ Get-FileHash .\Moxia-1.3.0-x64.exe -Algorithm SHA512
 
 **用法**：在启动器所在目录（或其任一父目录，通常是移动硬盘根目录）放一个 `pocketai.json`：
 
-```json
+``json
 {
   "version": 1,
   "dataDir": "data"
 }
-```
+``
 
 - `version` 必须为 `1`；`dataDir` 必须是相对路径，且不能逃出标记所在目录（防止误配把数据写到盘外），省略时默认为 `data`。标记无效时会被忽略并回退到原有落点。
 - 启动器从自身目录向上逐级查找该标记，找到后数据根就是 `<标记目录>/<dataDir>`。Windows 安装版、Linux deb、Windows Portable、Linux AppImage 均适用：只要两个平台的启动器能找到同一个标记，就共用同一份数据。
