@@ -128,7 +128,7 @@ const mcpSymbolTool: BuiltinTool = {
     id: 'mcp.symbol',
     name: 'mcp_symbol',
     description:
-      '通过已启动的 MCP Server 做语义符号导航，适合 Python/Go/Rust 等非 TS 语言。operation 取 definition / references / implementation / workspaceSymbol / hover。优先传 query；需要精确位置时传 file + line + character（均从 1 开始）与可选 language。可用 serverId 或 toolName 指定目标工具；extra 可传 server 特有参数（会被过滤保留字段）。',
+      '通过已启动的 MCP Server 做语义符号导航，适合 Python/Go/Rust 等非 TS 语言。operation 取 definition/references/implementation/workspaceSymbol/hover。优先传 query；精确位置传 file+line+character（从 1 开始）与可选 language。可用 serverId 或 toolName 指定目标工具，多 Server 提供同一操作时必须指定；extra 传 server 特有参数（保留字段会被过滤）。',
     parameters: {
       type: 'object',
       properties: {
@@ -211,6 +211,16 @@ const mcpSymbolTool: BuiltinTool = {
           '没有已启动的 MCP Server 提供该类符号导航工具；请启动 LSP bridge，或用 toolName 指定工具'
         )
       }
+    }
+    // 多候选不做静默选择：选错 Server 会把 Python 的查询发给 rust-analyzer，
+    // 表现是"查不到符号"而不是报错，模型无法自查。明确要求 serverId / toolName。
+    if (candidates.length > 1) {
+      const listing = candidates
+        .map((c) => `serverId=${c.schema.mcpServerId ?? '?'} toolName=${c.schema.remoteName ?? c.schema.name}`)
+        .join('；')
+      throw new Error(
+        `[MCP_SYMBOL_AMBIGUOUS] 有 ${candidates.length} 个 MCP 工具都能执行 ${operation}，不会自动选第一个。请用 serverId 或 toolName 指定其一：${listing}`
+      )
     }
     const chosen = candidates[0]!
     const schema = chosen.schema

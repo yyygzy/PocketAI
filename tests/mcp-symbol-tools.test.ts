@@ -229,3 +229,48 @@ describe('mcp.symbol 调用', () => {
     expect(out.error).toContain('mcp down')
   })
 })
+
+describe('mcp.symbol 多候选不静默选择', () => {
+  const twoServers = () => {
+    state.runtimes = [
+      { id: 'lsp-py', status: 'running', tools: [schema('lsp_definition', { id: 'mcp:lsp-py:lsp_definition', mcpServerId: 'lsp-py' })] },
+      { id: 'lsp-rs', status: 'running', tools: [schema('lsp_definition', { id: 'mcp:lsp-rs:lsp_definition', mcpServerId: 'lsp-rs' })] }
+    ]
+  }
+
+  it('两个 Server 都能做 definition 且未指定 → 报 MCP_SYMBOL_AMBIGUOUS 并列出候选，不发起调用', async () => {
+    twoServers()
+    const tool = getMcpSymbolTools()[0]!
+    await expect(tool.execute({ operation: 'definition', query: 'hello' }))
+      .rejects.toThrow(/\[MCP_SYMBOL_AMBIGUOUS\].*serverId=lsp-py.*serverId=lsp-rs/)
+    expect(state.calls).toHaveLength(0)
+  })
+
+  it('指定 serverId 后只走该 Server', async () => {
+    twoServers()
+    const tool = getMcpSymbolTools()[0]!
+    const out = JSON.parse(await tool.execute({ operation: 'definition', query: 'hello', serverId: 'lsp-rs' })) as {
+      ok: boolean
+      serverId: string
+    }
+    expect(out).toMatchObject({ ok: true, serverId: 'lsp-rs' })
+    expect(state.calls).toHaveLength(1)
+    expect(state.calls[0]).toMatchObject({ serverId: 'lsp-rs', name: 'lsp_definition' })
+  })
+
+  it('toolName 同名仍跨 Server 歧义 → 报错而非取第一个', async () => {
+    twoServers()
+    const tool = getMcpSymbolTools()[0]!
+    await expect(tool.execute({ operation: 'definition', query: 'hello', toolName: 'lsp_definition' }))
+      .rejects.toThrow(/\[MCP_SYMBOL_AMBIGUOUS\]/)
+    expect(state.calls).toHaveLength(0)
+  })
+
+  it('单候选行为不变：自动选中唯一可用工具', async () => {
+    state.runtimes = [{ id: 'lsp', status: 'running', tools: [schema('lsp_definition')] }]
+    const tool = getMcpSymbolTools()[0]!
+    const out = JSON.parse(await tool.execute({ operation: 'definition', query: 'hello' })) as { ok: boolean }
+    expect(out.ok).toBe(true)
+    expect(state.calls).toHaveLength(1)
+  })
+})
