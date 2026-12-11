@@ -14,7 +14,7 @@
 
 import type { ToolSchema } from './types'
 
-export type ToolGroupId = 'core' | 'net' | 'file' | 'shell' | 'schedule' | 'skill' | 'delegate'
+export type ToolGroupId = 'core' | 'net' | 'file' | 'shell' | 'schedule' | 'media' | 'skill' | 'delegate'
 
 /** 工具面装载模式：grouped=按需；full=与治理前完全一致 */
 export type ToolSurfaceMode = 'grouped' | 'full'
@@ -99,20 +99,23 @@ export const TOOL_GROUP_OF: Readonly<Record<string, ToolGroupId>> = {
   'memory.save': 'core',
   'code.symbol': 'core',
   'mcp.symbol': 'core',
-  // 格式转换：纯本地、体量小、高频（"把这段 JSON 转成 YAML"）
-  'format.convert': 'core',
-  // 图片本地处理：纯本地、高频（压缩缩放格式互转）
-  'image.process': 'core',
-  'pdf.merge': 'core',
-  'pdf.split': 'core',
-  // 代码格式化：纯本地 prettier，覆盖 JS/TS/JSON/CSS/HTML/Markdown/YAML/Vue/SVG/GraphQL
-  'code.format': 'core',
-  // ZIP 打包/解压：纯本地 archiver + unzipper，防 zip slip + 防 zip bomb
-  'archive.create': 'core',
-  'archive.extract': 'core',
   // 常用工具：天气查询按用户要求常驻，不依赖消息是否命中 net 关键词。
   // 仍受助手 toolPermissions 与本轮 toolGrant 约束，只是不再被分组裁剪。
   'weather.query': 'core',
+  // 本地加工（v80-v82）：纯本地、高频，但 schema 并不小——7 枚合计 ≈1961 token，
+  // 占裸配面 schema 的 38%。2026-12-11 从 core 移出成独立的可裁剪组 media：
+  // 裸配面只留「高频 + 体量小」的那部分，这些按消息关键词（图片/压缩/PDF/格式…）装载。
+  // 格式转换：JSON↔YAML 等
+  'format.convert': 'media',
+  // 图片本地处理：压缩缩放格式互转
+  'image.process': 'media',
+  'pdf.merge': 'media',
+  'pdf.split': 'media',
+  // 代码格式化：纯本地 prettier，覆盖 JS/TS/JSON/CSS/HTML/Markdown/YAML/Vue/SVG/GraphQL
+  'code.format': 'media',
+  // ZIP 打包/解压：纯本地 archiver + unzipper，防 zip slip + 防 zip bomb
+  'archive.create': 'media',
+  'archive.extract': 'media',
   // 按需
   'web.fetch': 'net',
   'web.search': 'net',
@@ -151,7 +154,8 @@ export const TOOL_GROUP_OF: Readonly<Record<string, ToolGroupId>> = {
   'agent.delegate': 'delegate'
 }
 
-/** 永远暴露的组：core 是高频，其余三项是"用户显式开启的能力"（见上面的注释） */
+/** 永远暴露的组：core 是高频小工具，其余三项是"用户显式开启的能力"（见上面的注释）。
+ *  2026-12-11：core 只留高频 + 体量小的工具，7 枚本地加工工具移入可裁剪组 media。 */
 export const ALWAYS_ON_GROUPS: ReadonlySet<ToolGroupId> = new Set<ToolGroupId>([
   'core',
   'shell',
@@ -170,7 +174,7 @@ export const INSTANT_TOOL_IDS: ReadonlySet<string> = new Set(['time.now', 'calcu
  * 组命中词表。确定性、无模型参与：它只影响"多带一两个组"，
  * 漏判的代价是少带一个域（用户下一轮换个说法就能进），不会误裁常驻组。
  */
-const GROUP_KEYWORDS: Readonly<Record<'net' | 'file' | 'schedule' | 'skill' | 'delegate', readonly string[]>> = {
+const GROUP_KEYWORDS: Readonly<Record<'net' | 'file' | 'schedule' | 'media' | 'skill' | 'delegate', readonly string[]>> = {
   net: [
     '联网', '搜索', '搜一下', '查一下', '网页', '链接', '网址', '天气', '温度', '新闻',
     '汇率', '币价', '加密货币', '比特币', '翻译', '节假日', '放假', '空气质量', '词典', '百科',
@@ -198,6 +202,14 @@ const GROUP_KEYWORDS: Readonly<Record<'net' | 'file' | 'schedule' | 'skill' | 'd
   schedule: [
     '日程', '日历', '提醒', '闹钟', '会议', '排期', 'calendar', 'reminder', 'remind', 'schedule', 'ics'
   ],
+  // 本地加工（2026-12-11 从 core 移出）：关键词只服务"这批工具该不该出现"，
+  // 命中即整组装载（≈1961 token），所以词表按"加工动作 + 对象"收，不铺通用动词。
+  media: [
+    '图片', '图像', '照片', '压缩', '解压', '打包', '压缩包', '缩略图', '裁剪', '水印',
+    'pdf', 'zip', '7z', 'rar', '格式化', 'prettier', '格式转换',
+    'json', 'yaml', '合并', '拆分', '分割',
+    'image', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'compress', 'convert'
+  ],
   // U-07 目录模式：skill/delegate 不再常驻，消息提到才装载。已知盲区见台账 U-07 第三步评估——
   // 隐含委托（"帮我整理这些文件并总结"）不命中，靠 tools_load 元工具由模型自取兜底。
   skill: [
@@ -211,7 +223,7 @@ const GROUP_KEYWORDS: Readonly<Record<'net' | 'file' | 'schedule' | 'skill' | 'd
 /** 可裁剪的组（用于断言与界面文案，不参与判定顺序）。
  *  U-07 目录模式：skill/delegate 也进入关键词装载面（它们不再是常驻 schema）。
  *  元素类型钉在 GROUP_KEYWORDS 的键上——词表漏一个组编译期就报错，而不是运行期裁错。 */
-export const PRUNABLE_GROUPS: ReadonlyArray<keyof typeof GROUP_KEYWORDS> = ['net', 'file', 'schedule', 'skill', 'delegate']
+export const PRUNABLE_GROUPS: ReadonlyArray<keyof typeof GROUP_KEYWORDS> = ['net', 'file', 'schedule', 'media', 'skill', 'delegate']
 
 export interface ToolSurfaceResult {
   /** 本轮真正进入请求的工具（顺序与入参一致） */

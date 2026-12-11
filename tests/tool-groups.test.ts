@@ -151,6 +151,7 @@ describe('分组表覆盖运行时工具面', () => {
   it('可裁剪组与常驻组的交集只有目录模式搬走的那两组，且组名全覆盖', () => {
     // U-07 目录模式：skill/delegate 从常驻 schema 搬进「可装载目录」（消息提及时关键词
     // 装载、漏判由 tools_load 兜底）；非目录模式它们仍按 ALWAYS_ON 常驻，行为不回退。
+    // 2026-12-11：media（本地加工 7 枚）从 core 移出，两模式都不常驻，故不在 relocated 里。
     const relocated = new Set(['skill', 'delegate'])
     for (const g of PRUNABLE_GROUPS) {
       if (!relocated.has(g)) {
@@ -209,6 +210,17 @@ describe('pickToolGroups — 消息里命中哪些可裁剪组', () => {
 
   it('IP 归属类问题进 net', () => {
     expect(pickToolGroups('这个 IP 是哪家的')).toContain('net')
+  })
+
+  // 2026-12-11：本地加工 7 枚从 core 移出成 media 组，靠这些说法装载
+  it('图片/压缩类消息进 media', () => {
+    expect(pickToolGroups('帮我把这张图片压缩一下')).toContain('media')
+    expect(pickToolGroups('这个 zip 解压到工作目录')).toContain('media')
+  })
+
+  it('PDF 合并/格式转换类消息进 media', () => {
+    expect(pickToolGroups('把这两个 PDF 合并成一个')).toContain('media')
+    expect(pickToolGroups('把这段 JSON 转成 YAML')).toContain('media')
   })
 })
 
@@ -309,7 +321,7 @@ describe('selectToolSurface — 选择规则', () => {
     // MCP 工具不参与分组裁剪
     expect(ids.has('mcp:demo:read_x')).toBe(true)
     expect(r.groups).toEqual(['file'])
-    expect(r.heldBackTools).toBe(15 + 4) // web 2 枚 + 免费公共 API 13 枚（v77 八枚 + v79 五枚）+ schedule 4 枚；weather.query 已转常驻
+    expect(r.heldBackTools).toBe(15 + 4 + 7) // web 2 枚 + 免费公共 API 13 枚（v77 八枚 + v79 五枚）+ schedule 4 枚 + media 7 枚；weather.query 已转常驻
   })
 
   it('无关键词 → 只留常驻组 + MCP（含常用工具 weather.query）', () => {
@@ -320,7 +332,11 @@ describe('selectToolSurface — 选择规则', () => {
     expect(ids.has('calendar.read')).toBe(false)
     expect(ids.has('weather.query')).toBe(true)
     expect(ids.has('mcp:demo:read_x')).toBe(true)
-    expect(r.heldBackTools).toBe(6 + 15 + 4) // file 6 枚（v70 加 project.create、含 fs.apply_patch）+ net 15 枚（v77 八枚 + v79 五枚免费公共 API）+ schedule 4 枚；weather.query 已转常驻
+    // media（本地加工 7 枚）不再常驻：无关键词时一枚都不进面
+    for (const id of ['image.process', 'pdf.merge', 'pdf.split', 'archive.create', 'archive.extract', 'format.convert', 'code.format']) {
+      expect(ids.has(id)).toBe(false)
+    }
+    expect(r.heldBackTools).toBe(6 + 15 + 4 + 7) // file 6 枚（v70 加 project.create、含 fs.apply_patch）+ net 15 枚（v77 八枚 + v79 五枚免费公共 API）+ schedule 4 枚 + media 7 枚；weather.query 已转常驻
     expect(r.groups).toEqual([])
   })
 

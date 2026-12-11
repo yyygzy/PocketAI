@@ -164,18 +164,22 @@ describe('U-07 静态开销探针（estimateTokens 代理口径，防回涨闸�
     // 裸配 7575 / 满命中 11035；按同一口径抬到 14050 / 7650 / 11050。
     // 2026-12-11 再回写（写入范式文案：fs_write/fs_apply_patch 描述 + 提示词规则 3）：
     // 实测 full 14033 / 裸配 7590 / 满命中 11050，上限不动；满命中已贴线，再加文案须先压缩。
+    // 2026-12-11 三回写（常驻组收口：7 枚本地加工工具 core → 可裁剪组 media，见 tool-groups.ts）：
+    // 实测 full 14033（不变）/ 裸配 5481 / 满命中 8941；按同一口径收到 5550 / 8950。
+    // 注意：这是**下调**后的新基线，改动常驻面必须同时动这里，不许借"松量"回填。
     expect(mFull.total).toBeLessThanOrEqual(14050)
-    expect(mBare.total).toBeLessThanOrEqual(7650)
-    expect(mMax.total).toBeLessThanOrEqual(11050)
+    expect(mBare.total).toBeLessThanOrEqual(5550)
+    expect(mMax.total).toBeLessThanOrEqual(8950)
   })
 
-  it('精简提示词有明显收益但不伪造达标：新口径裸配 3936 → 3161，仍高于 2048', () => {
+  it('精简提示词有明显收益但不伪造达标：新口径裸配 schema 3197，仍高于 2048', () => {
     // 旧口径（CJK 1.0）是 5364 → 4350；中文系数收到 0.7 后绝对差额同比缩小，门槛从 800 调到 700。
     // 2026-12-08 同上回写：裸配 6342 / compact 5567，仍省 775 > 700，compact 上限抬到 5650。
     // 2026-12-11 同上回写：compact 实测 6637（本次 schema 约束 +127），上限抬到 6650。
+    // 2026-12-11 三回写（media 移出常驻）：compact 实测 4533，上限收到 4550；schema 从 5164 降到 3197。
     expect(mCompact.total).toBeLessThan(mBare.total - 700)
-    expect(mCompact.total).toBeLessThanOrEqual(6650)
-    // 剩余差额是常驻面工具 schema（新口径 2230）——那一步要动能力面，须单独决策
+    expect(mCompact.total).toBeLessThanOrEqual(4550)
+    // 剩余差额是常驻面工具 schema（media 移出后新口径 3197）——再往下动要改能力面，须单独决策
     expect(mCompact.schema).toBeGreaterThan(2000)
   })
 
