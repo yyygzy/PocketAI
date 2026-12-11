@@ -2168,6 +2168,22 @@ const MIGRATIONS: Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_artifacts_conversation ON artifacts(conversation_id, created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_artifacts_run_step ON artifacts(request_id, step_index);
     `
+  },
+  {
+    // v95：OAuth 记住受保护资源标识（RFC 8707 resource / RFC 9728 metadata.resource）。
+    // 授权请求与 token/refresh 请求都带同一个 resource，token 的 audience 才会锁到本 server；
+    // 换授权服务器时该行整体清空，不会把旧 AS 的 token 沿用过来。
+    // 老行没有这一列 ⇒ 读成 null，刷新时不带 resource（与升级前行为一致）。
+    // 幂等：先查 PRAGMA，列已在就跳过（SQLite 的 ADD COLUMN 没有 IF NOT EXISTS）。
+    version: 95,
+    name: 'mcp_oauth_resource',
+    up: (db) => {
+      const cols = db.prepare('PRAGMA table_info(mcp_oauth_credentials)').all() as Array<{
+        name: string
+      }>
+      if (cols.some((c) => c.name === 'resource')) return
+      db.exec('ALTER TABLE mcp_oauth_credentials ADD COLUMN resource TEXT;')
+    }
   }
 ]
 

@@ -16,7 +16,7 @@
 1. **先做三件**：`U-06` `.mcpb` 一键安装、`U-01` 本地 MCP 沙箱 + 系统钥匙串、`U-04` 已实现能力的用户入口。
 2. **安全底座同步补**：`U-02` 工具定义变更检测、`U-03` 授权根收口、`U-05` 发布资产一致性。
 3. **效率项随后**：`U-07` 渐进式工具发现、`U-08` 结构化审计 + Trace。
-4. **协议/商业化暂缓**：`U-09`、`U-10`、`U-11` 等远程 MCP 或销售场景明确后再排期。
+4. **协议/商业化暂缓**：`U-09` 双栈已落地（部分，`server/discover` 半边已否决，见对应小节）、`U-11` 已落地；`U-10`（OAuth 2.1）已落地（部分：`resource` + 换 AS 重置，CIMD 与增量 scope 暂缓）。
 
 产品当前已有但不要推倒重来的能力：模板 / 连接器目录 / 导入导出、启动命令确认、MCP 工具逐助手勾选、工具默认需确认、注解只收紧不放宽、运行时日志 / 调用记录、环境变量白名单、站点出网策略。这些与 OWASP MCP 安全建议的方向一致。
 
@@ -107,9 +107,10 @@
 > 2026-11-30 拍板：暂跳过（维持待运维）。
 > 2026-12-04 代码侧补强（未替代真机闸门）：`check-update-yml.cjs` 从只比 version 升级为逐资产核对 `files[].sha512/size` 与 `path` 指向，现有 dist 的 latest.yml / latest-linux.yml 均通过；`release-check.mjs` 修正 AppImage 文件名正则（兼容 x86_64），产物段现能识别并校验 AppImage 魔数。
 > 2026-12-04 后续（详见第九/十/十一/十三/十四节）：Linux 资产已按当前 HEAD 重出并通过 `check:update-yml`；Linux 真机启动与截图平台闸门已验、跨 DPI 只闭合单屏缩放口径；macOS 截图授权 CI 分支与四语上屏已补但真机仍列未验；**WPS CSV 已按 B260 口径在 Linux WPS 真机补验（中文/逗号/引号/内嵌换行同格未拆行、日期按数值解读；编辑栏逐字序列值未取到）**；**B241 XLSX 公式也已按同口径在 Linux WPS 真机补验（缓存值显示、四类错误码逐格一致；跨表/IF/循环引用无缓存边界成立，编辑栏未取到）**；HANDOVER 当前 HEAD/资产批次/未验项三项已同步。**仍待运维**：Windows 包按当前 HEAD 重出、macOS 真机授权 / 混合 DPI 多屏、Windows WPS COM 三路（脚本已备、待 Windows 实跑）、U-01 转入的 OS 强制评估、tag/Release。
+> 2026-12-11 核对（未改代码、未重出）：`git rev-parse HEAD` = `09811820`（14:22:54 提交，工作区干净）；Windows NSIS（335.9MB，14:13）+ Portable（272.5MB，14:25）已于当日重出并收拢到 `artifacts/`，但 `dist/win-unpacked/resources/app.asar`（14:11:02）早于该提交，asar 内不含 U-02 验收 4 的 `mcpToolDefShow`/`mcpToolDefNote`/`查看完整定义`（11-30 批次的 `toolDefRemovedHint` 等仍命中）⇒ **实际批次 = `68baa2b8`，落后 HEAD 一个提交，验收 1 仍不通过**。`check:update-yml` 对 `dist/` 与 `artifacts/` 均通过（version 1.3.0，`Moxia-1.3.0-x64.exe` sha512/size 一致，验收 2 通过）。`artifacts/` 内无 SHA256SUMS（历史 `SHA256SUMS.txt` 属 `b64ccb11` 交付快照，不在本目录）。**拍板：先记账，待代码项全部收口后统一重出一次**，避免后续提交导致反复打包。
 
-- **现状**：Linux 资产与 Windows **Portable** 已于 2026-12-04 按 HEAD `2f07f35` 重出；Windows **NSIS 装机版**仍是 2026-12-02 U-06 批次（本机无 `wine`，`spawn wine ENOENT`，`dist` 残片已恢复、yml 校验通过）。WPS 打开 CSV（B260）与带公式 XLSX（B241）均已于 2026-12-04 在 Linux WPS 真机补验（见第十三、十四节）；macOS 截图授权真机、跨 DPI 多屏、Windows WPS COM 三路仍未闭合。
-- **建议方向**：Linux 资产与 Windows Portable 已重出并对齐 `latest*.yml`；WPS CSV 与 XLSX 公式已按 B260/B241 口径在 Linux WPS 真机补验；剩余按平台分组跑发布闸门——**Windows NSIS 装机版按当前 HEAD 重出（需 Windows + NSIS/wine）**、macOS 截图授权真机、混合 DPI 多屏、Windows WPS COM 三路（在 Windows 跑 `scripts/wps-com-probe.ps1 -XlsxPath data\tmp\wps-b241-sample.xlsx -OpenWorkbook`）；tag / Release 状态复核。
+- **现状**：Linux 资产已于 2026-12-04 按 HEAD `2f07f35` 重出；Windows **NSIS 装机版 + Portable** 已于 2026-12-11 重出并收拢到 `artifacts/`，但实际批次为 `68baa2b8`（构建产物早于 HEAD `09811820`），落后 HEAD 一个提交，待代码项收口后统一重出。WPS 打开 CSV（B260）与带公式 XLSX（B241）均已于 2026-12-04 在 Linux WPS 真机补验（见第十三、十四节）；macOS 截图授权真机、跨 DPI 多屏、Windows WPS COM 三路仍未闭合。
+- **建议方向**：Linux 资产已重出并对齐 `latest*.yml`；Windows NSIS + Portable 已于 2026-12-11 重出（批次 `68baa2b8`，落后 HEAD 一个提交）；WPS CSV 与 XLSX 公式已按 B260/B241 口径在 Linux WPS 真机补验；剩余按平台分组跑发布闸门——**代码项收口后 Windows 包统一重出一次（对齐当时 HEAD）**、macOS 截图授权真机、混合 DPI 多屏、Windows WPS COM 三路（在 Windows 跑 `scripts/wps-com-probe.ps1 -XlsxPath data\tmp\wps-b241-sample.xlsx -OpenWorkbook`）；tag / Release 状态复核。
 - **U-01 转入的 OS 强制评估（2026-11-30）**：在多台干净真机（无第三方安全软件 / 有腾讯管家或 360 等各一台）复跑 `scripts/u01-sandbox-probe/win-sandbox-probe.ps1`，回答两问：① `SECURITY_CAPABILITIES` 子进程（文件隔离 + stdio 管道）在无安全软件机器上是否可用；② 接受管理员权限的前提下防火墙 per-domain 规则是否可稳定下发。两问均通过才重新立项 OS 强制实现；任一不通过则维持「策略保存 + 透明留痕」收口口径。
 - **证据**：
   - 内部：`HANDOVER.md:259,326`；`docs/release-notes-1.3.0.md:10,153`；`docs/product-plan-2026-11.md:56,160`；`docs/agent-multi-role-plan.md:3`；`scripts/u01-sandbox-probe/win-sandbox-probe.ps1`（U-01 转入）。
@@ -277,7 +278,7 @@
 
 ## 三、P2：战略型
 
-### U-09 MCP 2026-07-28 协议双栈适配（P2 / XL / 待决策）
+### U-09 MCP 2026-07-28 协议双栈适配（P2 / XL / 已落地（部分），discover 半边已否决）
 
 > 2026-12-01 实施评估（只读摸底 + Explore 代理全链路核查，未动代码；供拍板）：
 >
@@ -308,29 +309,46 @@
 > - 测试：mcp-protocol 增 8 例（resultType 收窄/inputRequests 白名单/无状态识别/其他错误不误判）+ manager MRTR 1 例 + error-hints 3 例（新增 tests/mcp-error-hints.test.ts）；MCP 全量 51 文件 521 例全过。
 > - 测试：新增 tests/mcp-protocol.test.ts 15 例（协商矩阵/收窄/错误判据）+ manager 双栈 5 例 + http 头对齐 1 例；mcp-manager/http-transport 既有 129 例全过（含既有 2025-06-18 放行用例不变）。
 
-- **现状**：产品支持 stdio/http；导入时把 SSE 映射为 HTTP。当前实现属于旧协议时代；2026-07-28 规范已是无状态模型。
-- **建议方向**：做 dual-era adapter：先 `server/discover`，失败回退 `initialize` 探测；请求带协议版本与能力；兼容旧 `resultType` 缺失；UI 标注兼容风险。不要直接放弃旧 server。
+> **2026-12-11 就地收口（仅文档，未改代码）**：
+> - **验收 1 前半「新 server 走 `server/discover` 成功」→ 正式否决（不是待办）**：`server/discover` 属完整无状态客户端（无 initialize 握手、`_meta` 每请求带版本与能力、`Mcp-Method`/`Mcp-Name` 必带头），本端是自研最小子集（initialize/tools/list/tools/call），做它等于新写一套无状态客户端；且旧 stdio server 收到未知方法可能直接退进程，与 `handleExit`「启动即退出」路径竞争，http 握手还会多一次往返放大超时面。2026-12-02 已记「明确不做」，本次把状态从「待决策」改写为**否决**，不再长期挂空。
+> - **验收 1 后半「旧 server 回退 `initialize` 成功」→ 已达成**：`negotiateProtocolVersion` 新 era 优先，被 JSON-RPC error 明确拒绝后回退 `2024-11-05` 重试一次；transport/timeout/auth 不重试。
+> - **无状态-only server 的处置（最终口径）**：两个 era 的 initialize 均被 -32601 拒绝 → `McpStatelessServerUnsupportedError`，给可行动人话而非裸错误码；本端对该形态「明确拒绝并说明」，不静默失败。
+> - **验收 2「版本不匹配 UI 可操作提示」→ 已达成（未新增 UI）**：`McpProtocolVersionMismatchError` 文案含 server 宣告版本、本端支持列表与行动建议，error-hints 原样放行；渲染端经 MCP 面板 `lastError` 展示，无需新增字段。核查：渲染端 grep `McpProtocolVersionMismatchError|协议版本` 仅命中调用记录 tooltip 的 `protocolVersion` 字符串。
+> - **验收 3 覆盖情况**：MRTR、`resultType` 缺失兼容、旧 HTTP+SSE 拒绝均有用例；「无状态请求」因 discover 否决而无对应用例——如实记录，不假装覆盖。2026-12-11 复跑：`tests/mcp-protocol.test.ts` 22 例 + `tests/mcp-error-hints.test.ts` 3 例全过。
+> - **验收 4**：`docs/release-notes-1.3.0.md`「MCP 协议兼容矩阵」章节已在。
+> - **结论**：U-09 由「待决策」改为「已落地（部分）」；唯一未做项（discover 优先探测）按否决归档。若将来真出现只支持无状态形态的 server 需求，需重新立项，工作量按 XL 估。
+
+- **现状**：产品支持 stdio/http；导入时把 SSE 映射为 HTTP。协议侧已升级为双 era（`2026-07-28` / `2024-11-05`）initialize 协商 + 回包版本四分支 + `resultType`/MRTR 收窄；`server/discover` 无状态形态明确不支持（见 2026-12-11 收口条）。
+- **建议方向**：已按 dual-era adapter 收口——initialize 双 era 协商、回包版本四分支、`resultType` 缺失兼容、旧 HTTP+SSE 拒绝提示；`server/discover` 优先探测已于 2026-12-11 否决；UI 兼容风险经人话错误提示表达，不新增展示位。不放弃旧 server。
 - **证据**：
   - 内部：`src/shared/mcp-import.ts:65-90`（SSE→HTTP 映射）；`src/main/mcp/manager.ts`（initialize 链路）；`docs/agent-multi-role-plan.md:415`。
   - 外部：MCP 2026-07-28 changelog Major changes #1–#9、Minor changes #4/#7/#8/#12、Deprecated #1–#4；https://modelcontextprotocol.io/specification/2026-07-28/changelog
 - **验收标准**：
-  1. 新 server 走 `server/discover` 成功；旧 server 回退 `initialize` 成功。
+  1. 新 server 走 `server/discover` 成功；旧 server 回退 `initialize` 成功。**（2026-12-11 收口：前半已否决；后半已达成）**
   2. 协议版本不匹配返回明确错误，UI 给出可操作提示。
-  3. 双栈用例覆盖无状态请求、MRTR、`resultType` 缺失兼容、旧 HTTP+SSE 拒绝路径。
+  3. 双栈用例覆盖无状态请求、MRTR、`resultType` 缺失兼容、旧 HTTP+SSE 拒绝路径。**（无状态请求一项因 discover 否决而无用例；其余三项已覆盖）**
   4. 发布说明写清兼容矩阵与弃用窗口。
 
-### U-10 OAuth 2.1 / OIDC / Resource Indicators / CIMD（P2 / XL / 待决策）
+### U-10 OAuth 2.1 / OIDC / Resource Indicators / CIMD（P2 / XL / 已落地（部分），CIMD 与增量 scope 暂缓）
 
-- **现状**：内部已决策“无远程 server 需求前不动”；当前 OAuth 服务含 DCR + 手动 client_id，没有受保护资源元数据、resource 参数、`iss` 校验、CIMD、增量 scope。
-- **建议方向**：当远程 MCP 成为明确卖点再做：RFC 9728 Protected Resource Metadata、RFC 8707 resource、RFC 9207 `iss` 校验、CIMD 优先且 DCR 回退、增量 scope consent、token 按 issuer 隔离且不转发下游、凭据进系统钥匙串。
+> **2026-12-11 落地（A 档：`resource` + 换 AS 重置；CIMD/增量 scope 暂缓）**：
+> - **RFC 9728 受保护资源标识**：`discoverOauthConfig` 读元数据的 `resource` 字段，先过端点闸门（https/回环/非私网、无账号密码），再用 `normalizeOauthResource` 规范化为 origin+path（去末尾斜杠与 fragment、保留 query）；缺失或不合规时回退为 MCP Server 自身 URL 的规范形式。`DiscoveredOauthConfig` 新增 `resource`。
+> - **RFC 8707 `resource` 参数**：授权请求（`buildOauthAuthorizationUrl`）、授权码换 token、refresh token 三处都带同一个值；该值随授权落库（迁移 v95 给 `mcp_oauth_credentials` 加 `resource` 列，PRAGMA 守卫幂等），刷新沿用同值，token audience 才锁得住本 server。
+> - **换授权服务器重置**：`resolveConfig` 改为「无手动端点时每次都重新发现、失败则沿用已存端点」，否则换 URL 后永远沿用旧端点、检测不到 AS 变化；`beginAuth` 检测 `oauthIssuerChanged(existing.issuer, config.issuer)` 时先尽力 `revokeRemote`，再清空凭据行并丢弃旧 client 注册（`clientId=null` / `clientSecret=''` / `tokenEndpointAuthMethod=null`），强制重新 DCR——不复用旧 issuer 的 token 与注册。
+> - **暂缓（本轮不做）**：CIMD（Client ID Metadata Document）优先、增量 scope 同意 UI——两者都要有真实支持该形态的 server 才谈得上验证，与「无远程 server 需求前不动」的既有口径一致；在此记录，不挂空。
+> - **验收 4（token 不外泄）已达成**：token/client_secret 仍只走字段级加密落库、不出 IPC/日志；`resource` 是公开标识，不涉及秘密。
+> - **测试**：新增 `tests/mcp-oauth-resource.test.ts` 8 例（规范化 / 授权 URL / issuer 变更 + service 接线断言）；定向回归 `mcp-oauth-pkce`(8) / `audit-fixes-chat-oauth`(6) / `i18n-oauth-hint-none-mode`(4) / `mcp-auto-connect-real-db`(5，真库实跑 v95) 全过；`npm run typecheck` 通过。
+
+- **现状**：OAuth 服务含 DCR + 手动 client_id + PKCE，`iss` 校验（回调与 token 响应两处）已在；2026-12-11 补齐受保护资源元数据与 `resource` 参数、换 AS 重置；仍无 CIMD、增量 scope。
+- **建议方向**：A 档已落地（RFC 9728 + RFC 8707 + 换 AS 重置）；剩余 CIMD 优先且 DCR 回退、增量 scope consent 待有真实支持该形态的 server 需求再排期。token 按 issuer 隔离且不转发下游、凭据进系统钥匙串已按现状满足。
 - **证据**：
   - 内部：`docs/agent-multi-role-plan.md:415`；`src/main/mcp/oauth/service.ts:5,153`；`src/renderer/src/i18n/zh.ts:780-802`。
   - 外部：OWASP MCP Cheat Sheet §6；MCP 2026-07-28 changelog Minor changes #7–#9；https://modelcontextprotocol.io/specification/2026-07-28/changelog
 - **验收标准**：
-  1. 授权请求带 `resource`，token audience 与本 server 匹配。
-  2. 授权响应中的 `iss` 被校验；换授权服务器时重新注册，不复用 token。
-  3. DCR 不可用时能回退已支持 CIMD 的服务；scope 增量同意有 UI。
-  4. Token 不出现在日志、配置、模型上下文，且不转发给下游 API。
+  1. 授权请求带 `resource`，token audience 与本 server 匹配。**（2026-12-11 已达成：授权/换 token/刷新三处携带同一 `resource`，v95 落库沿用）**
+  2. 授权响应中的 `iss` 被校验；换授权服务器时重新注册，不复用 token。**（已达成：`iss` 回调与 token 响应两侧校验；换 AS 清注册 + 清 token 强制重注册）**
+  3. DCR 不可用时能回退已支持 CIMD 的服务；scope 增量同意有 UI。**（暂缓：CIMD 与增量 scope 同意，待有真实支持该形态的 server 需求再排期）**
+  4. Token 不出现在日志、配置、模型上下文，且不转发给下游 API。**（已达成）**
 
 ### U-11 席位 / 宽限期 / 自助解绑 / v1→v2 兼容（P2 / L / 已落地，2026-12-04 勘误）
 

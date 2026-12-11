@@ -33,6 +33,7 @@ interface OauthRow {
   refresh_token_enc: string | null
   token_type: string | null
   scope: string | null
+  resource: string | null
   expires_at: number | null
   status: string | null
   last_error: string | null
@@ -53,6 +54,8 @@ export interface McpOauthRecord {
   refreshToken: string
   tokenType: string | null
   scope: string | null
+  /** RFC 8707 受保护资源标识：授权与刷新都带同一个值，token audience 才锁得住 */
+  resource: string | null
   expiresAt: number | null
   status: McpOauthStatus
   lastError: string | null
@@ -73,6 +76,7 @@ export interface McpOauthSaveInput {
   refreshToken?: string | null
   tokenType?: string | null
   scope?: string | null
+  resource?: string | null
   expiresAt?: number | null
   status?: McpOauthStatus
   lastError?: string | null
@@ -97,6 +101,7 @@ function rowToRecord(row: OauthRow): McpOauthRecord {
     refreshToken: decryptSecret(row.refresh_token_enc),
     tokenType: row.token_type,
     scope: row.scope,
+    resource: row.resource ?? null,
     expiresAt: row.expires_at ?? null,
     status: normalizeStatus(row.status),
     lastError: row.last_error,
@@ -183,6 +188,7 @@ export const mcpOauthRepo = {
       refreshTokenEnc: encryptSecret(refreshToken),
       tokenType: pick(input.tokenType, existing?.tokenType, null),
       scope: pick(input.scope, existing?.scope, null),
+      resource: pick(input.resource, existing?.resource, null),
       expiresAt: pick(input.expiresAt, existing?.expiresAt, null),
       status: normalizeStatus(pick(input.status, existing?.status, 'needs_reauth')),
       lastError: pick(input.lastError, existing?.lastError, null),
@@ -194,8 +200,8 @@ export const mcpOauthRepo = {
         `INSERT INTO mcp_oauth_credentials
            (server_id, issuer, authorization_endpoint, token_endpoint, registration_endpoint, revocation_endpoint,
             client_id, client_secret_enc, token_endpoint_auth_method, access_token_enc, refresh_token_enc,
-            token_type, scope, expires_at, status, last_error, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            token_type, scope, resource, expires_at, status, last_error, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(server_id) DO UPDATE SET
            issuer=excluded.issuer,
            authorization_endpoint=excluded.authorization_endpoint,
@@ -209,6 +215,7 @@ export const mcpOauthRepo = {
            refresh_token_enc=excluded.refresh_token_enc,
            token_type=excluded.token_type,
            scope=excluded.scope,
+           resource=excluded.resource,
            expires_at=excluded.expires_at,
            status=excluded.status,
            last_error=excluded.last_error,
@@ -228,6 +235,7 @@ export const mcpOauthRepo = {
         values.refreshTokenEnc,
         values.tokenType,
         values.scope,
+        values.resource,
         values.expiresAt,
         values.status,
         values.lastError,

@@ -14,7 +14,10 @@ import { openExternalSecure } from '../../net/external-links'
 import { readTextLimited } from '../../net/bounded-read'
 import { safeFetchLike } from '../../net/fetch-like'
 import {
+  buildOauthAuthorizationUrl,
+  normalizeOauthResource,
   oauthEndpointProblem,
+  oauthIssuerChanged,
   isOpenableOauthUrl,
   type McpOauthManualConfig,
   type McpOauthStatus,
@@ -53,6 +56,8 @@ interface ResolvedConfig {
   registrationEndpoint: string | null
   revocationEndpoint: string | null
   scope: string | null
+  /** RFC 8707 受保护资源标识：授权与 token/refresh 请求都要带同一个值 */
+  resource: string | null
   clientId: string | null
   clientSecret: string
   tokenEndpointAuthMethod: string | null
@@ -144,6 +149,20 @@ export class McpOauthService {
 
     const existing = this.deps.repo.get(serverId)
     const config = await this.resolveConfig(record, manual, existing)
+    // 换授权服务器（issuer 变了）：旧 DCR 注册与 token 只对旧 issuer 有效，
+    // 一律作废后重新注册——绝不把旧 AS 的凭据沿用到新 AS 上。
+    if (existing && oauthIssuerChanged(existing.issuer, config.issuer)) {
+      if (existing.revocationEndpoint && (existing.accessToken || existing.refreshToken)) {
+        void this.revokeRemote(existing).catch(() => {
+          /* 旧 AS 撤销失败不回滚本地作废 */
+        })
+      }
+      this.deps.repo.clear(serverId)
+      config.clientId = null
+      config.clientSecret = ''
+      config.tokenEndpointAuthMethod = null
+      log.info(`OAuth 授权服务器已变更，已清除旧注册与 token: ${serverId}`)
+    }
     const state = createOauthState()
     const pkce = createPkcePair()
     const loopback = new OAuthLoopbackServer(state)
@@ -282,7 +301,8 @@ export class McpOauthService {
       const body = await this.postToken(rec, {
         grant_type: 'refresh_token',
         refresh_token: rec.refreshToken,
-        client_id: rec.clientId
+        client_id: rec.clientId,
+        ...(rec.resource ? { resource: rec.resource } : {})
       }, rec.issuer)
       const accessToken = asString(body.access_token)
       if (!accessToken) throw new OauthTokenError(null, '授权服务器没有返回 access_token。')
@@ -378,19 +398,30 @@ export class McpOauthService {
     let scope = m.scope ?? existing?.scope ?? null
     let discovered: Awaited<ReturnType<typeof discoverOauthConfig>> | null = null
 
-    if (!authorizationEndpoint || !tokenEndpoint) {
-      discovered = await discoverOauthConfig(record.url!, this.deps.fetchImpl)
-      issuer = issuer ?? discovered.issuer
-      authorizationEndpoint = authorizationEndpoint ?? discovered.authorizationEndpoint
-      tokenEndpoint = tokenEndpoint ?? discovered.tokenEndpoint
-      registrationEndpoint = registrationEndpoint ?? discovered.registrationEndpoint
-      revocationEndpoint = revocationEndpoint ?? discovered.revocationEndpoint
-      scope = scope ?? discovered.scope
+    // 没有手动端点时每次都重新发现：MCP Server 可能换了地址或换了授权服务器，
+    // 只有重新发现才拿得到新的 issuer，进而触发「旧注册与 token 一律作废」。
+    // 发现失败时若有已保存端点就沿用（临时故障不该阻断授权），否则原样报错。
+    const hasManualEndpoints = !!(m.authorizationEndpoint || m.tokenEndpoint)
+    if (!hasManualEndpoints) {
+      try {
+        discovered = await discoverOauthConfig(record.url!, this.deps.fetchImpl)
+      } catch (e) {
+        if (!authorizationEndpoint || !tokenEndpoint) throw e
+        log.warn(`OAuth 元数据重新发现失败，沿用已保存端点: ${errMsg(e)}`)
+      }
+    }
+    if (discovered) {
+      // 发现结果优先于库里的旧端点：换 AS 时旧端点已经失效
+      issuer = m.issuer ?? discovered.issuer ?? issuer
+      authorizationEndpoint = discovered.authorizationEndpoint
+      tokenEndpoint = discovered.tokenEndpoint
+      registrationEndpoint = discovered.registrationEndpoint
+      revocationEndpoint = discovered.revocationEndpoint
+      scope = m.scope ?? discovered.scope ?? scope
     }
     if (!authorizationEndpoint || !tokenEndpoint) {
       throw new Error('缺少授权端点或令牌端点，请展开高级设置手动填写。')
     }
-    if (!issuer && discovered) issuer = discovered.issuer
     const problem =
       oauthEndpointProblem(authorizationEndpoint, '授权端点') ??
       oauthEndpointProblem(tokenEndpoint, '令牌端点') ??
@@ -405,6 +436,7 @@ export class McpOauthService {
       registrationEndpoint,
       revocationEndpoint,
       scope,
+      resource: discovered?.resource ?? existing?.resource ?? normalizeOauthResource(record.url),
       clientId: m.clientId ?? existing?.clientId ?? null,
       clientSecret: m.clientSecret ?? existing?.clientSecret ?? '',
       tokenEndpointAuthMethod: existing?.tokenEndpointAuthMethod ?? null
@@ -466,18 +498,15 @@ export class McpOauthService {
     state: string,
     challenge: string
   ): string {
-    const problem = oauthEndpointProblem(config.authorizationEndpoint, '授权端点')
-    if (problem) throw new Error(problem)
-    if (!config.clientId) throw new Error('缺少 client_id，无法发起授权。')
-    const u = new URL(config.authorizationEndpoint)
-    u.searchParams.set('response_type', 'code')
-    u.searchParams.set('client_id', config.clientId)
-    u.searchParams.set('redirect_uri', redirectUri)
-    u.searchParams.set('state', state)
-    u.searchParams.set('code_challenge', challenge)
-    u.searchParams.set('code_challenge_method', 'S256')
-    if (config.scope) u.searchParams.set('scope', config.scope)
-    return u.toString()
+    return buildOauthAuthorizationUrl({
+      authorizationEndpoint: config.authorizationEndpoint,
+      clientId: config.clientId ?? '',
+      redirectUri,
+      state,
+      codeChallenge: challenge,
+      scope: config.scope,
+      resource: config.resource
+    })
   }
 
   private async finishAuthorization(pending: PendingAuth): Promise<void> {
@@ -500,7 +529,8 @@ export class McpOauthService {
         code: result.code,
         redirect_uri: pending.redirectUri,
         client_id: pending.config.clientId ?? '',
-        code_verifier: pending.verifier
+        code_verifier: pending.verifier,
+        ...(pending.config.resource ? { resource: pending.config.resource } : {})
       }, pending.config.issuer)
       const accessToken = asString(body.access_token)
       if (!accessToken) throw new OauthTokenError(null, '授权服务器没有返回 access_token。')
@@ -520,6 +550,7 @@ export class McpOauthService {
         ...(asString(body.refresh_token) ? { refreshToken: asString(body.refresh_token) } : {}),
         tokenType: asString(body.token_type) ?? 'Bearer',
         scope: asString(body.scope) ?? cfg.scope,
+        resource: cfg.resource,
         expiresAt: expiresIn !== null ? this.deps.now() + expiresIn * 1000 : null,
         status: 'authorized',
         lastError: null

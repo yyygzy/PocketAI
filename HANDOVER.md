@@ -189,6 +189,8 @@ npm run build        # electron-vite build，产物在 out/
 
 > 2026-12-05 状态：源码已前进到 `6f536bbb`，全量回归 816 文件/8488 用例全绿；Windows 安装包已按 `6f536bbb` 重出（NSIS + Portable + blockmap + `latest.yml`）。Linux AppImage/deb 仍是 `9eb0877` 批次；Windows 本机执行 `electron-builder --linux` 时 `node-gyp` 不支持交叉编译原生模块，需在 Linux 环境或 CI 重打。tag / Release 仍待发布时复核。交付基线随即冻结为 `b64ccb11`（仅追加 `HANDOVER.md` 文档回写）。
 
+> 2026-12-11 复核：`main` HEAD 为 `09811820`（`feat(mcp): U-02 验收 4 补全工具完整定义入口`，14:22:54 提交），tracked 工作区干净。Windows NSIS（335.9MB）+ Portable（272.5MB）已于 12-11 重出并收拢到 `artifacts/`，但 `dist/win-unpacked/resources/app.asar`（14:11:02）早于该提交，asar 内不含 U-02 验收 4 的 `mcpToolDefShow`/`mcpToolDefNote`/`查看完整定义` ⇒ **实际批次为 `68baa2b8`，落后 HEAD 一个提交**；`check:update-yml` 对 `dist/` 与 `artifacts/` 均通过（version 1.3.0，`Moxia-1.3.0-x64.exe` sha512/size 一致）。**决策：先记账，待代码项全部收口后统一重出一次**，不在此刻重复打包。`artifacts/` 内未生成 SHA256SUMS（历史 `SHA256SUMS.txt` 属 `b64ccb11` 交付快照，不在本目录）。未验项不变：macOS 截图授权真机、混合 DPI 多屏、Windows WPS COM 三路、U-01 转入的 OS 强制评估。
+
 > 2026-12-08 增量状态：本工作副本已前进到 `1100bdd3`（`b64ccb11..HEAD` 共 53 提交，详见交付目录 `交付说明.md` §1.1）。全量用例规模 8507（4 skipped 文件 / 19 skipped 用例），其中 `8b96a2c6` 清除 30 个 baseline 失败、`1100bdd3` 修复 13 项代码审查缺陷。`gitee/main` 已同步到 `1100bdd3`，`origin/main`（GitHub）停在 `0c8ff1d0`，本地 ahead 1。**冻结的源码快照 / 离线 bundle / 安装包 / `SHA256SUMS.txt` 仍对应 `b64ccb11`，未包含这批增量**；两处 HEAD 不一致是交付基线 vs 交付后增量，不是校验失败。
 
 > 历史记录（2026-12-04 及之前）：上述后续升级之后，Windows 安装包曾按 `dd386c4` 重建并同步到 `artifacts/`（Linux 资产原为 `19743f3` 那批）；tag / Release 仍待发布时复核。**2026-12-04 更新**：源码已前进到 `83e1706`；**Linux 资产已按当前 HEAD `3064fc0` 重出**（AppImage/deb/`latest-linux.yml`，见 §6 与台账第九节）；Windows 包最近一次是 2026-12-02 U-06 批次（270M 量级，未含 12-04 U-11/U-12 改动），**尚未按当前 HEAD 重出**（U-05 待运维项）。
@@ -259,6 +261,8 @@ npm run build        # electron-vite build，产物在 out/
 ---
 
 ## 6. 提交与推送状态
+
+> 当前复核（2026-12-11）：`main` HEAD 为 `09811820`（`feat(mcp): U-02 验收 4 补全工具完整定义入口`）；`origin/main` 停在 `68baa2b8`，本地 ahead 1（未推送）。Windows NSIS + Portable 已重出但实际批次为 `68baa2b8`（构建产物早于 HEAD 提交），`check:update-yml` 双目录通过；待代码项收口后统一重出，详见上方 2026-12-11 复核块。
 
 > 当前复核（2026-12-08）：`main` HEAD 为 `1100bdd332c39659e060f4f3843df4fa50d1cdf4`（`1100bdd3`，`fix(review): 修复代码审查发现的 13 项缺陷`）。交付基线 `b64ccb11` 冻结于 12-05，`b64ccb11..HEAD` 为 53 个交付后增量提交。`gitee/main` 与本地一致（`1100bdd3`）；`origin/main`（GitHub）停在 `0c8ff1d0`，本地 ahead 1（未推送 `1100bdd3`）。全量用例规模 8507（4 skipped 文件 / 19 skipped 用例），`npm run typecheck` 零错误。冻结产物侧 Windows 安装包为 `b64ccb11` 批次、Linux 产物为 `9eb0877` 批次（Windows 无法交叉编译原生模块，待 Linux/CI 重打），均不含 12-06 起的增量。标签 22 个（`v0.1.0`–`v1.3.0`），本轮未推送。
 

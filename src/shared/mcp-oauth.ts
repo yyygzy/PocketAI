@@ -85,6 +85,69 @@ export function oauthEndpointProblem(raw: string | null | undefined, label = 'OA
   return null
 }
 
+/**
+ * RFC 8707 resource indicator / RFC 9728 metadata.resource：受保护资源的规范标识。
+ * 取 URL 的 origin + path（去末尾斜杠、去 fragment），不带账号密码；非 http(s) 返回 null。
+ * 老服务端没有这个字段时由调用方回退到 MCP Server 自身的 URL。
+ */
+export function normalizeOauthResource(raw: string | null | undefined): string | null {
+  const text = String(raw ?? '').trim()
+  if (!text) return null
+  let u: URL
+  try {
+    u = new URL(text)
+  } catch {
+    return null
+  }
+  if (u.username || u.password) return null
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return null
+  const path = u.pathname.replace(/\/+$/, '')
+  const query = u.search === '?' ? '' : u.search
+  return `${u.origin}${path}${query}`
+}
+
+/**
+ * 授权服务器是否换了（两边都非空且不等）。
+ * 换 AS 意味着旧的 DCR 注册与 token 只对旧 issuer 有效，必须作废重来；
+ * 任一侧缺失时不做判断（老库没有 issuer、或手动配置没填 issuer）。
+ */
+export function oauthIssuerChanged(
+  previous: string | null | undefined,
+  next: string | null | undefined
+): boolean {
+  const a = String(previous ?? '').trim()
+  const b = String(next ?? '').trim()
+  return !!a && !!b && a !== b
+}
+
+export interface OauthAuthorizationUrlParams {
+  authorizationEndpoint: string
+  clientId: string
+  redirectUri: string
+  state: string
+  codeChallenge: string
+  scope?: string | null
+  /** RFC 8707：授权请求带上受保护资源标识，token 的 audience 才会锁到本 server */
+  resource?: string | null
+}
+
+/** 拼授权地址（纯函数，便于单测）：PKCE S256 + state + 可选 scope/resource */
+export function buildOauthAuthorizationUrl(p: OauthAuthorizationUrlParams): string {
+  const problem = oauthEndpointProblem(p.authorizationEndpoint, '授权端点')
+  if (problem) throw new Error(problem)
+  if (!p.clientId) throw new Error('缺少 client_id，无法发起授权。')
+  const u = new URL(p.authorizationEndpoint)
+  u.searchParams.set('response_type', 'code')
+  u.searchParams.set('client_id', p.clientId)
+  u.searchParams.set('redirect_uri', p.redirectUri)
+  u.searchParams.set('state', p.state)
+  u.searchParams.set('code_challenge', p.codeChallenge)
+  u.searchParams.set('code_challenge_method', 'S256')
+  if (p.scope) u.searchParams.set('scope', p.scope)
+  if (p.resource) u.searchParams.set('resource', p.resource)
+  return u.toString()
+}
+
 /** 只允许 http/https 且有 host 的回调/授权地址（打开浏览器前再核一次） */
 export function isOpenableOauthUrl(raw: string): boolean {
   try {

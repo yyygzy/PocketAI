@@ -2,7 +2,7 @@
 //
 // 只用远端服务公开的 well-known 文档，不猜测、不带凭据；所有 URL 都过 https/回环/私网闸门。
 // 发现失败时由上层提示用户填写手动端点，不静默跳过授权。
-import { oauthEndpointProblem } from '../../../shared/mcp-oauth'
+import { normalizeOauthResource, oauthEndpointProblem } from '../../../shared/mcp-oauth'
 import { errMsg, isAbortError } from '../../error'
 import { readTextLimited } from '../../net/bounded-read'
 import { safeFetchLike } from '../../net/fetch-like'
@@ -17,6 +17,8 @@ export interface DiscoveredOauthConfig {
   registrationEndpoint: string | null
   revocationEndpoint: string | null
   scope: string | null
+  /** RFC 9728 metadata.resource（缺失时回退为 MCP Server 自身 URL 的规范形式） */
+  resource: string | null
   source: 'well-known' | 'challenge' | 'manual'
 }
 
@@ -200,6 +202,12 @@ export async function discoverOauthConfig(
   }
 
   const resourceScope = resource ? pickScope(resource.scopes_supported) : null
+  // RFC 9728 的 resource 是受保护资源的规范标识；元数据缺失或不合规时回退到 MCP Server 自身 URL
+  const declaredResource = resource ? str(resource.resource) : null
+  const resourceId =
+    declaredResource && !oauthEndpointProblem(declaredResource, '受保护资源标识')
+      ? normalizeOauthResource(declaredResource)
+      : normalizeOauthResource(serverUrl)
   return {
     issuer: as.issuer ?? issuer,
     authorizationEndpoint: as.authorizationEndpoint,
@@ -207,6 +215,7 @@ export async function discoverOauthConfig(
     registrationEndpoint: as.registrationEndpoint,
     revocationEndpoint: as.revocationEndpoint,
     scope: resourceScope ?? as.scope,
+    resource: resourceId,
     source: resource ? 'well-known' : 'challenge'
   }
 }
