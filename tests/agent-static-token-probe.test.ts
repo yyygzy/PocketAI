@@ -162,6 +162,8 @@ describe('U-07 静态开销探针（estimateTokens 代理口径，防回涨闸�
     // 6450 / 5650 / 9750（满命中 +306 来自 7 枚新工具的完整 schema）。
     // 2026-12-11 回写：补齐工具 schema 约束（required/数值范围/枚举），实测 full 14021 /
     // 裸配 7575 / 满命中 11035；按同一口径抬到 14050 / 7650 / 11050。
+    // 2026-12-11 再回写（写入范式文案：fs_write/fs_apply_patch 描述 + 提示词规则 3）：
+    // 实测 full 14033 / 裸配 7590 / 满命中 11050，上限不动；满命中已贴线，再加文案须先压缩。
     expect(mFull.total).toBeLessThanOrEqual(14050)
     expect(mBare.total).toBeLessThanOrEqual(7650)
     expect(mMax.total).toBeLessThanOrEqual(11050)

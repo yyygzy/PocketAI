@@ -187,7 +187,7 @@ const applyPatchTool: BuiltinTool = {
     id: 'fs.apply_patch',
     name: 'fs_apply_patch',
     description:
-      '在 Agent 工作目录内按「旧片段→新片段」精确修改文本（可多文件、每文件多处）。每处 old 必须在文件中恰好出现一次，全部校验通过后才会写盘。会先请你确认。参数：patches (数组，每项 {path: string, edits: [{old: string, new: string}]})。',
+      '在 Agent 工作目录内精确修改已有文本，是改已有文件的首选方式。按「旧片段→新片段」替换：每处 old 必须恰好出现一次，全部校验通过后才写盘；会先请你确认。参数：patches（数组，每项 {path, edits: [{old, new}]}）。',
     parameters: {
       type: 'object',
       properties: {

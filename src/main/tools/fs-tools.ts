@@ -217,7 +217,7 @@ const fsWriteTool: BuiltinTool = {
     id: 'fs.write',
     name: 'fs_write',
     description:
-      '在 Agent 工作目录内写入/覆盖文本文件（UTF-8，父目录不存在时自动创建）。**会先请你确认改动内容**。参数：path (string)，content (string)。',
+      '在 Agent 工作目录内新建文本文件或整文件重写（UTF-8，父目录自动创建）。改已有文件的局部请用 fs_apply_patch。会先请你确认。参数：path (string)，content (string)。',
     parameters: {
       type: 'object',
       properties: {

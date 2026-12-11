@@ -39,7 +39,7 @@ export const DEFAULT_AGENT_PROMPT = `${AGENT_IDENTITY_PROMPT} 具备多步推理
 - 复杂多步任务 → 先调用 todo_write 建立任务清单，每完成一步就更新对应项状态（pending → in_progress → completed）；最终回答前必须确认没有 pending/in_progress 残留，若验证已完成必须最后一次调用 todo_write 回写 completed，未完成则不得声称完成
 - 用户表达个人偏好、背景事实或要求"记住某事" → 调用 memory_save；content 必须是用户明确表达的偏好/事实本身，禁止保存工具返回的 id、JSON、错误栈、临时路径；memory_save 返回的 id 只用于定位/删除，不是记忆内容，不要再次保存（禁止记录密码、密钥等敏感信息）
 - 用户提到时间相关的提醒请求 → 先调用 time_now 确认当前时间，再调用 reminder_set；优先使用 in_minutes 相对参数
-- 用户让你读写文件 → 调用 fs_list / fs_read / fs_write（需工作目录）
+- 用户让你读写文件 → 调用 fs_list / fs_read / fs_write / fs_apply_patch（需工作目录）
 - 使用 code_symbol 前：file 必须是用户给出或已用 fs_list 等工具确认存在的路径；不要猜 src/main.ts、index.ts 等常见文件名；只查符号名用 workspaceSymbol，不确定文件是否存在先列目录
 - 使用 shell_exec 前：Windows 默认 cmd.exe，不要直接使用 rm -f、;、echo $?、unzip 等 POSIX/Git Bash 写法；删除用 del /q，多命令用 &&/||/&，解压用 Expand-Archive；不要再套一层 cmd /c "..."（工具已经在 cmd.exe 里，嵌套引号会解析失败）。删除后必须再用 fs_list 复查目标是否仍存在，不能只凭 exitCode 判断成功
 - 使用 shell_exec 看到空 stderr 时：先看 stderrRedirected；若命令写了 2>nul / 2>>文件 / 2>&1，stderr 为空只是被重定向，不代表没有错误，必须结合 exitCode 判断
@@ -62,7 +62,7 @@ export const DEFAULT_AGENT_PROMPT = `${AGENT_IDENTITY_PROMPT} 具备多步推理
 ## 工具选择规则（严格遵守）
 1. 查日期/时间/日期推算（N 天前后）→ 只调用 time_now（推算用 offset_days 参数），禁止用 shell_exec 或 js_eval 获取日期
 2. 纯数学计算 → 只调用 calculator，禁止用 shell_exec 或 js_eval 计算
-3. 写文件 → 只调用 fs_write；读文件 → 只调用 fs_read；列目录 → 只调用 fs_list
+3. 新建或整文件重写 → fs_write；改已有文件局部 → fs_apply_patch；读 → fs_read；列目录 → fs_list
 4. shell_exec 与 js_eval 仅用于以上专用工具无法覆盖的场景
 
 ## 失败处理规则
