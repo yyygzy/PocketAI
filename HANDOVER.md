@@ -1,7 +1,7 @@
 # 墨匣（Moxia / PocketAI）交接说明
 
-> 快照生成时间：2026-11-17（Asia/Shanghai）；最近回写：2026-12-08
-> 源码版本：`package.json` 中 `version` 为 **1.3.0**；12-05 交付基线 HEAD 为 `b64ccb11`（`docs(handover): 回写 12-05 交付与回归状态`）；本工作副本此后继续开发，当前 `main` 分支 HEAD 为 `1100bdd332c39659e060f4f3843df4fa50d1cdf4`（`1100bdd3`，`fix(review): 修复代码审查发现的 13 项缺陷`），`b64ccb11..HEAD` 共 53 个增量提交（2026-12-06 ~ 12-08）。前序 `8e22134e` 接通“未复核”上屏，`9eb0877` 为交付基线起点。远端当前：`gitee/main` = `1100bdd3`，`origin/main`（GitHub）= `0c8ff1d0`，本地 `main` 相对 `origin/main` ahead 1。
+> 快照生成时间：2026-11-17（Asia/Shanghai）；最近回写：2026-12-11
+> 源码版本：`package.json` 中 `version` 为 **1.3.0**；12-05 交付基线 HEAD 为 `b64ccb11`（`docs(handover): 回写 12-05 交付与回归状态`）；本工作副本此后继续开发，当前 `main` 分支 HEAD 为 `d9863640`（`docs(u01): 收口 OS 强制可行性评估并修正探针 ACL 授权`），`b64ccb11..HEAD` 共 57 个增量提交（2026-12-06 ~ 12-11，新增 U-02/U-10/U-01 三批）。前序 `8e22134e` 接通“未复核”上屏，`9eb0877` 为交付基线起点。远端当前：`origin/main`（GitHub）= `d9863640`，本地 `main` 与远端同步（无 ahead/behind）。
 > 快照根目录：`E:\PocketAI-handover-1.3.0\`
 
 本文只描述仓库里已经存在的代码与文档事实。凡本次未实测、无法从代码/文档确认的内容，会明确写「待确认」，不当作结论使用。
@@ -262,7 +262,7 @@ npm run build        # electron-vite build，产物在 out/
 
 ## 6. 提交与推送状态
 
-> 当前复核（2026-12-11）：`main` HEAD 为 `b4c8b8ea`（`feat(mcp): U-10 落地 resource 参数与换授权服务器重置`），已推送至 `origin/main`（`68baa2b8..b4c8b8ea`），工作区干净。Windows NSIS + Portable 已重出但实际批次为 `68baa2b8`（构建产物早于 14:22:54 的 U-02 提交），`check:update-yml` 双目录通过；待代码项收口后统一重出，详见上方 2026-12-11 复核块。
+> 当前复核（2026-12-11，16:10 最终）：`main` HEAD 为 `d9863640`（`docs(u01): 收口 OS 强制可行性评估并修正探针 ACL 授权`），已推送至 `origin/main`（`68baa2b8..d9863640`，含 U-02/U-10/U-01 三批），工作区干净。Windows **NSIS 装机版**（320.4MB，15:51:46）+ **Portable**（259.9MB，16:03:08）均已按 `d9863640` 重出并收拢到 `artifacts/`，批次对齐 HEAD（app.asar 15:48:47 > HEAD 15:44:22），内含 U-02/U-10 锚点 + Ed25519 新公钥、无私钥字符串；`check:update-yml` 对 `dist/` 与 `artifacts/` **双目录通过**（sha512/size 一致）。台账 U-03/U-05 已回写验收结论。
 
 > 当前复核（2026-12-08）：`main` HEAD 为 `1100bdd332c39659e060f4f3843df4fa50d1cdf4`（`1100bdd3`，`fix(review): 修复代码审查发现的 13 项缺陷`）。交付基线 `b64ccb11` 冻结于 12-05，`b64ccb11..HEAD` 为 53 个交付后增量提交。`gitee/main` 与本地一致（`1100bdd3`）；`origin/main`（GitHub）停在 `0c8ff1d0`，本地 ahead 1（未推送 `1100bdd3`）。全量用例规模 8507（4 skipped 文件 / 19 skipped 用例），`npm run typecheck` 零错误。冻结产物侧 Windows 安装包为 `b64ccb11` 批次、Linux 产物为 `9eb0877` 批次（Windows 无法交叉编译原生模块，待 Linux/CI 重打），均不含 12-06 起的增量。标签 22 个（`v0.1.0`–`v1.3.0`），本轮未推送。
 

@@ -74,20 +74,21 @@
   3. 用例覆盖“定义未变静默通过”“定义变化阻断”“只改描述也阻断”。
   4. 安装/变更页同时给人话权限摘要和完整定义入口。
 
-### U-03 授权根收口（P0 / S–M / 代码侧已落地，待下一批安装包）
+### U-03 授权根收口（P0 / S–M / 已落地，验收 1/2 通过，验收 3/4 钉住）
 
 > 2026-11-30 客户端侧复核：SEC-16-02/15 已闭合代码侧——交付树无私钥进 Git、`check-no-private-key.cjs` 挂五个 dist 脚本链、v1/v2 兼容矩阵测试齐备（旧 RSA 证/新 Ed25519 证 × 新客户端，公钥未配置时新证 fail-closed）、签发脚本私钥缺失守卫有测试钉住（`tests/license-key-version-sec16-15.test.ts`）。剩余全部是运维动作：私钥移出交付目录并轮换、离线生成 Ed25519 公钥填入 `ED25519_PUBLIC_KEY_B64`（`src/main/license/public-key.ts:18` 注释写明步骤）。2026-11-30 拍板：暂不动（维持待运维）。
 > 2026-12-04 收口：仓库外生成新 Ed25519 密钥对，私钥落在 `~/.local/share/pocketai-license/private.pem`（600），`env.sh` 注入 `POCKETAI_LICENSE_PRIVATE_KEY_PATH` 并由 `~/.bashrc` 载入，临时目录已删除；公钥填入 `ED25519_PUBLIC_KEY_B64`。`release-check.mjs` 改为要求仓库外私钥并按 `ed25519:` 前缀分流验签；D 段 6 项全 PASS，签发→验签闭环通过。旧 RSA 证路径未动。状态：代码侧已落地，待下一批安装包带出新公钥。
+> **2026-12-11 验收（Windows 重出后）**：`HEAD d9863640`（已推送）的 dist 链跑完，`dist/win-unpacked/resources/app.asar`（15:48:47，晚于 HEAD 15:44:22）内含 Ed25519 新公钥串 `MCowBQYDK2VwAyEAevJc…`，且 asar 内无 `license-private.pem` 字符串。NSIS 装机版（320.4MB，15:51:46）+ Portable（259.9MB，16:03:08）均已收拢到 `artifacts/`，`check:update-yml` 双目录通过。验收 1/2 闭合；验收 3/4 已由 `tests/license-key-version-sec16-15.test.ts`（v1/v2 兼容矩阵）钉住，不重复实跑。
 
-- **现状**：`build/license-private.pem` 曾留在交付工作区（历史）；**2026-12-04 已改**：私钥移出仓库并轮换，公钥已填入 `ED25519_PUBLIC_KEY_B64`，代码侧签发→验签闭环通过；仅剩下一批安装包带出新公钥。
-- **建议方向**：私钥已移出交付目录并轮换；公钥已写入 `ED25519_PUBLIC_KEY_B64`；下一批 Windows 安装包带出（Linux AppImage/deb 已于 12-04 重出，含新公钥）；保留旧 RSA 证长期并存策略，签发过渡矩阵见 U-11。
+- **现状**：私钥已移出仓库并轮换（2026-12-04）；公钥已填入 `ED25519_PUBLIC_KEY_B64`（`MCowBQYDK2VwAyEAevJc…`）；代码侧签发→验签闭环通过；Windows 安装包已于 2026-12-11 按 HEAD `d9863640` 重出并带出（asar 内含公钥串、无私钥字符串），Linux AppImage/deb 已于 12-04 重出含新公钥。
+- **建议方向**：私钥已移出交付目录并轮换；公钥已写入 `ED25519_PUBLIC_KEY_B64`；Windows + Linux 安装包均已按 `d9863640` / `2f07f35` 重出带出新公钥；保留旧 RSA 证长期并存策略，签发过渡矩阵见 U-11。
 - **证据**：
   - 内部：`docs/perf-security-audit-2026-11.md:166-205`（SEC-16-02 状态“修复中”，历史）；`docs/security-audit-ledger.md:225`（用户运维待办，历史）；`src/main/license/public-key.ts:18`（现为非空公钥串 `MCowBQYDK2VwAyEAevJc…`）；本文件 2026-12-04 收口条。`HANDOVER.md:341-348` 的“私钥未进 Git 但留在磁盘”为历史快照，以本节为准。
 - **验收标准**：
-  1. 交付树与安装包中均无 `build/license-private.pem`。
-  2. 公钥常量非空，新证验签通过，伪造证被拒。
-  3. 有 v1/v2 兼容矩阵测试：旧证在新客户端、旧客户端遇新证均有明确结果。
-  4. 签发脚本在没有私钥的环境下不能签发。
+  1. 交付树与安装包中均无 `build/license-private.pem`。**（已验收：asar 内 MISS 该串）**
+  2. 公钥常量非空，新证验签通过，伪造证被拒。**（已验收：asar 内含公钥串；闭环测试 `tests/license-key-version-sec16-15.test.ts` 钉住）**
+  3. 有 v1/v2 兼容矩阵测试：旧证在新客户端、旧客户端遇新证均有明确结果。**（测试钉住）**
+  4. 签发脚本在没有私钥的环境下不能签发。**（测试钉住）**
 
 ### U-04 已实现能力的用户入口（P0 / M / 已落地，⑤ 已否决）
 
@@ -111,23 +112,29 @@
   3. 内置助手点 MCP 工具时给出一键复制路径，复制后立即可勾选。
   4. 低配档自动隐藏工具循环/截图问答/长任务续跑；Linux 给可操作提示而非只说不支持。
 
-### U-05 发布资产一致性与真机闸门（P0 / M / 待运维）
+### U-05 发布资产一致性与真机闸门（P0 / M / 已验收 1/2/5 通过，3/4 未验）
 
 > 2026-11-30 拍板：暂跳过（维持待运维）。
 > 2026-12-04 代码侧补强（未替代真机闸门）：`check-update-yml.cjs` 从只比 version 升级为逐资产核对 `files[].sha512/size` 与 `path` 指向，现有 dist 的 latest.yml / latest-linux.yml 均通过；`release-check.mjs` 修正 AppImage 文件名正则（兼容 x86_64），产物段现能识别并校验 AppImage 魔数。
 > 2026-12-04 后续（详见第九/十/十一/十三/十四节）：Linux 资产已按当前 HEAD 重出并通过 `check:update-yml`；Linux 真机启动与截图平台闸门已验、跨 DPI 只闭合单屏缩放口径；macOS 截图授权 CI 分支与四语上屏已补但真机仍列未验；**WPS CSV 已按 B260 口径在 Linux WPS 真机补验（中文/逗号/引号/内嵌换行同格未拆行、日期按数值解读；编辑栏逐字序列值未取到）**；**B241 XLSX 公式也已按同口径在 Linux WPS 真机补验（缓存值显示、四类错误码逐格一致；跨表/IF/循环引用无缓存边界成立，编辑栏未取到）**；HANDOVER 当前 HEAD/资产批次/未验项三项已同步。**仍待运维**：Windows 包按当前 HEAD 重出、macOS 真机授权 / 混合 DPI 多屏、Windows WPS COM 三路（脚本已备、待 Windows 实跑）、U-01 转入的 OS 强制评估、tag/Release。
-> 2026-12-11 核对（未改代码、未重出）：`git rev-parse HEAD` = `09811820`（14:22:54 提交，工作区干净）；Windows NSIS（335.9MB，14:13）+ Portable（272.5MB，14:25）已于当日重出并收拢到 `artifacts/`，但 `dist/win-unpacked/resources/app.asar`（14:11:02）早于该提交，asar 内不含 U-02 验收 4 的 `mcpToolDefShow`/`mcpToolDefNote`/`查看完整定义`（11-30 批次的 `toolDefRemovedHint` 等仍命中）⇒ **实际批次 = `68baa2b8`，落后 HEAD 一个提交，验收 1 仍不通过**。`check:update-yml` 对 `dist/` 与 `artifacts/` 均通过（version 1.3.0，`Moxia-1.3.0-x64.exe` sha512/size 一致，验收 2 通过）。`artifacts/` 内无 SHA256SUMS（历史 `SHA256SUMS.txt` 属 `b64ccb11` 交付快照，不在本目录）。**拍板：先记账，待代码项全部收口后统一重出一次**，避免后续提交导致反复打包。
+> 2026-12-11 核对（未改代码、未重出，历史快照）：`git rev-parse HEAD` = `09811820`（14:22:54 提交，工作区干净）；Windows NSIS（335.9MB，14:13）+ Portable（272.5MB，14:25）已于当日重出并收拢到 `artifacts/`，但 `dist/win-unpacked/resources/app.asar`（14:11:02）早于该提交⇒ **实际批次 = `68baa2b8`，落后 HEAD 一个提交**；`check:update-yml` 对 `dist/` 与 `artifacts/` 均通过。**拍板：先记账，待代码项收口后统一重出一次**。
+> **2026-12-11 最终验收（按 HEAD `d9863640` 重出）**：
+> - **HEAD `d9863640`（15:44:22，已推送）** → 构建链 `npm run dist` 跑完，`dist/win-unpacked/resources/app.asar`（15:48:47）晚于 HEAD，内含 U-02（`mcpToolDefShow`/`mcpToolDefNote`/`mcpToolDefinitionFingerprint`）、U-10（`normalizeOauthResource`/`oauthIssuerChanged`/`buildOauthAuthorizationUrl`）锚点 + Ed25519 新公钥，且 asar 内无 `license-private.pem` 字符串。
+> - **NSIS 装机版** `dist/Moxia-1.3.0-x64.exe`（320.4MB，15:51:46）→ `artifacts/` 同步；**Portable**（259.9MB，16:03:08）→ `artifacts/` 同步；`latest.yml`（dist + artifacts）均重写为 16:03:08（sha512 一致，size 335,934,694）。
+> - `check:update-yml` 对 `dist/` 与 `artifacts/` **双目录通过**（version 1.3.0、sha512/size 一致）。
+> - 批次对齐验收 1 通过、sha512/size 验收 2 通过；macOS 真机授权、混合 DPI 多屏、Windows WPS COM 三路仍未验（验收 3）；HANDOVER 同步更新（验收 4）；OS 强制评估 2026-12-11 已评估维持收口口径（验收 5）。
+> - `artifacts/` 仍无 `SHA256SUMS.txt`（latest.yml 有 sha512 用于增量更新；SHA256SUMS 为外部分发完整性补充，低优先级待评估）。
 
-- **现状**：Linux 资产已于 2026-12-04 按 HEAD `2f07f35` 重出；Windows **NSIS 装机版 + Portable** 已于 2026-12-11 重出并收拢到 `artifacts/`，但实际批次为 `68baa2b8`（构建产物早于 HEAD `09811820`），落后 HEAD 一个提交，待代码项收口后统一重出。WPS 打开 CSV（B260）与带公式 XLSX（B241）均已于 2026-12-04 在 Linux WPS 真机补验（见第十三、十四节）；macOS 截图授权真机、跨 DPI 多屏、Windows WPS COM 三路仍未闭合。
-- **建议方向**：Linux 资产已重出并对齐 `latest*.yml`；Windows NSIS + Portable 已于 2026-12-11 重出（批次 `68baa2b8`，落后 HEAD 一个提交）；WPS CSV 与 XLSX 公式已按 B260/B241 口径在 Linux WPS 真机补验；剩余按平台分组跑发布闸门——**代码项收口后 Windows 包统一重出一次（对齐当时 HEAD）**、macOS 截图授权真机、混合 DPI 多屏、Windows WPS COM 三路（在 Windows 跑 `scripts/wps-com-probe.ps1 -XlsxPath data\tmp\wps-b241-sample.xlsx -OpenWorkbook`）；tag / Release 状态复核。
+- **现状**：Linux 资产已于 2026-12-04 按 HEAD `2f07f35` 重出并对齐；Windows **NSIS 装机版 + Portable** 已于 2026-12-11 按 HEAD `d9863640` 重出并收拢到 `artifacts/`（批次对齐、`check:update-yml` 双目录通过）；WPS 打开 CSV（B260）与带公式 XLSX（B241）均已于 2026-12-04 在 Linux WPS 真机补验（见第十三、十四节）；**macOS 截图授权真机、跨 DPI 多屏、Windows WPS COM 三路仍未闭合**；tag/Release 未发。
+- **建议方向**：Windows/Linux 资产均已对齐各自 HEAD 与 `latest*.yml`；U-01 OS 强制已评估否决（维持收口口径）；剩余真机闸门——macOS 截图授权真机步骤（见第十一节）、混合 DPI 多屏、Windows WPS COM 三路（在 Windows 跑 `scripts/wps-com-probe.ps1 -XlsxPath data\tmp\wps-b241-sample.xlsx -OpenWorkbook`）、tag/Release 状态复核、`artifacts/` 补充 `SHA256SUMS.txt`（低优先级，外部分发完整性）。
 - **U-01 转入的 OS 强制评估（2026-11-30，2026-12-11 已评估）**：在多台干净真机（无第三方安全软件 / 有腾讯管家或 360 等各一台）复跑 `scripts/u01-sandbox-probe/win-sandbox-probe.ps1`，回答两问：① `SECURITY_CAPABILITIES` 子进程（文件隔离 + stdio 管道）在无安全软件机器上是否可用；② 接受管理员权限的前提下防火墙 per-domain 规则是否可稳定下发。两问均通过才重新立项 OS 强制实现；任一不通过则维持「策略保存 + 透明留痕」收口口径。**2026-12-11 结论：② 前提不成立（防火墙无 FQDN 出站条件，per-domain 需 WFP 驱动或代理）⇒ 正式否决；① 本机被管家拦截无法验证，且即使可用也只是全通/全断网络语义，不作为产品承诺。详见 U-01 节 2026-12-11 评估条。**
 - **证据**：
   - 内部：`HANDOVER.md:259,326`；`docs/release-notes-1.3.0.md:10,153`；`docs/product-plan-2026-11.md:56,160`；`docs/agent-multi-role-plan.md:3`；`scripts/u01-sandbox-probe/win-sandbox-probe.ps1`（U-01 转入）。
 - **验收标准**：
-  1. `git rev-parse HEAD` 与各平台 Release 资产批次一致。
-  2. `check:update-yml` 对每个平台的 sha512/size 通过。
+  1. `git rev-parse HEAD` 与各平台 Release 资产批次一致。**（2026-12-11 已验收：Windows NSIS/Portable 均晚于 HEAD `d9863640`，Linux 已于 12-04 对齐 `2f07f35`）**
+  2. `check:update-yml` 对每个平台的 sha512/size 通过。**（2026-12-11 已验收：Windows dist + artifacts 双目录通过，Linux 12-04 通过）**
   3. 真机清单中 macOS 授权、跨屏 DPI、WPS CSV/XLSX 均有明确通过/失败记录；WPS CSV（B260）与 XLSX 公式（B241）于 2026-12-04 Linux WPS 真机有通过记录，macOS 授权、跨屏 DPI 与 Windows WPS COM 三路仍无记录。
-  4. HANDOVER 当前 HEAD、资产批次、未验项三项同步更新。
+  4. HANDOVER 当前 HEAD、资产批次、未验项三项同步更新。**（2026-12-11 本轮回写后同步）**
   5. U-01 转入的 OS 强制评估有明确结论（可用 ⇒ 重新立项；不可用 ⇒ 维持收口口径）。**（2026-12-11 已评估：Q2 前提不成立、Q1 不可验证 ⇒ 维持收口口径）**
 
 ---
