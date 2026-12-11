@@ -21,7 +21,7 @@
 // - 加密模式：如果 DB 是加密的，无密码 open() 会立即抛 SQLITE_NOTADB，catch 后
 //             直接显示解锁窗口（不需要先无密码打开）
 
-import { app, BrowserWindow, dialog, powerMonitor } from 'electron'
+import { app, BrowserWindow, dialog, Menu, powerMonitor } from 'electron'
 import { clipboardGuard } from './crypto/clipboard-guard'
 import path from 'node:path'
 import fs from 'node:fs'
@@ -268,6 +268,24 @@ function createMainWindow(): void {
       mainWindow?.webContents.toggleDevTools()
       event.preventDefault()
     }
+  })
+  // textarea / input / contenteditable 右键 → 弹标准文本编辑菜单。
+  // 只拦 isEditable=true（Composer 输入框、设置页输入框等），其他元素（消息气泡、侧边栏）
+  // 跳过，让 renderer 自己的自定义上下文菜单（消息复制/重跑等）正常弹出。
+  // 菜单项全用 role：Electron 自动按上下文启用/禁用（没选中就灰剪切/复制，剪贴板空就灰粘贴）。
+  mainWindow.webContents.on('context-menu', (_event, params) => {
+    if (!params.isEditable) return
+    const menu = Menu.buildFromTemplate([
+      { role: 'undo' },
+      { role: 'redo' },
+      { type: 'separator' },
+      { role: 'cut' },
+      { role: 'copy' },
+      { role: 'paste' },
+      { type: 'separator' },
+      { role: 'selectAll' }
+    ])
+    menu.popup({ window: mainWindow ?? undefined })
   })
   // 关闭按钮 → 二次确认（防止误触），确认后才真正退出并清理所有子进程
   mainWindow.on('close', async (e) => {
