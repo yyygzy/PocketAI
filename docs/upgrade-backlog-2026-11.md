@@ -464,6 +464,10 @@
 
 > 2026-12-04 落地（用户拍板只做 A 组两项，各配一轮回归）：`package.json` dependencies.katex `^0.16.47`→`^0.18.2`，新增 `overrides`：`katex: ^0.18.2`（连带 mermaid/rehype-katex/micromark-extension-math 的传递依赖统一提版本，避免多份 0.16.x 残留）+ `webdav.minimatch: ^11.0.8`（webdav 5.12.0 硬钉 11.0.3，只能 override）。`npm install --ignore-scripts` 更新 lockfile（常规 `npm install` 在 postinstall 的 `electron-builder install-app-deps` 处因本机缺 `make` 失败，与本次依赖改动无关；原生模块已由先前构建产出）。实际解析：顶层 katex 0.18.10、webdav 内嵌 minimatch 11.0.10、dev 链 minimatch 10.2.6 保持不动。audit 复核：全量 15→9（low 5→0、high 5→3、moderate 5→6），运行时 9→2（仅剩不可达的 pptxgenjs/image-size），webdav 与 katex 及其 4 项连带 low 全部清零。新增 `tests/npm-audit-overrides.test.ts` 钉住 override 声明 + lock 实际版本 + 无 0.16.x 残留 + katex 真实渲染与 trust 默认收紧。回归：webdav 客户端/备份 e2e 4 文件 45 例通过；Markdown/公式渲染 5 文件 26 例通过；新增闸门 6 例通过；`npm run typecheck` 通过。B/C 组维持不动。
 
+> 2026-12-11 复核（依赖安全评估，只读，未改代码）：
+> 1) `pptxgenjs@4.0.1` → `image-size@1.2.1`（high ×2）：复核确认仍**不可达**——`pptx.ts` v1 不调 `addImage`，只用 `addText/addShape/addTable`，JXL/HEIF/ICNS 解析器永不执行；`npm audit` 给的 `pptxgenjs@4.0.0` 是降级且 4.0.0 仍解析到 1.2.1（照样落在 ICNS 漏洞范围），修不掉。**触发条件**：PPTX 一旦支持图片（引入 `addImage`），必须先把 `image-size` 抬到 `≥2.0.3`（或换解析器），否则 DoS 变为可达；触发前维持现状。
+> 2) `xlsx@0.20.3`（`https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz`）：URL 依赖，`npm audit` 覆盖不到，属**可见性盲区**而非已知未修漏洞。用法仅 `XLSX.write`（结构化 spec → 字节），不 `read` 任何外部文件，解析型攻击面为零；已知 CVE（原型污染 GHSA-4r6h-8v6p-xvw6 修于 0.19.3、ReDoS GHSA-5pgg-2g8v-p4x9 修于 0.20.2）0.20.3 均已含，且为 CDN 当前最新。**复核口径**：每季度手动核对 SheetJS CDN 新版本与 advisory，出现新版本/新 CVE 时评估升级并跑 xlsx 生成回归。
+
 ---
 
 ## 七、文档同步（2026-12-04，纯回写，未改产品代码）
