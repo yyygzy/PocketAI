@@ -108,18 +108,14 @@ describe('project_create', () => {
     expect(fs.readdirSync(PROJECTS_DIR)).toHaveLength(1)
   })
 
-  it('非法参数/非法路径返回 {ok:false, code, path}，不抛异常、不落盘', async () => {
+  it('非法参数/非法路径 → 抛带 code 的统一错误，不落盘', async () => {
     const tool = getProjectTools()[0]!
-    const badArgs = JSON.parse(await tool.execute({ name: 'x', files: [] }, ctx('run-p3', 0)))
-    expect(badArgs.ok).toBe(false)
-    expect(badArgs.code).toBe('PROJECT_INVALID_SPEC')
-
-    const badPath = JSON.parse(
-      await tool.execute({ name: 'x', files: [{ path: '../escape', content: 'x' }] }, ctx('run-p3', 1))
-    )
-    expect(badPath.ok).toBe(false)
-    expect(badPath.code).toBe('PROJECT_INVALID_SPEC')
-    expect(badPath.path).toBe('../escape')
+    await expect(
+      tool.execute({ name: 'x', files: [] }, ctx('run-p3', 0))
+    ).rejects.toThrow(/\[PROJECT_INVALID_SPEC\]/)
+    await expect(
+      tool.execute({ name: 'x', files: [{ path: '../escape', content: 'x' }] }, ctx('run-p3', 1))
+    ).rejects.toThrow(/\[PROJECT_INVALID_SPEC\]/)
     expect(fs.existsSync(PROJECTS_DIR) ? fs.readdirSync(PROJECTS_DIR) : []).toEqual([])
   })
 })

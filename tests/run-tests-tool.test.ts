@@ -155,11 +155,9 @@ describe('run_tests 工具', () => {
     expect(mocks.spawns).toHaveLength(0)
   })
 
-  it('工作区未安装 vitest → 返回 ok=false 错误说明，不 spawn', async () => {
+  it('工作区未安装 vitest → 抛 VITEST_NOT_INSTALLED，不 spawn', async () => {
     mocks.existsMap.set(vitestEntry, false)
-    const r = JSON.parse(await tool().execute({}))
-    expect(r.ok).toBe(false)
-    expect(String(r.error)).toContain('vitest')
+    await expect(tool().execute({})).rejects.toThrow(/\[VITEST_NOT_INSTALLED\].*vitest/)
     expect(mocks.spawns).toHaveLength(0)
   })
 

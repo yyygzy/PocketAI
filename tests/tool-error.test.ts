@@ -29,6 +29,11 @@ describe('normalizeToolError — 历史格式归一化', () => {
     expect(JSON.parse(out)).toEqual({ ok: false, code: 'FORMAT_INVALID', error: '输入不是合法 JSON' })
   })
 
+  it('大写冒号前缀 → code 字段（fs.write 快照错误）', () => {
+    const out = normalizeToolError(new Error('SNAPSHOT_NOT_FOUND: 快照不存在'))
+    expect(JSON.parse(out)).toEqual({ ok: false, code: 'SNAPSHOT_NOT_FOUND', error: '快照不存在' })
+  })
+
   it('纯文本前缀 → 稳定 code（中英文冒号都认）', () => {
     expect(JSON.parse(normalizeToolError(new Error('参数校验失败：缺少 query')))).toMatchObject({
       ok: false,

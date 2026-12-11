@@ -123,10 +123,9 @@ const runTestsTool: BuiltinTool = {
     // 注意两点：① 打包后 process.execPath 是 Electron 二进制，必须 ELECTRON_RUN_AS_NODE=1
     // 才是 Node；② 直跑入口没有 npx 的自动下载能力，要求 vitest 已安装在工作区。
     if (!isVitestInstalled(cwdAbs)) {
-      return JSON.stringify({
-        ok: false,
-        error: '工作区未安装 vitest（未找到 node_modules/vitest/vitest.mjs）。请先在项目里安装 vitest 再跑测试。'
-      })
+      throw new Error(
+        '[VITEST_NOT_INSTALLED] 工作区未安装 vitest（未找到 node_modules/vitest/vitest.mjs）。请先在项目里安装 vitest 再跑测试。'
+      )
     }
     const vitestEntry = path.join(cwdAbs, 'node_modules', 'vitest', 'vitest.mjs')
     const child = spawn(
@@ -140,7 +139,7 @@ const runTestsTool: BuiltinTool = {
       }
     )
 
-    return await new Promise<string>((resolve) => {
+    return await new Promise<string>((resolve, reject) => {
       let out = ''
       let timedOut = false
       let aborted = false
@@ -165,7 +164,7 @@ const runTestsTool: BuiltinTool = {
       child.on('error', (e) => {
         clearTimeout(timer)
         signal?.removeEventListener('abort', onAbort)
-        resolve(JSON.stringify({ ok: false, error: `启动测试失败：${e.message}` }))
+        reject(new Error(`[TEST_SPAWN_FAILED] 启动测试失败：${e.message}`))
       })
       child.on('close', (code) => {
         clearTimeout(timer)

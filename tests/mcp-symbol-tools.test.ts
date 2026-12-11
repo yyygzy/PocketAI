@@ -217,16 +217,12 @@ describe('mcp.symbol 调用', () => {
     })).rejects.toThrow()
   })
 
-  it('MCP 失败返回结构化 ok=false，不抛给引擎', async () => {
+  it('MCP 失败 → 抛 MCP_TOOL_CALL_FAILED，不再吞成 ok=false', async () => {
     state.runtimes = [{ id: 'lsp', status: 'running', tools: [schema('lsp_workspace_symbols')] }]
     state.failNext = true
     const tool = getMcpSymbolTools()[0]!
-    const out = JSON.parse(await tool.execute({ operation: 'workspaceSymbol', query: 'hello' })) as {
-      ok: boolean
-      error: string
-    }
-    expect(out.ok).toBe(false)
-    expect(out.error).toContain('mcp down')
+    await expect(tool.execute({ operation: 'workspaceSymbol', query: 'hello' }))
+      .rejects.toThrow(/\[MCP_TOOL_CALL_FAILED\].*mcp down/)
   })
 })
 

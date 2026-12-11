@@ -265,11 +265,9 @@ const webSearchTool: BuiltinTool = {
       if (e && typeof e === 'object' && (e as { code?: string }).code === 'WEB_SEARCH_DISABLED') {
         return JSON.stringify({
           ok: false,
-          error: {
-            code: 'WEB_SEARCH_DISABLED',
-            message: '联网搜索当前未启用',
-            hint: '请引导用户点击 Agent 输入框旁的「+」→「工具配置」→ 勾选 🌐「联网搜索」，然后选择服务商：Tavily / 博查需填写 API Key；SearXNG 免 Key，但需填写自建或可信实例地址。'
-          }
+          code: 'WEB_SEARCH_DISABLED',
+          error: '联网搜索当前未启用',
+          hint: '请引导用户点击 Agent 输入框旁的「+」→「工具配置」→ 勾选 🌐「联网搜索」，然后选择服务商：Tavily / 博查需填写 API Key；SearXNG 免 Key，但需填写自建或可信实例地址。'
         })
       }
       throw e
@@ -446,6 +444,7 @@ const pdfMergeTool: BuiltinTool = {
     const inputs = args.inputs as string[]
     const output = args.output as string | undefined
     const result = await mergePdf({ inputs, output })
+    if (!result.ok) throw new Error(`[PDF_MERGE_FAILED] ${result.error}`)
     return JSON.stringify(result, null, 2)
   },
 }
@@ -476,6 +475,7 @@ const pdfSplitTool: BuiltinTool = {
     const range = args.range as string
     const outputDir = args.outputDir as string | undefined
     const result = await splitPdf({ input, range, outputDir })
+    if (!result.ok) throw new Error(`[PDF_SPLIT_FAILED] ${result.error}`)
     return JSON.stringify(result, null, 2)
   },
 }
@@ -551,6 +551,7 @@ const archiveCreateTool: BuiltinTool = {
     const output = args.output as string | undefined
     const rootName = args.rootName as string | undefined
     const result = await createZip({ inputs, output, rootName })
+    if (!result.ok) throw new Error(`[ARCHIVE_CREATE_FAILED] ${result.error}`)
     return JSON.stringify(result, null, 2)
   },
 }
@@ -637,7 +638,7 @@ const archiveExtractTool: BuiltinTool = {
     }
 
     const result = await extractZip({ input, outputDir: outputDirAbs, overwrite })
-    if (!result.ok) return JSON.stringify(result, null, 2)
+    if (!result.ok) throw new Error(`[ARCHIVE_EXTRACT_FAILED] ${result.error}`)
     // fs-tools 顶层会拉起 Electron/DB 依赖；只有真正执行解压时才动态载入，
     // 避免纯计算类工具测试在 import builtin 时被工作目录配置拖下水。
     const workspace = archiveWorkspaceInfo(result.outputDir, workspaceDir)

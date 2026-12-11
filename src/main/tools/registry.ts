@@ -493,13 +493,18 @@ class ToolRegistry {
     const index = this.buildIndex()
     const schema = index.byName.get(toolName)
     if (!schema) {
-      return { toolCallId: '', name: toolName, content: `未知工具: ${toolName}`, isError: true }
+      return {
+        toolCallId: '',
+        name: toolName,
+        content: toolError('UNKNOWN_TOOL', `未知工具: ${toolName}`),
+        isError: true
+      }
     }
     if (!isToolAllowedBy(allowedToolIds, schema)) {
       return {
         toolCallId: '',
         name: toolName,
-        content: `工具 ${toolName} 不在允许列表中（id=${schema.id}）`,
+        content: toolError('TOOL_NOT_ALLOWED', `工具 ${toolName} 不在允许列表中（id=${schema.id}）`),
         isError: true
       }
     }
@@ -522,14 +527,24 @@ class ToolRegistry {
       if (schema.source === 'builtin') {
         const builtin = index.builtinById.get(schema.id)
         if (!builtin) {
-          return { toolCallId: '', name: toolName, content: '内置工具未注册', isError: true }
+          return {
+            toolCallId: '',
+            name: toolName,
+            content: toolError('BUILTIN_NOT_REGISTERED', '内置工具未注册'),
+            isError: true
+          }
         }
         const content = await builtin.execute(args, { signal, kbIds, skillIds, agent })
         return { toolCallId: '', name: toolName, content }
       }
       // MCP 工具
       if (!schema.mcpServerId) {
-        return { toolCallId: '', name: toolName, content: '缺少 mcpServerId', isError: true }
+        return {
+          toolCallId: '',
+          name: toolName,
+          content: toolError('MCP_SERVER_ID_MISSING', '缺少 mcpServerId'),
+          isError: true
+        }
       }
       // 改名后的工具对 Server 仍用原名（name 是给 LLM 看的唯一可调用名）
       const raw = await mcpManager.callTool(

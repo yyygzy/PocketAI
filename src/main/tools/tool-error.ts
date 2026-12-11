@@ -32,6 +32,9 @@ export function toolErrorCode(content: string): string | null {
 /** [FORMAT_INVALID] xxx / [BAD_ARGS] xxx → code = FORMAT_INVALID / BAD_ARGS */
 const BRACKET_CODE_RE = /^\[([A-Za-z][A-Z0-9_]*)\]\s*([\s\S]*)$/
 
+/** SNAPSHOT_NOT_FOUND: xxx → code = SNAPSHOT_NOT_FOUND（fs.write 等历史冒号前缀） */
+const COLON_CODE_RE = /^([A-Z][A-Z0-9_]{2,})\s*[:：]\s*([\s\S]*)$/
+
 /** 历史纯文本错误前缀 → 稳定 code（冒号中英文都认） */
 const PREFIX_CODES: Array<[RegExp, string]> = [
   [/^参数校验失败[：:]\s*/, 'INVALID_ARGUMENTS'],
@@ -64,6 +67,13 @@ export function normalizeToolError(error: unknown): string {
   if (bracket) {
     const code = bracket[1] ?? 'TOOL_EXECUTION_FAILED'
     const rest = bracket[2]?.trim() || code
+    return toolError(code, rest)
+  }
+
+  const colon = COLON_CODE_RE.exec(message)
+  if (colon) {
+    const code = colon[1] ?? 'TOOL_EXECUTION_FAILED'
+    const rest = colon[2]?.trim() || code
     return toolError(code, rest)
   }
 

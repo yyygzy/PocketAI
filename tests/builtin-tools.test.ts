@@ -299,9 +299,9 @@ describe('web.search execute', () => {
     mockRunWebSearch.mockRejectedValueOnce(err)
     const out = JSON.parse(await tool.execute({ query: '今天新闻' }))
     expect(out.ok).toBe(false)
-    expect(out.error.code).toBe('WEB_SEARCH_DISABLED')
-    expect(out.error.hint).toContain('「+」')
-    expect(out.error.hint).toContain('SearXNG')
+    expect(out.code).toBe('WEB_SEARCH_DISABLED')
+    expect(out.hint).toContain('「+」')
+    expect(out.hint).toContain('SearXNG')
   })
 
   it('其它错误（429/401）仍抛出，交给引擎按 isError 回灌', async () => {
@@ -378,9 +378,10 @@ describe('archive.extract execute — workspace 提示', () => {
     expect(out.workspace.hint).toContain('绝对路径')
   })
 
-  it('解压失败 → 原样返回错误，不附加 workspace 字段', async () => {
+  it('解压失败 → 抛统一错误，不附加 workspace 字段', async () => {
     mockExtract.mockResolvedValueOnce({ ok: false, error: '输入路径不存在: bad.zip' })
-    const out = JSON.parse(await tool.execute({ input: 'bad.zip', outputDir: 'C:\\agent-workspace\\bad_out' }))
-    expect(out).toEqual({ ok: false, error: '输入路径不存在: bad.zip' })
+    await expect(
+      tool.execute({ input: 'bad.zip', outputDir: 'C:\\agent-workspace\\bad_out' })
+    ).rejects.toThrow(/\[ARCHIVE_EXTRACT_FAILED\] 输入路径不存在: bad\.zip/)
   })
 })

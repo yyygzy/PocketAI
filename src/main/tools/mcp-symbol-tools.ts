@@ -240,13 +240,9 @@ const mcpSymbolTool: BuiltinTool = {
         result: stringifyResult(raw)
       })
     } catch (e) {
-      return JSON.stringify({
-        ok: false,
-        operation,
-        serverId: schema.mcpServerId ?? serverId,
-        tool: schema.remoteName ?? schema.name,
-        error: errMsg(e)
-      })
+      throw new Error(
+        `[MCP_TOOL_CALL_FAILED] ${schema.mcpServerId ?? serverId}/${schema.remoteName ?? schema.name} 调用失败：${errMsg(e)}`
+      )
     }
   }
 }

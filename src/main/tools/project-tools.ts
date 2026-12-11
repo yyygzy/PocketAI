@@ -105,18 +105,14 @@ const projectCreateTool: BuiltinTool = {
     const parsed = projectSpecSchema.safeParse(args)
     if (!parsed.success) {
       const issue = parsed.error.issues[0]
-      return JSON.stringify({
-        ok: false,
-        code: 'PROJECT_INVALID_SPEC',
-        path: issue?.path.length ? issue.path.join('.') : undefined,
-        message: issue?.message ?? '参数不合法'
-      })
+      const where = issue?.path.length ? `（${issue.path.join('.')}）` : ''
+      throw new Error(`[PROJECT_INVALID_SPEC] ${issue?.message ?? '参数不合法'}${where}`)
     }
     // classify 已判过；执行前再解析一次（classify 与 execute 之间目标可能被改）
     const target =
       parsed.data.target === undefined ? null : resolveProjectTarget(parsed.data.target)
     if (target && !target.ok) {
-      return JSON.stringify({ ok: false, code: target.reason, message: target.message })
+      throw new Error(`[${target.reason}] ${target.message}`)
     }
     // 惰性 import：project-service → portable 顶层会读 electron app，
     // 不在工具模块加载期碰它（与「工具 schema 先于 app ready 被列举」的场景对齐）。
@@ -132,7 +128,7 @@ const projectCreateTool: BuiltinTool = {
       target && target.ok
         ? svc.createProjectToWorkspace({ ...base, targetDirAbs: target.abs })
         : svc.createProject(base)
-    if (!result.ok) return JSON.stringify(result)
+    if (!result.ok) throw new Error(`[${result.code}] ${result.message}`)
     if ('location' in result) {
       return JSON.stringify({
         ok: true,
