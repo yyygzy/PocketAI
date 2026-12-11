@@ -248,9 +248,17 @@
   3. `tools/list` 顺序稳定、缓存命中可观测；工具列表变化能触发重建索引。
   4. 小上下文角色重新评估，不再“恒关”。
 
-### U-08 结构化审计 + OpenTelemetry Trace（P1 / M–L / 进行中）
+### U-08 结构化审计 + OpenTelemetry Trace（P1 / M–L / 已落地）
 
 > 2026-11-30 落地（收尾环节「W3C traceparent 跨进程串联」）：新增纯函数 `src/main/mcp/trace-context.ts`——run 的 requestId（crypto.randomUUID，36 位带连字符）不满足 W3C trace-id 语法，按 sha256 派生 32 位小写 hex trace-id（**确定性**：同 run 多次调用/落库/发线同值）；span-id 每次调用随机（同 trace 不同 span），flags=01。HTTP 传输按请求附带 `traceparent` 头（`traceHeaders` 钩子由 manager 注入，维持 transport 零依赖纪律；无 run 上下文——面板试运行/握手期——不发头；用户显式配了同名头以用户为准；traceparent 非凭据头不参与剥离）。**落库 traceId 语义升级**：`mcp_call_log.trace_id` 新行存 W3C trace-id（与 wire 首段一致，server 侧日志拿回来直接对账），更早的历史行仍存 requestId 本体（UI 只显示前 8 位，混排无碍）。**stdio 无 HTTP 头通道**：trace 串联只落库（MCP stdio 协议本身没有 trace 传播机制，如实收口）。server→下游 API 段取决于第三方 server 是否透传 traceparent，本端能保证的是 run→server 段同一 trace。测试：`mcp-trace-context.test.ts` 六条（格式/恒定/区分/span 独立/null/非全零）+ http-transport 三条（每请求现取/无上下文不发/用户头覆盖）+ manager 两条语义更新。
+>
+> 2026-12-11 收口（按验收四条逐条复核，代码侧无剩余缺口）：
+> 1. **每条调用有 trace ID 和耗时、不落原文**：`manager.callTool` 落 `mcp_call_log` 的 `trace_id`（W3C trace-id）/`duration_ms`/`ok`/`protocol_version`（manager.ts:966-1021）；入参/结果预览已改为「键名 + 类型 + 12 位稳定哈希」，不存任何原值（call-summary.ts:87-127，c0f09f83；`tests/mcp-call-summary.test.ts` 15 例）；错误摘要保留打码文本（排障必须看到报错本身）。审批审计的 argsJson 仍按 `redactArgsForAudit` 键名+文本双脱敏（audit-redact.ts:211-215），非敏感值保留属审批回放需求，口径已在体检报告登记。
+> 2. **跨 Host→Server→下游同 trace**：HTTP 每请求现取 `traceparent`（manager.ts:703-710、http-transport.ts:287-294），run→server 段同 trace 可保证；stdio 无头通道只落库、下游是否透传取决于第三方 server——既定边界，不宣称全覆盖。
+> 3. **工具定义哈希变化告警且不写描述原文**：U-02 已落地——`definition-alert` 只带 serverId/count/digests，工具移除用 `removedCount` 与基线哈希，renderer toast + 面板横幅，无自报原文。
+> 4. **不依赖协议级 Logging**：全仓 `logging/setLevel` 与 `notifications/message` 零命中，调用记录走自建 `mcp_call_log`。
+> 建议方向里的「异常频率告警」也已实现：`call-rate-alert.ts` 进程内滑动窗口（总量突增 / 同工具反复调用），只提示不阻断，事件体只有 serverId + 工具名哈希摘要，经 IPC 到 renderer toast（`tests/mcp-call-rate-alert.test.ts` 4 例）。
+> 定向验证：`npx vitest run tests/mcp-call-summary.test.ts tests/mcp-call-rate-alert.test.ts tests/mcp-trace-context.test.ts` → 3 文件 25 例全过。
 
 - **现状**：已有运行时日志和调用记录；协议级 Logging 在 MCP 2026-07-28 已被弃用。
 - **建议方向**：每次工具调用记录工具名、结果、`isError`、耗时、server、协议版本、trace ID；参数只记 schema 形状/哈希/策略决定/审批人；用 W3C `traceparent` / `tracestate` / `baggage` 串起 Host、Server、下游 API；对工具定义变化、新工具突然出现、异常频率做告警。
