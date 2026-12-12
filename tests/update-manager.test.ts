@@ -162,7 +162,7 @@ vi.mock('../src/main/update/asar-patcher', () => ({
 
 vi.mock('../src/main/portable', () => ({
   isPortableRuntime: () => mocks.isPortable,
-  DATA_DIR: '/tmp/mock-pocketai-data'
+  DATA_DIR: `${process.env.TEMP ?? process.env.TMP ?? '/tmp'}/mock-pocketai-data-${process.pid}-${Date.now()}`
 }))
 
 vi.mock('../src/main/license/license', () => ({
@@ -197,9 +197,23 @@ vi.mock('../src/main/net/safe-fetch', () => ({
         }))
       }
     }
-    // 便携版下载：把假包写进 sinkFile，走完真实的 sha256File 校验路径
+    // 便携版下载：把假包写进 sinkFile，走完真实的 sha256File 校验路径。
+    // 全量并发时 Windows 对新建文件偶发 EPERM（杀软/句柄竞争），短重试即可消掉抖动。
     if (String(url).includes('/releases/download/')) {
-      if (opts.sinkFile) fs.writeFileSync(opts.sinkFile, 'fake-portable-pkg')
+      if (opts.sinkFile) {
+        let lastErr: unknown
+        for (let i = 0; i < 5; i++) {
+          try {
+            fs.writeFileSync(opts.sinkFile, 'fake-portable-pkg')
+            lastErr = undefined
+            break
+          } catch (e) {
+            lastErr = e
+            await new Promise((r) => setTimeout(r, 10 * (i + 1)))
+          }
+        }
+        if (lastErr) throw lastErr
+      }
       opts.onProgress?.(17, 17)
       return { status: 200, body: Buffer.alloc(0) }
     }

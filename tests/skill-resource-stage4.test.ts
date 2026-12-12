@@ -102,13 +102,28 @@ describe('路径攻击四道闸', () => {
     fs.writeFileSync(path.join(outside, 'api.md'), '外面的秘密', 'utf8')
     installSkillFiles('s-4-link', readSkillFolder(SRC).files)
     const dir = path.join(skillFilesDir('s-4-link'), 'references')
+    let junctionCreated = false
     try {
       fs.rmSync(dir, { recursive: true, force: true })
       fs.symlinkSync(outside, dir, 'junction')
+      junctionCreated = true
     } catch {
       return // Windows 非开发者模式建不了软链，这条如实跳过
     }
-    expect(() => readSkillFile('s-4-link', 'references/api.md')).toThrow(/越出技能目录|符号链接/)
+    try {
+      // Windows 上 junction 可能“建成功”但 Node 仍遍历不了；这种情况同样跳过。
+      try {
+        fs.statSync(path.join(dir, 'api.md'))
+      } catch {
+        return
+      }
+      expect(() => readSkillFile('s-4-link', 'references/api.md')).toThrow(/越出技能目录|符号链接/)
+    } finally {
+      // junction 不能用 recursive rmSync 清（会留下 ENOTEMPTY），单独摘掉链接本身。
+      if (junctionCreated) {
+        try { fs.rmdirSync(dir) } catch { /* 已不在则忽略 */ }
+      }
+    }
   })
 
   it('二进制继续拒读（全缓冲区 NUL + 严格 UTF-8）', () => {
