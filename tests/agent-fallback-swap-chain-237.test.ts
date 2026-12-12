@@ -115,6 +115,18 @@ beforeAll(async () => {
   badProvider = mk('a', '恒 500', [BAD_MODEL, FLAKY_MODEL, GOOD_IN_A_MODEL])
   goodProvider = mk('b', '答好', [GOOD_MODEL])
   bad2Provider = mk('c', '也 500', [BAD2_MODEL])
+  // localOnly 入口预检只认「有没有 Ollama」；补一台占位本地 provider 才能覆盖
+  // 「有 Ollama 但 Agent/附件场景仍必须硬失败」这条真正漏掉的线路。
+  providerRepo.save({
+    id: '',
+    type: 'ollama',
+    name: '占位 Ollama',
+    baseUrl: `${origin}/ollama/v1`,
+    apiKeys: [],
+    models: ['qwen2.5:3b'],
+    enabled: true,
+    createdAt: Date.now()
+  })
 })
 
 afterAll(async () => {
@@ -138,12 +150,19 @@ interface RunOut {
 
 /** 跑一发：默认发往那台恒 500 的；`tokens` 是给那台模型声明的窗口（null＝清除） */
 async function runOne(
-  opts: { model?: string; provider?: string; asChild?: boolean; content?: string; tokens?: number | null } = {}
+  opts: {
+    model?: string
+    provider?: string
+    asChild?: boolean
+    content?: string
+    tokens?: number | null
+    toolPermissions?: string[]
+  } = {}
 ): Promise<RunOut> {
   hits = []
   const provider = opts.provider ?? badProvider
   const model = opts.model ?? BAD_MODEL
-  const asst = assistantRepo.save({ name: `助手-${Date.now()}`, toolPermissions: [] })
+  const asst = assistantRepo.save({ name: `助手-${Date.now()}`, toolPermissions: opts.toolPermissions ?? [] })
   const conversationId = conversationRepo.create({ assistantId: asst.id, title: '备用', titleDefault: false }).id
   const requestId = `req-237-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
   if (opts.tokens !== undefined) setModelContextWindow(provider, model, opts.tokens)
@@ -334,6 +353,26 @@ describe('④ 模式 4 预降级提示：Ollama 未配置', () => {
       expect(out.error, `这轮失败了：${out.error?.error}`).toBeNull()
       expect(out.done?.routeMeta?.strategy).toBe('localPrimary')
       expect(out.done?.routeMeta?.fromFallback).toBe(true)
+    } finally {
+      appConfigRepo.set('model_strategy', 'cloudOnly')
+    }
+  }, 30_000)
+})
+
+describe('⑤ 模式 2 硬失败：本地模式不能被 Agent 工具偷渡到云端', () => {
+  it('有 Ollama + Agent 工具时，LOCAL_MODEL_UNAVAILABLE 且云端零命中', async () => {
+    appConfigRepo.set('model_strategy', 'localOnly')
+    try {
+      const out = await runOne({
+        provider: goodProvider,
+        model: GOOD_MODEL,
+        content: '你好',
+        toolPermissions: ['time.now']
+      })
+      expect(out.error, `这轮失败了：${String(out.done?.fullContent)}`).not.toBeNull()
+      expect(out.error!.error).toContain('LOCAL_MODEL_UNAVAILABLE')
+      expect(hits, 'localOnly+工具不得发起任何云端请求').toHaveLength(0)
+      expect(out.done).toBeNull()
     } finally {
       appConfigRepo.set('model_strategy', 'cloudOnly')
     }

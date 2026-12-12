@@ -43,6 +43,7 @@ import { getWorkspaceDir } from '../tools/fs-tools'
 import { getUsagePricing } from '../usage/pricing-config'
 import { currencySymbolOf } from '../../shared/usage-pricing'
 import { appConfigRepo } from '../db/repositories/app-config.repo'
+import { decideRoute, readStrategyConfig } from '../agent/model-router'
 import { errMsg, isAbortError } from '../error'
 import { redactSecretsInText } from '../security/audit-redact'
 import { createLogger } from '../logger'
@@ -337,6 +338,9 @@ class ChatService {
       return
     }
 
+    // 普通对话同样受模型策略约束；硬失败必须在任何消息落库前抛出
+    const routedTargets = this.routeChatTargets(targets, content, !!payload.attachments?.length)
+
     // 解析有效 SystemPrompt：会话级覆盖 > 助手模板 > 空
     // 覆盖优先级：conversation.systemPromptOverride（用户显式设置）> assistant.systemPrompt
     const conv = conversationRepo.get(conversationId)
@@ -427,9 +431,8 @@ class ChatService {
         model: targets[0]!.model
       })
       conversationRepo.touch(conversationId, {
-        // 普通模式两列相同；Agent 模式由引擎把 modelLabel 换成路由后的实际模型，
-        // selectedModelLabel 始终保留这里的用户手选值。
-        modelLabel: targets.map((t) => `${t.providerId}:${t.model}`).join(' | '),
+        // 和 Agent 一样：modelLabel 记路由后的实际模型，selectedModelLabel 保留用户手选值。
+        modelLabel: routedTargets.map((t) => `${t.providerId}:${t.model}`).join(' | '),
         selectedModelLabel: targets.map((t) => `${t.providerId}:${t.model}`).join(' | ')
       })
       // B-2：非 Agent 的普通对话也要进运行态注册表（以前只有渲染端本地知道自己在跑）
@@ -460,7 +463,7 @@ class ChatService {
           })
           .catch((e) => logger.warn(`附件入库失败: ${errMsg(e)}`))
       }
-      const placeholders = targets.map((t) =>
+      const placeholders = routedTargets.map((t) =>
         messageRepo.insert({
           conversationId,
           role: 'assistant',
@@ -477,7 +480,7 @@ class ChatService {
       // v66：普通对话没有多步，进模型调用前记一次检查点（停在"模型调用中"⇒ 无副作用）
       markRunCheckpoint(conversationId, requestId, { stage: 'model', stepsDone: 0, toolStepsDone: 0 })
       const results = await Promise.allSettled(
-        targets.map((target, index) =>
+        routedTargets.map((target, index) =>
           this.runTarget({
             requestId,
             index,
@@ -520,6 +523,14 @@ class ChatService {
       throw new Error('CHAT_MSG_NOT_ASSISTANT:消息不存在或非助手消息')
     }
 
+    // 重新生成也要按当前策略路由：用户可能中途切到/切出本地模式
+    const parentMsg = oldMsg.parentId ? messageRepo.getById(oldMsg.parentId) : null
+    const routedTargets = this.routeChatTargets(
+      targets,
+      parentMsg?.role === 'user' ? parentMsg.content : '',
+      !!parentMsg?.attachments?.length
+    )
+
     // 解析 SystemPrompt：会话级覆盖 > 助手模板 > 空
     const conv = conversationRepo.get(conversationId)
     const overridePrompt = conv?.systemPromptOverride?.trim() || null
@@ -543,7 +554,7 @@ class ChatService {
 
     try {
       // 为每个目标创建占位 assistant 消息（新批次 = 新分支）
-      const placeholders = targets.map((t) =>
+      const placeholders = routedTargets.map((t) =>
         messageRepo.insert({
           conversationId,
           role: 'assistant',
@@ -562,7 +573,7 @@ class ChatService {
       // v66：同上——发出模型调用前落检查点
       markRunCheckpoint(conversationId, requestId, { stage: 'model', stepsDone: 0, toolStepsDone: 0 })
       const results = await Promise.allSettled(
-        targets.map((target, index) =>
+        routedTargets.map((target, index) =>
           this.runTarget({
             requestId,
             index,
@@ -605,6 +616,13 @@ class ChatService {
       messageRepo.updateUserContent(messageId, content)
     }
 
+    // 改参重跑按当前策略重新路由，不沿用旧助手消息里的 provider/model
+    const routedTargets = this.routeChatTargets(
+      targets,
+      content ?? userMsg.content,
+      !!userMsg.attachments?.length
+    )
+
     // 解析 SystemPrompt：会话级覆盖 > 助手模板 > 空
     const conv = conversationRepo.get(conversationId)
     const overridePrompt = conv?.systemPromptOverride?.trim() || null
@@ -627,7 +645,7 @@ class ChatService {
 
     try {
       // 为每个目标创建占位 assistant 消息（新批次 = 新分支）
-      const placeholders = targets.map((t) =>
+      const placeholders = routedTargets.map((t) =>
         messageRepo.insert({
           conversationId,
           role: 'assistant',
@@ -645,7 +663,7 @@ class ChatService {
       // v66：发出模型调用前落检查点
       markRunCheckpoint(conversationId, requestId, { stage: 'model', stepsDone: 0, toolStepsDone: 0 })
       const results = await Promise.allSettled(
-        targets.map((target, index) =>
+        routedTargets.map((target, index) =>
           this.runTarget({
             requestId,
             index,
@@ -882,6 +900,26 @@ class ChatService {
       startStep,
       toolScope: storedScope
     }
+  }
+
+  /**
+   * 普通对话也按 Plus 菜单的模型策略路由；localOnly 硬失败时绝不落消息、绝不发云端。
+   * 与 Agent 引擎同一 decideRoute，避免两条线路对同一策略有不同解释。
+   */
+  private routeChatTargets(targets: ChatTarget[], userInput: string, hasAttachments: boolean): ChatTarget[] {
+    const strategy = readStrategyConfig()
+    return targets.map((target) => {
+      const decision = decideRoute(target, strategy, {
+        userInput,
+        hasAttachments,
+        agentMode: false,
+        estTokens: Math.floor(userInput.length / 2)
+      })
+      if (decision.hardFail) {
+        throw new Error('LOCAL_MODEL_UNAVAILABLE:本地模型模式要求内容不出本机，但当前场景无法使用本地模型')
+      }
+      return decision.target
+    })
   }
 
   /**

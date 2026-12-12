@@ -30,7 +30,10 @@ export function registerAppConfigHandlers(): void {
     IPC.APP_CONFIG_SET,
     (_e, key: string, value: string) => {
       checkKey(key)
-      appConfigRepo.set(key, value)
+      // model_strategy 的读口是 getEffective（platform override 优先）；写口必须写同一层，
+      // 否则 + 号菜单点了新策略，实际路由仍按旧 override 走。
+      if (key === 'model_strategy') appConfigRepo.setOverride(key, value)
+      else appConfigRepo.set(key, value)
       return true
     },
     argsSchema(z.string(), z.string()),

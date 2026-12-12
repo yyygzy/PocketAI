@@ -220,3 +220,32 @@ describe('模型策略读当前生效值', () => {
     expect(d.target).toEqual(localTarget)
   })
 })
+
+describe('模型策略硬禁区与兜底', () => {
+  it('cloudOnly：始终保留手选云端，不产生 fallback/hardFail', () => {
+    const d = decideRoute(cloudTarget, 'cloudOnly', simpleCtx)
+    expect(d.target).toEqual(cloudTarget)
+    expect(d.fromFallback).toBeUndefined()
+    expect(d.hardFail).toBeUndefined()
+  })
+
+  it('localOnly：无 Ollama 时 hardFail，绝不把云端 target 当可用目标', () => {
+    state.providers = []
+    const d = decideRoute(cloudTarget, 'localOnly', simpleCtx)
+    expect(d.hardFail).toBe(true)
+    expect(d.strategy).toBe('localOnly')
+  })
+
+  it('localOnly：Agent 工具或附件场景 hardFail', () => {
+    expect(decideRoute(cloudTarget, 'localOnly', { ...simpleCtx, agentMode: true }).hardFail).toBe(true)
+    expect(decideRoute(cloudTarget, 'localOnly', { ...simpleCtx, hasAttachments: true }).hardFail).toBe(true)
+  })
+
+  it('localPrimary：无 Ollama 时走云端并标记 fromFallback', () => {
+    state.providers = []
+    const d = decideRoute(cloudTarget, 'localPrimary', simpleCtx)
+    expect(d.target).toEqual(cloudTarget)
+    expect(d.fromFallback).toBe(true)
+    expect(d.hardFail).toBeUndefined()
+  })
+})

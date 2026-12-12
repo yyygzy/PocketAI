@@ -1728,6 +1728,11 @@ class AgentEngine {
           estTokens: Math.floor((typeof content === 'string' ? content.length : 0) / 2),
         }
         const routeDecision: RouteDecision = decideRoute(target, readStrategyConfig(), routeCtx)
+        // 入口预检没有上下文，只能拦「无 Ollama」；带 agentMode/附件的硬禁区在这里才判出来。
+        // 必须在这里就拒绝，不能让 hardFail 占位 target 继续落到云端请求。
+        if (routeDecision.hardFail) {
+          throw new Error('LOCAL_MODEL_UNAVAILABLE:本地模型模式要求内容不出本机，但当前场景无法使用本地模型')
+        }
         if (routeDecision.target.providerId !== target.providerId || routeDecision.target.model !== target.model) {
           logger.info(`[route] ${routeDecision.strategy}: ${routeDecision.reason}`)
         } else if (routeDecision.strategy !== 'cloudOnly') {

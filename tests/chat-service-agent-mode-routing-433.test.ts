@@ -12,6 +12,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 const state = vi.hoisted(() => ({
   runCalls: [] as Array<Record<string, unknown>>,
   adapterCalls: 0,
+  adapterTargets: [] as string[],
+  adapterModels: [] as string[],
+  strategy: 'cloudOnly' as string | null,
+  providerList: [] as Array<{ id: string; type: string }>,
   insertRows: [] as Array<Record<string, unknown>>,
   updateContents: [] as Array<{ id: string; status: string }>,
   emitted: [] as string[]
@@ -58,14 +62,16 @@ vi.mock('../src/main/knowledge/retrieval-degrade', () => ({ noteRetrievalDegrada
 vi.mock('../src/shared/kb-sources', () => ({ chunksToSources: () => [] }))
 vi.mock('../src/main/providers/manager', () => ({
   providerManager: {
-    getAdapter: () => {
+    getAdapter: (providerId: string) => {
       state.adapterCalls += 1
+      state.adapterTargets.push(providerId)
       return {
         streamChat: async (
           _messages: unknown,
-          _opts: unknown,
+          opts: { model?: string },
           hooks: { onDelta?: (d: string) => void }
         ) => {
+          state.adapterModels.push(String(opts?.model ?? ''))
           hooks.onDelta?.('普通回答')
           return { content: '普通回答', usage: {} }
         }
@@ -92,7 +98,28 @@ vi.mock('../src/main/usage/pricing-config', () => ({
 }))
 vi.mock('../src/main/usage/budget-warn', () => ({ checkAndBroadcastBudgetWarnings: () => {} }))
 vi.mock('../src/main/db/repositories/app-config.repo', () => ({
-  appConfigRepo: { isUsageBudgetHardBlockEnabled: () => false }
+  appConfigRepo: {
+    isUsageBudgetHardBlockEnabled: () => false,
+    getEffective: () => state.strategy
+  }
+}))
+vi.mock('../src/main/db/repositories/provider.repo', () => ({
+  providerRepo: {
+    list: () => state.providerList,
+    get: (id: string) => state.providerList.find((p) => p.id === id) ?? null
+  }
+}))
+vi.mock('../src/main/steward/hardware', () => ({
+  getHardwareInfo: () => ({
+    os: { platform: 'win32', release: '10', arch: 'x64', hostname: 'BOX' },
+    cpu: { model: 'X', cores: 8 },
+    memory: { total: 16 * 1024 ** 3, free: 8 * 1024 ** 3 },
+    gpus: [{ name: 'GTX 1050 Ti', memory: 4 * 1024 ** 3, cuda: true, mps: false }],
+    disk: { type: 'SSD', freeSpace: 1024 ** 3, removable: false }
+  })
+}))
+vi.mock('../src/main/steward/model-recommend', () => ({
+  pickByHardware: () => ({ picks: [{ id: 'local-model' }], tier: 'entry' })
 }))
 vi.mock('../src/main/db/repositories/kb.repo', () => ({ kbRepo: { get: () => null } }))
 vi.mock('../src/main/logger', () => ({
@@ -121,6 +148,10 @@ const emit = (channel: string) => {
 beforeEach(() => {
   state.runCalls.length = 0
   state.adapterCalls = 0
+  state.adapterTargets.length = 0
+  state.adapterModels.length = 0
+  state.strategy = 'cloudOnly'
+  state.providerList = [{ id: 'ollama-id', type: 'ollama' }]
   state.insertRows.length = 0
   state.updateContents.length = 0
   state.emitted.length = 0
@@ -156,5 +187,36 @@ describe('chat:send agentMode 动态路由', () => {
     expect(state.adapterCalls).toBe(1)
     expect(state.updateContents).toContainEqual({ id: 'm-assistant', status: 'done' })
     expect(state.emitted).toContain(IPC.CHAT_DONE_EVENT)
+  })
+})
+
+describe('chat:send 普通对话模型策略线路', () => {
+  it('localOnly：手选云端时改走本地 provider，并按路由后模型落库', async () => {
+    state.strategy = 'localOnly'
+    await chatService.send(basePayload(), emit)
+
+    expect(state.adapterTargets, 'localOnly 不得把手选云端发出去').toEqual(['ollama-id'])
+    expect(state.adapterModels).toEqual(['local-model'])
+    expect(state.insertRows.find((r) => r.role === 'assistant')).toMatchObject({
+      provider: 'ollama-id',
+      model: 'local-model'
+    })
+  })
+
+  it('localOnly + 无 Ollama：硬失败，不落消息也不拉适配器', async () => {
+    state.strategy = 'localOnly'
+    state.providerList = []
+
+    await expect(chatService.send(basePayload(), emit)).rejects.toThrow('LOCAL_MODEL_UNAVAILABLE')
+    expect(state.adapterCalls).toBe(0)
+    expect(state.insertRows).toHaveLength(0)
+  })
+
+  it('cloudPrimary：无关键词时保守走手选云端', async () => {
+    state.strategy = 'cloudPrimary'
+    await chatService.send({ ...basePayload(), content: '你好，最近怎么样' }, emit)
+
+    expect(state.adapterTargets).toEqual(['p1'])
+    expect(state.adapterModels).toEqual(['m1'])
   })
 })
