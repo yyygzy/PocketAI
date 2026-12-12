@@ -9,6 +9,7 @@ import { providerRepo } from '../db/repositories/provider.repo'
 import { pickByHardware } from '../steward/model-recommend'
 import { getHardwareInfo } from '../steward/hardware'
 import type { ChatTarget, ModelStrategy } from '../../shared/types'
+import type { ModelCapabilitySnapshot } from './model-capability-cache'
 
 // ─── 模式 3 分流关键词表（简单任务 → Ollama） ──────────────────────────
 // 中文 + 英文混合，regex.test 不区分大小写
@@ -52,6 +53,11 @@ export interface RouteContext {
   agentMode: boolean
   /** 上下文估算 tokens（本地模型窗口不够 → 云端） */
   estTokens: number
+  /**
+   * 同步读 Ollama 真实能力缓存；不传时保持保守口径（工具/视觉一律按不支持处理）。
+   * 引擎/普通对话入口注入，decideRoute 本身仍然无 IO。
+   */
+  capabilitiesFor?: (providerId: string, model: string) => ModelCapabilitySnapshot | undefined
 }
 
 /** Ollama 模型典型 context window（参数推断，非精确值） */
@@ -94,6 +100,28 @@ function estimateOllamaContext(model: string): number {
   const m = model.match(/(\d+)b/i)
   if (m && m[1]) return OLLAMA_MODEL_CONTEXT[m[1]] ?? 32768
   return 32768 // 兜底
+}
+
+/** 真实能力只在「缓存明确报过」时才放行；探测失败/未探测一律按不支持。 */
+function capabilityOf(
+  ollamaId: string | undefined,
+  model: string,
+  ctx?: RouteContext,
+): ModelCapabilitySnapshot | undefined {
+  return ollamaId ? ctx?.capabilitiesFor?.(ollamaId, model) : undefined
+}
+
+function toolsProven(cap?: ModelCapabilitySnapshot): boolean {
+  return cap?.capabilitiesDeclared === true && cap.tools === true
+}
+
+function visionProven(cap?: ModelCapabilitySnapshot): boolean {
+  return cap?.capabilitiesDeclared === true && cap.vision === true
+}
+
+/** /api/show 的 context_length 优先，探不到才回模型名推断。 */
+function ollamaContextWindow(model: string, cap?: ModelCapabilitySnapshot): number {
+  return cap?.contextTokens && cap.contextTokens > 0 ? cap.contextTokens : estimateOllamaContext(model)
 }
 
 export interface RouteDecision {
@@ -152,8 +180,22 @@ export function decideRoute(
 
 // ─── 模式 2/4：Ollama 硬件选模 ──────────────────────────────────────
 function decideLocal(originalCloudTarget: ChatTarget, strategy: ModelStrategy, ctx?: RouteContext): RouteDecision {
-  // 硬禁区（跟 decideCloudPrimary 一致）：agentMode + 附件 → Ollama 不支持
-  if (ctx?.agentMode) {
+  const ollama = findOllamaProvider()
+  const explicit = ollama ? explicitLocalModel(originalCloudTarget, ollama.id) : null
+  let model = explicit ?? 'qwen2.5:3b-instruct-q4_K_M' // 没手选本地模型才走保守兜底
+  let tier: string = 'entry'
+  if (ollama && !explicit) {
+    try {
+      const hw = getHardwareInfo() // 应用启动时已探测，这里是读缓存
+      const rule = pickByHardware(hw)
+      if (rule.picks[0]?.id) model = rule.picks[0].id
+      tier = rule.tier
+    } catch { /* 硬件缓存还没好 → 用保守模型；手选模型不受影响 */ }
+  }
+  const cap = capabilityOf(ollama?.id, model, ctx)
+
+  // 硬禁区：只有真实缓存明确报过支持，才允许本地承接；否则保持原保守口径。
+  if (ctx?.agentMode && !toolsProven(cap)) {
     if (strategy === 'localOnly') {
       return {
         target: originalCloudTarget,
@@ -168,7 +210,7 @@ function decideLocal(originalCloudTarget: ChatTarget, strategy: ModelStrategy, c
       strategy,
     }
   }
-  if (ctx?.hasAttachments) {
+  if (ctx?.hasAttachments && !visionProven(cap)) {
     if (strategy === 'localOnly') {
       return {
         target: originalCloudTarget,
@@ -180,7 +222,6 @@ function decideLocal(originalCloudTarget: ChatTarget, strategy: ModelStrategy, c
     return { target: originalCloudTarget, reason: '本主线从 + 有附件 → 云端', strategy }
   }
 
-  const ollama = findOllamaProvider()
   if (!ollama) {
     if (strategy === 'localOnly') {
       // 数据不出本机是硬约束：宁可明确失败，也绝不把这一轮内容发到云端。
@@ -199,15 +240,6 @@ function decideLocal(originalCloudTarget: ChatTarget, strategy: ModelStrategy, c
       fromFallback: true,
     }
   }
-  const explicit = explicitLocalModel(originalCloudTarget, ollama.id)
-  let model = explicit ?? 'qwen2.5:3b-instruct-q4_K_M' // 没手选本地模型才走保守兜底
-  let tier: string = 'entry'
-  try {
-    const hw = getHardwareInfo() // 应用启动时已探测，这里是读缓存
-    const rule = pickByHardware(hw)
-    if (!explicit && rule.picks[0]?.id) model = rule.picks[0].id
-    tier = rule.tier
-  } catch { /* 硬件缓存还没好 → 用保守模型；手选模型不受影响 */ }
 
   const result: RouteDecision = {
     target: { providerId: ollama.id, model },
@@ -245,20 +277,12 @@ function decideCloudPrimary(originalCloudTarget: ChatTarget, ctx?: RouteContext)
     }
   }
 
-  // ── 硬禁区：任何一个命中 → 直接云端 ──
-  if (ctx.agentMode) {
-    return { target: originalCloudTarget, reason: '线主本从 · ReAct Agent 需 tool use → 云端', strategy: 'cloudPrimary' }
-  }
-  if (ctx.hasAttachments) {
-    return { target: originalCloudTarget, reason: '线主本从 · 有附件 → 云端', strategy: 'cloudPrimary' }
-  }
-
   // Ollama 连没配 → 直接云端
   if (!ollama) {
     return { target: originalCloudTarget, reason: '线主本从 · Ollama 未配置 → 云端', strategy: 'cloudPrimary' }
   }
 
-  // 到这里 explicit 必为空（上面已收口）；按硬件选模，再过 context 门禁。
+  // 到这里 explicit 必为空（上面已收口）；按硬件选模，再过能力/context 门禁。
   let model = 'qwen2.5:3b-instruct-q4_K_M'
   let tier: string = 'entry'
   try {
@@ -267,8 +291,17 @@ function decideCloudPrimary(originalCloudTarget: ChatTarget, ctx?: RouteContext)
     if (rule.picks[0]?.id) model = rule.picks[0].id
     tier = rule.tier
   } catch { /* 保守兜底 */ }
+  const cap = capabilityOf(ollama.id, model, ctx)
 
-  const ollamaContext = estimateOllamaContext(model)
+  // ── 硬禁区：只有真实缓存明确报过支持才放行；否则仍走云端 ──
+  if (ctx.agentMode && !toolsProven(cap)) {
+    return { target: originalCloudTarget, reason: '线主本从 · ReAct Agent 需 tool use → 云端', strategy: 'cloudPrimary' }
+  }
+  if (ctx.hasAttachments && !visionProven(cap)) {
+    return { target: originalCloudTarget, reason: '线主本从 · 有附件 → 云端', strategy: 'cloudPrimary' }
+  }
+
+  const ollamaContext = ollamaContextWindow(model, cap)
   if (ctx.estTokens > ollamaContext * 0.8) {
     return {
       target: originalCloudTarget,

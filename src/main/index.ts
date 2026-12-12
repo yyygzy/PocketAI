@@ -74,6 +74,7 @@ import { appConfigRepo } from './db/repositories/app-config.repo'
 import { getHardwareInfo, probeHardwareInfo, HARDWARE_BACKGROUND_BUDGET_MS } from './steward/hardware'
 import { configureLocalSlot, SLOT_WAIT_PERF_LABEL } from './providers/local-slot'
 import { largestCudaVramMiB } from './agent/local-capacity'
+import { primeOllamaCapabilities } from './agent/model-capability-cache'
 import { recordPerf } from './steward/perf-probe'
 import { licenseService } from './license/license'
 import { getDiskFingerprintAsync } from './steward/hardware'
@@ -331,7 +332,10 @@ function createMainWindow(): void {
   mainWindow.once('show', () => {
     if (hardwareProbeScheduled) return
     hardwareProbeScheduled = true
-    setTimeout(() => { void probeHardwareInfo({ waitMs: HARDWARE_BACKGROUND_BUDGET_MS }) }, 1500)
+    setTimeout(() => {
+      void probeHardwareInfo({ waitMs: HARDWARE_BACKGROUND_BUDGET_MS })
+      void primeOllamaCapabilities()
+    }, 1500)
   })
 
   /** 主窗口的导航入口：加载重试要用它重发，而不是 reload()（导航没提交时那只是 about:blank） */

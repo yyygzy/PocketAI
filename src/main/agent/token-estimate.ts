@@ -19,3 +19,82 @@ export function estimateTokens(text: string): number {
   }
   return Math.ceil(cjk * CJK_TOKEN_RATIO) + Math.ceil(other / 4)
 }
+
+/** 一张图进上下文按固定额度算；base64 原文不能喂给 estimateTokens，否则会把窗口撑爆。 */
+export const IMAGE_ROUTE_TOKEN_ESTIMATE = 1024
+
+/** 路由估算只认这几个字段，避免把 ChatAttachment / MessageRecord 全类型拖进来。 */
+export interface RouteAttachmentLike {
+  type?: string
+  mimeType?: string
+  name?: string
+  data?: string
+}
+
+export interface RouteHistoryLike {
+  role?: string
+  content?: string
+  attachments?: RouteAttachmentLike[]
+}
+
+export interface RouteTokenEstimateInput {
+  /** 本轮用户输入；单独计一次，history 里若含同一条会被自动跳过 */
+  userInput: string
+  /** Already-in-conversation history（不含本轮，调用方保证） */
+  history?: Array<string | RouteHistoryLike>
+  /** 本轮附件：文本按正文，图片按固定额度，kb 引用不计正文 */
+  attachments?: RouteAttachmentLike[]
+  /** 已渲染的 system prompt（含知识库/技能等注入） */
+  systemPrompt?: string
+  /** 本轮随请求下发的工具 schema；传数组时按 JSON wire 口径估 */
+  toolSchemas?: unknown[] | string
+}
+
+function estimateRouteAttachment(a: RouteAttachmentLike): number {
+  if (a.type === 'image' || (a.mimeType ?? '').startsWith('image/')) {
+    return IMAGE_ROUTE_TOKEN_ESTIMATE
+  }
+  if (a.type === 'kb') return 0
+  return estimateTokens(a.data ?? '') + estimateTokens(a.name ?? '')
+}
+
+/**
+ * 模型路由专用的全量上下文估算：历史 + 附件 + 系统提示词 + 工具面 + 本轮输入。
+ *
+ * 与 estimateTokens 的分工：后者是「一段文本多少 token」的尺子；这里回答的是
+ * 「这一轮真正要塞进窗口的东西有多少」。宁可略高（保守转云端）也不能只看用户一句话——
+ * 否则 8k 本地模型会在带着长历史/大 schema 时被误判为装得下。
+ */
+export function estimateRouteTokens(input: RouteTokenEstimateInput): number {
+  const userInput = input.userInput ?? ''
+  let total = estimateTokens(userInput)
+  const history = input.history ?? []
+  // 重生成/改参重跑会把本轮 user 消息带在 history 里；只跳过那一条，别把同一句算两遍。
+  let currentIndex = -1
+  for (let i = history.length - 1; i >= 0; i--) {
+    const m = history[i]!
+    const content = typeof m === 'string' ? m : m.content
+    if (content === userInput && (typeof m === 'string' || !m.role || m.role === 'user')) {
+      currentIndex = i
+      break
+    }
+  }
+  for (let i = 0; i < history.length; i++) {
+    const m = history[i]!
+    if (typeof m === 'string') {
+      total += estimateTokens(i === currentIndex ? '' : m)
+      continue
+    }
+    total += estimateTokens(i === currentIndex ? '' : (m.content ?? ''))
+    for (const a of m.attachments ?? []) total += estimateRouteAttachment(a)
+  }
+  for (const a of input.attachments ?? []) total += estimateRouteAttachment(a)
+  total += estimateTokens(input.systemPrompt ?? '')
+  const tools = input.toolSchemas
+  if (Array.isArray(tools)) {
+    if (tools.length > 0) total += estimateTokens(JSON.stringify(tools))
+  } else if (tools) {
+    total += estimateTokens(tools)
+  }
+  return total
+}

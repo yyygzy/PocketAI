@@ -44,6 +44,8 @@ import { getUsagePricing } from '../usage/pricing-config'
 import { currencySymbolOf } from '../../shared/usage-pricing'
 import { appConfigRepo } from '../db/repositories/app-config.repo'
 import { decideRoute, readStrategyConfig } from '../agent/model-router'
+import { estimateRouteTokens, type RouteTokenEstimateInput } from '../agent/token-estimate'
+import { getModelCapabilitiesSync } from '../agent/model-capability-cache'
 import { errMsg, isAbortError } from '../error'
 import { redactSecretsInText } from '../security/audit-redact'
 import { createLogger } from '../logger'
@@ -338,9 +340,6 @@ class ChatService {
       return
     }
 
-    // 普通对话同样受模型策略约束；硬失败必须在任何消息落库前抛出
-    const routedTargets = this.routeChatTargets(targets, content, !!payload.attachments?.length)
-
     // 解析有效 SystemPrompt：会话级覆盖 > 助手模板 > 空
     // 覆盖优先级：conversation.systemPromptOverride（用户显式设置）> assistant.systemPrompt
     const conv = conversationRepo.get(conversationId)
@@ -401,6 +400,14 @@ class ChatService {
     const renderedPrompt = renderPrompt(effectivePrompt, {
       knowledge: knowledgeContext,
       skills: skillsContext
+    })
+
+    // 普通对话同样受模型策略约束；硬失败必须在任何消息落库前抛出。
+    // 放在 prompt 组装之后，估算才能带上系统提示词/知识库注入。
+    const routedTargets = this.routeChatTargets(targets, content, !!payload.attachments?.length, {
+      history: messageRepo.listByConversation(conversationId),
+      attachments: payload.attachments,
+      systemPrompt: renderedPrompt + (extraSystemPrompt ? `\n${extraSystemPrompt}` : '')
     })
 
     // 主控制器：停止时中断全部目标
@@ -523,13 +530,7 @@ class ChatService {
       throw new Error('CHAT_MSG_NOT_ASSISTANT:消息不存在或非助手消息')
     }
 
-    // 重新生成也要按当前策略路由：用户可能中途切到/切出本地模式
     const parentMsg = oldMsg.parentId ? messageRepo.getById(oldMsg.parentId) : null
-    const routedTargets = this.routeChatTargets(
-      targets,
-      parentMsg?.role === 'user' ? parentMsg.content : '',
-      !!parentMsg?.attachments?.length
-    )
 
     // 解析 SystemPrompt：会话级覆盖 > 助手模板 > 空
     const conv = conversationRepo.get(conversationId)
@@ -540,6 +541,18 @@ class ChatService {
       effectivePrompt = assistant?.systemPrompt ?? ''
     }
     const renderedPrompt = renderPrompt(effectivePrompt, {})
+
+    // 重新生成也要按当前策略路由：用户可能中途切到/切出本地模式
+    const routedTargets = this.routeChatTargets(
+      targets,
+      parentMsg?.role === 'user' ? parentMsg.content : '',
+      !!parentMsg?.attachments?.length,
+      {
+        history: messageRepo.listByConversation(conversationId),
+        attachments: parentMsg?.attachments,
+        systemPrompt: renderedPrompt
+      }
+    )
 
     // 构建上下文（旧回复保留在历史中，buildContext 只取激活分支）
     const messages = buildContext(messageRepo.listByConversation(conversationId), renderedPrompt)
@@ -616,13 +629,6 @@ class ChatService {
       messageRepo.updateUserContent(messageId, content)
     }
 
-    // 改参重跑按当前策略重新路由，不沿用旧助手消息里的 provider/model
-    const routedTargets = this.routeChatTargets(
-      targets,
-      content ?? userMsg.content,
-      !!userMsg.attachments?.length
-    )
-
     // 解析 SystemPrompt：会话级覆盖 > 助手模板 > 空
     const conv = conversationRepo.get(conversationId)
     const overridePrompt = conv?.systemPromptOverride?.trim() || null
@@ -632,6 +638,18 @@ class ChatService {
       effectivePrompt = assistant?.systemPrompt ?? ''
     }
     const renderedPrompt = renderPrompt(effectivePrompt, {})
+
+    // 改参重跑按当前策略重新路由，不沿用旧助手消息里的 provider/model
+    const routedTargets = this.routeChatTargets(
+      targets,
+      content ?? userMsg.content,
+      !!userMsg.attachments?.length,
+      {
+        history: messageRepo.listByConversation(conversationId),
+        attachments: userMsg.attachments,
+        systemPrompt: renderedPrompt
+      }
+    )
 
     // 构建上下文（旧回复保留为分支，buildContext 只取激活分支）
     const messages = buildContext(messageRepo.listByConversation(conversationId), renderedPrompt)
@@ -906,14 +924,21 @@ class ChatService {
    * 普通对话也按 Plus 菜单的模型策略路由；localOnly 硬失败时绝不落消息、绝不发云端。
    * 与 Agent 引擎同一 decideRoute，避免两条线路对同一策略有不同解释。
    */
-  private routeChatTargets(targets: ChatTarget[], userInput: string, hasAttachments: boolean): ChatTarget[] {
+  private routeChatTargets(
+    targets: ChatTarget[],
+    userInput: string,
+    hasAttachments: boolean,
+    estimateInput: Omit<RouteTokenEstimateInput, 'userInput'> = {},
+  ): ChatTarget[] {
     const strategy = readStrategyConfig()
+    const estTokens = estimateRouteTokens({ userInput, ...estimateInput })
     return targets.map((target) => {
       const decision = decideRoute(target, strategy, {
         userInput,
         hasAttachments,
         agentMode: false,
-        estTokens: Math.floor(userInput.length / 2)
+        estTokens,
+        capabilitiesFor: getModelCapabilitiesSync
       })
       if (decision.hardFail) {
         throw new Error('LOCAL_MODEL_UNAVAILABLE:本地模型模式要求内容不出本机，但当前场景无法使用本地模型')

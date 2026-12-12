@@ -464,7 +464,8 @@ interface PreparedDelegation {
 // （U-07 第一步：静态开销探针要同尺度量，engine 的 import 链太重）。
 import { DEFAULT_AGENT_PROMPT, resolveSystemPrompt } from './default-agent-prompt'
 import { isCompactAgentPromptEnabled } from './compact-prompt-prefs'
-import { estimateTokens } from './token-estimate'
+import { estimateTokens, estimateRouteTokens } from './token-estimate'
+import { getModelCapabilitiesSync } from './model-capability-cache'
 // 保留从这里导出以兼容既有调用/测试（探针与 agent-prompt-tools.test.ts）
 export { DEFAULT_AGENT_PROMPT, estimateTokens }
 
@@ -1717,15 +1718,26 @@ class AgentEngine {
             )
           : fullBaseTools
 
+      // 路由估算要含历史/附件/系统提示/工具 schema；这里只读落库前快照，落库后会再读一次供裁剪使用。
+      const routeHistory = messageRepo.listByConversation(conversationId)
+      const routeSystemPrompt = renderPrompt(effectivePrompt, { knowledge: knowledgeContext })
       // ── 模型策略路由：根据 app_config.model_strategy 替换 target（纯同步，不阻塞 run 入口） ──
       // 放在 tools/fullTools 之后：agentMode 判断需要 tools.length；放在 forcedTextProtocol/window 估算之前：
       // 让后续所有 setup（文本协议判断、窗口估算、摘要、规划）都用 finalTarget。
       {
+        const routeInput = typeof content === 'string' ? content : ''
         const routeCtx: RouteContext = {
-          userInput: typeof content === 'string' ? content : '',
+          userInput: routeInput,
           hasAttachments: !!(payload.attachments && payload.attachments.length > 0),
           agentMode: tools.length > 0 && !asChild,
-          estTokens: Math.floor((typeof content === 'string' ? content.length : 0) / 2),
+          estTokens: estimateRouteTokens({
+            userInput: routeInput,
+            history: routeHistory,
+            attachments: payload.attachments,
+            systemPrompt: routeSystemPrompt,
+            toolSchemas: tools
+          }),
+          capabilitiesFor: getModelCapabilitiesSync
         }
         const routeDecision: RouteDecision = decideRoute(target, readStrategyConfig(), routeCtx)
         // 入口预检没有上下文，只能拦「无 Ollama」；带 agentMode/附件的硬禁区在这里才判出来。
@@ -1854,6 +1866,7 @@ class AgentEngine {
       // 上下文窗口（V4-Iter-234）：声明过窗口的模型按 token 预算裁，没声明的照旧按 30 条。
       // 凡是被窗口切掉的早期消息都要进摘要（SEC-19）——这条规矩由规划器返回的 early 承载，
       // 不再靠"两个阈值凑巧对齐"。
+      // 用户消息已落库，这里必须重新读取：路由估算用的是落库前快照，直接复用会少本轮提问。
       const allHistory = messageRepo.listByConversation(conversationId)
       // 用户显式配置优先；没配过则按模型名查内置窗口（线上 128k 不再被当成"最近 30 条"）。
       // 本地端点只认用户配置：本地模型名同样会命中云端模式，但窗口由服务端 num_ctx 决定。

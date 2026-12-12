@@ -7,6 +7,7 @@ import { normalizeBaseUrl, type ProviderAdapter } from './types'
 import { errMsg } from '../error'
 import { redactSecretsInText } from '../security/audit-redact'
 import { safeFetchResponse } from '../net/safe-fetch'
+import { invalidateModelCapabilities } from '../agent/model-capability-cache'
 import type { ProviderRecord } from '../../shared/types'
 
 class ProviderManager {
@@ -96,6 +97,7 @@ class ProviderManager {
   invalidate(id?: string): void {
     if (id) this.adapters.delete(id)
     else this.adapters.clear()
+    invalidateModelCapabilities(id)
   }
 
   /**

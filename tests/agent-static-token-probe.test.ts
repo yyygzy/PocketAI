@@ -43,7 +43,11 @@ vi.mock('../src/main/mcp/manager', () => ({
 import { toolRegistry } from '../src/main/tools/registry'
 import { selectToolSurface } from '../src/shared/tool-groups'
 import { buildAvailableToolsHint } from '../src/main/agent/tool-prompt-hint'
-import { estimateTokens } from '../src/main/agent/token-estimate'
+import {
+  IMAGE_ROUTE_TOKEN_ESTIMATE,
+  estimateRouteTokens,
+  estimateTokens
+} from '../src/main/agent/token-estimate'
 import { DEFAULT_AGENT_PROMPT, COMPACT_AGENT_PROMPT } from '../src/main/agent/default-agent-prompt'
 import { buildToolCatalog, buildToolsLoadSchema } from '../src/main/agent/tool-catalog'
 
@@ -217,5 +221,46 @@ describe('U-07 静态开销探针（estimateTokens 代理口径，防回涨闸�
     const catalogFace = mCatalogBare.schema + mCatalogBare.hint + mCatalogBare.catalog
     const bareFace = mBare.schema + mBare.hint
     expect(catalogFace).toBeLessThan(bareFace)
+  })
+})
+
+describe('路由 token 估算（历史/附件/系统提示/工具 schema 同口径）', () => {
+  it('把历史、系统提示词和工具 schema 都算进去，且与 estimateTokens 同尺', () => {
+    const history = '历史记录'.repeat(20)
+    const systemPrompt = '你是助手'.repeat(10)
+    const tools = [{ type: 'function', function: { name: 'noop' } }]
+    const expected =
+      estimateTokens('总结') +
+      estimateTokens(history) +
+      estimateTokens(systemPrompt) +
+      estimateTokens(JSON.stringify(tools))
+    expect(estimateRouteTokens({
+      userInput: '总结',
+      history: [{ role: 'user', content: history }],
+      systemPrompt,
+      toolSchemas: tools
+    })).toBe(expected)
+  })
+
+  it('文本附件按正文估，图片附件按固定额度（不拿 base64 撑爆窗口）', () => {
+    const text = '附件正文'.repeat(30)
+    const imageData = 'data:image/png;base64,' + 'A'.repeat(10000)
+    expect(estimateRouteTokens({ userInput: 'x', attachments: [{ type: 'text', data: text }] }))
+      .toBe(estimateTokens('x') + estimateTokens(text))
+    expect(estimateRouteTokens({ userInput: 'x', attachments: [{ type: 'image', data: imageData }] }))
+      .toBe(estimateTokens('x') + IMAGE_ROUTE_TOKEN_ESTIMATE)
+  })
+
+  it('history 里已含本轮同一条用户消息时不重复计数（含改参重跑位于中间的场景）', () => {
+    const input = '这一句话'.repeat(10)
+    expect(estimateRouteTokens({ userInput: input, history: [{ role: 'user', content: input }] }))
+      .toBe(estimateTokens(input))
+    expect(estimateRouteTokens({
+      userInput: input,
+      history: [
+        { role: 'user', content: input },
+        { role: 'assistant', content: '旧回答' }
+      ]
+    })).toBe(estimateTokens(input) + estimateTokens('旧回答'))
   })
 })

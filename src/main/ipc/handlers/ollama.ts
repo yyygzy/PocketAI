@@ -7,6 +7,11 @@ import { createContextModel } from '../../ollama/create-context-model'
 import { setModelContextWindow } from '../../agent/model-window-prefs'
 import { providerRepo } from '../../db/repositories/provider.repo'
 import { providerManager } from '../../providers/manager'
+import {
+  invalidateModelCapabilities,
+  primeOllamaCapabilities,
+  refreshModelCapabilities
+} from '../../agent/model-capability-cache'
 import { broadcast } from '../broadcast'
 import { safeHandle, argsSchema, z } from '../safe-handle'
 
@@ -36,10 +41,11 @@ function ensureOllamaProvider(model: string): string {
   if (existing) {
     if (!existing.models.includes(model)) {
       providerRepo.updateModels(existing.id, [...existing.models, model])
+      invalidateModelCapabilities(existing.id)
     }
     return existing.id
   }
-  return providerRepo.save({
+  const created = providerRepo.save({
     id: '',
     type: 'ollama',
     name: 'Ollama（本地模型）',
@@ -48,7 +54,9 @@ function ensureOllamaProvider(model: string): string {
     models: [model],
     enabled: true,
     createdAt: Date.now()
-  }).id
+  })
+  invalidateModelCapabilities(created.id)
+  return created.id
 }
 
 export function registerOllamaHandlers(): void {
@@ -61,6 +69,7 @@ export function registerOllamaHandlers(): void {
   )
   safeHandle(IPC.OLLAMA_START, async () => {
     await ollamaRuntime.start()
+    void primeOllamaCapabilities()
     return { ok: true, status: await ollamaRuntime.getStatus() }
   })
   safeHandle(IPC.OLLAMA_STOP, async () => {
@@ -74,7 +83,8 @@ export function registerOllamaHandlers(): void {
     if (!name) return { ok: false, error: '模型名不能为空' }
     await ollamaRuntime.pullModel(name, (e) => broadcast(IPC.OLLAMA_PULL_EVENT, e))
     // 拉取成功：确保存在指向本地 11434 的 ollama provider，并把新模型加入模型列表
-    ensureOllamaProvider(name)
+    const providerId = ensureOllamaProvider(name)
+    void refreshModelCapabilities(providerId, name)
     return { ok: true }
   }, argsSchema(z.string().min(1)))
   safeHandle(IPC.OLLAMA_PULL_ABORT, () => {
@@ -115,6 +125,7 @@ export function registerOllamaHandlers(): void {
       if (!result.ok) return result
       const providerId = ensureOllamaProvider(req.model.trim())
       const { windows, rejected } = setModelContextWindow(providerId, req.model.trim(), req.numCtx)
+      void refreshModelCapabilities(providerId, req.model.trim())
       return {
         ok: true,
         providerId,
