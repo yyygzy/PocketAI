@@ -10,6 +10,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import type { SandboxFileMeta } from '../../../../shared/types'
 import { SANDBOX_MAX_DESC_CHARS, SANDBOX_MAX_NAME_CHARS } from '../../../../shared/schemas/sandbox'
 import { useI18n } from '../../i18n'
+import { useConfirm } from '../../components/ConfirmDialog'
 import { errText } from '../../utils/error'
 import { reportIpcError, hasIpcFailed, ipcFailText } from '../../utils/ipc'
 import { useTransientNotice } from '../../hooks/useTransientNotice'
@@ -34,6 +35,7 @@ export function requestSandboxOpenApps(): void {
 
 export const SandboxModule: React.FC = () => {
   const { t } = useI18n()
+  const { confirm, dialog } = useConfirm()
   const [tab, setTab] = useState<ViewTab>('all')
   const [files, setFiles] = useState<SandboxFileMeta[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -127,7 +129,7 @@ export const SandboxModule: React.FC = () => {
   }
 
   const handleDelete = async (id: string) => {
-    if (!confirm(t('sandbox.deleteConfirm'))) return
+    if (!(await confirm({ message: t('sandbox.deleteConfirm'), danger: true }))) return
     try {
       const r = await window.pocketai.deleteSandboxFile(id)
       // §326：改前这一发的返回值一个判据都没有：删没删成都不清楚，就先把预览卸了、把编辑面板关掉，
@@ -320,6 +322,7 @@ export const SandboxModule: React.FC = () => {
           {toast}
         </div>
       )}
+      {dialog}
     </div>
   )
 }

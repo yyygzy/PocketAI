@@ -835,6 +835,7 @@ export const zh = {
   'agent.oauthReauthorize': '重新授权',
   'agent.oauthCancel': '取消等待',
   'agent.oauthClear': '清除授权',
+  'agent.oauthClearConfirm': '确定清除该 MCP 服务器的授权？下次使用需重新授权。',
   'agent.oauthExpiresAt': '有效期至 {time}',
   'agent.oauthScope': '权限范围：{scope}',
   'agent.oauthHint': '会在系统浏览器里完成授权；设置主密码后，凭据加密保存在本机；未设主密码时不会保存 OAuth Token。Token 不会显示在界面，也不会写进日志。',
@@ -881,6 +882,7 @@ export const zh = {
   'agent.catalogRefresh': '更新目录',
   'agent.catalogRefreshing': '更新中…',
   'agent.catalogReset': '恢复内置',
+  'agent.catalogResetConfirm': '确定恢复为内置目录？当前远程目录与已缓存条目将被清除。',
   'agent.catalogRemoteUpdated': '远程目录已更新：{n} 条可用',
   'agent.catalogRemoteError': '远程目录未加载：{msg}',
   'agent.catalogRemoteVerified': '已验签：{keyId}（serial {serial}）',
@@ -896,6 +898,7 @@ export const zh = {
   'agent.catalogTrustRemove': '移除',
   'agent.catalogTrustImported': '公钥已导入',
   'agent.catalogTrustRemoved': '公钥已移除',
+  'agent.catalogTrustRemoveConfirm': '确定移除这个信任公钥？移除后该来源的目录签名将不再被信任。',
   'agent.catalogTrustLoadFailed': '信任库读取失败：{msg}',
   'agent.catalogTrustNeedFields': '请填写 keyId 和公钥',
   'agent.catalogEmpty': '暂无可用连接器',
@@ -3260,6 +3263,7 @@ export const zh = {
   'translate.glossary.add': '添加',
   'translate.glossary.addFail': '添加失败，请重试',
   'translate.glossary.sourcePlaceholder': '源词，如：人工智能',
+  'translate.glossary.deleteConfirm': '确定删除这个术语条目？此操作不可撤销。',
   'translate.glossary.targetPlaceholder': '目标译法，如：Artificial Intelligence',
 
   // ── 绘图模块 ──

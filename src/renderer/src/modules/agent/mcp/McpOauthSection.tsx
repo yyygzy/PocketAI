@@ -5,6 +5,7 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import type { McpOauthView } from '../../../../../shared/mcp-oauth'
 import { useI18n } from '../../../i18n'
+import { useConfirm } from '../../../components/ConfirmDialog'
 import { hasIpcFailed, ipcFailText } from '../../../utils/ipc'
 import { errText } from '../../../utils/error'
 
@@ -23,6 +24,7 @@ function formatTime(ms: number | null): string {
 
 export const McpOauthSection: React.FC<Props> = ({ serverId }) => {
   const { t } = useI18n()
+  const { confirm, dialog } = useConfirm()
   const [view, setView] = useState<McpOauthView | null>(null)
   const [busy, setBusy] = useState(false)
   const [pending, setPending] = useState(false)
@@ -112,6 +114,7 @@ export const McpOauthSection: React.FC<Props> = ({ serverId }) => {
 
   const clear = async () => {
     if (!serverId) return
+    if (!(await confirm({ message: t('agent.oauthClearConfirm'), danger: true }))) return
     setBusy(true)
     setError('')
     try {
@@ -246,6 +249,7 @@ export const McpOauthSection: React.FC<Props> = ({ serverId }) => {
           />
         </div>
       </details>
+      {dialog}
     </div>
   )
 }

@@ -13,6 +13,7 @@ import {
 import { EmptyState } from '../../components/EmptyState'
 import { SidebarSkeleton } from '../../components/Skeleton'
 import { LoadFailNotice } from '../../components/LoadFailNotice'
+import { useConfirm } from '../../components/ConfirmDialog'
 import { MessageSearchResults, relTime } from '../../components/MessageSearchResults'
 import { logIpcError, hasIpcFailed, ipcFailText } from '../../utils/ipc'
 import { useToast } from '../../components/ToastProvider'
@@ -117,6 +118,7 @@ export const ConversationList: React.FC<Props> = ({
 }) => {
   const { t } = useI18n()
   const toast = useToast()
+  const { confirm, dialog } = useConfirm()
   const [search, setSearch] = useState('')
   const [results, setResults] = useState<MessageSearchResult[]>([])
   const [searching, setSearching] = useState(false)
@@ -223,7 +225,7 @@ export const ConversationList: React.FC<Props> = ({
 
   const handleDeleteSelected = async () => {
     if (selectedConvs.length === 0 || deleting) return
-    if (!window.confirm(t('chat.batchDeleteConfirm', { n: selectedConvs.length }))) return
+    if (!(await confirm({ message: t('chat.batchDeleteConfirm', { n: selectedConvs.length }), danger: true }))) return
     setDeleting(true)
     try {
       await onBatchDelete?.(selectedConvs.map((c) => c.id))
@@ -571,9 +573,9 @@ export const ConversationList: React.FC<Props> = ({
                 title={t('chat.groupDelete')}
                 onClick={(e) => {
                   e.stopPropagation()
-                  if (window.confirm(t('chat.groupDeleteConfirm', { name: group.name }))) {
-                    onDeleteGroup?.(group.id)
-                  }
+                  void confirm({ message: t('chat.groupDeleteConfirm', { name: group.name }), danger: true }).then((ok) => {
+                    if (ok) onDeleteGroup?.(group.id)
+                  })
                 }}
               >🗑</button>
             </span>
@@ -972,6 +974,7 @@ export const ConversationList: React.FC<Props> = ({
           )}
         </div>
       )}
+      {dialog}
     </div>
   )
 }

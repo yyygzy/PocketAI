@@ -834,6 +834,7 @@ export const en = {
   'agent.oauthReauthorize': 'Reauthorize',
   'agent.oauthCancel': 'Cancel waiting',
   'agent.oauthClear': 'Clear authorization',
+  'agent.oauthClearConfirm': 'Clear the authorization for this MCP server? You will need to authorize again next time.',
   'agent.oauthExpiresAt': 'Valid until {time}',
   'agent.oauthScope': 'Scopes: {scope}',
   'agent.oauthHint': 'Authorization completes in your system browser. With a master password set, credentials are encrypted locally; without one, OAuth tokens are not saved. Tokens are never shown in the UI or written to logs.',
@@ -880,6 +881,7 @@ export const en = {
   'agent.catalogRefresh': 'Refresh index',
   'agent.catalogRefreshing': 'Refreshing…',
   'agent.catalogReset': 'Reset to built-in',
+  'agent.catalogResetConfirm': 'Reset to the built-in catalog? The current remote catalog and cached entries will be cleared.',
   'agent.catalogRemoteUpdated': 'Remote index updated: {n} available',
   'agent.catalogRemoteError': 'Remote index not loaded: {msg}',
   'agent.catalogRemoteVerified': 'Signature verified: {keyId} (serial {serial})',
@@ -895,6 +897,7 @@ export const en = {
   'agent.catalogTrustRemove': 'Remove',
   'agent.catalogTrustImported': 'Public key imported',
   'agent.catalogTrustRemoved': 'Public key removed',
+  'agent.catalogTrustRemoveConfirm': 'Remove this trust key? Signatures from this source will no longer be trusted.',
   'agent.catalogTrustLoadFailed': 'Failed to read trust store: {msg}',
   'agent.catalogTrustNeedFields': 'Enter both keyId and public key',
   'agent.catalogEmpty': 'No connectors available',
@@ -3261,6 +3264,7 @@ export const en = {
   'translate.glossary.add': 'Add',
   'translate.glossary.addFail': 'Failed to add. Please try again.',
   'translate.glossary.sourcePlaceholder': 'Source term, e.g. artificial intelligence',
+  'translate.glossary.deleteConfirm': 'Delete this glossary entry? This cannot be undone.',
   'translate.glossary.targetPlaceholder': 'Target term, e.g. 人工智能',
 
   // ── Image module ──

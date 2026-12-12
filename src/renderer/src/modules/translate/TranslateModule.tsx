@@ -422,13 +422,14 @@ export const TranslateModule: React.FC = () => {
   )
 
   const handleDeleteTerm = useCallback(async (id: string) => {
+    if (!(await confirm({ message: t('translate.glossary.deleteConfirm'), danger: true }))) return
     const r = await window.pocketai.deleteGlossaryTerm(id)
     if (hasIpcFailed(r)) {
       toast.error(ipcFailureText(r, t) || t('common.unknownError'))
       return
     }
     setGlossary((prev) => prev.filter((g) => g.id !== id))
-  }, [t, toast])
+  }, [t, toast, confirm])
 
   const running = runState === 'running'
   /**

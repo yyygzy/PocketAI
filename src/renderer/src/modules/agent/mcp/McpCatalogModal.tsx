@@ -289,6 +289,7 @@ export const McpCatalogModal: React.FC<Props> = ({ onClose, onChanged }) => {
   }
 
   const handleResetRemote = async () => {
+    if (!(await askConfirm({ message: t('agent.catalogResetConfirm'), danger: true }))) return
     try {
       const r = await window.pocketai.resetMcpCatalog()
       if (hasIpcFailed(r)) {
@@ -341,6 +342,7 @@ export const McpCatalogModal: React.FC<Props> = ({ onClose, onChanged }) => {
   }
 
   const handleRemoveTrust = async (keyId: string) => {
+    if (!(await askConfirm({ message: t('agent.catalogTrustRemoveConfirm'), danger: true }))) return
     setTrustBusy(true)
     setTrustError('')
     setTrustNotice('')

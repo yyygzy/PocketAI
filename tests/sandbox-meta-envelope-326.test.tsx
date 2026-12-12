@@ -161,6 +161,8 @@ describe('§326④ 删除那一发：不判 ok 就先把预览卸了', () => {
     await waitFor(() => expect(screen.queryByTitle('探针页.html')).toBeTruthy())
     await openEditor('探针页.html')
     fireEvent.click(screen.getByText(L('common.delete')))
+    // 删除已加二次确认，点掉确认弹窗
+    fireEvent.click(await screen.findByRole('button', { name: L('common.confirm') }))
     await waitFor(() => expect(bodyText()).toContain('删除失败：文件正被占用'))
     expect(
       screen.queryByTitle('探针页.html'),
@@ -174,6 +176,7 @@ describe('§326④ 删除那一发：不判 ok 就先把预览卸了', () => {
     await waitFor(() => expect(screen.queryByTitle('探针页.html')).toBeTruthy())
     await openEditor('探针页.html')
     fireEvent.click(screen.getByText(L('common.delete')))
+    fireEvent.click(await screen.findByRole('button', { name: L('common.confirm') }))
     await waitFor(() => expect(screen.queryByTitle('探针页.html')).toBeNull())
   })
 })

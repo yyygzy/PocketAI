@@ -641,7 +641,7 @@ const DataRootPanel: React.FC = () => {
     return t('set.dataRootSrcAppRoot')
   }
 
-  if (!info && !readErr) return <p className="text-xs text-[var(--color-text-muted)]">{t('common.loading')}</p>
+  if (!info && !readErr) return <EmptyState className="text-xs text-[var(--color-text-muted)]" message={t('common.loading')} />
 
   const isNetwork = /^\\\\/.test(info?.dataDir ?? '') || /^\/\//.test(info?.dataDir ?? '')
   return (
@@ -738,7 +738,7 @@ export const EncryptionPanel: React.FC<{ enc: EncryptionStatus | null; err: stri
           </button>
         </div>
       )
-    return <div className="text-xs text-[var(--color-text-muted)]">{t('common.loading')}</div>
+    return <EmptyState className="text-xs text-[var(--color-text-muted)]" message={t('common.loading')} />
   }
 
   const encrypted = enc.dbEncrypted
@@ -2190,7 +2190,7 @@ export const LicensePanel: React.FC<{ lic: LicenseStatus | null; err: string | n
         </div>
       )
     }
-    return <div className="text-xs text-[var(--color-text-muted)]">{t('common.loading')}</div>
+    return <EmptyState className="text-xs text-[var(--color-text-muted)]" message={t('common.loading')} />
   }
 
   const handleActivate = () => fileRef.current?.click()
@@ -2557,7 +2557,7 @@ export const PopupPanel: React.FC = () => {
           </button>
         </div>
       )
-    return <div className="text-xs text-[var(--color-text-muted)]">{t('common.loading')}</div>
+    return <EmptyState className="text-xs text-[var(--color-text-muted)]" message={t('common.loading')} />
   }
 
   const fmtAccel = (a: string) =>
@@ -2808,7 +2808,7 @@ export const NetworkPanel: React.FC = () => {
   }
 
   if (!loaded) {
-    return <div className="text-xs text-[var(--color-text-muted)]">{t('common.loading')}</div>
+    return <EmptyState className="text-xs text-[var(--color-text-muted)]" message={t('common.loading')} />
   }
 
   return (
@@ -3083,7 +3083,7 @@ export const AppearancePanel: React.FC = () => {
   }
 
   if (!loaded) {
-    return <div className="text-xs text-[var(--color-text-muted)]">{t('common.loading')}</div>
+    return <EmptyState className="text-xs text-[var(--color-text-muted)]" message={t('common.loading')} />
   }
 
   return (
@@ -3310,7 +3310,7 @@ export const UpdatePanel: React.FC<{ info: UpdateInfo | null; err: string | null
           </button>
         </div>
       )
-    return <div className="text-xs text-[var(--color-text-muted)]">{t('common.loading')}</div>
+    return <EmptyState className="text-xs text-[var(--color-text-muted)]" message={t('common.loading')} />
   }
 
   const s = status?.status ?? 'idle'

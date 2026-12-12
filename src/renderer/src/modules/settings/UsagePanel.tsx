@@ -8,6 +8,7 @@ import { useI18n } from '../../i18n'
 import { builtinAssistantNameById } from '../../utils/assistant-display'
 import { useToast } from '../../components/ToastProvider'
 import { LoadFailNotice } from '../../components/LoadFailNotice'
+import { EmptyState } from '../../components/EmptyState'
 import { StaleValueNotice } from '../../components/StaleValueNotice'
 import { errText } from '../../utils/error'
 import { reportIpcError, hasIpcFailed, ipcFailText } from '../../utils/ipc'
@@ -349,10 +350,10 @@ export const UsagePanel: React.FC = () => {
             </button>
           </div>
         ) : (
-          <div className="text-xs text-[var(--color-text-muted)] py-3">{t('common.loading')}</div>
+          <EmptyState message={t('common.loading')} className="text-xs text-[var(--color-text-muted)] py-3" />
         )
       ) : summary.totals.requests === 0 ? (
-        <div className="text-xs text-[var(--color-text-muted)] py-3">{t('usage.noData')}</div>
+        <EmptyState message={t('usage.noData')} className="text-xs text-[var(--color-text-muted)] py-3" />
       ) : (
         <>
           {/* 汇总卡片 */}
@@ -653,9 +654,9 @@ export const UsagePanel: React.FC = () => {
             </div>
             <div className="flex-1 overflow-y-auto">
               {detailLoading ? (
-                <div className="p-8 text-center text-sm text-[var(--color-text-muted)]">{t('common.loading')}</div>
+                <EmptyState message={t('common.loading')} className="p-8 text-center text-sm text-[var(--color-text-muted)]" />
               ) : detailItems.length === 0 ? (
-                <div className="p-8 text-center text-sm text-[var(--color-text-muted)]">{t('usage.detailEmpty')}</div>
+                <EmptyState message={t('usage.detailEmpty')} className="p-8 text-center text-sm text-[var(--color-text-muted)]" />
               ) : (
                 <table className="w-full text-xs">
                   <thead className="sticky top-0 bg-[var(--color-surface)]">

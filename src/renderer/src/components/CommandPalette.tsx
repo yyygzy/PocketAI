@@ -15,6 +15,7 @@ import {
 } from '../utils/command-palette'
 import { requestOpenConversation, requestOpenKb } from '../utils/palette-nav'
 import type { ModuleId } from './Sidebar'
+import { EmptyState } from './EmptyState'
 
 const CONV_PREVIEW_LIMIT = 30
 
@@ -179,10 +180,10 @@ export const CommandPalette: React.FC = () => {
         </div>
         <div ref={listRef} className="max-h-[52vh] overflow-auto py-1">
           {loading && (
-            <div className="px-3 py-6 text-center text-xs text-[var(--color-text-muted)]">{t('common.loading')}</div>
+            <EmptyState message={t('common.loading')} className="px-3 py-6 text-center text-xs text-[var(--color-text-muted)]" />
           )}
           {!loading && filtered.length === 0 && (
-            <div className="px-3 py-6 text-center text-xs text-[var(--color-text-muted)]">{t('palette.noResults')}</div>
+            <EmptyState message={t('palette.noResults')} className="px-3 py-6 text-center text-xs text-[var(--color-text-muted)]" />
           )}
           {!loading && GROUPS.map((g) => {
             const groupItems = filtered.filter((it) => it.type === g.type)

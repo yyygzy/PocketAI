@@ -122,6 +122,8 @@ describe('同族 ack 通道：删除也要认 ok:true', () => {
     )
     expect(row, '术语行在场').toBeTruthy()
     fireEvent.click(row!.querySelector('button')!)
+    // 删除已加二次确认，点掉确认弹窗
+    fireEvent.click(await screen.findByRole('button', { name: L('common.confirm') }))
 
     await waitFor(() => expect(bodyText()).not.toContain(TERM.sourceTerm))
     expect(toastTexts().join('|')).toBe('')

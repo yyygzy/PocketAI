@@ -118,8 +118,8 @@ select option:disabled {
   min-height: 0;
 }
 .settings-nav {
-  width: var(--settings-nav-width);
-  flex: 0 0 var(--settings-nav-width);
+  width: min(var(--settings-nav-width), 30%);
+  flex: 0 0 min(var(--settings-nav-width), 30%);
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -227,6 +227,11 @@ select option:disabled {
   min-width: 0;
   height: 100%;
   overflow: hidden;
+}
+/* 每个页签面板是 .settings-content 的直接子滚动容器；留白放在这里而非
+   .settings-content 上，避免滚动条贴住侧栏边框，也让底部留白随内容一起滚。 */
+.settings-content > div {
+  padding: 20px 28px 32px;
 }
 .settings-section {
   margin-top: var(--settings-section-gap);
