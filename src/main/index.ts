@@ -79,7 +79,7 @@ import { licenseService } from './license/license'
 import { getDiskFingerprintAsync } from './steward/hardware'
 import { loadCachedOnlineState, refreshOnlineState } from './license/online-state'
 import { initUpdateManager } from './update-manager'
-import { buildAppMenu } from './menu'
+import { buildAppMenu, buildEditingContextMenuTemplate } from './menu'
 import { initTray, destroyTray } from './tray'
 import { applyLaunchAtLogin, isCloseToTray, registerWindowBehaviorHandlers } from './window-behavior'
 import { applyProxySettings, registerProxyHandlers } from './net/proxy'
@@ -272,19 +272,10 @@ function createMainWindow(): void {
   // textarea / input / contenteditable 右键 → 弹标准文本编辑菜单。
   // 只拦 isEditable=true（Composer 输入框、设置页输入框等），其他元素（消息气泡、侧边栏）
   // 跳过，让 renderer 自己的自定义上下文菜单（消息复制/重跑等）正常弹出。
-  // 菜单项全用 role：Electron 自动按上下文启用/禁用（没选中就灰剪切/复制，剪贴板空就灰粘贴）。
+  // 菜单项全用 role + 本地化 label：Electron 自动按上下文启用/禁用（没选中就灰剪切/复制，剪贴板空就灰粘贴）。
   mainWindow.webContents.on('context-menu', (_event, params) => {
     if (!params.isEditable) return
-    const menu = Menu.buildFromTemplate([
-      { role: 'undo' },
-      { role: 'redo' },
-      { type: 'separator' },
-      { role: 'cut' },
-      { role: 'copy' },
-      { role: 'paste' },
-      { type: 'separator' },
-      { role: 'selectAll' }
-    ])
+    const menu = Menu.buildFromTemplate(buildEditingContextMenuTemplate())
     menu.popup({ window: mainWindow ?? undefined })
   })
   // 关闭按钮 → 二次确认（防止误触），确认后才真正退出并清理所有子进程

@@ -5,6 +5,37 @@ import path from 'node:path'
 import { appIconDir } from './windows/boot-guards'
 
 export type MenuLang = 'zh' | 'en'
+type ContextMenuLang = 'zh' | 'en' | 'ja' | 'ko'
+type EditingAction = 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'selectAll'
+
+// 右键编辑菜单不走应用菜单的 zh/en 二分：界面切到日语/韩语时也要跟随。
+let contextMenuLang: ContextMenuLang = 'zh'
+
+const editingMenuLabels: Record<ContextMenuLang, Record<EditingAction, string>> = {
+  zh: { undo: '撤销', redo: '重做', cut: '剪切', copy: '复制', paste: '粘贴', selectAll: '全选' },
+  en: { undo: 'Undo', redo: 'Redo', cut: 'Cut', copy: 'Copy', paste: 'Paste', selectAll: 'Select All' },
+  ja: { undo: '元に戻す', redo: 'やり直す', cut: '切り取り', copy: 'コピー', paste: '貼り付け', selectAll: 'すべて選択' },
+  ko: { undo: '실행 취소', redo: '다시 실행', cut: '잘라내기', copy: '복사', paste: '붙여넣기', selectAll: '모두 선택' }
+}
+
+export function setContextMenuLang(lang: string): void {
+  contextMenuLang = lang === 'en' || lang === 'ja' || lang === 'ko' ? lang : 'zh'
+}
+
+/** 输入框右键编辑菜单：保留原生 role 的行为与启用态，只覆盖显示文案。 */
+export function buildEditingContextMenuTemplate(): MenuItemConstructorOptions[] {
+  const labels = editingMenuLabels[contextMenuLang]
+  return [
+    { role: 'undo', label: labels.undo },
+    { role: 'redo', label: labels.redo },
+    { type: 'separator' },
+    { role: 'cut', label: labels.cut },
+    { role: 'copy', label: labels.copy },
+    { role: 'paste', label: labels.paste },
+    { type: 'separator' },
+    { role: 'selectAll', label: labels.selectAll }
+  ]
+}
 
 function buildTemplate(lang: MenuLang): MenuItemConstructorOptions[] {
   const zh = lang !== 'en'
