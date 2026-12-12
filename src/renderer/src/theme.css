@@ -54,6 +54,14 @@
   --color-info: #89dceb;
   --color-info-bg: rgba(137, 220, 235, 0.12);
 
+  /* ── 设置页（Linear 克制）── 派生自主题 token，亮/暗无需各写一套 */
+  --settings-nav-width: 196px;
+  --settings-section-gap: 24px;
+  --settings-card-radius: 8px;
+  --settings-hover: var(--color-hover-overlay);
+  --settings-active: var(--color-surface-hover);
+  --settings-danger-surface: var(--color-danger-bg);
+
   /* ── highlight.js 代码块（暗）── */
   --hljs-bg: #11111b;
   --hljs-text: #cdd6f4;

@@ -430,7 +430,8 @@ describe('§410 闸门：truncate 位上的整句说明必须带 title', () => {
       //   P2 硬编码中文批（2026-12）：intervalLabel 收进 i18n 净 +1 行，备份卡片整体下移 1 行 ⇒ 实测 1702。
       //   U-13 共享数据目录：「数据」页签前新增 DataRootPanel（+146 行），WebDAV 文件列表那格随之下移 ⇒ 实测 1848。
       //   2026-12-04 IPC 失败信封收口：智能标题开关失败回滚 +7 行 ⇒ 实测 1855。
-      'src/renderer/src/modules/settings/SettingsModule.tsx:1855(16字)'
+      //   设置页 Linear 改造批：侧栏/搜索/锚点与 i18n 补丁使该格下移 ⇒ 实测 1924。
+      'src/renderer/src/modules/settings/SettingsModule.tsx:1924(16字)'
     )
   })
 })

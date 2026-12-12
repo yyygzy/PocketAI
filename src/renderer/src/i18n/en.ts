@@ -1522,6 +1522,12 @@ export const en = {
   'set.tab.network': 'Network & Updates',
   'set.tab.license': 'License & Paths',
   'set.tab.data': 'Data & Security',
+  'set.nav': 'Settings navigation',
+  'set.search': 'Search settings',
+  'set.searchPlaceholder': 'Search settings…',
+  'set.shortcuts.commandPalette': 'Open command palette',
+  'set.provider.baseUrl': 'Base URL',
+  'set.provider.apiKeyPlaceholder': 'sk-...',
 
   // Approval audit view (P0-2c-3, read-only): factual only — records are deleted with their conversation
   'approvalAudit.intro': 'Tool actions that involved a decision are listed here: your approvals and denials, timeouts and aborts, session-level allows, and policy denials. This view is read-only. Deleting a conversation deletes its records too; records are otherwise kept for at most 180 days or 100,000 rows.',

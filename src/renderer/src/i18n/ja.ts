@@ -1469,6 +1469,12 @@ export const ja = {
   'set.tab.network': 'ネットワークと更新',
   'set.tab.license': 'ライセンスとパス',
   'set.tab.data': 'データとセキュリティ',
+  'set.nav': '設定ナビゲーション',
+  'set.search': '設定を検索',
+  'set.searchPlaceholder': '設定項目を検索…',
+  'set.shortcuts.commandPalette': 'コマンドパレットを開く',
+  'set.provider.baseUrl': 'Base URL',
+  'set.provider.apiKeyPlaceholder': 'sk-...',
 
   // 承認明細画面（P0-2c-3、読み取り専用）：事実のみ。会話を削除すると記録も削除される
   'approvalAudit.intro': '人が判断したツール操作の記録です：承認/拒否、タイムアウト/中止、セッション内の自動許可、ポリシーによる拒否。この画面は読み取り専用です。会話を削除すると、その記録も削除されます（それ以外は最大 180 日または 10 万件まで保持）。',

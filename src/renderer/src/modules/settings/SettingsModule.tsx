@@ -55,6 +55,7 @@ const ShortcutHelpPanel: React.FC = () => {
     [t('set.shortcuts.lock'), `${mod}+L`],
     [t('set.shortcuts.newConv'), `${mod}+N`],
     [t('set.shortcuts.search'), `${mod}+K`],
+    [t('set.shortcuts.commandPalette'), `${mod}+P`],
     [t('set.shortcuts.composer'), `${mod}+/`],
     [t('set.shortcuts.abort'), 'Esc']
   ]
@@ -236,6 +237,7 @@ export const SettingsModule: React.FC = () => {
   // visitedTabs 只增不减：未访问过的页签不渲染，访问后一律保活（hidden），草稿与滚动位置都还在。
   const [activeTab, setActiveTab] = useState<SettingsTab>('models')
   const [visitedTabs, setVisitedTabs] = useState<ReadonlySet<SettingsTab>>(() => new Set<SettingsTab>(['models']))
+  const [query, setQuery] = useState('')
   const firstPanelRef = useRef<HTMLDivElement | null>(null)
 
   const selectTab = (tab: SettingsTab) => {
@@ -248,15 +250,52 @@ export const SettingsModule: React.FC = () => {
     firstPanelRef.current?.scrollTo({ top: 0 })
   }, [])
 
-  // 页签名逐条字面量取字典（不拼动态 key）
+  // 页签名逐条字面量取字典（不拼动态 key）；顺序按「常用 → 数据 → 能力 → 网络 → 授权」排。
   const tabs: Array<{ id: SettingsTab; label: string }> = [
     { id: 'models', label: t('set.tab.models') },
-    { id: 'capability', label: t('set.tab.capability') },
     { id: 'appearance', label: t('set.tab.appearance') },
+    { id: 'data', label: t('set.tab.data') },
+    { id: 'capability', label: t('set.tab.capability') },
     { id: 'network', label: t('set.tab.network') },
-    { id: 'license', label: t('set.tab.license') },
-    { id: 'data', label: t('set.tab.data') }
+    { id: 'license', label: t('set.tab.license') }
   ]
+
+  // 设置搜索只索引稳定锚点；关键词中英双语兜住四种界面语言。
+  const searchItems: Array<{ tab: SettingsTab; anchor: string; label: string; tabLabel: string; keywords: string }> = [
+    { tab: 'models', anchor: 'settings-section-providers', label: t('provider.title'), tabLabel: t('set.tab.models'), keywords: 'provider api model 服务商 模型 密钥' },
+    { tab: 'models', anchor: 'settings-section-usage', label: t('set.usage'), tabLabel: t('set.tab.models'), keywords: 'usage budget 用量 预算' },
+    { tab: 'appearance', anchor: 'settings-section-appearance', label: t('set.appearance'), tabLabel: t('set.tab.appearance'), keywords: 'theme lang font 主题 语言 字体' },
+    { tab: 'appearance', anchor: 'settings-section-chat', label: t('set.chat'), tabLabel: t('set.tab.appearance'), keywords: 'chat history 对话 历史' },
+    { tab: 'appearance', anchor: 'settings-section-shortcuts', label: t('set.shortcuts.title'), tabLabel: t('set.tab.appearance'), keywords: 'shortcut key 快捷键' },
+    { tab: 'appearance', anchor: 'settings-section-popup', label: t('set.popup'), tabLabel: t('set.tab.appearance'), keywords: 'popup floating 浮窗' },
+    { tab: 'data', anchor: 'settings-section-data-root', label: t('set.dataRoot'), tabLabel: t('set.tab.data'), keywords: 'data dir path 数据 目录 路径' },
+    { tab: 'data', anchor: 'settings-section-encryption', label: t('set.encryption'), tabLabel: t('set.tab.data'), keywords: 'encrypt password 加密 密码' },
+    { tab: 'data', anchor: 'settings-section-backup', label: t('set.backup'), tabLabel: t('set.tab.data'), keywords: 'backup webdav 备份' },
+    { tab: 'data', anchor: 'settings-section-data-health', label: t('set.dataHealth'), tabLabel: t('set.tab.data'), keywords: 'health check 健康 检查' },
+    { tab: 'data', anchor: 'settings-section-approval-audit', label: t('set.approvalAudit'), tabLabel: t('set.tab.data'), keywords: 'approval audit 审批 审计' },
+    { tab: 'data', anchor: 'settings-section-memory', label: t('set.memory'), tabLabel: t('set.tab.data'), keywords: 'memory user 记忆 用户' },
+    { tab: 'capability', anchor: 'settings-section-capability', label: t('set.capability'), tabLabel: t('set.tab.capability'), keywords: 'mcp skill tool 能力 工具' },
+    { tab: 'capability', anchor: 'settings-section-connection', label: t('set.connection'), tabLabel: t('set.tab.capability'), keywords: 'im gateway channel 连接 网关 渠道' },
+    { tab: 'capability', anchor: 'settings-section-local-model', label: t('set.localModel'), tabLabel: t('set.tab.capability'), keywords: 'ollama local 本地 模型' },
+    { tab: 'capability', anchor: 'settings-section-local-judgement', label: t('set.localJudgement'), tabLabel: t('set.tab.capability'), keywords: 'hardware policy 本机 判据' },
+    { tab: 'network', anchor: 'settings-section-network', label: t('set.network'), tabLabel: t('set.tab.network'), keywords: 'proxy network 代理 网络' },
+    { tab: 'network', anchor: 'settings-section-update', label: t('set.update'), tabLabel: t('set.tab.network'), keywords: 'update version 更新 版本' },
+    { tab: 'network', anchor: 'settings-section-outbound', label: t('set.outbound'), tabLabel: t('set.tab.network'), keywords: 'outbound firewall 出站 网络' },
+    { tab: 'license', anchor: 'settings-section-license', label: t('set.license'), tabLabel: t('set.tab.license'), keywords: 'license 授权 许可' }
+  ]
+  const normalizedQuery = query.trim().toLowerCase()
+  const searchResults = normalizedQuery
+    ? searchItems
+        .filter((item) => `${item.label} ${item.tabLabel} ${item.keywords}`.toLowerCase().includes(normalizedQuery))
+        .slice(0, 8)
+    : []
+
+  const jumpTo = (tab: SettingsTab, anchor: string) => {
+    selectTab(tab)
+    setQuery('')
+    // 目标面板可能还没挂载，等这一轮渲染落稳再滚。
+    window.setTimeout(() => document.getElementById(anchor)?.scrollIntoView({ block: 'start' }), 0)
+  }
 
   // §354：这两发从挂载 effect 体内联抽成具名 loader，好让两张「读不到」的脸各有一颗按下去真再发一发的键。
   // 依赖**照旧写死 `[]`**（原文就是这样，`t` 只捕获挂载那一刻那份）——改成 `[t]` 会让 effect 在换语言时
@@ -298,30 +337,60 @@ export const SettingsModule: React.FC = () => {
   }, [loadPaths, loadUpdateInfo])
 
   return (
-    <div className="flex flex-col h-full">
-      {/* 设置页签：样式沿用用量区间的 chip 分段按钮。首次进入才挂载、挂载后保活（hidden），
-          每个页签各自一个滚动容器 ⇒ 切走再切回时草稿与滚动位置都还在 */}
-      <div className="shrink-0 flex flex-wrap items-center gap-1 border-b border-[var(--color-border)] pb-2">
-        {tabs.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            aria-pressed={activeTab === tab.id}
-            onClick={() => selectTab(tab.id)}
-            className={`chip shrink-0 ${activeTab === tab.id ? 'chip-active' : ''}`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+    <div className="settings-layout">
+      <aside className="settings-nav" aria-label={t('set.nav')}>
+        <div className="settings-search-wrap">
+          <input
+            data-testid="settings-search"
+            className="settings-search-input"
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={t('set.searchPlaceholder')}
+            aria-label={t('set.search')}
+          />
+          {searchResults.length > 0 && (
+            <div className="settings-search-results" role="listbox">
+              {searchResults.map((item) => (
+                <button
+                  key={`${item.tab}-${item.anchor}`}
+                  type="button"
+                  role="option"
+                  data-testid="settings-search-result"
+                  className="settings-search-result"
+                  onClick={() => jumpTo(item.tab, item.anchor)}
+                >
+                  <span>{item.label}</span>
+                  <small>{item.tabLabel}</small>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        <nav className="settings-nav-list">
+          {tabs.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              aria-pressed={activeTab === tab.id}
+              onClick={() => selectTab(tab.id)}
+              className={`settings-nav-item ${activeTab === tab.id ? 'settings-nav-item-active' : ''}`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </nav>
+      </aside>
 
-      <div className="flex-1 min-h-0 overflow-hidden">
+      <main className="settings-content">
         {visitedTabs.has('models') && (
           <div ref={firstPanelRef} hidden={activeTab !== 'models'} className="h-full overflow-auto">
-            <ProviderSettings />
+            <div id="settings-section-providers">
+              <ProviderSettings />
+            </div>
 
-            <div className="mt-4 border-t border-[var(--color-border)] pt-4">
-              <h3 className="text-sm font-semibold text-[var(--color-text)] mb-3">{t('set.usage')}</h3>
+            <div id="settings-section-usage" className="settings-section">
+              <h3 className="settings-section-title">{t('set.usage')}</h3>
               <UsagePanel />
             </div>
           </div>
@@ -331,27 +400,27 @@ export const SettingsModule: React.FC = () => {
           <div hidden={activeTab !== 'capability'} className="h-full overflow-auto">
             {/* 能力台挂载：设置页是唯一入口，Agent 壳旧标签已移除。
                 面板组件直接复用 EmbeddedAgentPanels，不在设置页另留副本。 */}
-            <div className="mt-4 border-t border-[var(--color-border)] pt-4 first:mt-0 first:border-t-0">
-              <h3 className="text-sm font-semibold text-[var(--color-text)] mb-1">{t('set.capability')}</h3>
-              <p className="mb-3 text-xs text-[var(--color-text-muted)]">{t('set.capabilityHint')}</p>
+            <div id="settings-section-capability" className="settings-section">
+              <h3 className="settings-section-title">{t('set.capability')}</h3>
+              <p className="settings-section-desc">{t('set.capabilityHint')}</p>
               <CapabilitySettingsPanel />
             </div>
 
-            <div className="mt-4 border-t border-[var(--color-border)] pt-4">
-              <h3 className="text-sm font-semibold text-[var(--color-text)] mb-1">{t('set.connection')}</h3>
-              <p className="mb-3 text-xs text-[var(--color-text-muted)]">{t('set.connectionHint')}</p>
+            <div id="settings-section-connection" className="settings-section">
+              <h3 className="settings-section-title">{t('set.connection')}</h3>
+              <p className="settings-section-desc">{t('set.connectionHint')}</p>
               <ConnectionSettingsPanel />
             </div>
 
-            <div className="mt-4 border-t border-[var(--color-border)] pt-4">
-              <h3 className="text-sm font-semibold text-[var(--color-text)] mb-3">{t('set.localModel')}</h3>
+            <div id="settings-section-local-model" className="settings-section">
+              <h3 className="settings-section-title">{t('set.localModel')}</h3>
               <OllamaPanel />
             </div>
 
             {/* 本机判据（V4-Iter-146）：紧跟「本地模型」——这块屏解释的正是"这台机器被允许怎么跑"，
                 放在服务商那屏旁边会被读成"某台模型的属性"，而它一半是硬件、一半是助手级事实 */}
-            <div className="mt-4 border-t border-[var(--color-border)] pt-4">
-              <h3 className="text-sm font-semibold text-[var(--color-text)] mb-3">{t('set.localJudgement')}</h3>
+            <div id="settings-section-local-judgement" className="settings-section">
+              <h3 className="settings-section-title">{t('set.localJudgement')}</h3>
               <LocalJudgementPanel />
             </div>
           </div>
@@ -359,23 +428,23 @@ export const SettingsModule: React.FC = () => {
 
         {visitedTabs.has('appearance') && (
           <div hidden={activeTab !== 'appearance'} className="h-full overflow-auto">
-            <div className="mt-4 border-t border-[var(--color-border)] pt-4 first:mt-0 first:border-t-0">
-              <h3 className="text-sm font-semibold text-[var(--color-text)] mb-3">{t('set.appearance')}</h3>
+            <div id="settings-section-appearance" className="settings-section">
+              <h3 className="settings-section-title">{t('set.appearance')}</h3>
               <AppearancePanel />
             </div>
 
-            <div className="mt-4 border-t border-[var(--color-border)] pt-4">
-              <h3 className="text-sm font-semibold text-[var(--color-text)] mb-3">{t('set.chat')}</h3>
+            <div id="settings-section-chat" className="settings-section">
+              <h3 className="settings-section-title">{t('set.chat')}</h3>
               <ConversationSettingsPanel />
             </div>
 
-            <div className="mt-4 border-t border-[var(--color-border)] pt-4">
-              <h3 className="text-sm font-semibold text-[var(--color-text)] mb-3">{t('set.shortcuts.title')}</h3>
+            <div id="settings-section-shortcuts" className="settings-section">
+              <h3 className="settings-section-title">{t('set.shortcuts.title')}</h3>
               <ShortcutHelpPanel />
             </div>
 
-            <div className="mt-4 border-t border-[var(--color-border)] pt-4">
-              <h3 className="text-sm font-semibold text-[var(--color-text)] mb-3">{t('set.popup')}</h3>
+            <div id="settings-section-popup" className="settings-section">
+              <h3 className="settings-section-title">{t('set.popup')}</h3>
               <PopupPanel />
             </div>
           </div>
@@ -383,18 +452,18 @@ export const SettingsModule: React.FC = () => {
 
         {visitedTabs.has('network') && (
           <div hidden={activeTab !== 'network'} className="h-full overflow-auto">
-            <div className="mt-4 border-t border-[var(--color-border)] pt-4 first:mt-0 first:border-t-0">
-              <h3 className="text-sm font-semibold text-[var(--color-text)] mb-3">{t('set.network')}</h3>
+            <div id="settings-section-network" className="settings-section">
+              <h3 className="settings-section-title">{t('set.network')}</h3>
               <NetworkPanel />
             </div>
 
-            <div className="mt-4 border-t border-[var(--color-border)] pt-4">
-              <h3 className="text-sm font-semibold text-[var(--color-text)] mb-3">{t('set.update')}</h3>
+            <div id="settings-section-update" className="settings-section">
+              <h3 className="settings-section-title">{t('set.update')}</h3>
               <UpdatePanel info={updateInfo} err={updErr} status={updateStatus} onReloadInfo={loadUpdateInfo} />
             </div>
 
-            <div className="mt-4 border-t border-[var(--color-border)] pt-4">
-              <h3 className="text-sm font-semibold text-[var(--color-text)] mb-3">{t('set.outbound')}</h3>
+            <div id="settings-section-outbound" className="settings-section">
+              <h3 className="settings-section-title">{t('set.outbound')}</h3>
               <OutboundPanel />
             </div>
           </div>
@@ -402,16 +471,16 @@ export const SettingsModule: React.FC = () => {
 
         {visitedTabs.has('license') && (
           <div hidden={activeTab !== 'license'} className="h-full overflow-auto">
-            <div className="mt-4 border-t border-[var(--color-border)] pt-4 first:mt-0 first:border-t-0">
-              <h3 className="text-sm font-semibold text-[var(--color-text)] mb-3">{t('set.license')}</h3>
+            <div id="settings-section-license" className="settings-section">
+              <h3 className="settings-section-title">{t('set.license')}</h3>
               {/* §346：面板那四颗动作键与 §345 那颗「重试」都调 onChange＝同一个 refresh，
                   与挂载那一发共用同一份代次计数器（原来这里是第二处自己 `.then(落值)` 的裸读） */}
               <LicensePanel lic={licCopy.lic} err={licCopy.err} onChange={licCopy.refresh} />
             </div>
 
             {!paths && pathsErr && (
-              <div className="mt-4 border-t border-[var(--color-border)] pt-4">
-                <h3 className="text-xs font-semibold text-[var(--color-text-muted)] mb-2">{t('set.paths')}</h3>
+              <div className="settings-section">
+                <h3 className="settings-section-title settings-section-title-sm">{t('set.paths')}</h3>
                 {/* §354：这一支整块只剩这一句（那四行路径要在 `paths` 到手后才画）⇒ 同级给一颗重读这一发的键 */}
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <LoadFailNotice msg={pathsErr} />
@@ -422,8 +491,8 @@ export const SettingsModule: React.FC = () => {
               </div>
             )}
             {paths && (
-              <div className="mt-4 border-t border-[var(--color-border)] pt-4">
-                <h3 className="text-xs font-semibold text-[var(--color-text-muted)] mb-2">{t('set.paths')}</h3>
+              <div className="settings-section">
+                <h3 className="settings-section-title settings-section-title-sm">{t('set.paths')}</h3>
                 <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-[11px]">
                   <PathRow label={t('set.dataDir')} value={paths.dataDir} />
                   <PathRow label={t('set.dbPath')} value={paths.dbPath} />
@@ -439,42 +508,42 @@ export const SettingsModule: React.FC = () => {
           <div hidden={activeTab !== 'data'} className="h-full overflow-auto">
             {/* U-13：共享数据目录放最前——它是这块屏的地基（数据落在哪、由哪条规则定），
                 下面加密/备份都发生在它选定的目录里 */}
-            <div className="mt-4 border-t border-[var(--color-border)] pt-4 first:mt-0 first:border-t-0">
-              <h3 className="text-sm font-semibold text-[var(--color-text)] mb-3">{t('set.dataRoot')}</h3>
+            <div id="settings-section-data-root" className="settings-section">
+              <h3 className="settings-section-title">{t('set.dataRoot')}</h3>
               <DataRootPanel />
             </div>
 
             {/* 「数据与安全」内部按危险度排序：加密 → 备份 → 数据健康 → 审批明细 → 用户记忆；
                 每块的危险动作与二次确认原样留在各自面板内 */}
-            <div className="mt-4 border-t border-[var(--color-border)] pt-4">
-              <h3 className="text-sm font-semibold text-[var(--color-text)] mb-3">{t('set.encryption')}</h3>
+            <div id="settings-section-encryption" className="settings-section">
+              <h3 className="settings-section-title">{t('set.encryption')}</h3>
               <EncryptionPanel enc={encCopy.enc} err={encCopy.err} onChange={encCopy.refresh} />
             </div>
 
-            <div className="mt-4 border-t border-[var(--color-border)] pt-4">
-              <h3 className="text-sm font-semibold text-[var(--color-text)] mb-3">{t('set.backup')}</h3>
+            <div id="settings-section-backup" className="settings-section">
+              <h3 className="settings-section-title">{t('set.backup')}</h3>
               <BackupPanel enc={encCopy.enc} />
             </div>
 
-            <div className="mt-4 border-t border-[var(--color-border)] pt-4">
-              <h3 className="text-sm font-semibold text-[var(--color-text)] mb-3">{t('set.dataHealth')}</h3>
+            <div id="settings-section-data-health" className="settings-section">
+              <h3 className="settings-section-title">{t('set.dataHealth')}</h3>
               <DataHealthPanel />
             </div>
 
             {/* 审批明细（P0-2c-3，只读 v1）：同一类"账本"视图，跨会话审计，
                 会话内单条审批详情不在本批范围内（没有稳定的定位锚点，不假装能跳） */}
-            <div className="mt-4 border-t border-[var(--color-border)] pt-4">
-              <h3 className="text-sm font-semibold text-[var(--color-text)] mb-3">{t('set.approvalAudit')}</h3>
+            <div id="settings-section-approval-audit" className="settings-section">
+              <h3 className="settings-section-title">{t('set.approvalAudit')}</h3>
               <ApprovalAuditPanel />
             </div>
 
-            <div className="mt-4 border-t border-[var(--color-border)] pt-4">
-              <h3 className="text-sm font-semibold text-[var(--color-text)] mb-3">{t('set.memory')}</h3>
+            <div id="settings-section-memory" className="settings-section">
+              <h3 className="settings-section-title">{t('set.memory')}</h3>
               <UserMemoryPanel />
             </div>
           </div>
         )}
-      </div>
+      </main>
     </div>
   )
 }

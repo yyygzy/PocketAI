@@ -1523,6 +1523,12 @@ export const zh = {
   'set.tab.network': '网络与更新',
   'set.tab.license': '授权与路径',
   'set.tab.data': '数据与安全',
+  'set.nav': '设置导航',
+  'set.search': '搜索设置',
+  'set.searchPlaceholder': '搜索设置项…',
+  'set.shortcuts.commandPalette': '打开命令面板',
+  'set.provider.baseUrl': 'Base URL',
+  'set.provider.apiKeyPlaceholder': 'sk-...',
 
   // 审批明细屏（P0-2c-3，只读）：只陈述事实——会话删除后记录一并删除；不写"完整审计/永久保留/已加密"
   'approvalAudit.intro': '这里列出需要有人参与决定的工具动作：你批准或拒绝的、超时或中止的、本会话放行的、以及被策略拒绝的。该视图只读；删除会话时，这些记录会一并删除（另外最多保留 180 天或 10 万条）。',

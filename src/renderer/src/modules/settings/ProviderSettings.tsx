@@ -583,7 +583,7 @@ export const ProviderSettings: React.FC = () => {
               </select>
             </Field>
 
-            <Field label="Base URL">
+            <Field label={t('set.provider.baseUrl')}>
               <input
                 className="input font-mono text-xs"
                 value={editing.baseUrl}
@@ -596,7 +596,7 @@ export const ProviderSettings: React.FC = () => {
                 className="input font-mono text-xs min-h-[80px]"
                 value={keysText}
                 onChange={(e) => setKeysText(e.target.value)}
-                placeholder="sk-..."
+                placeholder={t('set.provider.apiKeyPlaceholder')}
               />
               <div className="flex items-center gap-2 mt-1">
                 {editing.id && editing.apiKeys.length > 0 && !keysRevealed ? (

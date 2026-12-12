@@ -1469,6 +1469,12 @@ export const ko = {
   'set.tab.network': '네트워크 및 업데이트',
   'set.tab.license': '라이선스 및 경로',
   'set.tab.data': '데이터 및 보안',
+  'set.nav': '설정 탐색',
+  'set.search': '설정 검색',
+  'set.searchPlaceholder': '설정 항목 검색…',
+  'set.shortcuts.commandPalette': '명령 팔레트 열기',
+  'set.provider.baseUrl': 'Base URL',
+  'set.provider.apiKeyPlaceholder': 'sk-...',
 
   // 승인 상세 화면(P0-2c-3, 읽기 전용): 사실만 표시. 대화 삭제 시 기록도 삭제됨
   'approvalAudit.intro': '사람의 판단이 필요했던 도구 동작이 여기에 기록됩니다: 사용자의 승인/거부, 시간 초과/중단, 세션 내 자동 허용, 정책 거부. 이 화면은 읽기 전용입니다. 대화를 삭제하면 해당 기록도 함께 삭제되며, 그 외에는 최대 180일 또는 10만 건까지 보관됩니다.',
