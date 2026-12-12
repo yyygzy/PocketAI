@@ -335,7 +335,9 @@ describe('§361 轴二：调用点与字典占位符对账（源码级）', () =
     //  （键集对齐由 parity 钉住）⇒ 属静态可穷举的取值域，登记而不是改产品码。103→104。
     //  2026-12-08 回写 104→113（+9）：OllamaStewardBanner:30/36/44/52 四发、ComposerPlusMenu
     //  413/729/736/741/744 五发；均为闭合枚举展开，四语 parity 已钉。
-    expect(CORPUS.dynamicKey.length, `现数 ${CORPUS.dynamicKey.length}：\n${CORPUS.dynamicKey.map(rel).join('\n')}`).toBe(113)
+    //  2026-12-11 对账 113→114（+1）：McpPanel.tsx:956 的 t(展开 ? 'agent.mcpToolDefHide' : 'agent.mcpToolDefShow')
+    //  两分支都是字面 key、四语字典均已登记；分类器按首参非字面量计入动态桶，登记即可，不改产品码。
+    expect(CORPUS.dynamicKey.length, `现数 ${CORPUS.dynamicKey.length}：\n${CORPUS.dynamicKey.map(rel).join('\n')}`).toBe(114)
   })
 
   it('漏杀对照：改前三颗形状各自放回源码文本，分类器一一报出（不是空转）', () => {
