@@ -426,8 +426,8 @@ export const ChatModule: React.FC = () => {
   // 流式会话收口：6 个流式 ref + liveColumns + focusBranch + 事件订阅全部内聚于 hook
   // 解构取稳定回调（useCallback []），避免以对象形式入 useCallback 依赖致其每渲染重建
   const {
-    liveColumns, agentStream, agentRunning, liveSteps, focusBranch, isStreaming, getRequestId, getStreamingConvId,
-    beginStream, beginAgentStream, failStream, focusNewBranch, abort, stopUnread
+    liveColumns, agentStream, agentRunning, liveSteps, focusBranch, isStreaming, getRequestId,
+    beginStream, beginAgentStream, failStream, focusNewBranch, abort, stopUnread, getActiveConvs
   } = useStreamSession({
     loadMessages,
     reloadConversations,
@@ -504,12 +504,12 @@ export const ChatModule: React.FC = () => {
     restoreSent: restoreQueuedSent
   } = useAgentQueue({
     getConversationId: () => currentConvRef.current,
-    getRequestId: () => getRequestId(),
-    isRunning: () => getRequestId() !== null,
+    getRequestId: () => getRequestId(currentConvRef.current),
+    isRunning: () => getRequestId(currentConvRef.current) !== null,
     canStartRun: () =>
       agentModeRef.current &&
       targetsRef.current.some((target) => target.providerId && target.model) &&
-      !isStreaming(),
+      !isStreaming(currentConvRef.current),
     send: (text, attachments, clientRef) => queueSendRef.current(text, attachments, clientRef)
   })
   queueAckRef.current = ackInterject
@@ -1193,7 +1193,7 @@ export const ChatModule: React.FC = () => {
 
   // 应用内快捷键（中枢派发）：仅活动 chat 实例响应，防保活隐藏实例误触
   const shortcutConvRef = useRef({ newConv: () => {}, abort: () => {} })
-  shortcutConvRef.current = { newConv: () => void handleNewConv(), abort }
+  shortcutConvRef.current = { newConv: () => void handleNewConv(), abort: () => abort(currentConvRef.current) }
   useEffect(() => {
     const onShortcut = (ev: Event) => {
       if (!isActiveModuleInstance('chat')) return
@@ -1617,7 +1617,7 @@ export const ChatModule: React.FC = () => {
   }
 
   const handleSend = async (text: string, attachments?: ChatAttachment[], replyToId?: string | null, kbRefs?: string[]) => {
-    if (isStreaming() || sendBusyRef.current) return
+    if (isStreaming(currentConvId) || sendBusyRef.current) return
     sendBusyRef.current = true
     try {
     const useAgent = agentMode
@@ -1729,7 +1729,7 @@ export const ChatModule: React.FC = () => {
   const handleResume = useCallback(() => {
     const cand = resumeCandidate
     const convId = currentConvId
-    if (!cand || !convId || cand.state !== 'ready' || resumeBusy || isStreaming()) return
+    if (!cand || !convId || cand.state !== 'ready' || resumeBusy || isStreaming(convId)) return
     const requestId = beginAgentStream(convId)
     if (!requestId) return
     setResumeCandidate(null)
@@ -2007,7 +2007,7 @@ export const ChatModule: React.FC = () => {
   }
 
   const handleStop = () => {
-    abort()
+    abort(currentConvId)
   }
 
   const handleDeleteMessage = useCallback(async (id: string) => {
@@ -2030,7 +2030,7 @@ export const ChatModule: React.FC = () => {
   }, [currentConvId, loadMessages, toast, t])
 
   const handleRegenerate = useCallback(async (messageId: string) => {
-    if (isStreaming()) return // 正在流式中
+    if (isStreaming(currentConvId)) return // 正在流式中
     const validTargets = targets.filter((t) => t.providerId && t.model)
     if (validTargets.length === 0 || !currentConvId) return
 
@@ -2144,7 +2144,10 @@ export const ChatModule: React.FC = () => {
 
   // 普通流式虚拟列必须按会话隔离：流在 A 跑、用户切到 B 时不能把 A 的实时字画进 B。
   // Agent 实时卡已有 convId 判据，这里对齐普通流。
-  const visibleLiveColumns = getStreamingConvId() === currentConvId ? liveColumns : null
+  // 方案 C 2026-12-12：从 Map 里查当前会话是否在 activeStreams 中（替代原 getStreamingConvId 单个变量）
+  const activeConvs = getActiveConvs()
+  const hasActive = !!currentConvId && activeConvs.has(currentConvId)
+  const visibleLiveColumns = hasActive ? liveColumns : null
 
   return (
     <div className="flex h-full min-w-0 relative">
@@ -2283,7 +2286,7 @@ export const ChatModule: React.FC = () => {
         loadingOlder={loadingOlder}
         onLoadOlder={loadOlder}
         liveColumns={visibleLiveColumns}
-        streaming={visibleLiveColumns !== null || agentRunning}
+        streaming={visibleLiveColumns !== null || (agentRunning && hasActive)}
         agentMode={agentMode}
         onToggleAgentMode={handleToggleAgentMode}
         agentLive={agentStream && agentStream.convId === currentConvId ? agentStream.messages : null}

@@ -67,7 +67,7 @@ function startAndStop(r: ReturnType<typeof mountHook>): string {
   let id = ''
   act(() => { id = r.result.current.beginStream('c1', [{ providerId: 'p1', model: 'm1' }]) ?? '' })
   expect(id, 'beginStream 该返回这一发的 requestId').not.toBe('')
-  act(() => r.result.current.abort())
+  act(() => r.result.current.abort('c1'))
   return id
 }
 
@@ -76,7 +76,7 @@ describe('① 对话页那颗停止（hook 侧）：没送到要说，且落定�
     const r = mountHook({ abortChat: () => ({ ok: false, error: 'ABORT:通道断了' }) })
     startAndStop(r)
     await waitFor(() => expect(r.result.current.stopUnread).toEqual({ error: 'ABORT:通道断了' }))
-    expect(r.result.current.isStreaming(), '这句不许顺手把流式状态改成"已停"').toBe(true)
+    expect(r.result.current.isStreaming('c1'), '这句不许顺手把流式状态改成"已停"').toBe(true)
   })
 
   it('再按一次这回落成功 ⇒ 那句收回（陈旧谎报不留着）', async () => {
@@ -85,7 +85,7 @@ describe('① 对话页那颗停止（hook 侧）：没送到要说，且落定�
     startAndStop(r)
     await waitFor(() => expect(r.result.current.stopUnread).not.toBeNull())
     fail = false
-    act(() => r.result.current.abort())
+    act(() => r.result.current.abort('c1'))
     await waitFor(() => expect(r.result.current.stopUnread).toBeNull())
   })
 
@@ -98,7 +98,7 @@ describe('① 对话页那颗停止（hook 侧）：没送到要说，且落定�
   it('反向对照：这发真送到了 ⇒ stopUnread 一直是 null（不把停成功说成没送到）', async () => {
     const r = mountHook({ abortChat: () => ({ ok: true }) })
     startAndStop(r)
-    await waitFor(() => expect(r.result.current.isStreaming()).toBe(true))
+    await waitFor(() => expect(r.result.current.isStreaming('c1')).toBe(true))
     expect(r.result.current.stopUnread).toBeNull()
   })
 
@@ -108,7 +108,7 @@ describe('① 对话页那颗停止（hook 侧）：没送到要说，且落定�
     await waitFor(() => expect(r.result.current.stopUnread).not.toBeNull())
     await act(async () => { emitDone!({ requestId: id, targetIndex: 0 }) })
     await waitFor(() => expect(r.result.current.stopUnread).toBeNull())
-    expect(r.result.current.isStreaming(), '落定之后不再流式（收尾路径本来就这样）').toBe(false)
+    expect(r.result.current.isStreaming('c1'), '落定之后不再流式（收尾路径本来就这样）').toBe(false)
   })
 })
 

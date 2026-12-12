@@ -74,30 +74,30 @@ export interface UseStreamSessionApi {
   liveColumns: CompareColumn[] | null
   /** Agent 模式下正在跑的事件流（按 requestId 归属；非 null 表示这一轮来自 Agent） */
   agentStream: { convId: string; requestId: string; messages: AgentMessage[] } | null
-  /** Agent 模式是否在跑（会话切换后仍为 true，用于全局忙碌态） */
+  /** Agent 模式是否在跑（会话切换后仍为 true，用于全局忙碌态 / 模块级 busy 上报） */
   agentRunning: boolean
   /** P2：运行中实时步骤条（与 Agent 调试台同一份 `reduceLiveSteps` 归约结果）；非运行态为空数组 */
   liveSteps: LiveStep[]
   /** 分支聚焦信号：regenerate/resend 后把对应轮次切到新分支 */
   focusBranch: FocusBranch | null
-  /** 是否流式中（ref 直读，事件 handler 内调用即得最新值） */
-  isStreaming: () => boolean
-  /** 当前运行的 requestId（ref 直读）；null = 没有运行。运行中插队需要它做归属 */
-  getRequestId: () => string | null
-  /** 当前流所属的会话 id（ref 直读）；渲染层据此把 liveColumns 隔离到原会话 */
-  getStreamingConvId: () => string | null
-  /** 发起流式：初始化 6 ref + liveColumns，返回 requestId；忙时返回 null */
+  /** 方案 C 2026-12-12：按 convId 查是否流式中；null 视为没在跑 */
+  isStreaming: (convId: string | null) => boolean
+  /** 当前会话正在流式的 requestId；null 或没在跑都返回 null */
+  getRequestId: (convId: string | null) => string | null
+  /** 发起流式：初始化 ref + liveColumns，返回 requestId；**同 convId** 忙时返回 null（跨会话放行） */
   beginStream: (convId: string, targets: ChatTarget[]) => string | null
-  /** 发起 Agent 模式事件流：不建虚拟列，改由 agentStream 收 step/chunk，返回 requestId；忙时返回 null */
+  /** 发起 Agent 模式事件流：不建虚拟列，改由 agentStream 收 step/chunk；**同 convId** 忙时返回 null */
   beginAgentStream: (convId: string) => string | null
   /** 流式 IPC reject 兜底：清 ref + 清 liveColumns/agentStream + 按需 loadMessages */
   failStream: (requestId: string, convId: string) => void
   /** 发分支聚焦信号（nonce 自增，ChatView effect 据此回填新分支） */
   focusNewBranch: (turnKey: string, batchId: string) => void
-  /** 中止当前流式 */
-  abort: () => void
+  /** 中止当前会话的流式；null 视为没东西可停 */
+  abort: (convId: string | null) => void
   /** §266：停止指令没送到主进程时的原因（界面挂一句；流式落定或新一轮开始即收回） */
   stopUnread: { error?: string } | null
+  /** 当前所有正在流式的 convId 集合（ChatModule 用它判 Composer disabled 的当前会话维度） */
+  getActiveConvs: () => Set<string>
 }
 
 export function useStreamSession(opts: UseStreamSessionOptions): UseStreamSessionApi {
@@ -115,15 +115,23 @@ export function useStreamSession(opts: UseStreamSessionOptions): UseStreamSessio
    *  而 abort 走 safeHandle，失败是**已 resolve 的 `{ok:false}`**，那条 catch 不会经过 ⇒ 屏上零字，流却还在跑。 */
   const [stopUnread, setStopUnread] = useState<{ error?: string } | null>(null)
 
-  const requestIdRef = useRef<string | null>(null)
-  const finalizedRef = useRef(false)
-  const totalColumnsRef = useRef(0)
-  const settledCountRef = useRef(0)
+  /**
+   * 会话级流式锁与元数据（方案 C 2026-12-12）。
+   * 原单个 requestIdRef 让跨会话互相拦截——A 流式中切到 B 的 Composer 被 disabled、beginStream 直接 return null。
+   * 现在改成 convId 作为 key 的 Map：
+   *   - 同一 convId 的串行语义保留（chat-service 后端也是按 convId 串行锁的）
+   *   - 不同 convId 互不干扰（云服务跨会话并行对话正式放行）
+   * UI state（liveColumns/agentStream/agentRunning/liveSteps）**仍保留单个 useState**，
+   * 由宿主 ChatModule 用 `getCurrentConvId()` 过滤——改动集中在锁层，方案 A 的 UI 状态 Map 化留待将来。
+   */
+  const activeStreamsRef = useRef<Map<string, string>>(new Map()) // convId → requestId
+  const finalizedRef = useRef<Map<string, boolean>>(new Map()) // convId → 是否已 finalize
+  const totalColumnsRef = useRef<Map<string, number>>(new Map()) // convId → 目标列数
+  const settledCountRef = useRef<Map<string, number>>(new Map()) // convId → 已落定列数
   const focusNonceRef = useRef(0)
-  const streamingConvRef = useRef<string | null>(null)
   // 各列落定状态（finalize 时汇总成败供 onStreamsSettled）
-  const resultsRef = useRef<SettledStatus[]>([])
-  // finalize 延迟清状态的 timer：必须在下一轮 begin 时取消，否则上一轮 200ms 后清掉新一轮的 live 状态
+  const resultsRef = useRef<Map<string, SettledStatus[]>>(new Map()) // convId → 列状态数组
+  // finalize 延迟清状态的 timer：**跨会话共用**——新 begin 时取消上一轮 timer 合理，UI 已切到新会话
   const finalizeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const agentFinalizeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -159,6 +167,13 @@ export function useStreamSession(opts: UseStreamSessionOptions): UseStreamSessio
 
   // 订阅流式事件；订阅一次即可，回调内通过 optsRef 读最新的 loadMessages 等
   useEffect(() => {
+    /** 辅助：requestId → convId。Map 里 value 是 requestId，key 是 convId，要反查 */
+    const convOfRid = (rid: string): string | null => {
+      for (const [convId, activeRid] of activeStreamsRef.current.entries()) {
+        if (activeRid === rid) return convId
+      }
+      return null
+    }
     // 聊天列 flush：把各列缓冲的 delta 一次性追加进 liveColumns（同帧多列一次提交）
     const flushChatChunks = () => {
       if (chatRafRef.current !== null) {
@@ -205,50 +220,54 @@ export function useStreamSession(opts: UseStreamSessionOptions): UseStreamSessio
     }
 
     const offChunk = window.pocketai.onChatChunk((e) => {
-      if (e.requestId !== requestIdRef.current) return
+      const convId = convOfRid(e.requestId)
+      if (!convId) return // 不属于任何正在流式的会话
       const buf = chatChunkBufRef.current
       buf.set(e.targetIndex, (buf.get(e.targetIndex) ?? '') + e.delta)
       if (chatRafRef.current === null) chatRafRef.current = requestAnimationFrame(flushChatChunks)
     })
 
-    const markSettled = (_requestId: string, index: number, patch: Partial<CompareColumn>) => {
+    const markSettled = (requestId: string, index: number, patch: Partial<CompareColumn>) => {
+      const convId = convOfRid(requestId)
+      if (!convId) return
       setLiveColumns((prev) =>
         prev ? prev.map((c, i) => (i === index ? { ...c, ...patch } : c)) : prev
       )
+      const arr = resultsRef.current.get(convId) ?? []
       if (patch.status === 'done' || patch.status === 'error' || patch.status === 'aborted') {
-        resultsRef.current[index] = patch.status
+        arr[index] = patch.status
+        resultsRef.current.set(convId, arr)
       }
-      settledCountRef.current += 1
-      if (!finalizedRef.current && settledCountRef.current >= totalColumnsRef.current) {
-        finalize()
+      const settled = (settledCountRef.current.get(convId) ?? 0) + 1
+      settledCountRef.current.set(convId, settled)
+      const total = totalColumnsRef.current.get(convId) ?? 0
+      const finalizeFlag = finalizedRef.current.get(convId)
+      if (!finalizeFlag && settled >= total) {
+        finalize(convId)
       }
     }
 
     const offDone = window.pocketai.onChatDone((e) => {
-      if (e.requestId !== requestIdRef.current) return
-      // 落定前先同步 flush 残余缓冲：rAF 排程的那一帧等不到了，不 flush 会丢最后一截文本
+      const convId = convOfRid(e.requestId)
+      if (!convId) return
       flushChatChunks()
-      // 用户停止仍走 done 通道推部分内容，但事件带 status:'aborted'：
-      // 记成 done 会让 settledOutcome 汇总出成功，误弹"回复已完成"并聚焦摘要。
       markSettled(e.requestId, e.targetIndex, { status: e.status === 'aborted' ? 'aborted' : 'done' })
     })
     const offError = window.pocketai.onChatError((e) => {
-      if (e.requestId === requestIdRef.current) {
+      const convId = convOfRid(e.requestId)
+      if (convId) {
         flushChatChunks()
         markSettled(e.requestId, e.targetIndex, { status: 'error', error: e.error })
       }
     })
 
-    // ---- Agent 模式事件流（v1：同一会话入口，只消费既有事件，不改引擎） ----
-    // 归属只看 requestId：会话切走后仍继续归并，切回来还能看到这一轮的实时卡片。
+    // ---- Agent 模式事件流：归属只看 requestId，每个会话独立 finalize ----
     const offAgentStep = window.pocketai.onAgentStep((e) => {
-      if (e.requestId !== requestIdRef.current) return
-      // 插队对账放在这里：这句话是否已被引擎收下与用户当前看哪条会话无关（对话壳切走也照收）。
+      const convId = convOfRid(e.requestId)
+      if (!convId) return
       if (e.type === 'interject' && e.clientRef) {
         optsRef.current.onAgentInterject?.(e.clientRef, e.requestId)
       }
-      // 用户气泡由 ChatModule 本地乐观插入；interject 则要落成实时用户卡（同 Agent 壳口径），
-      // 否则那句话只在队列条上消失、要等本轮结束重载后才看得见
       if (e.type === 'user') return
       setLiveSteps((prev) => reduceLiveSteps(prev, e))
       setAgentStream((prev) => {
@@ -264,19 +283,20 @@ export function useStreamSession(opts: UseStreamSessionOptions): UseStreamSessio
       })
     })
     const offAgentChunk = window.pocketai.onAgentChunk((e) => {
-      if (e.requestId !== requestIdRef.current) return
+      const convId = convOfRid(e.requestId)
+      if (!convId) return
       agentChunkBufRef.current.push({ rid: e.requestId, ev: e })
       if (agentRafRef.current === null) agentRafRef.current = requestAnimationFrame(flushAgentChunks)
     })
     function finalizeAgent(convId: string, outcome: 'done' | 'error') {
-      if (finalizedRef.current) return
-      finalizedRef.current = true
+      const finalized = finalizedRef.current.get(convId)
+      if (finalized) return
+      finalizedRef.current.set(convId, true)
       setStopUnread(null)
-      const settledRequestId = requestIdRef.current
+      const settledRequestId = activeStreamsRef.current.get(convId)
       optsRef.current.onStreamsSettled?.(convId, outcome, settledRequestId)
       const requestId = settledRequestId
-      requestIdRef.current = null
-      streamingConvRef.current = null
+      activeStreamsRef.current.delete(convId)
       // 与聊天流一样延迟 200ms：先让最后一段 chunk 画完，再重读库里的持久化消息并撤掉实时卡，
       // 避免 done 时立刻清空出现空白闪断。done 事件本身不再追加任何卡片（去重在 reducer/持久化）。
       agentFinalizeTimerRef.current = setTimeout(() => {
@@ -284,9 +304,9 @@ export function useStreamSession(opts: UseStreamSessionOptions): UseStreamSessio
         optsRef.current.reloadConversations()
         const clearLive = () => {
           setAgentStream((prev) => (prev && prev.requestId === requestId ? null : prev))
-          // 归属校验：finalize 时已把 requestIdRef 置 null；此刻若仍为 null 说明没有新一轮，
-          // 才清运行中状态；若已非 null（新一轮 begin 过）则保留新一轮的 agentRunning/liveSteps。
-          if (requestIdRef.current === null) {
+          // 归属校验：只有**没有任何会话**还在流式时才清 agentRunning/liveSteps。
+          // 跨会话并行时 A 刚落定、B 还在跑，agentRunning 不能跟着 A 一起灭。
+          if (activeStreamsRef.current.size === 0) {
             setAgentRunning(false)
             setLiveSteps([])
           }
@@ -299,8 +319,8 @@ export function useStreamSession(opts: UseStreamSessionOptions): UseStreamSessio
       }, 200)
     }
     const offAgentDone = window.pocketai.onAgentDone((e) => {
-      if (e.requestId !== requestIdRef.current) return
-      // agent done 前先同步 flush 残余 chunk 缓冲，否则最后一截正文丢失（rAF 那帧等不到了）
+      const convId = convOfRid(e.requestId)
+      if (!convId) return
       flushAgentChunks()
       optsRef.current.onAgentDoneMeta?.({
         conversationId: e.conversationId,
@@ -312,13 +332,11 @@ export function useStreamSession(opts: UseStreamSessionOptions): UseStreamSessio
       finalizeAgent(e.conversationId, 'done')
     })
     const offAgentError = window.pocketai.onAgentError((e) => {
-      if (e.requestId !== requestIdRef.current) return
-      // 与 agent done 同理：错误卡追加前先把缓冲的正文 flush 掉（保持卡内文本完整）
+      const convId = convOfRid(e.requestId)
+      if (!convId) return
       flushAgentChunks()
       setAgentStream((prev) => {
         if (!prev || prev.requestId !== e.requestId) return prev
-        // 引擎在发 error 前会先把当前占位 assistant 写入「（出错：…）／（已中止）」终态并作为 thought 步发出；
-        // 这时别再追加第二张错误卡。只有连占位卡都没有的 setup 级失败才补一张，避免错误静默。
         const lastAssistant = [...prev.messages].reverse().find((m) => m.role === 'assistant')
         const alreadyNoticed =
           !!lastAssistant &&
@@ -342,23 +360,24 @@ export function useStreamSession(opts: UseStreamSessionOptions): UseStreamSessio
 
     // finalize 在流式结束后延迟 200ms 再清空/重载，避免立即重渲染打断最后一段输出。
     // timer 走 ref：effect cleanup 要清，下一轮 begin 也要清（否则旧 timer 抹掉新一轮的 liveColumns）。
-    function finalize() {
-      if (finalizedRef.current) return
-      finalizedRef.current = true
-      setStopUnread(null) // §266：这一轮已经落定，那句"可能还在继续"到点了就作废（不留成新的谎）
-      const convId = streamingConvRef.current
-      // 成败汇总同步通知（失焦系统通知用）；缺记录按 error 保守处理
-      if (convId) {
-        optsRef.current.onStreamsSettled?.(convId, settledOutcome(resultsRef.current), requestIdRef.current)
-      }
-      requestIdRef.current = null
-      streamingConvRef.current = null
+    function finalize(convId: string) {
+      if (finalizedRef.current.get(convId)) return
+      finalizedRef.current.set(convId, true)
+      setStopUnread(null)
+      const results = resultsRef.current.get(convId) ?? []
+      const settledRequestId = activeStreamsRef.current.get(convId)
+      optsRef.current.onStreamsSettled?.(convId, settledOutcome(results), settledRequestId)
+      activeStreamsRef.current.delete(convId)
+      totalColumnsRef.current.delete(convId)
+      settledCountRef.current.delete(convId)
+      resultsRef.current.delete(convId)
       finalizeTimerRef.current = setTimeout(() => {
         finalizeTimerRef.current = null
-        // 归属校验：只有当前没有新一轮流式时才清 liveColumns，否则会抹掉新一轮刚开始的虚拟列
-        if (requestIdRef.current === null) setLiveColumns(null)
+        // 归属校验：只有**没有任何会话**还在流式时才清 liveColumns。
+        // 跨会话并行时 A 刚落定、B 还在跑，A 别把 B 的 liveColumns 抹掉。
+        if (activeStreamsRef.current.size === 0) setLiveColumns(null)
         optsRef.current.reloadConversations()
-        if (convId && optsRef.current.getCurrentConvId() === convId) optsRef.current.loadMessages(convId)
+        if (optsRef.current.getCurrentConvId() === convId) optsRef.current.loadMessages(convId)
       }, 200)
     }
 
@@ -376,26 +395,27 @@ export function useStreamSession(opts: UseStreamSessionOptions): UseStreamSessio
     }
   }, [resetChunkBufs])
 
-  const isStreaming = useCallback(() => requestIdRef.current !== null, [])
-  const getRequestId = useCallback(() => requestIdRef.current, [])
+  const isStreaming = useCallback((convId: string | null) => !!convId && activeStreamsRef.current.has(convId), [])
+  const getRequestId = useCallback((convId: string | null) => convId ? (activeStreamsRef.current.get(convId) ?? null) : null, [])
 
   const beginStream = useCallback((convId: string, targets: ChatTarget[]): string | null => {
-    if (requestIdRef.current) return null // 正在流式中
+    // 同会话正在流式中 → 拦（chat-service 后端也是按 convId 串行锁的）
+    // 不同会话 → 放行（云服务跨会话并行对话正式放行，这是方案 C 的核心）
+    if (activeStreamsRef.current.has(convId)) return null
     // 取消上一轮尚未触发的 finalize timer：否则它 200ms 后会清掉本轮刚建好的 liveColumns
     if (finalizeTimerRef.current) { clearTimeout(finalizeTimerRef.current); finalizeTimerRef.current = null }
     if (agentFinalizeTimerRef.current) { clearTimeout(agentFinalizeTimerRef.current); agentFinalizeTimerRef.current = null }
     // 丢弃上一轮残余的 chunk 缓冲：flush 若晚于新一轮 begin 会把旧文本串进新列（跨请求串字）
     resetChunkBufs()
     const requestId = crypto.randomUUID()
-    requestIdRef.current = requestId
-    setStopUnread(null) // §266：新一轮流式，上一发"停止没送到"不再作数（陈旧谎报要自己退场，§256）
+    activeStreamsRef.current.set(convId, requestId)
+    setStopUnread(null)
     setAgentStream(null)
     setAgentRunning(false)
-    finalizedRef.current = false
-    totalColumnsRef.current = targets.length
-    settledCountRef.current = 0
-    resultsRef.current = new Array(targets.length)
-    streamingConvRef.current = convId
+    finalizedRef.current.set(convId, false)
+    totalColumnsRef.current.set(convId, targets.length)
+    settledCountRef.current.set(convId, 0)
+    resultsRef.current.set(convId, new Array(targets.length))
     setLiveColumns(
       targets.map((t) => ({
         providerId: t.providerId,
@@ -409,20 +429,17 @@ export function useStreamSession(opts: UseStreamSessionOptions): UseStreamSessio
 
   /** Agent 模式：同一 requestId 认领，不建虚拟列；步骤由 agent 事件流归并成 AgentMessage 卡片 */
   const beginAgentStream = useCallback((convId: string): string | null => {
-    if (requestIdRef.current) return null
-    // 同 beginStream：取消上一轮遗留的 finalize timer，避免它清掉本轮的 agentRunning/liveSteps
+    if (activeStreamsRef.current.has(convId)) return null
     if (finalizeTimerRef.current) { clearTimeout(finalizeTimerRef.current); finalizeTimerRef.current = null }
     if (agentFinalizeTimerRef.current) { clearTimeout(agentFinalizeTimerRef.current); agentFinalizeTimerRef.current = null }
-    // 同 beginStream：丢弃上一轮残余的 chunk 缓冲（flushAgentChunks 已按 rid 过滤，这里再兜底）
     resetChunkBufs()
     const requestId = crypto.randomUUID()
-    requestIdRef.current = requestId
+    activeStreamsRef.current.set(convId, requestId)
     setStopUnread(null)
-    finalizedRef.current = false
-    totalColumnsRef.current = 0
-    settledCountRef.current = 0
-    resultsRef.current = []
-    streamingConvRef.current = convId
+    finalizedRef.current.set(convId, false)
+    totalColumnsRef.current.set(convId, 0)
+    settledCountRef.current.set(convId, 0)
+    resultsRef.current.set(convId, [])
     setLiveColumns(null)
     setAgentStream({ convId, requestId, messages: [] })
     setLiveSteps([])
@@ -431,17 +448,23 @@ export function useStreamSession(opts: UseStreamSessionOptions): UseStreamSessio
   }, [resetChunkBufs])
 
   const failStream = useCallback((requestId: string, convId: string) => {
-    if (requestIdRef.current !== requestId) return
+    // 归属校验：必须是这个 convId 的 requestId 才清
+    if (activeStreamsRef.current.get(convId) !== requestId) return
+    activeStreamsRef.current.delete(convId)
+    finalizedRef.current.delete(convId)
+    totalColumnsRef.current.delete(convId)
+    settledCountRef.current.delete(convId)
+    resultsRef.current.delete(convId)
     if (finalizeTimerRef.current) { clearTimeout(finalizeTimerRef.current); finalizeTimerRef.current = null }
     if (agentFinalizeTimerRef.current) { clearTimeout(agentFinalizeTimerRef.current); agentFinalizeTimerRef.current = null }
-    // IPC reject 兜底即本轮终结：残余缓冲无意义，清掉（连带取消排程的帧）
     resetChunkBufs()
-    requestIdRef.current = null
-    streamingConvRef.current = null
     setLiveColumns(null)
     setAgentStream((prev) => (prev && prev.requestId === requestId ? null : prev))
-    setAgentRunning(false)
-    setLiveSteps([])
+    // 只有**没有任何会话**还在流式时才清 agentRunning/liveSteps
+    if (activeStreamsRef.current.size === 0) {
+      setAgentRunning(false)
+      setLiveSteps([])
+    }
     if (convId && optsRef.current.getCurrentConvId() === convId) optsRef.current.loadMessages(convId)
   }, [resetChunkBufs])
 
@@ -454,8 +477,9 @@ export function useStreamSession(opts: UseStreamSessionOptions): UseStreamSessio
    * 但留痕只留进了 console：abort 走 safeHandle，失败是**已 resolve 的 `{ok:false}`**，那条 `.catch(reportIpcError)` 根本不经过。
    * 现在判它并说一句（不打断界面这条没动：流自己收尾，停止键也还在，再按一次就是重发）。
    */
-  const abort = useCallback(() => {
-    const id = requestIdRef.current
+  const abort = useCallback((convId: string | null) => {
+    if (!convId) return
+    const id = activeStreamsRef.current.get(convId)
     if (!id) return
     window.pocketai
       .abortChat(id)
@@ -480,12 +504,13 @@ export function useStreamSession(opts: UseStreamSessionOptions): UseStreamSessio
     focusBranch,
     isStreaming,
     getRequestId,
-    getStreamingConvId: () => streamingConvRef.current,
     beginStream,
     beginAgentStream,
     failStream,
     focusNewBranch,
     abort,
-    stopUnread
+    stopUnread,
+    /** 当前所有正在流式的 convId 集合（ChatModule 用它判 Composer disabled 的当前会话维度） */
+    getActiveConvs: () => new Set(activeStreamsRef.current.keys())
   }
 }
