@@ -115,8 +115,11 @@ export const NotesModule: React.FC = () => {
     []
   )
 
+  // 搜索防抖：连着敲键时只在停手 200ms 后发最后一发 IPC，避免每敲一个字都查库。
+  // stale guard（keywordRef）依旧保留：防抖只减少请求数，不替代「迟到响应别写屏」的判据。
   useEffect(() => {
-    load(keyword)
+    const timer = setTimeout(() => load(keyword), 200)
+    return () => clearTimeout(timer)
   }, [keyword, load])
 
   // 切换激活笔记时，把该笔记内容载入草稿（取消未保存的定时器）

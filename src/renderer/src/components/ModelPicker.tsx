@@ -61,6 +61,8 @@ export const ModelPicker: React.FC<Props> = ({ providers, value, disabled, onCha
   const [activeSourceId, setActiveSourceId] = useState<string | null>(null)
   const [viewAll, setViewAll] = useState(false)
   const [highlight, setHighlight] = useState(-1)
+  /** 面板相对触发器的对齐方式：窄窗口右侧放不下 440px 时改为右对齐，避免溢出视口被裁 */
+  const [alignRight, setAlignRight] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
@@ -125,6 +127,10 @@ export const ModelPicker: React.FC<Props> = ({ providers, value, disabled, onCha
   // 打开时定位：有当前值定位到它的来源与型号；没有则定位到第一个有启用模型的来源（§4.4）
   const openPanel = () => {
     if (disabled) return
+    // 面板宽 440px：触发器右侧剩余空间不够就向右对齐（left 改为 right），
+    // 否则在窄窗口/顶栏靠右时会溢出视口右缘被裁。jsdom 下 rect 全 0 ⇒ 保持默认左对齐。
+    const rect = triggerRef.current?.getBoundingClientRect()
+    setAlignRight(!!rect && rect.width > 0 && window.innerWidth - rect.right < 448)
     setOpen(true)
     setQuery('')
     setViewAll(false)
@@ -269,8 +275,8 @@ export const ModelPicker: React.FC<Props> = ({ providers, value, disabled, onCha
         <div
           role="listbox"
           className={`absolute z-50 w-[440px] max-w-[90vw] rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] shadow-lg ${
-            up ? 'bottom-full mb-1' : 'top-full mt-1'
-          }`}
+            alignRight ? 'right-0' : 'left-0'
+          } ${up ? 'bottom-full mb-1' : 'top-full mt-1'}`}
           onClick={(e) => e.stopPropagation()}
         >
           <div className="p-2 border-b border-[var(--color-border)]">

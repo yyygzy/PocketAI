@@ -668,6 +668,8 @@ describe('§364 闸门：waitFor 的门不许等 A、断言却读 B（屏）', (
       // 上限＝现数 1，不留余量。
       'tests/sec-16-14-mermaid-dompurify.test.tsx': 1,
       'tests/search-late-response-353.test.tsx': 8,
+      // 搜索防抖 + 列表窗口化闸门：1 颗 waitFor 等文档列表挂载，上限＝现数 1。
+      'tests/search-debounce-and-virtualization-gate.test.tsx': 1,
       'tests/settings-enc-copy-344.test.tsx': 1,
       'tests/settings-license-copy-346.test.tsx': 3,
       'tests/skill-budget-ui-418.test.tsx': 1,

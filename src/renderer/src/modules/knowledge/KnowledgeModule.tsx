@@ -1,5 +1,6 @@
 // 知识库模块：KB 列表 / 创建编辑 / 文档管理 / 分块预览 / 检索测试
 import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { useVirtualizer } from '@tanstack/react-virtual'
 import type {
   KnowledgeBase,
   KbDocument,
@@ -39,6 +40,21 @@ export const KnowledgeModule: React.FC = () => {
   const [kbsErr, setKbsErr] = useState<string | null>(null)
   // KB 升级阶段 1：配置变更重建提示（按 kbId 归属，交给详情页显示；切库不串台）
   const [reindexNotice, setReindexNotice] = useState<KbReindexNotice | null>(null)
+
+  // 右侧滚动容器 ref + 可测高度：文档列表窗口化只在行数够多且高度可测时启用。
+  // jsdom / 未挂载时 clientHeight=0 ⇒ 走全量渲染，现有按 index 取按钮的用例不受影响。
+  const scrollBoxRef = useRef<HTMLDivElement>(null)
+  const [viewportHeight, setViewportHeight] = useState(0)
+  useEffect(() => {
+    const el = scrollBoxRef.current
+    if (!el) return
+    const update = () => setViewportHeight(el.clientHeight)
+    update()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(update)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
 
   const load = useCallback(
     () =>
@@ -170,7 +186,7 @@ export const KnowledgeModule: React.FC = () => {
       </div>
 
       {/* 右侧 */}
-      <div className="flex-1 overflow-y-auto">
+      <div ref={scrollBoxRef} className="flex-1 overflow-y-auto">
         {mode === 'roam' ? (
           <KbAskRoam
             onOpen={(kbId, sessionId) => {
@@ -199,6 +215,8 @@ export const KnowledgeModule: React.FC = () => {
             onJumpHandled={() => setJumpFocus(null)}
             askJumpId={askJumpId}
             onAskJumpHandled={() => setAskJumpId(null)}
+            scrollBoxRef={scrollBoxRef}
+            viewportHeight={viewportHeight}
           />
         ) : (
           <div className="flex items-center justify-center h-full text-sm text-[var(--color-text-muted)]">
@@ -663,6 +681,9 @@ export const KbDetail: React.FC<{
   /** 跨库漫游跳转目标会话 id（切到问答 tab 并透传给 KbAskPanel） */
   askJumpId?: string | null
   onAskJumpHandled?: () => void
+  /** 文档列表窗口化：复用右侧滚动容器 ref + 可测高度（jsdom 下高度为 0 走全量渲染） */
+  scrollBoxRef?: React.RefObject<HTMLDivElement | null>
+  viewportHeight?: number
 }> = ({
   kb,
   onChanged,
@@ -671,12 +692,25 @@ export const KbDetail: React.FC<{
   jumpFocus,
   onJumpHandled,
   askJumpId = null,
-  onAskJumpHandled
+  onAskJumpHandled,
+  scrollBoxRef,
+  viewportHeight = 0
 }) => {
   const { t } = useI18n()
   const toast = useToast()
   const { confirm, dialog } = useConfirm()
   const [docs, setDocs] = useState<KbDocument[]>([])
+  // 文档列表窗口化：仅当文档够多 + 容器高度可测时启用（jsdom 高度 0 ⇒ 全量渲染，测试不受影响）。
+  // 用文档 id 作稳定 key；动态测量兜住 error 文案换行导致的行高浮动。
+  const useWindowing = docs.length >= 80 && viewportHeight > 0
+  const docVirtualizer = useVirtualizer({
+    count: useWindowing ? docs.length : 0,
+    getScrollElement: () => scrollBoxRef?.current ?? null,
+    getItemKey: (index) => docs[index]!.id,
+    estimateSize: () => 56,
+    overscan: 8,
+    measureElement: (el) => (el instanceof HTMLElement ? el.getBoundingClientRect().height : 56)
+  })
   // §230：以前那一读失败是**静默**的（`if (!hasIpcFailed(v)) setDocs(v)`）——列表停在空数组，
   // 而界面上那句写的是「暂无文档，上传文件或添加 URL/文本开始入库」：把"没读到"说成"库里没有"。
   // 脸按有没有数据分：一条都没有 ⇒ 替代那句空态（§222）；已有数据 ⇒ 停在上一份并说清（复用 §229 那句）
@@ -1079,6 +1113,58 @@ export const KbDetail: React.FC<{
     )
   }
 
+  /** 文档行渲染：全量渲染与窗口化渲染共用同一份 JSX，避免两条分支行为漂移。 */
+  const renderDoc = (d: KbDocument): React.ReactNode => (
+    <div
+      className={`flex items-center gap-3 px-3 py-2 rounded bg-[var(--color-sidebar)] border border-[var(--color-border)]${d.enabled ? '' : ' opacity-60'}`}
+    >
+      {/* 同一个复选框两种语义：批量模式下是「选中要处理」，平时是「参与检索」。
+          批量模式里启用态仍由整行灰显（opacity-60）交代，不靠这个勾。 */}
+      <input
+        type="checkbox"
+        checked={batchMode ? selected.includes(d.id) : d.enabled}
+        onChange={() => {
+          if (batchMode) setSelected((s) => toggleSelected(s, d.id))
+          else void handleToggleDoc(d.id, !d.enabled)
+        }}
+        disabled={busy}
+        className="shrink-0 cursor-pointer"
+        title={batchMode ? t('kb.batchPick') : d.enabled ? t('kb.docEnabled') : t('kb.docDisabled')}
+        aria-label={batchMode ? t('kb.batchPick') : d.enabled ? t('kb.docEnabled') : t('kb.docDisabled')}
+      />
+      <StatusBadge status={d.status} />
+      <div className="flex-1 min-w-0">
+        <div className="text-sm truncate">{d.title || d.source}</div>
+        <div className="text-[11px] text-[var(--color-text-muted)] truncate">
+          {d.sourceType} · {d.chunkCount} {t('kb.chunks')}
+          {d.source.startsWith('msg_') && (
+            <span className="ml-1.5 px-1 py-px rounded text-[10px] bg-[var(--color-accent)] bg-opacity-15 text-[var(--color-accent)]">
+              {t('kb.fromAttachment')}
+            </span>
+          )}
+          {d.error && <span className="text-[var(--color-danger)]"> · {d.error}</span>}
+        </div>
+      </div>
+      <button onClick={() => setPreviewDoc(d)} className="btn-ghost text-[11px]" title={t('kb.preview')}>
+        {t('kb.chunks')}
+      </button>
+      {d.sourceType === 'txt' && (
+        <button onClick={() => setEditDoc(d)} disabled={busy} className="btn-ghost text-[11px] disabled:opacity-50" title={t('kb.editText')}>
+          {t('kb.editText')}
+        </button>
+      )}
+      <button onClick={() => setRenameDoc(d)} disabled={busy} className="btn-ghost text-[11px] disabled:opacity-50" title={t('kb.rename')}>
+        {t('kb.rename')}
+      </button>
+      <button onClick={() => handleReindex(d.id)} disabled={busy} className="btn-ghost text-[11px] disabled:opacity-50">
+        {t('kb.reindex')}
+      </button>
+      <button onClick={() => handleDeleteDoc(d.id)} className="btn-ghost text-[11px] text-[var(--color-danger)]">
+        {t('common.delete')}
+      </button>
+    </div>
+  )
+
   return (
     <div className="space-y-5 max-w-3xl">
       {/* 头部 */}
@@ -1237,78 +1323,22 @@ export const KbDetail: React.FC<{
               {t('kb.noDocs')}
             </p>
           )}
-          {docs.map((d) => (
-            <div
-              key={d.id}
-              className={`flex items-center gap-3 px-3 py-2 rounded bg-[var(--color-sidebar)] border border-[var(--color-border)]${d.enabled ? '' : ' opacity-60'}`}
-            >
-              {/* 同一个复选框两种语义：批量模式下是「选中要处理」，平时是「参与检索」。
-                  批量模式里启用态仍由整行灰显（opacity-60）交代，不靠这个勾。 */}
-              <input
-                type="checkbox"
-                checked={batchMode ? selected.includes(d.id) : d.enabled}
-                onChange={() => {
-                  if (batchMode) setSelected((s) => toggleSelected(s, d.id))
-                  else void handleToggleDoc(d.id, !d.enabled)
-                }}
-                disabled={busy}
-                className="shrink-0 cursor-pointer"
-                title={batchMode ? t('kb.batchPick') : d.enabled ? t('kb.docEnabled') : t('kb.docDisabled')}
-                aria-label={batchMode ? t('kb.batchPick') : d.enabled ? t('kb.docEnabled') : t('kb.docDisabled')}
-              />
-              <StatusBadge status={d.status} />
-              <div className="flex-1 min-w-0">
-                <div className="text-sm truncate">{d.title || d.source}</div>
-                <div className="text-[11px] text-[var(--color-text-muted)] truncate">
-                  {d.sourceType} · {d.chunkCount} {t('kb.chunks')}
-                  {d.source.startsWith('msg_') && (
-                    <span className="ml-1.5 px-1 py-px rounded text-[10px] bg-[var(--color-accent)] bg-opacity-15 text-[var(--color-accent)]">
-                      {t('kb.fromAttachment')}
-                    </span>
-                  )}
-                  {d.error && <span className="text-[var(--color-danger)]"> · {d.error}</span>}
-                </div>
-              </div>
-              <button
-                onClick={() => setPreviewDoc(d)}
-                className="btn-ghost text-[11px]"
-                title={t('kb.preview')}
-              >
-                {t('kb.chunks')}
-              </button>
-              {d.sourceType === 'txt' && (
-                <button
-                  onClick={() => setEditDoc(d)}
-                  disabled={busy}
-                  className="btn-ghost text-[11px] disabled:opacity-50"
-                  title={t('kb.editText')}
+          {useWindowing ? (
+            <div style={{ position: 'relative', height: docVirtualizer.getTotalSize(), width: '100%' }}>
+              {docVirtualizer.getVirtualItems().map((vi) => (
+                <div
+                  key={vi.key}
+                  data-index={vi.index}
+                  ref={docVirtualizer.measureElement}
+                  style={{ position: 'absolute', top: 0, left: 0, transform: `translateY(${vi.start}px)`, width: '100%', paddingBottom: 4 }}
                 >
-                  {t('kb.editText')}
-                </button>
-              )}
-              <button
-                onClick={() => setRenameDoc(d)}
-                disabled={busy}
-                className="btn-ghost text-[11px] disabled:opacity-50"
-                title={t('kb.rename')}
-              >
-                {t('kb.rename')}
-              </button>
-              <button
-                onClick={() => handleReindex(d.id)}
-                disabled={busy}
-                className="btn-ghost text-[11px] disabled:opacity-50"
-              >
-                {t('kb.reindex')}
-              </button>
-              <button
-                onClick={() => handleDeleteDoc(d.id)}
-                className="btn-ghost text-[11px] text-[var(--color-danger)]"
-              >
-                {t('common.delete')}
-              </button>
+                  {renderDoc(docs[vi.index]!)}
+                </div>
+              ))}
             </div>
-          ))}
+          ) : (
+            docs.map((d) => <React.Fragment key={d.id}>{renderDoc(d)}</React.Fragment>)
+          )}
         </div>
       </div>
 

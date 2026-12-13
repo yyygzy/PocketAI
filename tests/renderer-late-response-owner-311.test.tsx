@@ -268,6 +268,15 @@ const noteOf = (id: string, title: string): unknown =>
   ({ id, title, content: `正文 ${title}`, tags: [], pinned: false, createdAt: 1, updatedAt: 1 })
 
 describe('§311 ⑤ 笔记：前一个关键词那一发的迟到结果不许换掉当前搜索结果', () => {
+  // 搜索已加 200ms 防抖：输入后要等防抖窗口过去，IPC 才会挂上飞（否则 waitFor 等不到在飞请求）。
+  // stale guard 判据不变——防抖只减少请求数，迟到响应仍要被挡在屏外。
+  const flushSearch = async (fn: () => void): Promise<void> => {
+    await act(async () => {
+      fn()
+      await new Promise((r) => setTimeout(r, 260))
+    })
+  }
+
   beforeEach(() => {
     stubPocketai({
       listNotes: () => pend('notes:'),
@@ -282,9 +291,9 @@ describe('§311 ⑤ 笔记：前一个关键词那一发的迟到结果不许换
     await flush(() => answer('notes:', [noteOf('n0', '全部笔记')]))
     expect(screen.getByText('全部笔记')).toBeTruthy()
 
-    await flush(() => fireEvent.change(box, { target: { value: 'a' } }))
+    await flushSearch(() => fireEvent.change(box, { target: { value: 'a' } }))
     await waitFor(() => expect(q['notes:a']?.length).toBeTruthy())
-    await flush(() => fireEvent.change(box, { target: { value: 'ab' } }))
+    await flushSearch(() => fireEvent.change(box, { target: { value: 'ab' } }))
     await waitFor(() => expect(q['notes:ab']?.length).toBeTruthy())
 
     await flush(() => answer('notes:ab', [noteOf('n2', '甲乙笔记')]))
