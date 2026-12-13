@@ -93,7 +93,8 @@ function markMigrationApplied(db: Database.Database, version: number, name: stri
  *
  *  加固（2026-12-09）：
  *   - 失败不再静默忽略——打 warn 日志，附 WAL 当前大小，便于运维定位只读 FS / 磁盘满 / 锁竞争。
- *   - WAL 超过 32MB 时额外 warn——说明 autocheckpoint 没跟上，可能有长事务。
+ *   - WAL 超过 32MB 时额外 warn——说明 autocheckpoint 没跟上。
+ *   - 2026-12-13：checkpoint 被事务挡住的判据从"合并页数<50"改为 busy 列（见函数内注释）。
  */
 export function checkpointWal(db: Database.Database): void {
   let walSize = 0
@@ -110,11 +111,17 @@ export function checkpointWal(db: Database.Database): void {
     logger.warn(`[db] WAL 已膨胀到 ${(walSize / 1024 / 1024).toFixed(1)}MB，正在 checkpoint`)
   }
   try {
-    const res = db.pragma('wal_checkpoint(TRUNCATE)') as Array<{ checkpointed: number }> | undefined
-    const checkpointed = res?.[0]?.checkpointed ?? -1
-    if (checkpointed >= 0 && checkpointed < 50) {
-      // 大部分页还在 WAL 没合并回去——通常是有未提交长事务
-      logger.warn(`[db] WAL checkpoint 仅合并 ${checkpointed} 页，可能存在未提交长事务`)
+    // wal_checkpoint 返回三列：busy / log / checkpointed。
+    // 判"有没有事务挡住 checkpoint"只能看 busy（=1 表示有未提交写事务或未关闭读事务）；
+    // checkpointed 是本次写回的页数，WAL 本就为空时天然是 0，旧版用 <50 判长事务是误报。
+    const res = db.pragma('wal_checkpoint(TRUNCATE)') as Array<{
+      busy: number
+      checkpointed: number
+    }> | undefined
+    const busy = res?.[0]?.busy ?? 0
+    if (busy === 1) {
+      // busy=1 才是真被事务挡住；checkpointed 的多少与此无关，不再据此判长事务。
+      logger.warn('[db] WAL checkpoint 被事务阻塞（busy=1），可能存在未提交长事务或未关闭的读连接')
     }
   } catch (e) {
     logger.warn(`[db] WAL checkpoint 失败: ${errMsg(e)}（WAL 当前约 ${(walSize / 1024 / 1024).toFixed(1)}MB）`)

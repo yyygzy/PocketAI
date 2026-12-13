@@ -72,14 +72,46 @@ describe('P4 批次 0：零调用提示迁入对话壳', () => {
     const { result } = renderHook(() => useZeroToolCallNotice(), { wrapper: HookProviders })
     act(() => result.current.applyDone(false, 0, false))
     expect(result.current.visible).toBe(true)
+    act(() => result.current.clear())
     act(() => result.current.applyDone(false, 3, false))
     expect(result.current.mcpHeldBack).toBe(3)
+    act(() => result.current.clear())
     act(() => result.current.applyDone(true, 0, false))
     expect(result.current.visible).toBe(false)
+    act(() => result.current.clear())
     act(() => result.current.applyDone(false, 0, true))
     expect(result.current.visible).toBe(false)
     act(() => result.current.clear())
     expect(result.current.visible).toBe(false)
     expect(result.current.mcpHeldBack).toBe(0)
+  })
+
+  it('同一会话只提醒一次：命中过一次后，后续空工具轮次不再重弹', () => {
+    stubPocketai({ getUsagePricing: () => ({}) })
+    const { result } = renderHook(() => useZeroToolCallNotice(), { wrapper: HookProviders })
+    act(() => result.current.applyDone(false, 0, false))
+    expect(result.current.visible).toBe(true)
+    // 下一轮仍然空工具、会话仍无工具卡——判定本会命中，但同会话已提醒过，不再弹
+    act(() => result.current.applyDone(false, 0, false))
+    expect(result.current.visible).toBe(false)
+    // 再一轮也一样
+    act(() => result.current.applyDone(false, 2, false))
+    expect(result.current.visible).toBe(false)
+    expect(result.current.mcpHeldBack).toBe(2)
+  })
+
+  it('✕ 静音本会话；切会话后重新获得一次提醒机会', () => {
+    stubPocketai({ getUsagePricing: () => ({}) })
+    const { result } = renderHook(() => useZeroToolCallNotice(), { wrapper: HookProviders })
+    act(() => result.current.applyDone(false, 0, false))
+    act(() => result.current.setVisible(false))
+    expect(result.current.visible).toBe(false)
+    // 本会话后续不再弹
+    act(() => result.current.applyDone(false, 0, false))
+    expect(result.current.visible).toBe(false)
+    // 切会话：重置静音标记，新的空工具轮次可再提醒一次
+    act(() => result.current.clear())
+    act(() => result.current.applyDone(false, 0, false))
+    expect(result.current.visible).toBe(true)
   })
 })
