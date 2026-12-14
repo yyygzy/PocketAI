@@ -1,10 +1,8 @@
 /* ─────────────────────────────────────────────────────────────
    墨匣 内置主题预设（注册表见 src/shared/themes.ts）
-   深色（默认，无 class）= Catppuccin Mocha
-   html.light = Catppuccin Latte
-   html.ocean = 深海蓝（自建）
-   html.sand  = 暖砂浅色（自建）
-   html.sage  = 护眼绿（低饱和暖绿灰，自建；界面暂未暴露）
+   夜墨（默认，无 class）= 深色纸墨
+   html.light = 纸白（纯白纸面 + 冷灰界栏）
+   html.sand  = 宣纸（暖白纸面 + 朱砂）
    新增预设时：这里加一整段同名 36 个 token，并在注册表里登记 id/class/窗口底色。
    ───────────────────────────────────────────────────────────── */
 
@@ -15,44 +13,56 @@
   /* 聊天正文字号档位（设置页三档切换；缺省 medium 14px） */
   --chat-font-size: 14px;
 
-  /* ── 基础层级（暗 / Mocha）── */
-  --color-bg: #11111b;              /* 最底层 Crust（unlock 页底） */
-  --color-bg-secondary: #1e1e2e;   /* 卡片层 Base */
+  /* ── 纸墨排版与形状（与主题无关，只定义一次）── */
+  /* 衬线只用于 ≥13px 的标题/小节标签/大数字；正文一律无衬线 */
+  --font-serif: "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+  --radius-lg: 16px;
+  --radius-md: 11px;
+  --radius-sm: 7px;
+  /* 只给「浮起」的两处用：输入框、浮层 */
+  --shadow-soft: 0 1px 2px var(--color-shadow), 0 10px 30px var(--color-shadow);
+  --label-spacing: 1.4px;
+
+  /* ── 基础层级（夜墨）── */
+  --color-bg: #100f0d;              /* 最底层（unlock 页底） */
+  --color-bg-secondary: #1a1815;    /* 卡片层 */
   /* 浮层（弹层/右键菜单/就地改名输入框）：必须不透明，否则底下的会话内容会透上来影响阅读 */
-  --color-bg-elevated: #262637;
-  --color-sidebar: #181825;        /* Mantle */
-  --color-surface: #1e1e2e;        /* Base */
-  --color-surface-hover: #262637;  /* 悬浮/高亮行 */
-  --color-border: #313244;         /* Surface0 */
-  --color-accent: #89b4fa;         /* Blue */
-  --color-on-accent: #11111b;      /* accent 按钮上的文字 */
+  --color-bg-elevated: #211e19;
+  --color-sidebar: #161411;
+  --color-surface: #191713;         /* 窗口底 = 主区纸面 */
+  --color-surface-hover: #23201a;   /* 悬浮/高亮行 */
+  --color-border: #332f27;
+  --color-accent: #e0705f;          /* 朱砂（暗底提亮一档） */
+  --color-on-accent: #17130f;       /* accent 按钮上的文字 */
 
   /* ── 文字 ── */
-  --color-text: #cdd6f4;           /* Text */
-  --color-text-muted: #6c7086;     /* Overlay0 */
-  /* 徽标那一档"比正文次一级但仍要读得清"的颜色：muted 在小字上只有 2.47:1（WCAG 小字要 4.5），
-     所以判据屏那三档徽标单独用它，不动 muted（muted 还管着大段的解释文字） */
-  --color-text-weak: #bac2de;      /* Subtext1 */
-  /* 琥珀色在小字 + 半透明琥珀底上只有 6.85:1（暗色够用），亮色侧同族只有 1.90:1 ⇒ 亮色另给一支深的 */
-  --color-warning-strong: #f9e2af;
+  --color-text: #eee7d8;
+  --color-text-muted: #8b8272;
+  /* 徽标那一档"比正文次一级但仍要读得清"的颜色（muted 在小字上对比度不够） */
+  --color-text-weak: #c3b9a7;
+  /* 琥珀在深色纸上要提亮，配半透明 warning 底仍 ≥4.5:1 */
+  --color-warning-strong: #f0cf94;
 
   /* ── 半透明覆盖 ── */
   --color-hover-overlay: rgba(255, 255, 255, 0.05);
-  --color-input-bg: rgba(0, 0, 0, 0.2);
-  --color-inline-code-bg: rgba(255, 255, 255, 0.1);
-  --color-shadow: rgba(0, 0, 0, 0.4);
-  --color-accent-soft: rgba(137, 180, 250, 0.22);
-  --color-modal-overlay: rgba(0, 0, 0, 0.55);
+  --color-input-bg: rgba(0, 0, 0, 0.25);
+  --color-inline-code-bg: rgba(255, 255, 255, 0.08);
+  --color-shadow: rgba(0, 0, 0, 0.5);
+  --color-modal-overlay: rgba(0, 0, 0, 0.6);
 
-  /* ── 状态语义色（Mocha）── */
-  --color-danger: #f38ba8;
-  --color-danger-bg: rgba(243, 139, 168, 0.12);
-  --color-success: #a6e3a1;
-  --color-success-bg: rgba(166, 227, 161, 0.12);
-  --color-warning: #f9e2af;
-  --color-warning-bg: rgba(249, 226, 175, 0.12);
-  --color-info: #89dceb;
-  --color-info-bg: rgba(137, 220, 235, 0.12);
+  /* ── 状态语义色（夜墨）── */
+  --color-danger: #e0908a;
+  --color-danger-bg: rgba(224, 144, 138, 0.14);
+  --color-success: #9dcf9b;
+  --color-success-bg: rgba(157, 207, 155, 0.14);
+  --color-warning: #f0cf94;
+  --color-warning-bg: rgba(240, 207, 148, 0.14);
+  --color-info: #9ec7c2;
+  --color-info-bg: rgba(158, 199, 194, 0.14);
+
+  /* ── 纸墨专用（随主题变）── */
+  --rule-strong: #403a30;           /* 输入框描边、强调分割线 */
+  --seal-bg: #c2503f;               /* 印章 / 发送键底色 */
 
   /* ── 设置页（Linear 克制）── 派生自主题 token，亮/暗无需各写一套 */
   --settings-nav-width: 196px;
@@ -62,214 +72,123 @@
   --settings-active: var(--color-surface-hover);
   --settings-danger-surface: var(--color-danger-bg);
 
-  /* ── highlight.js 代码块（暗）── */
-  --hljs-bg: #11111b;
-  --hljs-text: #cdd6f4;
-  --hljs-keyword: #cba6f7;
-  --hljs-string: #a6e3a1;
-  --hljs-number: #fab387;
-  --hljs-comment: #6c7086;
-  --hljs-title: #89b4fa;
-  --hljs-attr: #f9e2af;
-  --hljs-built_in: #89dceb;
+  /* ── highlight.js 代码块（夜墨）── */
+  --hljs-bg: #100f0d;
+  --hljs-text: #eee7d8;
+  --hljs-keyword: #c3a6d6;
+  --hljs-string: #9dcf9b;
+  --hljs-number: #e2b98c;
+  --hljs-comment: #8b8272;
+  --hljs-title: #9ec7c2;
+  --hljs-attr: #e2c79a;
+  --hljs-built_in: #9ec7c2;
 }
 
+/* ── 纸白：纯白纸面 + 冷灰界栏，最干净的一档；窗口底色 = --color-surface #ffffff ── */
 html.light {
   /* 原生控件跟随亮色主题 */
   color-scheme: light;
 
-  /* ── 基础层级（亮 / Latte）── */
-  --color-bg: #dce0e8;              /* Crust */
+  /* ── 基础层级（纸白）── */
+  --color-bg: #eef0f4;
   --color-bg-secondary: #ffffff;   /* 卡片用纯白，与页面底拉开层次 */
   /* 浮层：白底 + 边框 + 阴影拉开层次（与卡片同色是刻意的，靠 shadow 表意"浮起"） */
   --color-bg-elevated: #ffffff;
-  --color-sidebar: #e6e9ef;        /* Mantle */
-  --color-surface: #eff1f5;        /* Base */
-  --color-surface-hover: #e6e9ef;  /* Mantle */
-  --color-border: #bcc0cc;         /* Surface2 */
-  --color-accent: #1e66f5;         /* Blue */
+  --color-sidebar: #f7f8fa;
+  --color-surface: #ffffff;
+  --color-surface-hover: #f2f3f7;
+  --color-border: #e4e6ec;
+  --color-accent: #b23a2e;         /* 朱砂 */
   --color-on-accent: #ffffff;
 
   /* ── 文字 ── */
-  --color-text: #4c4f69;           /* Text */
-  --color-text-muted: #7c7f93;     /* Overlay0 */
-  /* 见暗色那一段的注释：判据屏的三档徽标要"次一级但读得清"，muted 在 10px 字上只有 3.07:1 */
-  --color-text-weak: #5c5f77;      /* Subtext1 */
-  /* 亮色侧琥珀文字配 10% 琥珀底只有 1.90:1 ⇒ 徽标用这支压深的（实测 5.18:1）；
-     刻意不改 --color-warning 本身：它还管着横幅、警示条那些大字号的场合 */
-  --color-warning-strong: #7a4f00;
+  --color-text: #1a1a1e;
+  --color-text-muted: #8b8b95;
+  /* 见夜墨那一段的注释：muted 在 10px 小字上不够，徽标改用这一档 */
+  --color-text-weak: #55555f;
+  /* 亮底上的琥珀必须压深（原色只有 1.9:1）；配 12% 暖琥珀底仍有 6:1 以上 */
+  --color-warning-strong: #7a4a00;
 
   /* ── 半透明覆盖 ── */
-  --color-hover-overlay: rgba(0, 0, 0, 0.04);
+  --color-hover-overlay: rgba(20, 24, 40, 0.04);
   --color-input-bg: #ffffff;
-  --color-inline-code-bg: rgba(0, 0, 0, 0.06);
-  --color-shadow: rgba(0, 0, 0, 0.12);
-  --color-accent-soft: rgba(30, 102, 245, 0.18);
-  --color-modal-overlay: rgba(0, 0, 0, 0.4);
+  --color-inline-code-bg: rgba(20, 24, 40, 0.05);
+  --color-shadow: rgba(20, 24, 40, 0.12);
+  --color-modal-overlay: rgba(0, 0, 0, 0.38);
 
-  /* ── 状态语义色（Latte）── */
-  --color-danger: #d20f39;
-  --color-danger-bg: rgba(210, 15, 57, 0.08);
-  --color-success: #40a02b;
-  --color-success-bg: rgba(64, 160, 43, 0.08);
-  --color-warning: #df8e1d;
-  --color-warning-bg: rgba(223, 142, 29, 0.1);
-  --color-info: #04a5e5;
-  --color-info-bg: rgba(4, 165, 229, 0.1);
+  /* ── 状态语义色（纸白）── */
+  --color-danger: #b3261e;
+  --color-danger-bg: rgba(179, 38, 30, 0.08);
+  --color-success: #3f6b34;
+  --color-success-bg: rgba(63, 107, 52, 0.1);
+  --color-warning: #8a5a1e;
+  --color-warning-bg: rgba(138, 90, 30, 0.12);
+  --color-info: #2f5d7c;
+  --color-info-bg: rgba(47, 93, 124, 0.1);
 
-  /* ── highlight.js 代码块（亮）── */
-  --hljs-bg: #ffffff;
-  --hljs-text: #4c4f69;
-  --hljs-keyword: #8839ef;
-  --hljs-string: #40a02b;
-  --hljs-number: #fe640b;
-  --hljs-comment: #8c8fa1;
-  --hljs-title: #1e66f5;
-  --hljs-attr: #df8e1d;
-  --hljs-built_in: #04a5e5;
+  /* ── 纸墨专用 ── */
+  --rule-strong: #dadce3;
+  --seal-bg: #9c2f24;
+
+  /* ── highlight.js 代码块（纸白）── */
+  --hljs-bg: #f7f8fa;
+  --hljs-text: #1a1a1e;
+  --hljs-keyword: #8a3b6b;
+  --hljs-string: #3f6b34;
+  --hljs-number: #9a4a1e;
+  --hljs-comment: #8b8b95;
+  --hljs-title: #2f5d7c;
+  --hljs-attr: #8a5a1e;
+  --hljs-built_in: #2f5d7c;
 }
 
-/* ── 深海蓝（ocean）：深底 + 冷色调；窗口底色 = --color-surface #0f2033 ── */
-html.ocean {
-  color-scheme: dark;
-
-  --color-bg: #08111c;
-  --color-bg-secondary: #0f2033;
-  --color-bg-elevated: #16293f;
-  --color-sidebar: #0b1725;
-  --color-surface: #0f2033;
-  --color-surface-hover: #182c44;
-  --color-border: #2b4a6f;
-  --color-accent: #6cb6ff;
-  --color-on-accent: #08111c;
-
-  --color-text: #d7e6f7;
-  --color-text-muted: #8095ab;
-  --color-text-weak: #b3c8de;
-  /* 琥珀在深蓝底上偏暖，压到浅暖黄仍保证 8:1 以上（配 warning-bg 也够） */
-  --color-warning-strong: #ffd479;
-
-  --color-hover-overlay: rgba(255, 255, 255, 0.06);
-  --color-input-bg: rgba(0, 0, 0, 0.25);
-  --color-inline-code-bg: rgba(255, 255, 255, 0.1);
-  --color-shadow: rgba(0, 0, 0, 0.5);
-  --color-accent-soft: rgba(108, 182, 255, 0.22);
-  --color-modal-overlay: rgba(0, 0, 0, 0.6);
-
-  --color-danger: #fb7185;
-  --color-danger-bg: rgba(251, 113, 133, 0.14);
-  --color-success: #6ee7b7;
-  --color-success-bg: rgba(110, 231, 183, 0.14);
-  --color-warning: #ffd479;
-  --color-warning-bg: rgba(255, 212, 121, 0.14);
-  --color-info: #7dd3fc;
-  --color-info-bg: rgba(125, 211, 252, 0.14);
-
-  --hljs-bg: #08111c;
-  --hljs-text: #d7e6f7;
-  --hljs-keyword: #c4a7ff;
-  --hljs-string: #7ee2b8;
-  --hljs-number: #ffb08a;
-  --hljs-comment: #7e93a9;
-  --hljs-title: #6cb6ff;
-  --hljs-attr: #ffd479;
-  --hljs-built_in: #7dd3fc;
-}
-
-/* ── 暖砂浅色（sand）：暖白底 + 棕橙强调；窗口底色 = --color-surface #faf7f0 ── */
+/* ── 宣纸：暖白纸面 + 朱砂；窗口底色 = --color-surface #faf7f0 ── */
 html.sand {
   color-scheme: light;
 
-  --color-bg: #e6ddcd;
-  --color-bg-secondary: #ffffff;
-  --color-bg-elevated: #ffffff;
-  --color-sidebar: #efe8db;
+  --color-bg: #ece4d4;
+  --color-bg-secondary: #fffdf8;
+  --color-bg-elevated: #fffdf8;
+  --color-sidebar: #f3eee3;
   --color-surface: #faf7f0;
-  --color-surface-hover: #efe8db;
-  --color-border: #cdbfa9;
-  --color-accent: #9a4a00;
-  --color-on-accent: #ffffff;
+  --color-surface-hover: #efe7d8;
+  --color-border: #e2d9c8;
+  --color-accent: #b23a2e;
+  --color-on-accent: #fff8f2;
 
-  --color-text: #3a3228;
-  --color-text-muted: #75685a;
-  --color-text-weak: #4a4136;
-  /* 亮底上的琥珀必须压深（同 light 侧的理由：原色只有 1.9:1）；配 12% 棕橙底仍有 7:1 */
-  --color-warning-strong: #6b3d00;
+  --color-text: #1f1c18;
+  --color-text-muted: #8c8377;
+  --color-text-weak: #5b544a;
+  /* 亮底上的琥珀压深（同纸白的理由）；配 12% 暖琥珀底仍有 5.9:1 */
+  --color-warning-strong: #7a4a00;
 
-  --color-hover-overlay: rgba(0, 0, 0, 0.05);
-  --color-input-bg: #ffffff;
-  --color-inline-code-bg: rgba(0, 0, 0, 0.06);
-  --color-shadow: rgba(80, 60, 30, 0.16);
-  --color-accent-soft: rgba(154, 74, 0, 0.16);
-  --color-modal-overlay: rgba(0, 0, 0, 0.4);
+  --color-hover-overlay: rgba(60, 48, 30, 0.05);
+  --color-input-bg: #fffdf8;
+  --color-inline-code-bg: rgba(60, 48, 30, 0.06);
+  --color-shadow: rgba(60, 48, 30, 0.14);
+  --color-modal-overlay: rgba(20, 16, 12, 0.42);
 
   --color-danger: #b3261e;
   --color-danger-bg: rgba(179, 38, 30, 0.08);
-  --color-success: #2e6b1f;
-  --color-success-bg: rgba(46, 107, 31, 0.1);
-  --color-warning: #a85b00;
-  --color-warning-bg: rgba(168, 91, 0, 0.12);
-  --color-info: #0b6a8f;
-  --color-info-bg: rgba(11, 106, 143, 0.1);
+  --color-success: #3f6b34;
+  --color-success-bg: rgba(63, 107, 52, 0.1);
+  --color-warning: #8a5a1e;
+  --color-warning-bg: rgba(138, 90, 30, 0.12);
+  --color-info: #2f5d7c;
+  --color-info-bg: rgba(47, 93, 124, 0.1);
 
-  --hljs-bg: #ffffff;
-  --hljs-text: #3a3228;
-  --hljs-keyword: #7b3fa0;
-  --hljs-string: #2e6b1f;
-  --hljs-number: #a8500a;
-  --hljs-comment: #8a7d6d;
-  --hljs-title: #0b6a8f;
-  --hljs-attr: #a85b00;
-  --hljs-built_in: #0b6a8f;
-}
+  --rule-strong: #d8cfbb;
+  --seal-bg: #9c2f24;
 
-/* ── 护眼绿（sage）：低饱和暖绿灰、深色底，长时间阅读不刺眼；窗口底色 = --color-surface #1a201a ──
-   刻意避开高饱和绿/薄荷绿：正文与强调色都压低饱和度，靠明度差而不是彩度拉对比。 */
-html.sage {
-  color-scheme: dark;
-
-  --color-bg: #0f1410;
-  --color-bg-secondary: #1a201a;
-  --color-bg-elevated: #212820;
-  --color-sidebar: #141a14;
-  --color-surface: #1a201a;
-  --color-surface-hover: #242c23;
-  --color-border: #3a453a;
-  --color-accent: #a3c184;
-  --color-on-accent: #10150e;
-
-  --color-text: #dfe7d7;
-  --color-text-muted: #9aa892;
-  --color-text-weak: #c2cdb8;
-  /* 亮琥珀压在低饱和绿底上，warning-bg 叠底后仍有 8:1 以上 */
-  --color-warning-strong: #f0d79a;
-
-  /* 派生 rgba 跟各自基色同调：叠加层带一点绿，不用纯白/纯黑拉灰 */
-  --color-hover-overlay: rgba(230, 240, 220, 0.06);
-  --color-input-bg: rgba(0, 0, 0, 0.25);
-  --color-inline-code-bg: rgba(220, 235, 205, 0.08);
-  --color-shadow: rgba(0, 0, 0, 0.45);
-  --color-accent-soft: rgba(163, 193, 132, 0.2);
-  --color-modal-overlay: rgba(0, 0, 0, 0.58);
-
-  --color-danger: #df8f8a;
-  --color-danger-bg: rgba(223, 143, 138, 0.14);
-  --color-success: #9dcf9b;
-  --color-success-bg: rgba(157, 207, 155, 0.14);
-  --color-warning: #f0d79a;
-  --color-warning-bg: rgba(240, 215, 154, 0.14);
-  --color-info: #9ec7c2;
-  --color-info-bg: rgba(158, 199, 194, 0.14);
-
-  --hljs-bg: #0f1410;
-  --hljs-text: #dfe7d7;
-  --hljs-keyword: #c3b1d6;
-  --hljs-string: #a9cf9c;
-  --hljs-number: #e2b98c;
-  --hljs-comment: #8b9684;
-  --hljs-title: #a3c184;
-  --hljs-attr: #f0d79a;
-  --hljs-built_in: #9ec7c2;
+  --hljs-bg: #f7f2e7;
+  --hljs-text: #1f1c18;
+  --hljs-keyword: #8a3b6b;
+  --hljs-string: #3f6b34;
+  --hljs-number: #9a4a1e;
+  --hljs-comment: #8c8377;
+  --hljs-title: #2f5d7c;
+  --hljs-attr: #8a5a1e;
+  --hljs-built_in: #2f5d7c;
 }
 
 /* ── 主题切换过渡：只过渡文字/描边 ──────────────────────────────

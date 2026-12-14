@@ -84,18 +84,26 @@ function baseImpls(over: Record<string, (...args: any[]) => unknown> = {}): Reco
   }
 }
 
-const selectOf = (testId: string): HTMLSelectElement => screen.getByTestId(testId) as HTMLSelectElement
+/** 间隔下拉现在是自绘组件：data-testid 落在触发器（button role=combobox）上，当前档＝它的文本 */
+const selectOf = (testId: string): HTMLButtonElement => screen.getByTestId(testId) as HTMLButtonElement
 const checkboxOf = (testId: string): HTMLInputElement => screen.getByTestId(testId) as HTMLInputElement
+/** 那一档的文案（来自 t('dh.task.hours')＝「{n} 小时」，不写死数字格式） */
+const intervalText = (hours: number): string => L('dh.task.hours').replace('{n}', String(hours))
+/** 点开间隔下拉 → 点那一档（选项只在展开时渲染） */
+const pickInterval = (testId: string, hours: number): void => {
+  fireEvent.click(selectOf(testId))
+  fireEvent.click(screen.getByRole('option', { name: intervalText(hours) }))
+}
 
 describe('① 目录回什么就摆什么', () => {
   it('两条任务的开关与间隔按回值渲染（6h / 24h，不是一律第一档）', async () => {
     stubPocketai(baseImpls())
     mountWithProviders(<DataHealthPanel />)
 
-    const kb = (await screen.findByTestId('dh-task-interval-kb_health_check')) as HTMLSelectElement
+    const kb = (await screen.findByTestId('dh-task-interval-kb_health_check')) as HTMLButtonElement
     const verify = selectOf('dh-task-interval-backup_verify')
-    expect(kb.value).toBe('6')
-    expect(verify.value).toBe('24')
+    expect(kb.textContent).toContain(intervalText(6))
+    expect(verify.textContent).toContain(intervalText(24))
     expect(checkboxOf('dh-task-enabled-kb_health_check').checked).toBe(true)
     expect(checkboxOf('dh-task-enabled-backup_verify').checked).toBe(true)
     // 两行「上次执行」照旧在（关掉控件不等于关掉这一格的信息）
@@ -137,17 +145,17 @@ describe('② 改开关／间隔只发这两粒，并以回执为准', () => {
   it('改间隔 → 发 {intervalHours:12}，回执后下拉停在 12', async () => {
     stubPocketai(baseImpls())
     mountWithProviders(<DataHealthPanel />)
-    const sel = (await screen.findByTestId('dh-task-interval-backup_verify')) as HTMLSelectElement
+    await screen.findByTestId('dh-task-interval-backup_verify')
 
-    fireEvent.change(sel, { target: { value: '12' } })
+    pickInterval('dh-task-interval-backup_verify', 12)
 
     await waitFor(() => {
       const call = pocketaiCalls().find((c) => c.fn === 'setTaskSchedule')
       expect(call?.args).toEqual(['backup_verify', { intervalHours: 12 }])
     })
-    await waitFor(() => expect(selectOf('dh-task-interval-backup_verify').value).toBe('12'))
+    await waitFor(() => expect(selectOf('dh-task-interval-backup_verify').textContent).toContain(intervalText(12)))
     // 另一条没被顺手改掉
-    expect(selectOf('dh-task-interval-kb_health_check').value).toBe('6')
+    expect(selectOf('dh-task-interval-kb_health_check').textContent).toContain(intervalText(6))
   })
 })
 
@@ -159,12 +167,12 @@ describe('③ 主进程拒了就如实说，屏上不许跟着变', () => {
       })
     )
     mountWithProviders(<DataHealthPanel />)
-    const sel = (await screen.findByTestId('dh-task-interval-kb_health_check')) as HTMLSelectElement
+    await screen.findByTestId('dh-task-interval-kb_health_check')
 
-    fireEvent.change(sel, { target: { value: '12' } })
+    pickInterval('dh-task-interval-kb_health_check', 12)
 
     await screen.findByText(L('dh.task.invalidInterval'))
-    await waitFor(() => expect(selectOf('dh-task-interval-kb_health_check').value).toBe('6'))
+    await waitFor(() => expect(selectOf('dh-task-interval-kb_health_check').textContent).toContain(intervalText(6)))
   })
 })
 

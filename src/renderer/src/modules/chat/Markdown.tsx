@@ -82,10 +82,10 @@ const BASE_COMPONENTS: Components = {
   a: ({ node, href, children, ...props }) => {
     // 非白名单协议：渲染为无 href 的纯文本样式锚点，不可点击
     if (!href || !SAFE_NAV_HREF.test(href)) {
-      return <a {...props} className="text-[var(--color-accent)] underline">{children}</a>
+      return <a {...props} className="text-[var(--color-text)] underline underline-offset-2">{children}</a>
     }
     return (
-      <a {...props} href={href} target="_blank" rel="noreferrer" className="text-[var(--color-accent)] underline">
+      <a {...props} href={href} target="_blank" rel="noreferrer" className="text-[var(--color-text)] underline underline-offset-2">
         {children}
       </a>
     )
@@ -98,7 +98,7 @@ const BASE_COMPONENTS: Components = {
       const label = alt || '[image]'
       const href = safeHttpHref(src)
       return href ? (
-        <a href={href} target="_blank" rel="noreferrer" className="text-[var(--color-accent)] underline">
+        <a href={href} target="_blank" rel="noreferrer" className="text-[var(--color-text)] underline underline-offset-2">
           {label}
         </a>
       ) : (
@@ -200,7 +200,7 @@ const CodeBlock: React.FC<{ block: ParsedCodeBlock; children: React.ReactNode }>
         <button
           type="button"
           onClick={() => setCollapsed((v) => !v)}
-          className="block w-full py-1 text-center text-[11px] text-[var(--color-text-muted)] hover:text-[var(--color-accent)] transition-colors"
+          className="block w-full py-1 text-center text-[11px] text-[var(--color-text-muted)] hover:text-[var(--color-text)] transition-colors"
         >
           {collapsed ? t('chat.codeExpand', { n: lines }) : t('chat.codeCollapse')}
         </button>
@@ -253,7 +253,7 @@ export const Markdown: React.FC<{
         if (!Number.isFinite(n)) return <sup {...props}>{children}</sup>
         const inRange = n >= 1 && n <= citationCount
         const cls = inRange
-          ? 'kb-citation inline-flex items-center align-super mx-0.5 px-1 rounded border border-[var(--color-border)] text-[10px] leading-[1.4] text-[var(--color-accent)] hover:bg-[var(--color-accent-soft)] transition-colors'
+          ? 'kb-citation inline-flex items-center align-super mx-0.5 px-1 rounded border border-[var(--rule-strong)] text-[10px] leading-[1.4] text-[var(--color-text-weak)] hover:bg-[var(--color-hover-overlay)] transition-colors'
           : 'kb-citation inline-flex items-center align-super mx-0.5 px-1 rounded border border-[var(--color-border)] text-[10px] leading-[1.4] text-[var(--color-text-muted)]'
         if (inRange && onCitationRef.current) {
           return (

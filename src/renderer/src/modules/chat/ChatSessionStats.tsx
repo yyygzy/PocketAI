@@ -76,7 +76,7 @@ export const ChatSessionStats: React.FC<Props> = ({ stats, unread, onRetry }) =>
       {open && (
         <div
           data-testid="chat-session-stats-panel"
-          className="absolute top-full right-0 mt-1 z-50 w-[340px] rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-elevated)] shadow-2xl px-3 py-2"
+          className="absolute top-full right-0 mt-1 z-50 w-[340px] rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-bg-elevated)] shadow-[var(--shadow-soft)] px-3 py-2"
         >
           {unread ? (
             <div role="alert" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--color-danger)]">

@@ -52,7 +52,8 @@ export default function App() {
   const setWizard = useAppStore((s) => s.setWizard)
 
   // 仅 UI 本地状态：锁屏密码输入
-  const [collapsed, setCollapsed] = useState(false)
+  // 纸墨布局默认收起成 68px 印章图标栏，点「›」可展开回 200px
+  const [collapsed, setCollapsed] = useState(true)
   // 待发提醒中心（仅主窗口；独立窗口/浮窗不挂）
   const [remindersOpen, setRemindersOpen] = useState(false)
   const [lockPwd, setLockPwd] = useState('')

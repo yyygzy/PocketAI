@@ -770,8 +770,8 @@ export const Composer: React.FC<Props> = ({
 
         {/* 引用回复条：显示被引用消息的角色+内容预览，可取消 */}
         {replyTo && (
-          <div className="flex items-start gap-2 mb-1.5 px-3 py-1.5 rounded-lg bg-[var(--color-hover-overlay)] border-l-2 border-[var(--color-accent)]">
-            <span className={`shrink-0 text-[10px] px-1.5 py-0.5 rounded ${replyTo.role === 'user' ? 'bg-[var(--color-accent)] text-white' : 'bg-[var(--color-border)] text-[var(--color-text-muted)]'}`}>
+          <div className="flex items-start gap-2 mb-1.5 px-3 py-1.5 rounded-lg bg-[var(--color-hover-overlay)] border-l-2 border-[var(--color-text-weak)]">
+            <span className={`shrink-0 text-[10px] px-1.5 py-0.5 rounded ${replyTo.role === 'user' ? 'bg-[var(--color-text)] text-[var(--color-surface)]' : 'bg-[var(--color-border)] text-[var(--color-text-muted)]'}`}>
               {replyTo.role === 'user' ? t('chat.you') : t('chat.assistant')}
             </span>
             <span className="flex-1 text-[12px] text-[var(--color-text-muted)] line-clamp-2 break-all">
@@ -837,11 +837,11 @@ export const Composer: React.FC<Props> = ({
               title={t('composer.tools.hint')}
               className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
                 agentMode
-                  ? 'border-[var(--color-accent)] text-[var(--color-accent)] bg-[var(--color-hover-overlay)]'
+                  ? 'border-[var(--color-text-weak)] text-[var(--color-text)] bg-[var(--color-hover-overlay)]'
                   : 'border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-text)]'
               }`}
             >
-              <span className={`w-1.5 h-1.5 rounded-full ${agentMode ? 'bg-[var(--color-accent)]' : 'bg-[var(--color-text-muted)]'}`} />
+              <span className={`w-1.5 h-1.5 rounded-full ${agentMode ? 'bg-[var(--color-text-weak)]' : 'bg-[var(--color-text-muted)]'}`} />
               {t('composer.tools.label')}
             </button>
             {agentMode && (
@@ -946,8 +946,8 @@ export const Composer: React.FC<Props> = ({
         )}
 
         <div
-          className={`relative flex items-end gap-2 bg-[var(--color-sidebar)] border rounded-2xl p-2 transition-colors ${
-            dragOver ? 'border-[var(--color-accent)] ring-2 ring-[var(--color-accent)]' : 'border-[var(--color-border)] focus-within:border-[var(--color-accent)]'
+          className={`relative flex items-end gap-2 bg-[var(--color-bg-secondary)] border rounded-[var(--radius-lg)] shadow-[var(--shadow-soft)] p-2 transition-colors ${
+            dragOver ? 'border-[var(--color-text-weak)] ring-2 ring-[var(--color-text-weak)]' : 'border-[var(--rule-strong)] focus-within:border-[var(--color-text-weak)]'
           }`}
           onDrop={handleDrop}
           onDragOver={handleDragOver}
@@ -1003,7 +1003,7 @@ export const Composer: React.FC<Props> = ({
             }}
             className={`shrink-0 w-9 h-9 flex items-center justify-center rounded-xl transition-colors ${
               plusOpen
-                ? 'text-[var(--color-accent)] bg-[var(--color-hover-overlay)]'
+                ? 'text-[var(--color-text)] bg-[var(--color-hover-overlay)]'
                 : 'text-[var(--color-text-muted)] hover:bg-[var(--color-hover-overlay)] hover:text-[var(--color-text)]'
             }`}
           >
@@ -1114,14 +1114,14 @@ export const Composer: React.FC<Props> = ({
             <button
               onClick={submit}
               disabled={!canSend || (!text.trim() && attachments.length === 0)}
-              className="shrink-0 h-9 px-4 rounded-xl bg-[var(--color-accent)] text-[var(--color-on-accent)] text-sm font-medium disabled:opacity-30 hover:opacity-90"
+              className="shrink-0 h-9 px-4 rounded-[var(--radius-sm)] bg-[var(--seal-bg)] text-white text-sm font-medium disabled:opacity-30 hover:opacity-90"
             >
               {t('common.send')}
             </button>
           )}
         </div>
         {dragOver && (
-          <div className="text-[11px] text-[var(--color-accent)] mt-1 text-center">
+          <div className="text-[11px] text-[var(--color-text)] mt-1 text-center">
             {t('chat.dropToAdd')}
           </div>
         )}

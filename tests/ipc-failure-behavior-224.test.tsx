@@ -48,26 +48,29 @@ describe('① 知识库问答的「自动清理」下拉：真抛错不许把乐
     onKbAskDone: () => () => {},
     onKbAskError: () => () => {}
   })
-  /** 展开历史面板 → 展开保留策略 → 把「每库最多保留」改成 50 */
-  const pickCount = async (): Promise<HTMLSelectElement> => {
+  /** 展开历史面板 → 展开保留策略 → 把「每库最多保留」改成 50（自绘下拉：点开触发器再点那一档） */
+  const pickCount = async (): Promise<HTMLButtonElement> => {
     await settle()
     fireEvent.click(screen.getByText(new RegExp(`^${L('kb.askHistory')}`)))
     await settle()
     fireEvent.click(screen.getByText(L('kb.askRetention')))
     await settle()
     const label = screen.getByText(L('kb.askRetentionCount'))
-    const sel = label.nextElementSibling as HTMLSelectElement
-    fireEvent.change(sel, { target: { value: '50' } })
+    const sel = label.parentElement!.querySelector('[role="combobox"]') as HTMLButtonElement
+    fireEvent.click(sel)
+    fireEvent.click(screen.getByRole('option', { name: '50' }))
     await settle()
     return sel
   }
+  /** 屏上那一档的文字（0 档显示的是「不限」，不是数字 0） */
+  const shown = (sel: HTMLButtonElement): string => sel.textContent ?? '(没有选中项)'
 
   it('reject ⇒ 下拉回到改之前的值，且 toast 逐字给出原因（§221 只管到了 resolve 面这一半）', async () => {
     stubPocketai(stubs(() => Promise.reject(new Error('库被占用'))))
     mountWithProviders(<KbAskPanel kb={kb} />)
     const sel = await pickCount()
     await waitFor(() => expect(panels().join('|')).toContain('库被占用'))
-    expect(sel.value).toBe('0')
+    expect(shown(sel)).toBe(L('kb.askRetentionUnlimited'))
   })
 
   it('反向对照：resolve 的成功 ⇒ 新值留住 ＋ 那句「已保存」，一条 [ipc] 留痕都不许有', async () => {
@@ -75,7 +78,7 @@ describe('① 知识库问答的「自动清理」下拉：真抛错不许把乐
     mountWithProviders(<KbAskPanel kb={kb} />)
     const sel = await pickCount()
     await waitFor(() => expect(panels().join('|')).toContain(L('kb.askRetentionSaved')))
-    expect(sel.value).toBe('50')
+    expect(shown(sel)).toBe('50')
     expect(traces()).toEqual([])
   })
 })

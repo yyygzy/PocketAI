@@ -20,6 +20,7 @@ import { errText } from '../../utils/error'
 import { LoadFailNotice } from '../../components/LoadFailNotice'
 import { useConfirm } from '../../components/ConfirmDialog'
 import { useToast } from '../../components/ToastProvider'
+import { Select } from '../../components/Select'
 
 /** 源语言候选（含自动检测） */
 const SOURCE_LANGS: TranslateLang[] = [
@@ -522,18 +523,13 @@ export const TranslateModule: React.FC = () => {
       <div className="flex-1 flex flex-col min-w-0 p-3 gap-2">
         {/* 控制行 */}
         <div className="flex flex-wrap items-center gap-2">
-          <select
+          <Select
             className="input text-xs py-1 w-auto disabled:opacity-50"
             value={sourceLang}
             disabled={running}
-            onChange={(e) => setSourceLang(e.target.value as TranslateLang)}
-          >
-            {SOURCE_LANGS.map((code) => (
-              <option key={code} value={code}>
-                {t(langKey(code))}
-              </option>
-            ))}
-          </select>
+            onChange={(v) => setSourceLang(v as TranslateLang)}
+            options={SOURCE_LANGS.map((code) => ({ value: code, label: t(langKey(code)) }))}
+          />
           <button
             className="btn-ghost text-xs py-1 px-2 disabled:opacity-40"
             onClick={handleSwap}
@@ -542,18 +538,13 @@ export const TranslateModule: React.FC = () => {
           >
             ⇄
           </button>
-          <select
+          <Select
             className="input text-xs py-1 w-auto disabled:opacity-50"
             value={targetLang}
             disabled={running}
-            onChange={(e) => setTargetLang(e.target.value as Exclude<TranslateLang, 'auto'>)}
-          >
-            {TARGET_LANGS.map((code) => (
-              <option key={code} value={code}>
-                {t(langKey(code))}
-              </option>
-            ))}
-          </select>
+            onChange={(v) => setTargetLang(v as Exclude<TranslateLang, 'auto'>)}
+            options={TARGET_LANGS.map((code) => ({ value: code, label: t(langKey(code)) }))}
+          />
 
           <span className="w-px h-4 bg-[var(--color-border)] mx-1" />
 
@@ -567,57 +558,51 @@ export const TranslateModule: React.FC = () => {
               </button>
             </div>
           )}
-          <select
+          <Select
             className="input text-xs py-1 w-auto max-w-[9rem]"
             value={providerId}
-            onChange={(e) => {
-              setProviderId(e.target.value)
-              const p = enabledProviders.find((x) => x.id === e.target.value)
+            onChange={(v) => {
+              setProviderId(v)
+              const p = enabledProviders.find((x) => x.id === v)
               setModel(p ? enabledModelsOf(p)[0] ?? '' : '')
             }}
-          >
-            {enabledProviders.length === 0 && !disabledSelectedProvider && !providersUnread && (
-              <option value="">{t('translate.noProvider')}</option>
-            )}
-            {enabledProviders.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-            {/* 回填历史：原 provider 已停用/已删除时以禁用选项保留显示 */}
-            {disabledSelectedProvider && (
-              <option value={disabledSelectedProvider.id} disabled>
-                {disabledSelectedProvider.name} {t('translate.providerDisabled')}
-              </option>
-            )}
-          </select>
-          <select
-            data-testid="translate-model-select"
+            options={[
+              ...(enabledProviders.length === 0 && !disabledSelectedProvider && !providersUnread
+                ? [{ value: '', label: t('translate.noProvider') }]
+                : []),
+              ...enabledProviders.map((p) => ({ value: p.id, label: p.name })),
+              ...(disabledSelectedProvider
+                ? [
+                    {
+                      value: disabledSelectedProvider.id,
+                      label: `${disabledSelectedProvider.name} ${t('translate.providerDisabled')}`,
+                      disabled: true
+                    }
+                  ]
+                : [])
+            ]}
+          />
+          <Select
             className="input text-xs py-1 w-auto max-w-[12rem]"
+            data-testid="translate-model-select"
             value={model}
-            onChange={(e) => setModel(e.target.value)}
-          >
-            {modelOptions.length === 0 && (
-              <option value="">{t('translate.noModel')}</option>
-            )}
-            {modelOptions.map((m) => (
-              <option key={m} value={m} disabled={!enabledModels.includes(m)}>
-                {m}{!enabledModels.includes(m) ? ` ${t('translate.modelDisabled')}` : ''}
-              </option>
-            ))}
-          </select>
+            onChange={(v) => setModel(v)}
+            options={[
+              ...(modelOptions.length === 0 ? [{ value: '', label: t('translate.noModel') }] : []),
+              ...modelOptions.map((m) => ({
+                value: m,
+                label: `${m}${!enabledModels.includes(m) ? ` ${t('translate.modelDisabled')}` : ''}`,
+                disabled: !enabledModels.includes(m)
+              }))
+            ]}
+          />
 
-          <select
+          <Select
             className="input text-xs py-1 w-auto"
             value={style}
-            onChange={(e) => setStyle(e.target.value as TranslateStyle)}
-          >
-            {STYLES.map((s) => (
-              <option key={s} value={s}>
-                {t(styleKey(s))}
-              </option>
-            ))}
-          </select>
+            onChange={(v) => setStyle(v as TranslateStyle)}
+            options={STYLES.map((s) => ({ value: s, label: t(styleKey(s)) }))}
+          />
 
           <label className="flex items-center gap-1 text-[11px] text-[var(--color-text-muted)] cursor-pointer">
             <input
@@ -760,11 +745,11 @@ const GlossaryPanel: React.FC<{
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--color-modal-overlay)]"
       onClick={onClose}
     >
       <div
-        className="w-[28rem] max-h-[70vh] flex flex-col rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)] shadow-xl"
+        className="w-[28rem] max-h-[70vh] flex flex-col rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-bg-elevated)] shadow-[var(--shadow-soft)]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-4 py-3 border-b border-[var(--color-border)] flex items-center justify-between">
@@ -790,7 +775,7 @@ const GlossaryPanel: React.FC<{
                 className="group flex items-center justify-between text-xs px-2 py-1.5 rounded hover:bg-[var(--color-hover-overlay)]"
               >
                 <span className="truncate">
-                  <span className="text-[var(--color-accent)]">{g.sourceTerm}</span>
+                  <span className="text-[var(--color-text)]">{g.sourceTerm}</span>
                   <span className="mx-1.5 text-[var(--color-text-muted)]">=</span>
                   <span>{g.targetTerm}</span>
                 </span>

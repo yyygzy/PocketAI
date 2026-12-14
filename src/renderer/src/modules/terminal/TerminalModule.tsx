@@ -248,7 +248,7 @@ export const TerminalModule: React.FC = () => {
         {stripAnsi(output)}
         {clipped && <p className="text-[var(--color-text-muted)] italic">{t('terminal.outputTruncated')}</p>}
         {error && (
-          <span className="text-red-400">{error}</span>
+          <span className="text-[var(--color-danger)]">{error}</span>
         )}
       </pre>
       <div className="flex items-center gap-2 shrink-0">

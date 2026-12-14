@@ -111,8 +111,9 @@ describe('332② 库表单：切库后用新库的值重挂，保存写的是这
     await waitFor(() => expect(nameBox()).toBeTruthy())
     fireEvent.change(nameBox(), { target: { value: '甲库' } })
     // 选内置那家 provider：此时模型字段是只读的常量（`BUILTIN_EMBED_MODEL`），两道必填校验自然过
-    const select = document.querySelector('select') as HTMLSelectElement
-    fireEvent.change(select, { target: { value: 'builtin' } })
+    // 自绘下拉：点开触发器，再点那一条 option
+    fireEvent.click(document.querySelector('[role="combobox"]') as HTMLButtonElement)
+    fireEvent.click(screen.getByRole('option', { name: L('kb.builtinProvider') }))
 
     const save = screen.getByText(L('common.save'))
     fireEvent.click(save)

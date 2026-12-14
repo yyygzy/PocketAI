@@ -31,7 +31,7 @@ export const LockOverlay: React.FC<{
       : t('lock.encUnread', { msg: encErr ?? '' })
   return (
     <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-[var(--color-modal-overlay)] backdrop-blur-sm">
-      <div className="w-80 rounded-xl bg-[var(--color-surface)] border border-[var(--color-border)] p-8 text-center shadow-2xl">
+      <div className="w-80 rounded-[var(--radius-lg)] bg-[var(--color-bg-elevated)] border border-[var(--color-border)] p-8 text-center shadow-[var(--shadow-soft)]">
         <div className="mb-4 text-4xl">🔒</div>
         <h2 className="mb-2 text-xl font-semibold text-[var(--color-text)]">{t('lock.locked')}</h2>
         <p className="mb-6 text-sm text-[var(--color-text-muted)]">{subtitle}</p>
@@ -43,7 +43,7 @@ export const LockOverlay: React.FC<{
             onChange={(e) => onPwdChange(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && onUnlock()}
             placeholder={t('lock.pwdPlaceholder')}
-            className="mb-3 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-input-bg)] px-4 py-2 text-[var(--color-text)] outline-none focus:border-[var(--color-accent)]"
+            className="mb-3 w-full rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-input-bg)] px-4 py-2 text-[var(--color-text)] outline-none focus:border-[var(--color-text-weak)]"
           />
         )}
         {/* §372：恢复码那一格只长在启动解锁窗（ENCRYPTION_RECOVER 不在锁屏白名单），
@@ -55,7 +55,7 @@ export const LockOverlay: React.FC<{
         <button
           onClick={onUnlock}
           disabled={encPending}
-          className="w-full rounded-lg bg-[var(--color-accent)] px-4 py-2 font-medium text-[var(--color-on-accent)] hover:opacity-90 disabled:opacity-50 disabled:hover:opacity-100"
+          className="w-full rounded-[var(--radius-sm)] bg-[var(--color-text)] px-4 py-2 font-medium text-[var(--color-surface)] hover:opacity-90 disabled:opacity-50 disabled:hover:opacity-100"
         >
           {/* none 模式没有凭据可校验，按钮文案不许暗示「解锁=受保护」；确认中则根本不给出可点的按钮 */}
           {encPending

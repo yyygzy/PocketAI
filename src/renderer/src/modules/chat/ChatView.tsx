@@ -1050,7 +1050,7 @@ export const ChatView: React.FC<Props> = ({
   return (
     <div className="flex-1 flex flex-col min-w-0">
       {/* 顶部模型选择栏 */}
-      <div className="shrink-0 min-h-12 flex items-center px-4 border-b border-[var(--color-border)] py-1.5">
+      <div className="shrink-0 min-h-14 flex items-center px-4 border-b border-[var(--color-border)] py-1.5">
         <ModelSelector
           providers={providers}
           targets={targets}
@@ -1186,7 +1186,7 @@ export const ChatView: React.FC<Props> = ({
             value={searchKeyword}
             onChange={(e) => setSearchKeyword(e.target.value)}
             placeholder={t('chatview.searchPlaceholder')}
-            className="flex-1 min-w-0 px-2 py-1 text-sm rounded border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] outline-none focus:border-[var(--color-accent)]"
+            className="flex-1 min-w-0 px-2 py-1 text-sm rounded border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] outline-none focus:border-[var(--color-text-weak)]"
           />
           <span className="text-xs text-[var(--color-text-muted)] whitespace-nowrap tabular-nums">
             {matchIds.length === 0 ? '0/0' : `${curMatchIdx + 1}/${matchIds.length}`}
@@ -1231,7 +1231,7 @@ export const ChatView: React.FC<Props> = ({
               <div key={m.id} className="flex items-center gap-2 text-[11px] group/pin">
                 <button
                   onClick={() => jumpToPinned(m.id)}
-                  className="flex-1 min-w-0 text-left flex items-center gap-1.5 text-[var(--color-text-muted)] hover:text-[var(--color-accent)] transition-colors"
+                  className="flex-1 min-w-0 text-left flex items-center gap-1.5 text-[var(--color-text-muted)] hover:text-[var(--color-text)] transition-colors"
                   title={m.content}
                 >
                   <span className="shrink-0">📌</span>
@@ -1251,7 +1251,7 @@ export const ChatView: React.FC<Props> = ({
             {!pinsExpanded && pinnedList.length > 3 && (
               <button
                 onClick={() => setPinsExpanded(true)}
-                className="self-start text-[11px] text-[var(--color-text-muted)] hover:text-[var(--color-accent)] transition-colors"
+                className="self-start text-[11px] text-[var(--color-text-muted)] hover:text-[var(--color-text)] transition-colors"
               >
                 {t('chat.morePinned', { n: pinnedList.length - 3 })}
               </button>
@@ -1335,7 +1335,7 @@ export const ChatView: React.FC<Props> = ({
           ) : listCount === 0 ? (
             <div className="flex flex-col items-center justify-center min-h-72 text-center px-6 py-6">
               <div className="text-4xl mb-3">🎒</div>
-              {assistantName && <p className="text-[var(--color-text)] font-semibold">{assistantName}</p>}
+              {assistantName && <p className="font-serif text-base text-[var(--color-text)] font-semibold">{assistantName}</p>}
               {welcomeMessage ? (
                 <p className="text-sm text-[var(--color-text-muted)] mt-2 max-w-md leading-relaxed whitespace-pre-wrap">
                   {welcomeMessage}
@@ -1590,7 +1590,7 @@ export const ChatView: React.FC<Props> = ({
               <button
                 onClick={jumpToTop}
                 title={t('chat.jumpToTop')}
-                className="w-9 h-9 rounded-full bg-[var(--color-sidebar)] border border-[var(--color-border)] shadow-md flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-accent)] hover:border-[var(--color-accent)] transition-colors"
+                className="w-9 h-9 rounded-full bg-[var(--color-sidebar)] border border-[var(--color-border)] shadow-md flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:border-[var(--rule-strong)] transition-colors"
               >
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m18 15-6-6-6 6"/></svg>
               </button>
@@ -1599,7 +1599,7 @@ export const ChatView: React.FC<Props> = ({
               <button
                 onClick={jumpToBottom}
                 title={t('chat.jumpToBottom')}
-                className="w-9 h-9 rounded-full bg-[var(--color-accent)] text-[var(--color-on-accent)] shadow-md flex items-center justify-center hover:opacity-90 transition-opacity"
+                className="w-9 h-9 rounded-full bg-[var(--color-text)] text-[var(--color-surface)] shadow-md flex items-center justify-center hover:opacity-90 transition-opacity"
               >
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6"/></svg>
               </button>
@@ -1683,8 +1683,8 @@ export const ChatView: React.FC<Props> = ({
 
       {/* 系统提示词覆盖弹层：textarea 预填当前 override，无 override 时灰色显示助手默认预览 */}
       {sysOverrideOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={() => setSysOverrideOpen(false)}>
-          <div className="bg-[var(--color-bg)] border border-[var(--color-border)] rounded-lg shadow-xl w-[520px] max-h-[70vh] flex flex-col p-5" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--color-modal-overlay)]" onClick={() => setSysOverrideOpen(false)}>
+          <div className="bg-[var(--color-bg-elevated)] border border-[var(--color-border)] rounded-[var(--radius-lg)] shadow-[var(--shadow-soft)] w-[520px] max-h-[70vh] flex flex-col p-5" onClick={(e) => e.stopPropagation()}>
             <h3 className="text-base font-semibold mb-1">{t('chat.sysOverride.title')}</h3>
             <p className="text-xs text-[var(--color-text-muted)] mb-3">
               {assistant?.systemPrompt ? t('chat.sysOverride.ph') : t('chat.sysOverride.phNoAssistant')}
@@ -1700,7 +1700,7 @@ export const ChatView: React.FC<Props> = ({
               onChange={(e) => setSysOverrideText(e.target.value)}
               placeholder={t('chat.sysOverride.ph')}
               rows={6}
-              className="w-full px-3 py-2 border border-[var(--color-border)] rounded bg-[var(--color-input-bg)] text-sm outline-none focus:border-[var(--color-accent)] resize-y"
+              className="w-full px-3 py-2 border border-[var(--color-border)] rounded bg-[var(--color-input-bg)] text-sm outline-none focus:border-[var(--color-text-weak)] resize-y"
             />
             <div className="flex gap-2 mt-4 justify-end">
               <button
@@ -1721,7 +1721,7 @@ export const ChatView: React.FC<Props> = ({
                   onSetSystemPromptOverride?.(v)
                   setSysOverrideOpen(false)
                 }}
-                className="px-3 py-1.5 text-xs bg-[var(--color-accent)] text-white rounded hover:opacity-90"
+                className="px-3 py-1.5 text-xs bg-[var(--color-text)] text-[var(--color-surface)] rounded hover:opacity-90"
               >
                 {t('chat.sysOverride.save')}
               </button>

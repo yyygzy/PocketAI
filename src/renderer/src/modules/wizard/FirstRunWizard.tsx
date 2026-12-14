@@ -10,6 +10,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useI18n } from '../../i18n'
 import { assistantDisplayName, assistantDisplayDescription } from '../../utils/assistant-display'
 import { OllamaPanel } from '../../components/OllamaPanel'
+import { Select } from '../../components/Select'
 import { LoadFailNotice } from '../../components/LoadFailNotice'
 import { ShowingDefaultsNotice } from '../../components/ShowingDefaultsNotice'
 import { logIpcError, reportIpcError, isIpcFail, hasIpcFailed, ipcFailText } from '../../utils/ipc'
@@ -600,7 +601,7 @@ export const FirstRunWizard: React.FC<{ variant: WizardVariant; onClose: () => v
   // 硬件档位那一行在重检页与欢迎页各渲染一次 ⇒ 句式只在这一处定义（§256 补失败档时没第三份可抄）
   const recSummary = recommendation ? (
     <div className="mt-3 rounded-lg border border-[var(--color-border)] p-3 text-[12px]">
-      <span className="text-[var(--color-accent)] font-medium">{t(modelRecKey('tier', recommendation.tier))}</span>
+      <span className="text-[var(--color-text)] font-medium">{t(modelRecKey('tier', recommendation.tier))}</span>
       <span className="text-[var(--color-text-muted)]"> — {t(modelRecKey('summary', recommendation.summary), recommendation.summaryParams)}</span>
     </div>
   ) : recFail ? (
@@ -667,7 +668,7 @@ export const FirstRunWizard: React.FC<{ variant: WizardVariant; onClose: () => v
       <p className="text-[var(--color-warning)]">{t('wizard.hwNotMeasured')}</p>
       <button
         data-testid="wizard-hardware-retry"
-        className="mt-1 text-xs underline text-[var(--color-accent)]"
+        className="mt-1 text-xs underline text-[var(--color-text)]"
         onClick={() => loadHardware(true)}
       >
         {t('wizard.hwRetry')}
@@ -717,9 +718,9 @@ export const FirstRunWizard: React.FC<{ variant: WizardVariant; onClose: () => v
             key={i}
             className={`h-1.5 rounded-full transition-all ${
               i === step
-                ? 'w-6 bg-[var(--color-accent)]'
+                ? 'w-6 bg-[var(--color-text-weak)]'
                 : i < step
-                ? 'w-1.5 bg-[var(--color-accent)] opacity-50'
+                ? 'w-1.5 bg-[var(--color-text-weak)] opacity-50'
                 : 'w-1.5 bg-[var(--color-border)]'
             }`}
           />
@@ -762,7 +763,7 @@ export const FirstRunWizard: React.FC<{ variant: WizardVariant; onClose: () => v
           <div className="flex flex-col gap-2" data-wizard-security-choices>
             <button
               type="button"
-              className={`rounded-lg border p-3 text-left ${securityChoice === 'keychain' ? 'border-[var(--color-accent)]' : 'border-[var(--color-border)]'}`}
+              className={`rounded-lg border p-3 text-left ${securityChoice === 'keychain' ? 'border-[var(--color-text-weak)]' : 'border-[var(--color-border)]'}`}
               data-wizard-security="keychain"
               disabled={busy || encStatus?.mode === 'db' || encStatus?.keychainAvailable === false}
               onClick={() => setSecurityChoice('keychain')}
@@ -772,7 +773,7 @@ export const FirstRunWizard: React.FC<{ variant: WizardVariant; onClose: () => v
             </button>
             <button
               type="button"
-              className={`rounded-lg border p-3 text-left ${securityChoice === 'master' ? 'border-[var(--color-accent)]' : 'border-[var(--color-border)]'}`}
+              className={`rounded-lg border p-3 text-left ${securityChoice === 'master' ? 'border-[var(--color-text-weak)]' : 'border-[var(--color-border)]'}`}
               data-wizard-security="master"
               disabled={busy}
               onClick={() => setSecurityChoice('master')}
@@ -887,7 +888,7 @@ export const FirstRunWizard: React.FC<{ variant: WizardVariant; onClose: () => v
                     }}
                     className={`px-3 py-2 rounded-lg border text-[12px] text-left transition-colors ${
                       active
-                        ? 'border-[var(--color-accent)] bg-[var(--color-accent)]/10 text-[var(--color-accent)]'
+                        ? 'border-[var(--color-text-weak)] bg-[var(--color-surface-hover)] text-[var(--color-text)]'
                         : 'border-[var(--color-border)] hover:border-[var(--color-border)] hover:bg-[var(--color-hover-overlay)] text-[var(--color-text)]'
                     }`}
                   >
@@ -963,7 +964,7 @@ export const FirstRunWizard: React.FC<{ variant: WizardVariant; onClose: () => v
                       onClick={() => setSelectedAssistantId(a.id)}
                       className={`px-3 py-2 rounded-lg border text-left transition-colors ${
                         active
-                          ? 'border-[var(--color-accent)] bg-[var(--color-accent)]/10'
+                          ? 'border-[var(--color-text-weak)] bg-[var(--color-surface-hover)]'
                           : 'border-[var(--color-border)] hover:bg-[var(--color-hover-overlay)]'
                       }`}
                     >
@@ -1109,18 +1110,13 @@ export const FirstRunWizard: React.FC<{ variant: WizardVariant; onClose: () => v
                 {probeCandidates.length > 1 ? (
                   <label className="text-[11px] text-[var(--color-text-muted)]">
                     {t('wizard.probeModelLabel')}
-                    <select
+                    <Select
                       className="select-mini ml-2"
                       value={activeProbeModel}
                       disabled={probing}
-                      onChange={(e) => setProbeModel(e.target.value)}
-                    >
-                      {probeCandidates.map((m) => (
-                        <option key={m} value={m}>
-                          {m}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(v) => setProbeModel(v)}
+                      options={probeCandidates.map((m) => ({ value: m, label: m }))}
+                    />
                   </label>
                 ) : (
                   <span className="text-[11px] font-mono text-[var(--color-text)]">{activeProbeModel}</span>
@@ -1184,7 +1180,7 @@ export const FirstRunWizard: React.FC<{ variant: WizardVariant; onClose: () => v
 
 const Overlay: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <div className="fixed inset-0 z-[9998] flex items-center justify-center bg-[var(--color-modal-overlay)] backdrop-blur-sm">
-    <div className="w-[580px] max-w-[92vw] max-h-[88vh] overflow-y-auto rounded-xl bg-[var(--color-surface)] border border-[var(--color-border)] p-6 shadow-2xl">
+    <div className="w-[580px] max-w-[92vw] max-h-[88vh] overflow-y-auto rounded-[var(--radius-lg)] bg-[var(--color-bg-elevated)] border border-[var(--color-border)] p-6 shadow-[var(--shadow-soft)]">
       {children}
     </div>
   </div>

@@ -744,7 +744,7 @@ describe('§364 闸门：waitFor 的门不许等 A、断言却读 B（屏）', (
     //   还是响应落地），源码里看不出来——同一种形状（计数门＋先前上过屏＋现在要求不在）在 268 是会假红、在 347
     //   是设计内的在飞帧。⇒ 只能逐条判＋把名单钉死，别再试着用 subject 交集自动化（本批试过，见台账 §365）。
     const VERDICTS = [
-      'tests/approval-audit-panel-p0-2c-3.test.tsx:237 -> :238', // §436 新入名单（本批导出测试）：门等「正在导出」消失（那一发已落地），紧随断言成功/失败提示都不在 ⇒ 读的是落地后的帧，有牙；没进「等退场」桶是因为门前的 fireEvent 不读屏（retractOf 只看同一块里的 expect）。
+      'tests/approval-audit-panel-p0-2c-3.test.tsx:239 -> :240', // §436 新入名单（本批导出测试）：门等「正在导出」消失（那一发已落地），紧随断言成功/失败提示都不在 ⇒ 读的是落地后的帧，有牙；没进「等退场」桶是因为门前的 fireEvent 不读屏（retractOf 只看同一块里的 expect）。
       'tests/backup-cloud-time-327.test.tsx:73 -> :75',
       'tests/load-fail-read-retry-350.test.tsx:97 -> :99',
       'tests/load-fail-read-retry-352.test.tsx:90 -> :91',
@@ -760,8 +760,8 @@ describe('§364 闸门：waitFor 的门不许等 A、断言却读 B（屏）', (
       'tests/renderer-provider-http-confirm.test.tsx:64 -> :65',
       // SEC-16-11（reveal token）给本文件上方用例补桩后这颗「不在场」判据再次下移 293→298，判语本身不变（人工过目确认：同用例同形状）
       'tests/renderer-provider-settings.test.tsx:298 -> :299',
-      'tests/renderer-websearch-b3.test.tsx:74 -> :76', // §404 现量＋10：补搜索深度三档（档位选择与行内说明）插在上方，形状与判语一字未动；SEC-1 收口批删掉确认弹层后整体上移，重钉为 74→76
-      'tests/renderer-wizard-328.test.tsx:222 -> :223', // U-01：安全步 helper 插入后行号下移；判定语义未变
+      'tests/renderer-websearch-b3.test.tsx:94 -> :96', // §404 现量＋10：补搜索深度三档（档位选择与行内说明）插在上方，形状与判语一字未动；SEC-1 收口批删掉确认弹层后整体上移；原生 select→自绘 Select 后 helper 多了几行，门与断言各再下移 20 行，判语不变
+      'tests/renderer-wizard-328.test.tsx:226 -> :227', // U-01：安全步 helper 插入后行号下移；原生 select→自绘 Select 批再插几行 helper，整体又下移 4 行，判定语义未变
       'tests/capability-visibility-428.test.tsx:103 -> :104', // §429 迁移（原 §436 判语沿用）：门等 `reads === 1`（失败那一发已发出、渲染已重跑），紧随断言网格没长出假 0；门与断言读同一屏、失败落屏与计数条件同批 ⇒ 只会漏报，不会假红。
       'tests/chat-deep-search-running-461.test.tsx:191 -> :192', // §461 深搜提示：门等 getWebSearchConfig 那一发发出，紧随断言「quick 档屏上没有深搜提示」；门放行时配置 promise 未必已落地 ⇒ 只会假绿，判定本身由 judgeDeepSearchRunning 的三档单测兜底。
       'tests/chat-deep-search-running-461.test.tsx:198 -> :199', // §461 同上：auto 档末步没带 deepSearch，断言提示不在场。
@@ -858,10 +858,12 @@ describe('§364 闸门：waitFor 的门不许等 A、断言却读 B（屏）', (
       })`)
     expect(doubleNegative.domGates, 'not.toBeNull() ＝ 要求存在 ⇒ 门在读屏').toBe(1)
     expect(doubleNegative.positive).toEqual([])
-    // 反向对照⑦：helper 传递闭包（`shown()`→`sel()`→`screen`）⇒ 门读的是屏，不算候选
+    // 反向对照⑦：helper 传递闭包（`shown()`→`txt()`/`sel()`→`screen`）⇒ 门读的是屏，不算候选
+    // （自绘下拉没有 `.options[.selectedIndex]` 了：当前值读的是触发器的 textContent）
     const chainedHelper = scanSource('fx-chain-helper.tsx', `
-      const sel = (): HTMLSelectElement => screen.getByTestId('auto-lock') as HTMLSelectElement
-      const shown = (): string => sel().options[sel().selectedIndex]?.text ?? '(没有选中项)'
+      const sel = (): HTMLElement => screen.getByTestId('auto-lock')
+      const txt = (el: HTMLElement | null): string => (el?.textContent ?? '').trim() || '(没有选中项)'
+      const shown = (): string => txt(sel())
       it('t', async () => {
         await waitFor(() => expect(shown()).toBe('1 分钟'))
         expect(screen.queryByText('已保存')).not.toBeNull()

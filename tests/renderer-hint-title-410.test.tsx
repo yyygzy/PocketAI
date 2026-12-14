@@ -84,6 +84,12 @@ async function hintSpan(text: string | RegExp): Promise<HTMLElement> {
   return span as HTMLElement
 }
 
+/** 自绘下拉：点开触发器 → 点同名选项（原生 `<select>` 的 change 那套已不适用） */
+function pickOption(triggerName: RegExp, optionName: string): void {
+  fireEvent.click(screen.getByRole('combobox', { name: triggerName }))
+  fireEvent.click(screen.getByRole('option', { name: optionName }))
+}
+
 beforeEach(() => mount())
 
 describe('§410 行内说明不再被 truncate 裁，且 title 与正文同源', () => {
@@ -103,7 +109,7 @@ describe('§410 行内说明不再被 truncate 裁，且 title 与正文同源',
 
   it('切到 SearXNG＝地址为空与填好两种脸各自同源（被裁看不见的那半句「请确认实例可信」必须在 title 里）', async () => {
     await hintSpan(HINT_TAVILY)
-    fireEvent.change(screen.getByRole('combobox', { name: /服务商/ }), { target: { value: 'searxng' } })
+    pickOption(/服务商/, 'SearXNG（免 Key）')
     const empty = await hintSpan(HINT_SEARXNG_EMPTY)
     expect(empty.getAttribute('title')).toBe(HINT_SEARXNG_EMPTY)
 
@@ -117,7 +123,7 @@ describe('§410 行内说明不再被 truncate 裁，且 title 与正文同源',
 
   it('选 deep 时追加的那半句进同一颗 title（改前＝正文拼了、悬停没这份）', async () => {
     await hintSpan(HINT_TAVILY)
-    fireEvent.change(screen.getByRole('combobox', { name: /搜索深度/ }), { target: { value: 'deep' } })
+    pickOption(/搜索深度/, '深度（补读正文）')
     const grown = await hintSpan(new RegExp(DEEP_TAIL))
     expect(grown.getAttribute('title'), 'title 必须就是正文那份整句').toBe(grown.textContent)
     expect(grown.getAttribute('title'), '整句＝服务商那句＋分隔符＋深度那一档的说明（逐字取字典，不是截到后半句）').toBe(
@@ -139,7 +145,10 @@ describe('§410 行内说明不再被 truncate 裁，且 title 与正文同源',
 
   it('正向对照＋漏网钉：这一屏上带 truncate 的 span 只剩终端那一颗，且它有 title', async () => {
     await hintSpan(HINT_TAVILY)
-    const clipped = Array.from(document.querySelectorAll('span.truncate'))
+    // 自绘下拉的当前值 span 也带 truncate（那是有意的截断，不属于「行内说明」这一族）⇒ 先把触发器里的排掉
+    const clipped = Array.from(document.querySelectorAll('span.truncate')).filter(
+      (s) => !s.closest('[role="combobox"]')
+    )
     expect(clipped.map((s) => s.textContent), `现数屏上还带 truncate 的 span：${clipped.map((s) => s.textContent).join('｜')}`).toEqual([SHELL_OFF])
     expect(clipped[0]?.getAttribute('title'), '那颗一直没动是因为它有 title＝悬停补得回').toBe(SHELL_OFF)
   })

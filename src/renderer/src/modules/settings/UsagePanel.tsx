@@ -253,7 +253,7 @@ export const UsagePanel: React.FC = () => {
             <span className="text-xs font-semibold text-[var(--color-text)]">{t('usage.budget')}</span>
             <button
               type="button"
-              className="ml-auto text-[11px] text-[var(--color-text-muted)] hover:text-[var(--color-accent)]"
+              className="ml-auto text-[11px] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
               onClick={() => {
                 if (!budgetEditing) {
                   setBudgetDailyDraft(budget.daily !== null ? String(budget.daily) : '')
@@ -287,7 +287,7 @@ export const UsagePanel: React.FC = () => {
             <div className="mt-2 flex items-center gap-2 text-[11px]">
               <span className="text-[var(--color-text-muted)] shrink-0">{t('usage.budgetDaily')}</span>
               <input
-                className="w-20 px-1.5 py-1 font-mono rounded border border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-text)] outline-none focus:border-[var(--color-accent)]"
+                className="w-20 px-1.5 py-1 font-mono rounded border border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-text)] outline-none focus:border-[var(--color-text-weak)]"
                 inputMode="decimal"
                 placeholder="—"
                 value={budgetDailyDraft}
@@ -295,7 +295,7 @@ export const UsagePanel: React.FC = () => {
               />
               <span className="text-[var(--color-text-muted)] shrink-0 ml-2">{t('usage.budgetMonthly')}</span>
               <input
-                className="w-20 px-1.5 py-1 font-mono rounded border border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-text)] outline-none focus:border-[var(--color-accent)]"
+                className="w-20 px-1.5 py-1 font-mono rounded border border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-text)] outline-none focus:border-[var(--color-text-weak)]"
                 inputMode="decimal"
                 placeholder="—"
                 value={budgetMonthlyDraft}
@@ -385,7 +385,7 @@ export const UsagePanel: React.FC = () => {
                       {' · '}{t('usage.sideCallItem', { count: s.requests, tokens: fmtTokens(s.totalTokens) })}
                     </span>
                     {pricesConfigured && (
-                      <span className="text-[var(--color-accent)]">
+                      <span className="text-[var(--color-text-weak)]">
                         {' · '}{currencySymbol}{fmtCost(s.cost) || '0'}
                       </span>
                     )}
@@ -403,7 +403,7 @@ export const UsagePanel: React.FC = () => {
               return (
                 <div
                   key={d.date}
-                  className="flex-1 min-w-[3px] rounded-t bg-[var(--color-accent)] opacity-80 hover:opacity-100"
+                  className="flex-1 min-w-[3px] rounded-t bg-[var(--color-text-weak)] opacity-80 hover:opacity-100"
                   style={{ height: `${Math.max(pct, d.totalTokens > 0 ? 3 : 1)}%` }}
                   title={`${d.date} · ${fmtTokens(d.totalTokens)}${d.cost > 0 ? ` · ${currencySymbol}${fmtCost(d.cost)}` : ''}`}
                 />
@@ -425,7 +425,7 @@ export const UsagePanel: React.FC = () => {
                   return (
                     <div
                       key={d.date}
-                      className="flex-1 min-w-[3px] rounded-t bg-[var(--color-accent)] opacity-70 hover:opacity-100"
+                      className="flex-1 min-w-[3px] rounded-t bg-[var(--color-text-weak)] opacity-70 hover:opacity-100"
                       style={{ height: `${Math.max(pct, d.cost > 0 ? 3 : 1)}%` }}
                       title={`${d.date} · ${fmtTokens(d.totalTokens)}${d.cost > 0 ? ` · ${currencySymbol}${fmtCost(d.cost)}` : ''}`}
                     />
@@ -453,7 +453,7 @@ export const UsagePanel: React.FC = () => {
                   />
                   <span className="text-[11px] text-[var(--color-text)] truncate flex-1">{p.provider}</span>
                   <span className="text-[11px] text-[var(--color-text-muted)] shrink-0">
-                    {p.cost > 0 && <span className="mr-1.5 text-[var(--color-accent)]">{currencySymbol}{fmtCost(p.cost)}</span>}
+                    {p.cost > 0 && <span className="mr-1.5 text-[var(--color-text-weak)]">{currencySymbol}{fmtCost(p.cost)}</span>}
                     {fmtTokens(p.totalTokens)}
                   </span>
                 </div>
@@ -477,14 +477,14 @@ export const UsagePanel: React.FC = () => {
                   </span>
                   <div className="flex-1 h-4 rounded bg-[var(--color-sidebar)] overflow-hidden">
                     <div
-                      className="h-full rounded bg-[var(--color-accent)] opacity-80"
+                      className="h-full rounded bg-[var(--color-text-weak)] opacity-80"
                       style={{ width: `${pct}%` }}
                     />
                   </div>
                   <span className="w-20 text-[11px] text-right text-[var(--color-text-muted)] shrink-0">
                     {fmtTokens(m.totalTokens)}
                   </span>
-                  <span className="w-16 text-[11px] text-right text-[var(--color-accent)] shrink-0">
+                  <span className="w-16 text-[11px] text-right text-[var(--color-text-weak)] shrink-0">
                     {m.cost > 0 ? `${currencySymbol}${fmtCost(m.cost)}` : '—'}
                   </span>
                 </div>
@@ -519,7 +519,7 @@ export const UsagePanel: React.FC = () => {
                       </td>
                       <td className="py-1.5 pr-2 text-right text-[var(--color-text-muted)]">{c.requests}</td>
                       <td className="py-1.5 pr-2 text-right font-mono text-[var(--color-text)]">{fmtTokens(c.totalTokens)}</td>
-                      <td className="py-1.5 text-right font-mono text-[var(--color-accent)]">
+                      <td className="py-1.5 text-right font-mono text-[var(--color-text-weak)]">
                         {c.cost > 0 ? `${currencySymbol}${fmtCost(c.cost)}` : '—'}
                       </td>
                       <td className="py-1.5 text-right">
@@ -528,7 +528,7 @@ export const UsagePanel: React.FC = () => {
                             e.stopPropagation()
                             openDetail(c.conversationId, c.title)
                           }}
-                          className="text-[var(--color-text-muted)] hover:text-[var(--color-accent)]"
+                          className="text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
                           title={t('usage.viewDetail')}
                         >
                           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -575,7 +575,7 @@ export const UsagePanel: React.FC = () => {
                       </td>
                       <td className="py-1.5 pr-2 text-right text-[var(--color-text-muted)]">{a.requests}</td>
                       <td className="py-1.5 pr-2 text-right font-mono text-[var(--color-text)]">{fmtTokens(a.totalTokens)}</td>
-                      <td className="py-1.5 text-right font-mono text-[var(--color-accent)]">
+                      <td className="py-1.5 text-right font-mono text-[var(--color-text-weak)]">
                         {a.cost > 0 ? `${currencySymbol}${fmtCost(a.cost)}` : '—'}
                       </td>
                       <td className="py-1.5 text-right">
@@ -585,7 +585,7 @@ export const UsagePanel: React.FC = () => {
                             // 哨兵 ID（USAGE_UNKNOWN_ASSISTANT_ID）行对应 assistant_id 为 NULL 的自由会话
                             openAsstDetail(a.assistantId === USAGE_UNKNOWN_ASSISTANT_ID ? null : a.assistantId, a.assistantId === USAGE_UNKNOWN_ASSISTANT_ID ? t('usage.unknownAssistant') : builtinAssistantNameById(a.assistantId, t) ?? a.name)
                           }}
-                          className="text-[var(--color-text-muted)] hover:text-[var(--color-accent)]"
+                          className="text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
                           title={t('usage.viewDetail')}
                         >
                           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -609,7 +609,7 @@ export const UsagePanel: React.FC = () => {
           <button
             type="button"
             onClick={() => setShowEditor((v) => !v)}
-            className="text-xs font-semibold text-[var(--color-text)] hover:text-[var(--color-accent)] transition-colors"
+            className="text-xs font-semibold text-[var(--color-text)] hover:text-[var(--color-text)] transition-colors"
           >
             {showEditor ? '▼' : '▶'} {t('usage.priceSettings')}
           </button>
@@ -634,7 +634,7 @@ export const UsagePanel: React.FC = () => {
           onClick={() => setDetail(null)}
         >
           <div
-            className="w-full max-w-2xl max-h-[80vh] flex flex-col rounded-xl bg-[var(--color-surface)] border border-[var(--color-border)] shadow-2xl"
+            className="w-full max-w-2xl max-h-[80vh] flex flex-col rounded-[var(--radius-lg)] bg-[var(--color-bg-elevated)] border border-[var(--color-border)] shadow-[var(--shadow-soft)]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center gap-3 px-4 py-3 border-b border-[var(--color-border)]">
@@ -696,7 +696,7 @@ export const UsagePanel: React.FC = () => {
                         <td className="py-1.5 px-3 text-right font-mono text-[var(--color-text)]">{m.completionTokens.toLocaleString()}</td>
                         <td className="py-1.5 px-3 text-right font-mono text-[var(--color-text-muted)]">{m.cachedTokens.toLocaleString()}</td>
                         <td className="py-1.5 px-3 text-right font-mono text-[var(--color-text)]">{m.totalTokens.toLocaleString()}</td>
-                        <td className="py-1.5 px-3 text-right font-mono text-[var(--color-accent)]">
+                        <td className="py-1.5 px-3 text-right font-mono text-[var(--color-text-weak)]">
                           {(() => {
                             // null＝这条模型没配单价（算不出）；fmtCost(0) 也回空串，两种都不留裸货币符号
                             const text = fmtCost(m.cost ?? 0)
@@ -731,7 +731,7 @@ export const UsagePanel: React.FC = () => {
                       <td className="py-2 px-3 text-right font-mono text-[var(--color-text)]">
                         {detailItems.reduce((s, m) => s + m.totalTokens, 0).toLocaleString()}
                       </td>
-                      <td className="py-2 px-3 text-right font-mono text-[var(--color-accent)]">
+                      <td className="py-2 px-3 text-right font-mono text-[var(--color-text-weak)]">
                         {(() => {
                           // §415：合计格与上面每一行同一个判据——0 与"算不出"都别留下裸货币符号。
                           // 有一行 cost=null（没配单价）时合计就是**不完整的估算**，宁可显示「—」也不拿部分和冒充总额。
@@ -894,7 +894,7 @@ const PriceEditor: React.FC<{
   }
 
   const fieldCls =
-    'w-16 px-1.5 py-1 text-[11px] font-mono rounded border border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-text)] outline-none focus:border-[var(--color-accent)]'
+    'w-16 px-1.5 py-1 text-[11px] font-mono rounded border border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-text)] outline-none focus:border-[var(--color-text-weak)]'
 
   return (
     <div className="mt-2">
@@ -987,15 +987,15 @@ const PriceEditor: React.FC<{
   )
 }
 
-/** Provider 饼图色板（与主题色协调的固定色组） */
+/** Provider 饼图色板：墨色打头，其余取中间明度的低饱和色，三套主题下都能与纸面拉开 */
 const PROVIDER_COLORS = [
-  'var(--color-accent)',
-  '#5b8def',
-  '#f59e0b',
-  '#10b981',
-  '#8b5cf6',
-  '#ec4899',
-  '#64748b'
+  'var(--color-text-weak)',
+  '#6b8fa8',
+  '#8a9a6b',
+  '#b08a5a',
+  '#9a7fa8',
+  '#a87f7f',
+  '#7f8a94'
 ]
 
 /** Provider 环形图：纯 CSS conic-gradient 实现，Top5 直接展示，其余归「其他」 */
@@ -1077,7 +1077,7 @@ const BudgetRow: React.FC<{
       {limit !== null && priced && (
         <div className="h-1.5 rounded bg-[var(--color-bg)] overflow-hidden" data-testid="usage-budget-bar">
           <div
-            className={`h-full rounded ${over ? 'bg-[var(--color-danger)]' : 'bg-[var(--color-accent)]'} opacity-80`}
+            className={`h-full rounded ${over ? 'bg-[var(--color-danger)]' : 'bg-[var(--color-text-weak)]'} opacity-80`}
             style={{ width: `${Math.max(pct, cost > 0 ? 2 : 0)}%` }}
           />
         </div>

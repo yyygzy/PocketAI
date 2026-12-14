@@ -813,12 +813,12 @@ export const CapabilityCenter: React.FC<Props> = ({ onClose, onChanged, onTrialR
   const chip =
     'text-[9px] px-1.5 py-0.5 rounded bg-[var(--color-inline-code-bg)] text-[var(--color-text-muted)] shrink-0'
   const readyChip =
-    'text-[9px] px-1.5 py-0.5 rounded bg-[var(--color-accent-soft)] text-[var(--color-accent)] shrink-0'
+    'text-[9px] px-1.5 py-0.5 rounded bg-[var(--color-surface-hover)] text-[var(--color-text)] shrink-0'
 
   const current = view ? findItem(view, groups) : null
 
   const cardShell =
-    'text-left rounded-xl border border-[var(--color-border)] p-3 hover:border-[var(--color-accent)] hover:shadow-sm transition-all bg-[var(--color-bg)]'
+    'text-left rounded-xl border border-[var(--color-border)] p-3 hover:border-[var(--rule-strong)] hover:shadow-sm transition-all bg-[var(--color-bg)]'
 
   return (
     <div
@@ -826,7 +826,7 @@ export const CapabilityCenter: React.FC<Props> = ({ onClose, onChanged, onTrialR
       onClick={onClose}
     >
       <div
-        className="w-full max-w-5xl h-[86vh] flex flex-col rounded-2xl bg-[var(--color-surface)] border border-[var(--color-border)] overflow-hidden"
+        className="w-full max-w-5xl h-[86vh] flex flex-col rounded-[var(--radius-lg)] bg-[var(--color-bg-elevated)] border border-[var(--color-border)] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* 头部 */}
@@ -1130,7 +1130,7 @@ export const CapabilityCenter: React.FC<Props> = ({ onClose, onChanged, onTrialR
           }}
         >
           <div
-            className="w-full max-w-2xl rounded-2xl bg-[var(--color-surface)] border border-[var(--color-border)] p-5 my-6"
+            className="w-full max-w-2xl rounded-[var(--radius-lg)] bg-[var(--color-bg-elevated)] border border-[var(--color-border)] p-5 my-6"
             onClick={(e) => e.stopPropagation()}
           >
             <AssistantEditor
@@ -1443,7 +1443,7 @@ const InstalledSkillDetail: React.FC<{
                   <span
                     key={a.id}
                     data-skill-bound={a.id}
-                    className="text-[11px] px-2 py-1 rounded border border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
+                    className="text-[11px] px-2 py-1 rounded border border-[var(--color-text-weak)] bg-[var(--color-surface-hover)] text-[var(--color-text)]"
                   >
                     ✓ {assistantDisplayName(a, t)}
                   </span>
@@ -1453,7 +1453,7 @@ const InstalledSkillDetail: React.FC<{
                     data-skill-bind={a.id}
                     disabled={binding}
                     onClick={() => onBind(skill, a)}
-                    className="text-[11px] px-2 py-1 rounded border border-[var(--color-border)] text-[var(--color-text-muted)] hover:border-[var(--color-accent)] disabled:opacity-50"
+                    className="text-[11px] px-2 py-1 rounded border border-[var(--color-border)] text-[var(--color-text-muted)] hover:border-[var(--rule-strong)] disabled:opacity-50"
                   >
                     {binding
                       ? t('common.saving')
@@ -1467,7 +1467,7 @@ const InstalledSkillDetail: React.FC<{
                   <span
                     key={a.id}
                     data-skill-bound={a.id}
-                    className="text-[11px] px-2 py-1 rounded border border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
+                    className="text-[11px] px-2 py-1 rounded border border-[var(--color-text-weak)] bg-[var(--color-surface-hover)] text-[var(--color-text)]"
                   >
                     ✓ {assistantDisplayName(a, t)}
                   </span>
@@ -1704,7 +1704,7 @@ const McpServerDetail: React.FC<{
                   {tool.name}
                 </span>
                 {tool.costTier === 'high' && (
-                  <span className="shrink-0 text-[9px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400">
+                  <span className="shrink-0 text-[9px] px-1.5 py-0.5 rounded bg-[var(--color-warning-bg)] text-[var(--color-warning-strong)]">
                     {t('tp.cost.high')}
                   </span>
                 )}
@@ -1756,7 +1756,7 @@ const McpServerDetail: React.FC<{
                     key={a.id}
                     data-mcp-authorize={a.id}
                     onClick={() => onAuthorize(a)}
-                    className="text-[11px] px-2 py-1 rounded border border-[var(--color-border)] text-[var(--color-text-muted)] hover:border-[var(--color-accent)]"
+                    className="text-[11px] px-2 py-1 rounded border border-[var(--color-border)] text-[var(--color-text-muted)] hover:border-[var(--rule-strong)]"
                   >
                     {assistantDisplayName(a, t)} · {t('cap.mcp.authorize')}
                   </button>
@@ -1767,7 +1767,7 @@ const McpServerDetail: React.FC<{
                     data-mcp-copy-builtin={a.id}
                     onClick={() => void onCopyBuiltin(a.id)}
                     title={t('cap.authorizeBuiltinReason')}
-                    className="text-[11px] px-2 py-1 rounded border border-[var(--color-accent)] text-[var(--color-accent)] hover:opacity-80 transition-opacity"
+                    className="text-[11px] px-2 py-1 rounded border border-[var(--rule-strong)] text-[var(--color-text)] hover:opacity-80 transition-opacity"
                   >
                     {assistantDisplayName(a, t)} · {t('cap.copyBuiltin')}
                   </button>

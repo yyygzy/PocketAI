@@ -19,7 +19,7 @@ const TOOLS: ToolSchema[] = [
 ]
 
 /** chip 的选中态样式（与组件里的 chipCls 同源的那一段），用来判"点亮没点亮" */
-const SELECTED = 'bg-[var(--color-accent-soft)]'
+const SELECTED = 'bg-[var(--color-surface-hover)]'
 
 function mount(toolPermissions: string[]): void {
   stubPocketai({

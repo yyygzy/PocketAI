@@ -100,13 +100,13 @@ export const KbAskRoam: React.FC<{
             <button
               key={s.id}
               onClick={() => onOpen(s.kbId, s.id)}
-              className="w-full text-left px-3 py-2 rounded bg-[var(--color-sidebar)] border border-[var(--color-border)] hover:border-[var(--color-accent)] transition-colors"
+              className="w-full text-left px-3 py-2 rounded bg-[var(--color-sidebar)] border border-[var(--color-border)] hover:border-[var(--rule-strong)] transition-colors"
             >
               <div className="flex items-center gap-2">
                 <span className="flex-1 min-w-0 truncate text-xs text-[var(--color-text)]">
                   {s.title}
                 </span>
-                <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
+                <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-[var(--color-surface-hover)] text-[var(--color-text-weak)]">
                   {s.kbName || t('kb.roamKbDeleted')}
                 </span>
               </div>

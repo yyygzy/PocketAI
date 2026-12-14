@@ -51,14 +51,14 @@ const traces = (): string[] => warns.filter((w) => w.startsWith('[ipc] '))
 const enc = (): EncryptionStatus =>
   ({ dbEncrypted: true, unlocked: true, masterPasswordVerified: true, autoLockTimeout: 0 } as unknown as EncryptionStatus)
 
-/** 面板里那颗自动锁下拉（EncryptionPanel 只有这一颗 select） */
-const lockSelect = (): HTMLSelectElement => {
+/** 面板里那颗自动锁下拉（EncryptionPanel 只有这一颗下拉；自绘组件：触发器带 role=combobox） */
+const lockSelect = (): HTMLButtonElement => {
   const all = screen.queryAllByRole('combobox')
   expect(all, '自动锁那颗下拉没挂出来').toHaveLength(1)
-  return all[0] as HTMLSelectElement
+  return all[0] as HTMLButtonElement
 }
 /** 没有选中项时返回一句显眼的话，别让 undefined 混进逐字比对 */
-const selectedText = (sel: HTMLSelectElement): string => sel.options[sel.selectedIndex]?.text ?? '(没有选中项)'
+const selectedText = (sel: HTMLButtonElement): string => sel.textContent ?? '(没有选中项)'
 
 describe('① 自动锁下拉：读不到时那格「永不」必须被点名（它同时也是未配置时的默认值）', () => {
   const base = { hasRecoveryKey: () => ({ has: false, carriedFrom: null }) }

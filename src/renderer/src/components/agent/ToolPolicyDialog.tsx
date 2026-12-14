@@ -109,11 +109,11 @@ export const ToolPolicyDialog: React.FC<{ assistantId?: string; onClose: () => v
         return 'bg-[var(--color-inline-code-bg)] text-[var(--color-text-muted)]'
       case 'needs-explicit':
       case 'not-granted':
-        return 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
+        return 'bg-[var(--color-warning-bg)] text-[var(--color-warning-strong)]'
       case 'denied':
-        return 'bg-red-500/10 text-red-600 dark:text-red-400'
+        return 'bg-[var(--color-danger-bg)] text-[var(--color-danger)]'
       default:
-        return 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+        return 'bg-[var(--color-success-bg)] text-[var(--color-success)]'
     }
   }
 
@@ -129,7 +129,7 @@ export const ToolPolicyDialog: React.FC<{ assistantId?: string; onClose: () => v
             {stateLabel(tool.state)}
           </span>
           {tool.costTier === 'high' && (
-            <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400">
+            <span className="text-[9px] px-1.5 py-0.5 rounded bg-[var(--color-warning-bg)] text-[var(--color-warning-strong)]">
               {t('tp.cost.high')}
             </span>
           )}
@@ -146,7 +146,7 @@ export const ToolPolicyDialog: React.FC<{ assistantId?: string; onClose: () => v
           ? tool.reasons.map((code) => (
               <span
                 key={code}
-                className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
+                className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--color-surface-hover)] text-[var(--color-text)]"
               >
                 {reasonTextOf(code)}
               </span>
@@ -192,7 +192,7 @@ export const ToolPolicyDialog: React.FC<{ assistantId?: string; onClose: () => v
       onClick={onClose}
     >
       <div
-        className="w-full max-w-3xl max-h-[85vh] flex flex-col rounded-2xl bg-[var(--color-surface)] border border-[var(--color-border)] overflow-hidden"
+        className="w-full max-w-3xl max-h-[85vh] flex flex-col rounded-[var(--radius-lg)] bg-[var(--color-bg-elevated)] border border-[var(--color-border)] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="shrink-0 flex items-start justify-between gap-4 px-5 py-4 border-b border-[var(--color-border)]">
@@ -207,7 +207,7 @@ export const ToolPolicyDialog: React.FC<{ assistantId?: string; onClose: () => v
                 onClick={() => setScope('assistant')}
                 className={`text-[11px] px-2 py-1 rounded border ${
                   showAssistant
-                    ? 'border-[var(--color-accent)] text-[var(--color-accent)]'
+                    ? 'border-[var(--color-text-weak)] text-[var(--color-text)]'
                     : 'border-[var(--color-border)] text-[var(--color-text-muted)]'
                 }`}
               >
@@ -220,7 +220,7 @@ export const ToolPolicyDialog: React.FC<{ assistantId?: string; onClose: () => v
                 onClick={() => setScope('registry')}
                 className={`text-[11px] px-2 py-1 rounded border ${
                   !showAssistant
-                    ? 'border-[var(--color-accent)] text-[var(--color-accent)]'
+                    ? 'border-[var(--color-text-weak)] text-[var(--color-text)]'
                     : 'border-[var(--color-border)] text-[var(--color-text-muted)]'
                 }`}
               >
@@ -240,7 +240,7 @@ export const ToolPolicyDialog: React.FC<{ assistantId?: string; onClose: () => v
         <div className="flex-1 min-h-0 overflow-y-auto px-5 py-3">
           {loading && <p className="text-[11px] text-[var(--color-text-muted)]">{t('common.loading')}</p>}
           {!loading && error && (
-            <div className="flex items-center gap-2 text-[11px] text-red-600 dark:text-red-400">
+            <div className="flex items-center gap-2 text-[11px] text-[var(--color-danger)]">
               <span className="flex-1">{t('tp.readFail')}：{error}</span>
               <button type="button" onClick={load} className="shrink-0 underline">
                 {t('tp.retry')}
@@ -268,7 +268,7 @@ export const ToolPolicyDialog: React.FC<{ assistantId?: string; onClose: () => v
                     </span>
                   </div>
                   {assistantView.emptyPermissions && (
-                    <p className="mt-1.5 text-[10px] leading-relaxed text-red-600 dark:text-red-400">
+                    <p className="mt-1.5 text-[10px] leading-relaxed text-[var(--color-danger)]">
                       {t('tp.effective.emptyPermissions')}
                     </p>
                   )}
@@ -313,7 +313,7 @@ export const ToolPolicyDialog: React.FC<{ assistantId?: string; onClose: () => v
                   <span className="text-[9px] px-1.5 py-0.5 rounded bg-[var(--color-inline-code-bg)] text-[var(--color-text-muted)]">
                     {snapshot.shell.enabled ? t('tp.state.available') : t('tp.state.disabled')}
                   </span>
-                  <span className="text-[9px] px-1.5 py-0.5 rounded bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
+                  <span className="text-[9px] px-1.5 py-0.5 rounded bg-[var(--color-surface-hover)] text-[var(--color-text)]">
                     {snapshot.shell.policy === 'confirm'
                       ? t('tp.shell.policyConfirm')
                       : t('tp.shell.policyAutoSafe')}

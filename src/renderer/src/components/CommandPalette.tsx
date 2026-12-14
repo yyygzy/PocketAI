@@ -155,15 +155,15 @@ export const CommandPalette: React.FC = () => {
   let flatIdx = -1
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-start justify-center pt-[12vh] bg-black/40"
+      className="fixed inset-0 z-[70] flex items-start justify-center pt-[12vh] bg-[var(--color-modal-overlay)]"
       onMouseDown={close}
       role="dialog"
       aria-modal="true"
       aria-label={t('palette.placeholder')}
     >
       <div
-        className="w-[560px] max-w-[92vw] rounded-xl border border-[var(--color-border)] shadow-2xl overflow-hidden"
-        style={{ background: 'var(--color-surface)' }}
+        className="w-[560px] max-w-[92vw] rounded-[var(--radius-lg)] border border-[var(--color-border)] shadow-[var(--shadow-soft)] overflow-hidden"
+        style={{ background: 'var(--color-bg-elevated)' }}
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-2 px-3 border-b border-[var(--color-border)]">
@@ -205,7 +205,7 @@ export const CommandPalette: React.FC = () => {
                       onMouseEnter={() => setActiveIdx(idx)}
                       onClick={() => execute(item)}
                       className={`w-full text-left px-3 py-1.5 flex items-center gap-2 text-xs ${
-                        active ? 'bg-[var(--color-accent)] bg-opacity-15' : ''
+                        active ? 'bg-[var(--color-surface-hover)]' : ''
                       }`}
                     >
                       <span className="truncate text-[var(--color-text)]">{item.title}</span>

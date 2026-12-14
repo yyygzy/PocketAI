@@ -299,7 +299,7 @@ export const NotesModule: React.FC = () => {
             <div
               className={`text-[11px] px-2 py-1 rounded break-words ${
                 notice.ok
-                  ? 'bg-[var(--color-accent-soft)] text-[var(--color-accent)]'
+                  ? 'bg-[var(--color-success-bg)] text-[var(--color-success)]'
                   : 'bg-[var(--color-danger-bg)] text-[var(--color-danger)]'
               }`}
             >
@@ -325,12 +325,12 @@ export const NotesModule: React.FC = () => {
                 key={n.id}
                 onClick={() => setActiveId(n.id)}
                 className={`w-full text-left px-3 py-2 border-b border-[var(--color-border)]/40 hover:bg-[var(--color-hover-overlay)] transition-colors ${
-                  activeId === n.id ? 'bg-[var(--color-accent-soft)]' : ''
+                  activeId === n.id ? 'bg-[var(--color-surface-hover)]' : ''
                 }`}
               >
                 <div className="flex items-center gap-1 text-sm">
                   {n.pinned && <span className="text-[var(--color-warning)] text-xs">📌</span>}
-                  <span className={`truncate ${activeId === n.id ? 'text-[var(--color-accent)]' : ''}`}>
+                  <span className={`truncate ${activeId === n.id ? 'text-[var(--color-text)]' : ''}`}>
                     {n.title || t('notes.untitled')}
                   </span>
                 </div>

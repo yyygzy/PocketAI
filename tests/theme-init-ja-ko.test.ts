@@ -78,7 +78,7 @@ describe('theme-init.js — 首帧语言/主题', () => {
   })
 
   it('新预设按 id 挂 class 并原样上报；未知值落默认深色（不加 class）', () => {
-    for (const id of ['ocean', 'sand'] as const) {
+    for (const id of ['sand'] as const) {
       const reports: string[] = []
       const r = run({ storedTheme: id, onReport: (t) => reports.push(t) })
       expect(r.classes).toEqual([id])

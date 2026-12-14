@@ -52,23 +52,23 @@ export const BranchCompare: React.FC<Props> = ({
               key={batch[0]?.id ?? `cmp-${bi}`}
               className={`rounded-lg border p-2 min-w-0 flex flex-col gap-1 transition-colors ${
                 active
-                  ? 'border-[var(--color-accent)] bg-[var(--color-accent-soft)]'
+                  ? 'border-[var(--color-text-weak)] bg-[var(--color-surface-hover)]'
                   : 'border-[var(--color-border)] bg-[var(--color-hover-overlay)]'
               }`}
             >
               {/* 列头：模型名 + 激活标记 + 设为当前 */}
               <div className="flex items-center gap-1.5 px-1 pt-0.5 text-[11px] text-[var(--color-text-muted)]">
                 <span className="font-mono truncate flex-1 min-w-0" title={label || t('chat.branchUntitled')}>
-                  {active && <span className="text-[var(--color-accent)] mr-1">●</span>}
+                  {active && <span className="text-[var(--color-text)] mr-1">●</span>}
                   {label || t('chat.branchUntitled')}
                 </span>
                 {active ? (
-                  <span className="shrink-0 text-[var(--color-accent)]">{t('chat.branchActive')}</span>
+                  <span className="shrink-0 text-[var(--color-text-weak)]">{t('chat.branchActive')}</span>
                 ) : (
                   <button
                     onClick={() => onActivate(bi)}
                     title={t('chat.branchSetActive')}
-                    className="shrink-0 px-1.5 py-0.5 rounded border border-[var(--color-border)] hover:border-[var(--color-accent)] hover:text-[var(--color-accent)] transition-colors"
+                    className="shrink-0 px-1.5 py-0.5 rounded border border-[var(--color-border)] hover:border-[var(--rule-strong)] hover:text-[var(--color-text)] transition-colors"
                   >
                     {t('chat.branchSetActive')}
                   </button>

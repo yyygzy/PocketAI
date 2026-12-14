@@ -98,7 +98,7 @@ export const ModelSelector: React.FC<Props> = ({ providers, targets, onChange, d
         <button
           onClick={addTarget}
           disabled={disabled || enabled.length === 0}
-          className="w-7 h-7 rounded-md border border-[var(--color-border)] text-[var(--color-text-muted)] hover:border-[var(--color-accent)] hover:text-[var(--color-accent)] disabled:opacity-30 shrink-0 flex items-center justify-center"
+          className="w-7 h-7 rounded-md border border-[var(--color-border)] text-[var(--color-text-muted)] hover:border-[var(--rule-strong)] hover:text-[var(--color-text)] disabled:opacity-30 shrink-0 flex items-center justify-center"
           title={t('ms.addAllTitle')}
           aria-label={t('ms.addAllTitle')}
         >

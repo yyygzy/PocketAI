@@ -24,7 +24,7 @@ const LEVEL_LABEL: Record<SkillFindingLevel, (t: Translate) => string> = {
 
 const LEVEL_CHIP: Record<SkillFindingLevel, string> = {
   attention: 'bg-[var(--color-danger-bg)] text-[var(--color-danger)]',
-  notice: 'bg-[var(--color-accent-soft)] text-[var(--color-accent)]',
+  notice: 'bg-[var(--color-surface-hover)] text-[var(--color-text)]',
   info: 'bg-[var(--color-inline-code-bg)] text-[var(--color-text-muted)]'
 }
 
@@ -63,7 +63,7 @@ export const SkillScanReport: React.FC<Props> = ({ skillName, scan, onClose }) =
         role="dialog"
         aria-modal="true"
         aria-label={t('skill.scan.title')}
-        className="w-full max-w-lg rounded-2xl bg-[var(--color-surface)] border border-[var(--color-border)] p-5 shadow-lg"
+        className="w-full max-w-lg rounded-[var(--radius-lg)] bg-[var(--color-bg-elevated)] border border-[var(--color-border)] p-5 shadow-[var(--shadow-soft)]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start gap-3">

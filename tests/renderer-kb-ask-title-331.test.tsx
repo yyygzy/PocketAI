@@ -66,9 +66,10 @@ const openHistory = async (label: string): Promise<void> => {
 }
 
 /** provider 那发是异步落的（没选上之前 `ask()` 直接 return；那颗「发送」只由输入框是否为空决定，
- *  所以就绪判据要取第一枚下拉＝provider，不能取按钮的 disabled） */
+ *  所以就绪判据要取第一枚下拉＝provider，不能取按钮的 disabled）。自绘下拉没有 `.value`，
+ *  当前值就摆在触发器文字上：就绪＝那格已经显示服务商名（P1），而不是「请选择」。 */
 const sendReady = async (): Promise<void> => {
-  await waitFor(() => expect((document.querySelectorAll('select')[0] as HTMLSelectElement).value).toBeTruthy())
+  await waitFor(() => expect((document.querySelector('[role="combobox"]') as HTMLElement).textContent).toBe('P1'))
 }
 
 /** 问输入框（这一屏只有它一个 textarea）里敲一句并按 Enter 发送 */

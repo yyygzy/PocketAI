@@ -8,6 +8,7 @@
 import React from 'react'
 import type { ShellConfig, WebSearchConfig } from '../../../../shared/types'
 import { useI18n } from '../../i18n'
+import { Select } from '../../components/Select'
 import type { AgentToolConfigs } from './useAgentToolConfigs'
 
 /**
@@ -89,20 +90,19 @@ export const AgentToolBars: React.FC<{ tools: AgentToolConfigs; onOpenPolicy?: (
         </label>
         <label className="flex items-center gap-1 select-none">
           <span className="text-[var(--color-text-muted)]">{t('agent.shell.policy')}</span>
-          <select
+          <Select
             className="select-mini"
             value={shellConfig.policy}
             disabled={!shellConfig.enabled}
-            onChange={(e) =>
-              void patchShellConfig({ policy: e.target.value as ShellConfig['policy'] })
-            }
-          >
-            <option value="confirm">{t('agent.shell.policyConfirm')}</option>
-            <option value="auto-safe">{t('agent.shell.policyAutoSafe')}</option>
-          </select>
+            onChange={(v) => void patchShellConfig({ policy: v as ShellConfig['policy'] })}
+            options={[
+              { value: 'confirm', label: t('agent.shell.policyConfirm') },
+              { value: 'auto-safe', label: t('agent.shell.policyAutoSafe') }
+            ]}
+          />
         </label>
         <span
-          className="text-[11px] text-[var(--color-text-muted)] min-w-0 flex-1 truncate"
+          className="text-[11px] text-[var(--color-text-muted)] min-w-0 flex-1 truncate" data-testid="agent-shell-hint"
           title={shellConfig.enabled ? t('agent.shell.hintOn') : t('agent.shell.hintOff')}
         >
           {shellConfig.enabled ? t('agent.shell.hintOn') : t('agent.shell.hintOff')}
@@ -121,33 +121,31 @@ export const AgentToolBars: React.FC<{ tools: AgentToolConfigs; onOpenPolicy?: (
         </label>
         <label className="flex items-center gap-1 select-none">
           <span className="text-[var(--color-text-muted)]">{t('agent.websearch.provider')}</span>
-          <select
+          <Select
             className="select-mini"
             value={wsConfig.provider}
             disabled={!wsConfig.enabled}
-            onChange={(e) =>
-              void patchWsConfig({ provider: e.target.value as WebSearchConfig['provider'] })
-            }
-          >
-            <option value="tavily">Tavily</option>
-            <option value="bocha">{t('agent.websearch.providerBocha')}</option>
-            <option value="searxng">{t('agent.websearch.providerSearxng')}</option>
-          </select>
+            onChange={(v) => void patchWsConfig({ provider: v as WebSearchConfig['provider'] })}
+            options={[
+              { value: 'tavily', label: 'Tavily' },
+              { value: 'bocha', label: t('agent.websearch.providerBocha') },
+              { value: 'searxng', label: t('agent.websearch.providerSearxng') }
+            ]}
+          />
         </label>
         <label className="flex items-center gap-1 select-none" title={t('agent.websearch.depthHint')}>
           <span className="text-[var(--color-text-muted)]">{t('agent.websearch.depth')}</span>
-          <select
+          <Select
             className="select-mini"
             value={wsConfig.depth}
             disabled={!wsConfig.enabled}
-            onChange={(e) =>
-              void patchWsConfig({ depth: e.target.value as WebSearchConfig['depth'] })
-            }
-          >
-            <option value="auto">{t('agent.websearch.depthAuto')}</option>
-            <option value="quick">{t('agent.websearch.depthQuick')}</option>
-            <option value="deep">{t('agent.websearch.depthDeep')}</option>
-          </select>
+            onChange={(v) => void patchWsConfig({ depth: v as WebSearchConfig['depth'] })}
+            options={[
+              { value: 'auto', label: t('agent.websearch.depthAuto') },
+              { value: 'quick', label: t('agent.websearch.depthQuick') },
+              { value: 'deep', label: t('agent.websearch.depthDeep') }
+            ]}
+          />
         </label>
         {wsConfig.provider === 'searxng' ? (
           <>

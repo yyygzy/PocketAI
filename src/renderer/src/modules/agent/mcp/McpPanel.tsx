@@ -12,6 +12,7 @@ import type {
 import { useI18n } from '../../../i18n'
 import { describeMcpAnnotations } from '../../../../../shared/mcp-annotations'
 import { useToast } from '../../../components/ToastProvider'
+import { Select } from '../../../components/Select'
 import { useConfirm } from '../../../components/ConfirmDialog'
 import { formatMcpLaunch, mcpPolicyHint, mcpSecretKeyHint } from './mcp-launch'
 import { logLineTone, logToneClass } from './log-tone'
@@ -588,7 +589,7 @@ export const McpPanel: React.FC = () => {
             </button>
             <button
               onClick={() => setEditing({ name: '', transport: 'stdio', runtime: 'node', command: 'node', args: [], env: {} })}
-              className="text-xs px-2 py-1 rounded bg-[var(--color-accent)] text-[var(--color-on-accent)] hover:opacity-90"
+              className="text-xs px-2 py-1 rounded bg-[var(--color-text)] text-[var(--color-surface)] hover:opacity-90"
             >
               {t('agent.add')}
             </button>
@@ -671,15 +672,16 @@ export const McpPanel: React.FC = () => {
           <label className="block text-[11px] font-medium text-[var(--color-text-muted)]">
             {t('agent.f.pipSource')}
           </label>
-          <select
+          <Select
             className="select-mini w-full"
             value={pip.pipCustomOpen ? 'custom' : pip.pipSource}
-            onChange={(e) => void pip.choosePipSource(e.target.value as PythonPipSource)}
-          >
-            <option value="official">{t('agent.f.pipOfficial')}</option>
-            <option value="tuna">{t('agent.f.pipTuna')}</option>
-            <option value="custom">{t('agent.f.pipCustom')}</option>
-          </select>
+            onChange={(v) => void pip.choosePipSource(v as PythonPipSource)}
+            options={[
+              { value: 'official', label: t('agent.f.pipOfficial') },
+              { value: 'tuna', label: t('agent.f.pipTuna') },
+              { value: 'custom', label: t('agent.f.pipCustom') }
+            ]}
+          />
           {/* §274：pip 源那一读失败时，这一格停在字面量默认值「官方」⇒ 用 §226 第二形态（有东西但那不是你的设置）。
               键在 alert 盒子外面（§268），那句的 textContent 才是纯句子。 */}
           {pip.pipSourceUnread && (
@@ -764,7 +766,7 @@ export const McpPanel: React.FC = () => {
                 key={r.id}
                 className={`px-3 py-2 rounded text-sm border ${
                   editing?.id === r.id
-                    ? 'border-[var(--color-accent)] bg-[var(--color-accent-soft)]'
+                    ? 'border-[var(--color-text-weak)] bg-[var(--color-surface-hover)]'
                     : 'border-[var(--color-border)] hover:bg-[var(--color-hover-overlay)]'
                 }`}
               >
@@ -783,7 +785,7 @@ export const McpPanel: React.FC = () => {
                   </div>
                 )}
                 {r.autoConnect && (
-                  <span className="inline-block mt-0.5 text-[9px] px-1 rounded bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
+                  <span className="inline-block mt-0.5 text-[9px] px-1 rounded bg-[var(--color-surface-hover)] text-[var(--color-text-weak)]">
                     {t('agent.autoConnectBadge')}
                   </span>
                 )}
@@ -1082,16 +1084,15 @@ export const McpPanel: React.FC = () => {
             <div className="mb-3">
               <div className="flex items-center gap-1.5 mb-1">
                 <h4 className="text-xs font-semibold text-[var(--color-text)]">{t('agent.callLogTitle')}</h4>
-                <select
+                <Select
                   className="ml-auto max-w-[45%] text-[11px] px-1.5 py-0.5 rounded border border-[var(--color-border)] bg-[var(--color-input-bg)] outline-none"
                   value={callLogServer}
-                  onChange={(e) => setCallLogServer(e.target.value)}
-                >
-                  <option value="">{t('agent.callLogAllServers')}</option>
-                  {records.map((r) => (
-                    <option key={r.id} value={r.id}>{r.name}</option>
-                  ))}
-                </select>
+                  onChange={(v) => setCallLogServer(v)}
+                  options={[
+                    { value: '', label: t('agent.callLogAllServers') },
+                    ...records.map((r) => ({ value: r.id, label: r.name }))
+                  ]}
+                />
                 <MiniBtn onClick={() => void reloadCallLogs().catch(reportIpcError('mcp.callLogList'))}>
                   {t('agent.callLogRefresh')}
                 </MiniBtn>

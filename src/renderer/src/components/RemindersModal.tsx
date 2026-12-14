@@ -2,6 +2,7 @@
 // 挂载于主窗口 App.tsx；打开期间到点/取消的广播会触发自动重拉
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useI18n } from '../i18n'
+import { Select } from './Select'
 import { useToast } from './ToastProvider'
 import { reportIpcError, hasIpcFailed, ipcFailText } from '../utils/ipc'
 import { LoadFailNotice } from './LoadFailNotice'
@@ -205,11 +206,11 @@ export const RemindersModal: React.FC<Props> = ({ onClose }) => {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--color-modal-overlay)]"
       onClick={onClose}
     >
       <div
-        className="bg-[var(--color-bg)] border border-[var(--color-border)] rounded-lg shadow-xl w-[520px] max-w-[95vw] max-h-[80vh] flex flex-col"
+        className="bg-[var(--color-bg-elevated)] border border-[var(--color-border)] rounded-[var(--radius-lg)] shadow-[var(--shadow-soft)] w-[520px] max-w-[95vw] max-h-[80vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="p-4 border-b border-[var(--color-border)] flex items-center justify-between">
@@ -231,7 +232,7 @@ export const RemindersModal: React.FC<Props> = ({ onClose }) => {
               className={
                 'px-3 py-1 text-xs rounded-t border-b-2 transition-colors ' +
                 (tab === tb
-                  ? 'border-[var(--color-accent)] text-[var(--color-accent)] font-medium'
+                  ? 'border-[var(--color-text-weak)] text-[var(--color-text)] font-medium'
                   : 'border-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text)]')
               }
             >
@@ -294,7 +295,7 @@ export const RemindersModal: React.FC<Props> = ({ onClose }) => {
                         </span>
                       )}
                       {r.conversationId && (
-                        <span className="ml-1.5 px-1 py-px rounded text-[10px] bg-[var(--color-accent)] bg-opacity-15 text-[var(--color-accent)]">
+                        <span className="ml-1.5 px-1 py-px rounded text-[10px] bg-[var(--color-surface-hover)] text-[var(--color-text-weak)]">
                           {t('reminder.center.fromChat')}
                         </span>
                       )}
@@ -305,7 +306,7 @@ export const RemindersModal: React.FC<Props> = ({ onClose }) => {
                       <button
                         onClick={() => setEditing({ record: r, mode: 'edit' })}
                         disabled={!!busyIds[r.id]}
-                        className="btn-ghost text-[11px] text-[var(--color-accent)] disabled:opacity-50"
+                        className="btn-ghost text-[11px] text-[var(--color-text)] disabled:opacity-50"
                       >
                         {t('reminder.center.edit')}
                       </button>
@@ -324,7 +325,7 @@ export const RemindersModal: React.FC<Props> = ({ onClose }) => {
                       <button
                         onClick={() => setEditing({ record: r, mode: 'reschedule' })}
                         disabled={!!busyIds[r.id]}
-                        className="btn-ghost text-[11px] text-[var(--color-accent)] disabled:opacity-50"
+                        className="btn-ghost text-[11px] text-[var(--color-text)] disabled:opacity-50"
                       >
                         {t('reminder.center.rescheduleAt')}
                       </button>
@@ -333,7 +334,7 @@ export const RemindersModal: React.FC<Props> = ({ onClose }) => {
                         <button
                           onClick={() => void handleRescheduleNext(r.id)}
                           disabled={!!busyIds[r.id]}
-                          className="btn-ghost text-[11px] text-[var(--color-accent)] disabled:opacity-50"
+                          className="btn-ghost text-[11px] text-[var(--color-text)] disabled:opacity-50"
                         >
                           {t('reminder.center.reschedule')}
                         </button>
@@ -521,16 +522,17 @@ const EditReminderDialog: React.FC<{
             <label className="block text-xs text-[var(--color-text-muted)] mb-1">
               {t('reminder.center.fieldRepeat')}
             </label>
-            <select
+            <Select
               className="input w-full"
               value={ruleKind}
-              onChange={(e) => setRuleKind(e.target.value as typeof ruleKind)}
-            >
-              <option value="none">{t('reminder.center.repeatNone')}</option>
-              <option value="daily">{t('reminder.center.repeatDaily')}</option>
-              <option value="weekly">{t('reminder.center.repeatWeekly')}</option>
-              <option value="monthly">{t('reminder.center.repeatMonthly')}</option>
-            </select>
+              onChange={(v) => setRuleKind(v as typeof ruleKind)}
+              options={[
+                { value: 'none', label: t('reminder.center.repeatNone') },
+                { value: 'daily', label: t('reminder.center.repeatDaily') },
+                { value: 'weekly', label: t('reminder.center.repeatWeekly') },
+                { value: 'monthly', label: t('reminder.center.repeatMonthly') }
+              ]}
+            />
           </div>
           {ruleKind === 'daily' && (
             <div className="flex items-center gap-2">
@@ -557,7 +559,7 @@ const EditReminderDialog: React.FC<{
                   className={
                     'px-2 py-1 text-xs rounded border transition-colors ' +
                     (weekdays.includes(d)
-                      ? 'bg-[var(--color-accent)] text-[var(--color-on-accent)] border-[var(--color-accent)]'
+                      ? 'bg-[var(--color-text)] text-[var(--color-surface)] border-[var(--color-text-weak)]'
                       : 'border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-text)]')
                   }
                 >

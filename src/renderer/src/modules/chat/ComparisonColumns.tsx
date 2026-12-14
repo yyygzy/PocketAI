@@ -72,7 +72,7 @@ export const ComparisonColumns: React.FC<Props> = ({
           <div
             key={`${col.providerId}-${col.model}`}
             className={`flex flex-col rounded-xl border bg-[var(--color-sidebar)] min-h-[120px] max-h-[65vh] ${
-              selected ? 'border-[var(--color-accent)] ring-1 ring-[var(--color-accent)]' : 'border-[var(--color-border)]'
+              selected ? 'border-[var(--color-text-weak)] ring-1 ring-[var(--color-text-weak)]' : 'border-[var(--color-border)]'
             }`}
           >
             {/* 列头 */}
@@ -82,7 +82,7 @@ export const ComparisonColumns: React.FC<Props> = ({
                   type="checkbox"
                   checked={!!selected}
                   onChange={() => onToggleSelect?.(msgId!)}
-                  className="w-4 h-4 rounded cursor-pointer accent-[var(--color-accent)] shrink-0"
+                  className="w-4 h-4 rounded cursor-pointer accent-[var(--color-text)] shrink-0"
                 />
               )}
               <span className="text-xs">🤖</span>
@@ -110,11 +110,11 @@ export const ComparisonColumns: React.FC<Props> = ({
                 <>
                   <Markdown content={col.content} />
                   {col.status === 'streaming' && (
-                    <span className="inline-block w-2 h-4 mt-1 bg-[var(--color-accent)] animate-pulse align-middle" />
+                    <span className="inline-block w-2 h-4 mt-1 bg-[var(--color-text-weak)] animate-pulse align-middle" />
                   )}
                 </>
               ) : col.status === 'streaming' ? (
-                <span className="inline-block w-2 h-4 bg-[var(--color-accent)] animate-pulse align-middle" />
+                <span className="inline-block w-2 h-4 bg-[var(--color-text-weak)] animate-pulse align-middle" />
               ) : (
                 <span className="text-xs text-[var(--color-text-muted)]">{t('cmp.empty')}</span>
               )}

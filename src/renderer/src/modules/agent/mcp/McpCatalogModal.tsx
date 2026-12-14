@@ -366,9 +366,9 @@ export const McpCatalogModal: React.FC<Props> = ({ onClose, onChanged }) => {
   const entries = catalog?.entries ?? []
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--color-modal-overlay)]" onClick={onClose}>
       <div
-        className="bg-[var(--color-bg)] border border-[var(--color-border)] rounded-lg shadow-xl w-[760px] max-w-[95vw] max-h-[90vh] flex flex-col"
+        className="bg-[var(--color-bg-elevated)] border border-[var(--color-border)] rounded-[var(--radius-lg)] shadow-[var(--shadow-soft)] w-[760px] max-w-[95vw] max-h-[90vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="p-4 border-b border-[var(--color-border)] flex items-center justify-between">
@@ -425,7 +425,7 @@ export const McpCatalogModal: React.FC<Props> = ({ onClose, onChanged }) => {
                           {t(riskLabelKey(entry.risk))}
                         </span>
                         {rec?.autoConnect && (
-                          <span className="text-[9px] px-1 rounded bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
+                          <span className="text-[9px] px-1 rounded bg-[var(--color-surface-hover)] text-[var(--color-text-weak)]">
                             {t('agent.autoConnectBadge')}
                           </span>
                         )}

@@ -249,7 +249,7 @@ const MessageBubbleImpl: React.FC<Props> = ({
             // change 事件不带 shiftKey，用 click 捕获 Shift 连选（键盘空格触发的 click 视为普通点选）
             onClick={(e) => onToggleSelect?.(messageId, e.shiftKey)}
             onChange={() => { /* 受控组件占位，选中逻辑在 onClick */ }}
-            className={`w-4 h-4 rounded cursor-pointer accent-[var(--color-accent)] ${hovered || selected ? 'opacity-100' : 'opacity-0'} transition-opacity`}
+            className={`w-4 h-4 rounded cursor-pointer accent-[var(--color-text)] ${hovered || selected ? 'opacity-100' : 'opacity-0'} transition-opacity`}
           />
         </div>
       )}
@@ -263,10 +263,10 @@ const MessageBubbleImpl: React.FC<Props> = ({
                 服务端类型没读到时不标，也不许默认成「云端」。 */}
             {provider && providerType && (
               <span
-                className={`px-1 py-[1px] rounded text-[10px] font-medium ${
+                className={`px-1 py-[1px] rounded text-[10px] font-medium border border-[var(--color-border)] ${
                   providerType === 'ollama'
-                    ? 'bg-green-500/10 text-green-600 dark:text-green-400'
-                    : 'bg-blue-500/10 text-blue-600 dark:text-blue-400'
+                    ? 'text-[var(--color-text-weak)]'
+                    : 'text-[var(--color-text-muted)]'
                 }`}
                 title={providerType === 'ollama' ? '本地 Ollama 模型' : '云端模型'}
               >
@@ -285,11 +285,7 @@ const MessageBubbleImpl: React.FC<Props> = ({
         {replyTo && (
           <button
             onClick={() => onJumpToReply?.(replyTo.id)}
-            className={`block w-full text-left mb-1.5 px-2.5 py-1.5 rounded-lg text-[11px] line-clamp-2 break-all transition-colors ${
-              isUser
-                ? 'bg-white/15 text-white/80 hover:bg-white/25'
-                : 'bg-[var(--color-hover-overlay)] text-[var(--color-text-muted)] hover:bg-[var(--color-border)]'
-            }`}
+            className={`block w-full text-left mb-1.5 px-2.5 py-1.5 rounded-[var(--radius-sm)] text-[11px] line-clamp-2 break-all transition-colors bg-[var(--color-hover-overlay)] text-[var(--color-text-muted)] hover:bg-[var(--color-border)]`}
             title={t('chat.jumpToReply')}
           >
             <span className="font-medium mr-1">
@@ -299,11 +295,11 @@ const MessageBubbleImpl: React.FC<Props> = ({
           </button>
         )}
         <div
-          className={`px-3.5 py-2.5 rounded-2xl ${
+          className={`${
             isUser
-              ? 'bg-[var(--color-accent)] text-[var(--color-on-accent)] rounded-br-md'
-              : 'bg-[var(--color-sidebar)] border border-[var(--color-border)] rounded-bl-md'
-          } ${selected ? 'ring-2 ring-[var(--color-accent)]' : ''} ${
+              ? 'px-3.5 py-2.5 rounded-[var(--radius-md)] bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text)]'
+              : 'py-0.5'
+          } ${selected ? 'ring-2 ring-[var(--color-text-weak)]' : ''} ${
             highlight ? 'ring-2 ring-[var(--color-warning)] animate-pulse' : ''
           }`}
         >
@@ -318,10 +314,10 @@ const MessageBubbleImpl: React.FC<Props> = ({
               />
             </div>
           ) : streaming ? (
-            <span className="inline-block w-2 h-4 bg-[var(--color-accent)] animate-pulse align-middle" />
+            <span className="inline-block w-2 h-4 bg-[var(--color-text-muted)] animate-pulse align-middle" />
           ) : null}
           {streaming && content && (
-            <span className="inline-block w-2 h-4 ml-0.5 bg-[var(--color-accent)] animate-pulse align-middle" />
+            <span className="inline-block w-2 h-4 ml-0.5 bg-[var(--color-text-muted)] animate-pulse align-middle" />
           )}
         </div>
 
@@ -341,7 +337,7 @@ const MessageBubbleImpl: React.FC<Props> = ({
           <div className="mt-1.5">
             <button
               onClick={() => setShowSources((v) => !v)}
-              className="flex items-center gap-1 text-[11px] text-[var(--color-text-muted)] hover:text-[var(--color-accent)] transition-colors"
+              className="flex items-center gap-1 text-[11px] text-[var(--color-text-muted)] hover:text-[var(--color-text)] transition-colors"
             >
               <span>{showSources ? '▼' : '▶'}</span>
               <span>{t('chatview.sources', { count: sources.length })}</span>
@@ -367,7 +363,7 @@ const MessageBubbleImpl: React.FC<Props> = ({
                     className="px-2.5 py-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-sidebar)] scroll-mt-2"
                   >
                     <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="shrink-0 text-[10px] px-1 rounded border border-[var(--color-border)] text-[var(--color-accent)] font-medium">
+                      <span className="shrink-0 text-[10px] px-1 rounded border border-[var(--color-border)] text-[var(--color-text-weak)] font-medium">
                         [{i + 1}]
                       </span>
                       {s.kind === 'web' && s.url ? (
@@ -375,12 +371,12 @@ const MessageBubbleImpl: React.FC<Props> = ({
                           href={s.url}
                           target="_blank"
                           rel="noreferrer"
-                          className="text-[11px] text-[var(--color-accent)] font-medium truncate hover:underline"
+                          className="text-[11px] text-[var(--color-text)] font-medium truncate hover:underline"
                         >
                           {s.docTitle}
                         </a>
                       ) : (
-                        <span className="text-[11px] text-[var(--color-accent)] font-medium truncate">
+                        <span className="text-[11px] text-[var(--color-text)] font-medium truncate">
                           {s.docTitle}
                         </span>
                       )}
@@ -401,7 +397,7 @@ const MessageBubbleImpl: React.FC<Props> = ({
                           }
                           title={t('chatview.viewSource')}
                           aria-label={t('chatview.viewSource')}
-                          className="ml-auto shrink-0 text-[11px] text-[var(--color-text-muted)] hover:text-[var(--color-accent)] transition-colors"
+                          className="ml-auto shrink-0 text-[11px] text-[var(--color-text-muted)] hover:text-[var(--color-text)] transition-colors"
                         >
                           ↗
                         </button>
@@ -430,7 +426,7 @@ const MessageBubbleImpl: React.FC<Props> = ({
             onClick={() => setUsageModal(true)}
           >
             {t('chatview.tokenLine', { tokens: fmtTokens(usage.totalTokens) })}
-            {costText && <span className="ml-1.5 text-[var(--color-accent)]">{currencySymbol}{costText}</span>}
+            {costText && <span className="ml-1.5 text-[var(--color-text-weak)]">{currencySymbol}{costText}</span>}
             {/* 会话累计就地跟着每条回答（原来在消息流顶部一条独立 chip，往上翻才看得到） */}
             {!!sessionTokensUpTo && sessionTokensUpTo > usage.totalTokens && (
               <span className="ml-1.5 opacity-70">
@@ -458,7 +454,7 @@ const MessageBubbleImpl: React.FC<Props> = ({
               <button
                 onClick={() => onReply(messageId)}
                 title={t('chat.reply')}
-                className="text-[11px] px-1.5 py-0.5 rounded text-[var(--color-text-muted)] hover:bg-[var(--color-hover-overlay)] hover:text-[var(--color-accent)] transition-colors"
+                className="text-[11px] px-1.5 py-0.5 rounded text-[var(--color-text-muted)] hover:bg-[var(--color-hover-overlay)] hover:text-[var(--color-text)] transition-colors"
               >
                 {t('chat.reply')}
               </button>
@@ -467,7 +463,7 @@ const MessageBubbleImpl: React.FC<Props> = ({
               <button
                 onClick={() => onRegenerate(messageId)}
                 title={t('chatview.regenerate')}
-                className="text-[11px] px-1.5 py-0.5 rounded text-[var(--color-text-muted)] hover:bg-[var(--color-hover-overlay)] hover:text-[var(--color-accent)] transition-colors"
+                className="text-[11px] px-1.5 py-0.5 rounded text-[var(--color-text-muted)] hover:bg-[var(--color-hover-overlay)] hover:text-[var(--color-text)] transition-colors"
               >
                 {t('chatview.regenerate')}
               </button>
@@ -477,7 +473,7 @@ const MessageBubbleImpl: React.FC<Props> = ({
                 onClick={toggleSpeak}
                 title={t('chat.speak')}
                 aria-label={t('chat.speak')}
-                className="text-[11px] px-1.5 py-0.5 rounded text-[var(--color-text-muted)] hover:bg-[var(--color-hover-overlay)] hover:text-[var(--color-accent)] transition-colors"
+                className="text-[11px] px-1.5 py-0.5 rounded text-[var(--color-text-muted)] hover:bg-[var(--color-hover-overlay)] hover:text-[var(--color-text)] transition-colors"
               >
                 🔊
               </button>
@@ -496,7 +492,7 @@ const MessageBubbleImpl: React.FC<Props> = ({
                 onClick={toggleSpeak}
                 title={t('chat.stopSpeak')}
                 aria-label={t('chat.stopSpeak')}
-                className="text-[11px] px-1.5 py-0.5 rounded text-[var(--color-accent)] hover:bg-[var(--color-hover-overlay)] transition-colors animate-pulse"
+                className="text-[11px] px-1.5 py-0.5 rounded text-[var(--color-text-weak)] hover:bg-[var(--color-hover-overlay)] transition-colors animate-pulse"
               >
                 ⏹
               </button>
@@ -506,7 +502,7 @@ const MessageBubbleImpl: React.FC<Props> = ({
                 onClick={() => onToggleStar(messageId, !starred)}
                 title={starred ? t('chat.unstar') : t('chat.star')}
                 aria-label={starred ? t('chat.unstar') : t('chat.star')}
-                className={`text-[11px] px-1.5 py-0.5 rounded transition-colors ${starred ? 'text-[var(--color-accent)]' : 'text-[var(--color-text-muted)] hover:bg-[var(--color-hover-overlay)] hover:text-[var(--color-accent)]'}`}
+                className={`text-[11px] px-1.5 py-0.5 rounded transition-colors ${starred ? 'text-[var(--color-text)]' : 'text-[var(--color-text-muted)] hover:bg-[var(--color-hover-overlay)] hover:text-[var(--color-text)]'}`}
               >
                 {starred ? '⭐' : '☆'}
               </button>
@@ -516,7 +512,7 @@ const MessageBubbleImpl: React.FC<Props> = ({
                 onClick={() => onTogglePin(messageId, !pinned)}
                 title={pinned ? t('chat.unpin') : t('chat.pin')}
                 aria-label={pinned ? t('chat.unpin') : t('chat.pin')}
-                className={`text-[11px] px-1.5 py-0.5 rounded transition-colors ${pinned ? 'text-[var(--color-accent)]' : 'text-[var(--color-text-muted)] hover:bg-[var(--color-hover-overlay)] hover:text-[var(--color-accent)]'}`}
+                className={`text-[11px] px-1.5 py-0.5 rounded transition-colors ${pinned ? 'text-[var(--color-text)]' : 'text-[var(--color-text-muted)] hover:bg-[var(--color-hover-overlay)] hover:text-[var(--color-text)]'}`}
               >
                 📌
               </button>
@@ -533,7 +529,7 @@ const MessageBubbleImpl: React.FC<Props> = ({
             onContextMenu={(e) => { e.preventDefault(); setCtxMenu(null) }}
           />
           <div
-            className="fixed z-50 min-w-[140px] py-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)] shadow-xl"
+            className="fixed z-50 min-w-[140px] py-1 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-bg-elevated)] shadow-[var(--shadow-soft)]"
             style={{
               left: Math.min(ctxMenu.x, window.innerWidth - 160),
               top: Math.min(ctxMenu.y, window.innerHeight - ctxItems.length * 30 - 16)
@@ -545,7 +541,7 @@ const MessageBubbleImpl: React.FC<Props> = ({
                 className={`w-full text-left px-3 py-1.5 text-xs transition-colors ${
                   item.danger
                     ? 'text-[var(--color-danger)] hover:bg-[var(--color-hover-overlay)]'
-                    : 'text-[var(--color-text)] hover:bg-[var(--color-hover-overlay)] hover:text-[var(--color-accent)]'
+                    : 'text-[var(--color-text)] hover:bg-[var(--color-hover-overlay)] hover:text-[var(--color-text)]'
                 }`}
                 onClick={() => { setCtxMenu(null); item.onClick() }}
               >
@@ -570,8 +566,8 @@ const MessageBubbleImpl: React.FC<Props> = ({
 
       {/* 消息级用量弹窗：token 分解 + 命中单价 + 估算费用 */}
       {usageModal && usage && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={() => setUsageModal(false)}>
-          <div className="w-80 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)] shadow-xl p-5" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--color-modal-overlay)]" onClick={() => setUsageModal(false)}>
+          <div className="w-80 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-bg-elevated)] shadow-[var(--shadow-soft)] p-5" onClick={(e) => e.stopPropagation()}>
             <h3 className="text-sm font-semibold mb-3">{t('chat.usageDetail')}</h3>
             {(provider || model) && (
               <div className="text-xs mb-3 text-[var(--color-text-muted)] font-mono truncate" title={`${provider ?? ''} / ${model ?? ''}`}>
@@ -593,7 +589,7 @@ const MessageBubbleImpl: React.FC<Props> = ({
                 {unitPrice.cache !== undefined && (
                   <div className="flex justify-between"><span className="text-[var(--color-text-muted)]">{t('usage.priceCache')}</span><span>{currencySymbol}{unitPrice.cache}/1M</span></div>
                 )}
-                <div className="flex justify-between border-t border-[var(--color-border)] pt-1.5"><span className="text-[var(--color-text-muted)]">{t('usage.cost')}</span><span className="font-semibold text-[var(--color-accent)]">{currencySymbol}{costText || '0'}</span></div>
+                <div className="flex justify-between border-t border-[var(--color-border)] pt-1.5"><span className="text-[var(--color-text-muted)]">{t('usage.cost')}</span><span className="font-semibold text-[var(--color-text)]">{currencySymbol}{costText || '0'}</span></div>
               </div>
             ) : (
               <div className="mt-3 text-[11px] text-[var(--color-text-muted)]">{t('chat.usageNoPrice')}</div>

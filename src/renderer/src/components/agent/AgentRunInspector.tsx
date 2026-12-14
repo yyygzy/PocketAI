@@ -91,7 +91,7 @@ export const AgentRunInspector: React.FC<AgentRunInspectorProps> = ({ run, onOpe
           disabled={dryRunBusy}
           onClick={() => void runDryReplay()}
           title={t('agent.traceReplay.dryRunHint')}
-          className="px-1.5 py-0.5 rounded border border-[var(--color-accent)] text-xs text-[var(--color-accent)] hover:opacity-80 disabled:opacity-50"
+          className="px-1.5 py-0.5 rounded border border-[var(--color-text-weak)] text-xs text-[var(--color-text)] hover:opacity-80 disabled:opacity-50"
         >
           {dryRunBusy ? t('agent.traceReplay.dryRunRunning') : t('agent.traceReplay.dryRun')}
         </button>
@@ -164,7 +164,7 @@ export const AgentRunInspector: React.FC<AgentRunInspectorProps> = ({ run, onOpe
                 onClick={() => onOpenSubSession(id)}
                 data-testid={`agent-run-open-sub-${id}`}
                 title={id}
-                className="px-1.5 py-0.5 rounded border border-[var(--color-accent)] text-xs text-[var(--color-accent)] hover:opacity-80 transition-opacity"
+                className="px-1.5 py-0.5 rounded border border-[var(--color-text-weak)] text-xs text-[var(--color-text)] hover:opacity-80 transition-opacity"
               >
                 {t('agent.openSubSession')} · {id.slice(0, 8)}
               </button>

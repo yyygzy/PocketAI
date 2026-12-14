@@ -157,7 +157,7 @@ export function ProjectActions({ resultContent }: { resultContent: string }) {
   return (
     <div className="mt-2 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2">
       <div className="flex items-center gap-2">
-        <span className="rounded bg-[var(--color-accent-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--color-accent)]">
+        <span className="rounded bg-[var(--color-surface-hover)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--color-text)]">
           PROJECT
         </span>
         <span className="min-w-0 flex-1 truncate text-xs font-medium text-[var(--color-text)]">
@@ -333,7 +333,7 @@ function WorkspaceProjectCard({ info }: { info: ParsedWorkspaceProject }) {
   return (
     <div className="mt-2 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2">
       <div className="flex items-center gap-2">
-        <span className="rounded bg-[var(--color-accent-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--color-accent)]">
+        <span className="rounded bg-[var(--color-surface-hover)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--color-text)]">
           PROJECT
         </span>
         <span className="min-w-0 flex-1 break-all text-xs font-medium text-[var(--color-text)]">

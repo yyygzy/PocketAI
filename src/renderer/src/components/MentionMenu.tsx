@@ -95,7 +95,7 @@ function renderRow(
         index === activeIndex ? 'bg-[var(--color-hover-overlay)]' : ''
       }`}
     >
-      <span className="text-[var(--color-accent)] font-mono text-xs">{item.type === 'kb' ? '📚' : '📄'}</span>
+      <span className="text-[var(--color-text-weak)] font-mono text-xs">{item.type === 'kb' ? '📚' : '📄'}</span>
       <span className="text-[var(--color-text)] truncate">{item.label}</span>
       {item.meta && <span className="text-[10px] text-[var(--color-text-muted)] ml-auto shrink-0">{item.meta}</span>}
     </button>
@@ -124,7 +124,7 @@ function renderNewFileRow(
         index === activeIndex ? 'bg-[var(--color-hover-overlay)]' : ''
       }`}
     >
-      <span className="text-[var(--color-accent)] font-mono text-xs">+</span>
+      <span className="text-[var(--color-text-weak)] font-mono text-xs">+</span>
       <span className="text-[var(--color-text)] truncate">{item.label}</span>
     </button>
   )

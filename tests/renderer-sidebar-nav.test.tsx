@@ -74,14 +74,14 @@ describe('侧栏模块列表', () => {
     expect(screen.queryByText('⌃10')).toBeNull()
   })
 
-  it('折叠态 logo 居中且不被 56px 侧栏右边界裁切', async () => {
+  it('折叠态 logo 居中且不被 68px 侧栏右边界裁切', async () => {
     mount({ collapsed: true })
     const logo = await screen.findByAltText('墨匣')
     const row = logo.parentElement!
     expect(row.className).toContain('justify-center')
     expect(row.className).not.toContain('px-3')
     expect(logo.className).toContain('object-contain')
-    expect(logo.closest('aside')?.getAttribute('style')).toContain('56px')
+    expect(logo.closest('aside')?.getAttribute('style')).toContain('68px')
   })
 
   it('反向对照：展开态 logo 行仍左对齐并保留 px-3', async () => {

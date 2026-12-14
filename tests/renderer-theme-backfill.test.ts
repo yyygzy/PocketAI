@@ -12,13 +12,13 @@ const setCalls: UiTheme[] = []
 
 beforeEach(() => {
   setCalls.length = 0
-  document.documentElement.classList.remove('light', 'ocean', 'sand')
+  document.documentElement.classList.remove('light', 'sand')
   vi.spyOn(console, 'warn').mockImplementation(() => {})
 })
 
 afterEach(() => {
   vi.restoreAllMocks()
-  document.documentElement.classList.remove('light', 'ocean', 'sand')
+  document.documentElement.classList.remove('light', 'sand')
 })
 
 describe('backfillThemeIfUnset', () => {
@@ -47,10 +47,10 @@ describe('backfillThemeIfUnset', () => {
     expect(setCalls).toEqual(['light'])
   })
 
-  it('KV 无值 + 新预设（ocean/sand）→ 按对应 id 回填，不再被压成 dark', async () => {
-    for (const id of ['ocean', 'sand'] as const) {
+  it('KV 无值 + 非默认预设（sand）→ 按对应 id 回填，不再被压成 dark', async () => {
+    for (const id of ['sand'] as const) {
       setCalls.length = 0
-      document.documentElement.classList.remove('light', 'ocean', 'sand')
+      document.documentElement.classList.remove('light', 'sand')
       document.documentElement.classList.add(id)
       stubPocketai({
         getUiTheme: () => ({ ok: true, data: { theme: null } }),

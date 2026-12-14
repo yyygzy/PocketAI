@@ -55,8 +55,9 @@ describe('空态三态：真没有 / 筛空 / 读取失败', () => {
     mountPanel(() => ({ rows: [], hasMore: false }))
     await screen.findByText(L('approvalAudit.empty.noRecords'), {}, MOUNT_BUDGET)
 
-    const decisionSelect = document.querySelectorAll('select')[1] as HTMLSelectElement
-    fireEvent.change(decisionSelect, { target: { value: 'user_deny' } })
+    const decisionSelect = document.querySelectorAll('[role="combobox"]')[1] as HTMLButtonElement
+    fireEvent.click(decisionSelect)
+    fireEvent.click(screen.getByRole('option', { name: L('approvalAudit.decision.userDeny') }))
 
     await screen.findByText(L('approvalAudit.empty.filtered'), {}, MOUNT_BUDGET)
     expect(screen.queryByText(L('approvalAudit.empty.noRecords'))).toBeNull()
@@ -199,8 +200,9 @@ describe('导出：范围随筛选、截断明说、失败不伪装', () => {
     })
     await screen.findByText('tool-one', {}, MOUNT_BUDGET)
 
-    const decisionSelect = document.querySelectorAll('select')[1] as HTMLSelectElement
-    fireEvent.change(decisionSelect, { target: { value: 'user_deny' } })
+    const decisionSelect = document.querySelectorAll('[role="combobox"]')[1] as HTMLButtonElement
+    fireEvent.click(decisionSelect)
+    fireEvent.click(screen.getByRole('option', { name: L('approvalAudit.decision.userDeny') }))
     await waitFor(() => expect(exportButton(L('approvalAudit.export.json')).disabled).toBe(false), MOUNT_BUDGET)
 
     fireEvent.click(exportButton(L('approvalAudit.export.json')))

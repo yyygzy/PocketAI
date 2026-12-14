@@ -26,6 +26,7 @@ import { hasIpcFailed, ipcFailText, logIpcError } from '../../utils/ipc'
 import { errText } from '../../utils/error'
 import { useConfirm } from '../../components/ConfirmDialog'
 import { LoadFailNotice } from '../../components/LoadFailNotice'
+import { Select } from '../../components/Select'
 
 export const KnowledgeModule: React.FC = () => {
   const { t } = useI18n()
@@ -127,8 +128,8 @@ export const KnowledgeModule: React.FC = () => {
               }}
               className={`text-xs px-2 py-1 rounded border transition-colors${
                 mode === 'roam'
-                  ? ' border-[var(--color-accent)] text-[var(--color-accent)]'
-                  : ' border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-accent)]'
+                  ? ' border-[var(--color-text-weak)] text-[var(--color-text)]'
+                  : ' border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-text)]'
               }`}
               title={t('kb.roamTitle')}
             >
@@ -139,7 +140,7 @@ export const KnowledgeModule: React.FC = () => {
                 setMode('create')
                 setSelectedId(null)
               }}
-              className="text-xs px-2 py-1 rounded bg-[var(--color-accent)] text-[var(--color-on-accent)] hover:opacity-90"
+              className="text-xs px-2 py-1 rounded bg-[var(--color-text)] text-[var(--color-surface)] hover:opacity-90"
             >
               {t('kb.new')}
             </button>
@@ -172,7 +173,7 @@ export const KnowledgeModule: React.FC = () => {
               }}
               className={`w-full text-left px-3 py-2 rounded text-sm ${
                 mode === 'detail' && selectedId === k.id
-                  ? 'bg-[var(--color-accent-soft)] ring-1 ring-[var(--color-accent)]'
+                  ? 'bg-[var(--color-surface-hover)] ring-1 ring-[var(--color-text-weak)]'
                   : 'hover:bg-[var(--color-hover-overlay)]'
               }`}
             >
@@ -377,44 +378,39 @@ const KbForm: React.FC<{
       </Field>
 
       <Field label={t('kb.embProvider')}>
-        <select
+        <Select
           className="input"
           value={providerId}
-          onChange={(e) => {
-            setProviderId(e.target.value)
-            setModel(e.target.value === BUILTIN_EMBED_PROVIDER_ID ? BUILTIN_EMBED_MODEL : '')
+          onChange={(v) => {
+            setProviderId(v)
+            setModel(v === BUILTIN_EMBED_PROVIDER_ID ? BUILTIN_EMBED_MODEL : '')
           }}
-        >
-          <option value="">{t('kb.pleaseSelect')}</option>
-          <option value={BUILTIN_EMBED_PROVIDER_ID}>{t('kb.builtinProvider')}</option>
-          {providers.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
+          options={[
+            { value: '', label: t('kb.pleaseSelect') },
+            { value: BUILTIN_EMBED_PROVIDER_ID, label: t('kb.builtinProvider') },
+            ...providers.map((p) => ({ value: p.id, label: p.name }))
+          ]}
+        />
       </Field>
 
       <Field label={t('kb.embModel')}>
         {providerId === BUILTIN_EMBED_PROVIDER_ID ? (
           <input className="input font-mono text-xs" value={BUILTIN_EMBED_MODEL} disabled readOnly />
         ) : selectedProvider && selectedProvider.models.length > 0 ? (
-          <select className="input" value={model} onChange={(e) => setModel(e.target.value)}>
-            <option value="">{t('kb.pleaseSelect')}</option>
-            {selectedProvider.models
-              .filter((m) => /embed|e5|bge|gte/i.test(m))
-              .map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            {!selectedProvider.models.some((m) => /embed|e5|bge|gte/i.test(m)) &&
-              selectedProvider.models.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-          </select>
+          <Select
+            className="input"
+            value={model}
+            onChange={(v) => setModel(v)}
+            options={[
+              { value: '', label: t('kb.pleaseSelect') },
+              ...selectedProvider.models
+                .filter((m) => /embed|e5|bge|gte/i.test(m))
+                .map((m) => ({ value: m, label: m })),
+              ...(!selectedProvider.models.some((m) => /embed|e5|bge|gte/i.test(m))
+                ? selectedProvider.models.map((m) => ({ value: m, label: m }))
+                : [])
+            ]}
+          />
         ) : (
           <input
             className="input font-mono text-xs"
@@ -429,33 +425,31 @@ const KbForm: React.FC<{
       <div className="rounded-lg border border-[var(--color-border)] p-3 space-y-3">
         <div className="text-xs text-[var(--color-text-muted)]">{t('kb.rerankHint')}</div>
         <Field label={t('kb.rerankProvider')}>
-          <select
+          <Select
             className="input"
             value={rerankProviderId}
-            onChange={(e) => {
-              setRerankProviderId(e.target.value)
+            onChange={(v) => {
+              setRerankProviderId(v)
               setRerankModel('')
             }}
-          >
-            <option value="">{t('kb.rerankDisabled')}</option>
-            {providers.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: '', label: t('kb.rerankDisabled') },
+              ...providers.map((p) => ({ value: p.id, label: p.name }))
+            ]}
+          />
         </Field>
         {rerankProviderId && (
           <Field label={t('kb.rerankModel')}>
             {selectedRerankProvider && selectedRerankProvider.models.length > 0 ? (
-              <select className="input" value={rerankModel} onChange={(e) => setRerankModel(e.target.value)}>
-                <option value="">{t('kb.pleaseSelect')}</option>
-                {selectedRerankProvider.models.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
+              <Select
+                className="input"
+                value={rerankModel}
+                onChange={(v) => setRerankModel(v)}
+                options={[
+                  { value: '', label: t('kb.pleaseSelect') },
+                  ...selectedRerankProvider.models.map((m) => ({ value: m, label: m }))
+                ]}
+              />
             ) : (
               <input
                 className="input font-mono text-xs"
@@ -472,33 +466,31 @@ const KbForm: React.FC<{
       <div className="rounded-lg border border-[var(--color-border)] p-3 space-y-3">
         <div className="text-xs text-[var(--color-text-muted)]">{t('kb.hydeHint')}</div>
         <Field label={t('kb.hydeProvider')}>
-          <select
+          <Select
             className="input"
             value={hydeProviderId}
-            onChange={(e) => {
-              setHydeProviderId(e.target.value)
+            onChange={(v) => {
+              setHydeProviderId(v)
               setHydeModel('')
             }}
-          >
-            <option value="">{t('kb.hydeDisabled')}</option>
-            {providers.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: '', label: t('kb.hydeDisabled') },
+              ...providers.map((p) => ({ value: p.id, label: p.name }))
+            ]}
+          />
         </Field>
         {hydeProviderId && (
           <Field label={t('kb.hydeModel')}>
             {selectedHydeProvider && selectedHydeProvider.models.length > 0 ? (
-              <select className="input" value={hydeModel} onChange={(e) => setHydeModel(e.target.value)}>
-                <option value="">{t('kb.pleaseSelect')}</option>
-                {selectedHydeProvider.models.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
+              <Select
+                className="input"
+                value={hydeModel}
+                onChange={(v) => setHydeModel(v)}
+                options={[
+                  { value: '', label: t('kb.pleaseSelect') },
+                  ...selectedHydeProvider.models.map((m) => ({ value: m, label: m }))
+                ]}
+              />
             ) : (
               <input
                 className="input font-mono text-xs"
@@ -515,33 +507,31 @@ const KbForm: React.FC<{
       <div className="rounded-lg border border-[var(--color-border)] p-3 space-y-3">
         <div className="text-xs text-[var(--color-text-muted)]">{t('kb.multiQueryHint')}</div>
         <Field label={t('kb.multiQueryProvider')}>
-          <select
+          <Select
             className="input"
             value={multiQueryProviderId}
-            onChange={(e) => {
-              setMultiQueryProviderId(e.target.value)
+            onChange={(v) => {
+              setMultiQueryProviderId(v)
               setMultiQueryModel('')
             }}
-          >
-            <option value="">{t('kb.multiQueryDisabled')}</option>
-            {providers.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: '', label: t('kb.multiQueryDisabled') },
+              ...providers.map((p) => ({ value: p.id, label: p.name }))
+            ]}
+          />
         </Field>
         {multiQueryProviderId && (
           <Field label={t('kb.multiQueryModel')}>
             {selectedMultiQueryProvider && selectedMultiQueryProvider.models.length > 0 ? (
-              <select className="input" value={multiQueryModel} onChange={(e) => setMultiQueryModel(e.target.value)}>
-                <option value="">{t('kb.pleaseSelect')}</option>
-                {selectedMultiQueryProvider.models.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
+              <Select
+                className="input"
+                value={multiQueryModel}
+                onChange={(v) => setMultiQueryModel(v)}
+                options={[
+                  { value: '', label: t('kb.pleaseSelect') },
+                  ...selectedMultiQueryProvider.models.map((m) => ({ value: m, label: m }))
+                ]}
+              />
             ) : (
               <input
                 className="input font-mono text-xs"
@@ -558,33 +548,31 @@ const KbForm: React.FC<{
       <div className="rounded-lg border border-[var(--color-border)] p-3 space-y-3">
         <div className="text-xs text-[var(--color-text-muted)]">{t('kb.ocrHint')}</div>
         <Field label={t('kb.ocrProvider')}>
-          <select
+          <Select
             className="input"
             value={ocrProviderId}
-            onChange={(e) => {
-              setOcrProviderId(e.target.value)
+            onChange={(v) => {
+              setOcrProviderId(v)
               setOcrModel('')
             }}
-          >
-            <option value="">{t('kb.ocrDisabled')}</option>
-            {providers.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: '', label: t('kb.ocrDisabled') },
+              ...providers.map((p) => ({ value: p.id, label: p.name }))
+            ]}
+          />
         </Field>
         {ocrProviderId && (
           <Field label={t('kb.ocrModel')}>
             {selectedOcrProvider && selectedOcrProvider.models.length > 0 ? (
-              <select className="input" value={ocrModel} onChange={(e) => setOcrModel(e.target.value)}>
-                <option value="">{t('kb.pleaseSelect')}</option>
-                {selectedOcrProvider.models.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
+              <Select
+                className="input"
+                value={ocrModel}
+                onChange={(v) => setOcrModel(v)}
+                options={[
+                  { value: '', label: t('kb.pleaseSelect') },
+                  ...selectedOcrProvider.models.map((m) => ({ value: m, label: m }))
+                ]}
+              />
             ) : (
               <input
                 className="input font-mono text-xs"
@@ -1138,7 +1126,7 @@ export const KbDetail: React.FC<{
         <div className="text-[11px] text-[var(--color-text-muted)] truncate">
           {d.sourceType} · {d.chunkCount} {t('kb.chunks')}
           {d.source.startsWith('msg_') && (
-            <span className="ml-1.5 px-1 py-px rounded text-[10px] bg-[var(--color-accent)] bg-opacity-15 text-[var(--color-accent)]">
+            <span className="ml-1.5 px-1 py-px rounded text-[10px] bg-[var(--color-text-weak)]/15 text-[var(--color-text-weak)]">
               {t('kb.fromAttachment')}
             </span>
           )}
@@ -1447,7 +1435,7 @@ function highlightQuery(content: string, query: string): React.ReactNode[] {
       const parts = node.split(term)
       parts.forEach((p, i) => {
         if (p) next.push(p)
-        if (i < parts.length - 1) next.push(<mark key={key++} className="bg-[var(--color-accent)]/30 text-inherit rounded-sm">{term}</mark>)
+        if (i < parts.length - 1) next.push(<mark key={key++} className="bg-[var(--color-text-weak)]/30 text-inherit rounded-sm">{term}</mark>)
       })
     }
     nodes = next
@@ -1525,14 +1513,14 @@ export const RetrievalTest: React.FC<{ kbId: string; topN: number }> = ({ kbId, 
             </span>
           )}
           {diag.hydeUsed && (
-            <span className="px-1.5 py-0.5 rounded bg-[var(--color-accent)]/15 text-[var(--color-accent)]">HyDE</span>
+            <span className="px-1.5 py-0.5 rounded bg-[var(--color-text-weak)]/15 text-[var(--color-text-weak)]">HyDE</span>
           )}
           {diag.rerankUsed && (
-            <span className="px-1.5 py-0.5 rounded bg-[var(--color-accent)]/15 text-[var(--color-accent)]">Rerank</span>
+            <span className="px-1.5 py-0.5 rounded bg-[var(--color-text-weak)]/15 text-[var(--color-text-weak)]">Rerank</span>
           )}
           {diag.queryVariants.length > 1 && (
             <span
-              className="px-1.5 py-0.5 rounded bg-[var(--color-accent)]/15 text-[var(--color-accent)]"
+              className="px-1.5 py-0.5 rounded bg-[var(--color-text-weak)]/15 text-[var(--color-text-weak)]"
               title={diag.queryVariants.join('\n')}
             >
               {t('kb.diagVariants', { n: diag.queryVariants.length })}
@@ -1543,7 +1531,7 @@ export const RetrievalTest: React.FC<{ kbId: string; topN: number }> = ({ kbId, 
           </span>
           {/* 阈值滤掉了多少条：这是 B4 唯一能被量化的地方，不说出来就等于「悄悄少注入」 */}
           {diag.filteredByThreshold > 0 && (
-            <span className="px-1.5 py-0.5 rounded bg-[var(--color-accent)]/15 text-[var(--color-accent)]">
+            <span className="px-1.5 py-0.5 rounded bg-[var(--color-text-weak)]/15 text-[var(--color-text-weak)]">
               {t('kb.diagFiltered', { n: diag.filteredByThreshold })}
             </span>
           )}
@@ -1580,13 +1568,13 @@ export const RetrievalTest: React.FC<{ kbId: string; topN: number }> = ({ kbId, 
               className="p-2 rounded bg-[var(--color-input-bg)] border border-[var(--color-border)]"
             >
               <div className="flex items-center justify-between mb-1">
-                <span className="text-[11px] text-[var(--color-accent)] truncate">
+                <span className="text-[11px] text-[var(--color-text)] truncate">
                   #{i + 1} {c.docTitle}
                 </span>
                 <span className="flex items-center gap-1 shrink-0">
                   {/* 来源路徽标 */}
                   {c.sources?.includes('vector') && (
-                    <span className="px-1 py-px rounded text-[9px] bg-[var(--color-accent)]/15 text-[var(--color-accent)]">{t('kb.srcVector')}</span>
+                    <span className="px-1 py-px rounded text-[9px] bg-[var(--color-text-weak)]/15 text-[var(--color-text-weak)]">{t('kb.srcVector')}</span>
                   )}
                   {c.sources?.includes('bm25') && (
                     <span className="px-1 py-px rounded text-[9px] bg-[var(--color-warning-bg)] text-[var(--color-warning)]">{t('kb.srcBm25')}</span>
@@ -1699,7 +1687,7 @@ const ChunkPreview: React.FC<{ doc: KbDocument; onClose: () => void; focusSeq?: 
               id={`kb-chunk-${c.sequence}`}
               className={`p-2 rounded bg-[var(--color-input-bg)] border transition-colors ${
                 hlSeq === c.sequence
-                  ? 'border-[var(--color-accent)] ring-1 ring-[var(--color-accent)]'
+                  ? 'border-[var(--color-text-weak)] ring-1 ring-[var(--color-text-weak)]'
                   : 'border-[var(--color-border)]'
               }`}
             >

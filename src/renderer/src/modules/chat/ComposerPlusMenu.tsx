@@ -25,6 +25,7 @@ import {
 import { useI18n } from '../../i18n'
 import { enabledModelsOf } from '../../../../shared/provider-models'
 import { FloatingPanel } from '../../components/FloatingPanel'
+import { Select } from '../../components/Select'
 import { AgentToolBars, agentToolSummary } from './AgentToolBars'
 import type { AgentToolConfigs } from './useAgentToolConfigs'
 import type { AgentModelExtras } from './useAgentModelExtras'
@@ -199,8 +200,8 @@ export const ComposerPlusMenu: React.FC<Props> = ({
   const chipCls = (on: boolean): string =>
     `text-[11px] px-2 py-1 rounded border ${
       on
-        ? 'bg-[var(--color-accent-soft)] border-[var(--color-accent)] text-[var(--color-accent)]'
-        : 'border-[var(--color-border)] text-[var(--color-text-muted)] hover:border-[var(--color-accent)]'
+        ? 'bg-[var(--color-surface-hover)] border-[var(--color-text-weak)] text-[var(--color-text)]'
+        : 'border-[var(--color-border)] text-[var(--color-text-muted)] hover:border-[var(--rule-strong)]'
     }`
 
   const back = (title: string): React.ReactNode => (
@@ -643,36 +644,32 @@ export const ComposerPlusMenu: React.FC<Props> = ({
         <div>
           {back(t('agent.fallback'))}
           <div className="flex flex-wrap items-center gap-2 p-3" data-testid="agent-fallback-editor">
-            <select
+            <Select
               className="select-mini w-[130px]"
               aria-label={t('agent.fallbackProvider')}
               value={fallbackDraftProvider}
-              onChange={(e) => {
-                setFallbackDraftProvider(e.target.value)
+              onChange={(v) => {
+                setFallbackDraftProvider(v)
                 setFallbackDraftModel('')
               }}
-            >
-              <option value="">{t('agent.selectProvider')}</option>
-              {fallbackOptions.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-            <select
+              options={[
+                { value: '', label: t('agent.selectProvider') },
+                ...fallbackOptions.map((p) => ({ value: p.id, label: p.name }))
+              ]}
+            />
+            <Select
               className="select-mini w-[145px]"
               aria-label={t('agent.fallbackModel')}
               value={fallbackDraftModel}
               disabled={!fallbackDraftProvider}
-              onChange={(e) => setFallbackDraftModel(e.target.value)}
-            >
-              <option value="">{t('agent.selectModel')}</option>
-              {(fallbackOptions.find((p) => p.id === fallbackDraftProvider)?.models ?? []).map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </select>
+              onChange={(v) => setFallbackDraftModel(v)}
+              options={[
+                { value: '', label: t('agent.selectModel') },
+                ...(fallbackOptions.find((p) => p.id === fallbackDraftProvider)?.models ?? []).map(
+                  (m) => ({ value: m, label: m })
+                )
+              ]}
+            />
             {/* 两个都没选就不让保存：宁可让按钮灰着，也不要发一次"清除"或一条空备用出去 */}
             <button
               type="button"

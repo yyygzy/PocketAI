@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
+import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react'
+import { createPortal } from 'react-dom'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import type { AssistantRecord, ConversationRecord, ConversationGroupRecord, MessageSearchResult, StarredMessageItem } from '../../../../shared/types'
 import { useI18n } from '../../i18n'
@@ -502,7 +503,7 @@ export const ConversationList: React.FC<Props> = ({
           onDragOver={(e) => { e.preventDefault(); setDragOverGroup('__none__') }}
           onDragLeave={() => setDragOverGroup(null)}
           onDrop={(e) => onGroupDrop(e, null)}
-          className={`px-2.5 py-1 text-[10px] uppercase tracking-wide text-[var(--color-text-muted)] rounded ${dragOverGroup === '__none__' ? 'bg-[var(--color-accent-soft)] ring-1 ring-[var(--color-accent)]' : ''}`}
+          className={`px-2.5 py-1 text-[10px] uppercase tracking-wide text-[var(--color-text-muted)] rounded ${dragOverGroup === '__none__' ? 'bg-[var(--color-surface-hover)] ring-1 ring-[var(--color-text-weak)]' : ''}`}
         >
           {t('chat.groupUngrouped')}
         </div>
@@ -528,7 +529,7 @@ export const ConversationList: React.FC<Props> = ({
             <span className="text-xs">📁</span>
             <input
               ref={groupRenameRef}
-              className="flex-1 bg-[var(--color-bg-elevated)] border border-[var(--color-border)] rounded px-1.5 py-1 text-xs outline-none focus:border-[var(--color-accent)]"
+              className="flex-1 bg-[var(--color-bg-elevated)] border border-[var(--color-border)] rounded px-1.5 py-1 text-xs outline-none focus:border-[var(--color-text-weak)]"
               value={groupRenameDraft}
               maxLength={40}
               onChange={(e) => setGroupRenameDraft(e.target.value)}
@@ -547,7 +548,7 @@ export const ConversationList: React.FC<Props> = ({
             onDrop={(e) => onGroupDrop(e, group.id)}
             className={`group/folder flex items-center gap-1 px-2 py-1.5 rounded text-xs font-medium cursor-pointer select-none ${
               dragOverGroup === group.id
-                ? 'bg-[var(--color-accent-soft)] ring-1 ring-[var(--color-accent)]'
+                ? 'bg-[var(--color-surface-hover)] ring-1 ring-[var(--color-text-weak)]'
                 : 'hover:bg-[var(--color-hover-overlay)]'
             } text-[var(--color-text)]`}
             title={t('chat.groupDropHint')}
@@ -559,7 +560,7 @@ export const ConversationList: React.FC<Props> = ({
             <span className="hidden group-hover/folder:flex items-center gap-1">
               <button
                 type="button"
-                className="text-[var(--color-text-muted)] hover:text-[var(--color-accent)]"
+                className="text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
                 title={t('chat.groupRename')}
                 onClick={(e) => {
                   e.stopPropagation()
@@ -630,7 +631,7 @@ export const ConversationList: React.FC<Props> = ({
   const listPending = listState === 'idle' || listState === 'loading'
 
   return (
-    <div className={embedded ? 'flex flex-col h-full min-h-0' : 'w-60 shrink-0 flex flex-col bg-[var(--color-sidebar)] border-r border-[var(--color-border)]'}>
+    <div className={embedded ? 'flex flex-col h-full min-h-0' : 'w-[272px] shrink-0 flex flex-col bg-[var(--color-sidebar)] border-r border-[var(--color-border)]'}>
       {/* 搜索框（收藏视图态隐藏） */}
       <div className="p-2 space-y-2">
         {!starredMode && (
@@ -682,7 +683,7 @@ export const ConversationList: React.FC<Props> = ({
                 onClick={() => setToolsFilter(value)}
                 className={`text-[10px] px-1.5 py-0.5 rounded ${
                   toolsFilter === value
-                    ? 'bg-[var(--color-accent)] text-[var(--color-on-accent)]'
+                    ? 'bg-[var(--color-text)] text-[var(--color-surface)]'
                     : 'text-[var(--color-text-muted)] hover:text-[var(--color-text)]'
                 }`}
               >
@@ -705,20 +706,20 @@ export const ConversationList: React.FC<Props> = ({
               <>
                 <button
                   onClick={toggleSelectAll}
-                  className="flex-1 text-xs px-2 py-2 rounded border border-[var(--color-border)] hover:border-[var(--color-accent)] text-[var(--color-text)]"
+                  className="flex-1 text-xs px-2 py-2 rounded border border-[var(--color-border)] hover:border-[var(--rule-strong)] text-[var(--color-text)]"
                 >
                   {t('common.selectAll')}{allSelected ? ' ✓' : ''}
                 </button>
                 <button
                   onClick={exitSelectMode}
-                  className="text-xs px-2 py-2 rounded border border-[var(--color-border)] hover:border-[var(--color-accent)] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+                  className="text-xs px-2 py-2 rounded border border-[var(--color-border)] hover:border-[var(--rule-strong)] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
                 >{t('common.cancel')}</button>
               </>
             ) : (
               <>
                 <button
                   onClick={onNew}
-                  className="flex-1 text-sm px-3 py-2 rounded bg-[var(--color-accent)] text-[var(--color-on-accent)] hover:opacity-90 font-medium"
+                  className="flex-1 text-sm px-3 py-2 rounded bg-[var(--color-text)] text-[var(--color-surface)] hover:opacity-90 font-medium"
                 >
                   {t('chat.newConversation')}
                 </button>
@@ -726,7 +727,7 @@ export const ConversationList: React.FC<Props> = ({
                   <ExportMenu
                     triggerTitle={t('chat.exportBatch')}
                     triggerContent="📤"
-                    triggerClassName="text-xs px-2 py-2 rounded border border-[var(--color-border)] hover:border-[var(--color-accent)] text-[var(--color-text-muted)] hover:text-[var(--color-accent)] whitespace-nowrap"
+                    triggerClassName="text-xs px-2 py-2 rounded border border-[var(--color-border)] hover:border-[var(--rule-strong)] text-[var(--color-text-muted)] hover:text-[var(--color-text)] whitespace-nowrap"
                     items={[
                       { key: 'md', label: t('chat.exportBatchMd') },
                       { key: 'html', label: t('chat.exportBatchHtml') },
@@ -751,28 +752,28 @@ export const ConversationList: React.FC<Props> = ({
               {onImport && (
                 <button
                   onClick={onImport}
-                  className="flex-1 text-xs px-2 py-2 rounded border border-[var(--color-border)] hover:border-[var(--color-accent)] text-[var(--color-text-muted)] hover:text-[var(--color-accent)] whitespace-nowrap"
+                  className="flex-1 text-xs px-2 py-2 rounded border border-[var(--color-border)] hover:border-[var(--rule-strong)] text-[var(--color-text-muted)] hover:text-[var(--color-text)] whitespace-nowrap"
                   title={t('chat.import')}
                 >⬇ {t('chat.importShort')}</button>
               )}
               {onImportEncrypted && (
                 <button
                   onClick={onImportEncrypted}
-                  className="text-xs px-2 py-2 rounded border border-[var(--color-border)] hover:border-[var(--color-accent)] text-[var(--color-text-muted)] hover:text-[var(--color-accent)] whitespace-nowrap"
+                  className="text-xs px-2 py-2 rounded border border-[var(--color-border)] hover:border-[var(--rule-strong)] text-[var(--color-text-muted)] hover:text-[var(--color-text)] whitespace-nowrap"
                   title={t('chat.importEncrypted')}
                 >🔐 {t('chat.importEncryptedShort')}</button>
               )}
               {onImportExternal && (
                 <button
                   onClick={onImportExternal}
-                  className="text-xs px-2 py-2 rounded border border-[var(--color-border)] hover:border-[var(--color-accent)] text-[var(--color-text-muted)] hover:text-[var(--color-accent)] whitespace-nowrap"
+                  className="text-xs px-2 py-2 rounded border border-[var(--color-border)] hover:border-[var(--rule-strong)] text-[var(--color-text-muted)] hover:text-[var(--color-text)] whitespace-nowrap"
                   title={t('chat.importExternal')}
                 >🌐 {t('chat.importExternalShort')}</button>
               )}
               {onToggleStar && (
                 <button
                   onClick={toggleStarredMode}
-                  className={`text-xs px-2 py-2 rounded border whitespace-nowrap ${starredMode ? 'border-[var(--color-accent)] text-[var(--color-accent)]' : 'border-[var(--color-border)] hover:border-[var(--color-accent)] text-[var(--color-text-muted)] hover:text-[var(--color-accent)]'}`}
+                  className={`text-xs px-2 py-2 rounded border whitespace-nowrap ${starredMode ? 'border-[var(--color-text-weak)] text-[var(--color-text)]' : 'border-[var(--color-border)] hover:border-[var(--rule-strong)] text-[var(--color-text-muted)] hover:text-[var(--color-text)]'}`}
                   title={t('chat.starredList')}
                   aria-pressed={starredMode}
                 >⭐</button>
@@ -780,7 +781,7 @@ export const ConversationList: React.FC<Props> = ({
               {onCreateGroup && !isSearching && (
                 <button
                   onClick={() => { setCreatingGroup(true); setNewGroupName('') }}
-                  className="text-xs px-2 py-2 rounded border border-[var(--color-border)] hover:border-[var(--color-accent)] text-[var(--color-text-muted)] hover:text-[var(--color-accent)] whitespace-nowrap"
+                  className="text-xs px-2 py-2 rounded border border-[var(--color-border)] hover:border-[var(--rule-strong)] text-[var(--color-text-muted)] hover:text-[var(--color-text)] whitespace-nowrap"
                   title={t('chat.groupNew')}
                   aria-label={t('chat.groupNew')}
                 >📁＋</button>
@@ -794,7 +795,7 @@ export const ConversationList: React.FC<Props> = ({
               <button
                 key={f}
                 onClick={() => setDateFilter(f)}
-                className={`text-[10px] px-1.5 py-0.5 rounded ${dateFilter === f ? 'bg-[var(--color-accent)] text-[var(--color-on-accent)]' : 'text-[var(--color-text-muted)] hover:text-[var(--color-text)]'}`}
+                className={`text-[10px] px-1.5 py-0.5 rounded ${dateFilter === f ? 'bg-[var(--color-text)] text-[var(--color-surface)]' : 'text-[var(--color-text-muted)] hover:text-[var(--color-text)]'}`}
               >
                 {t(`chat.searchDate${f === 'all' ? 'All' : f === '7d' ? '7d' : f === '30d' ? '30d' : 'Custom'}`)}
               </button>
@@ -877,7 +878,7 @@ export const ConversationList: React.FC<Props> = ({
                 <span className="text-xs">📁</span>
                 <input
                   ref={newGroupInputRef}
-                  className="flex-1 bg-[var(--color-bg-elevated)] border border-[var(--color-border)] rounded px-1.5 py-1 text-xs outline-none focus:border-[var(--color-accent)]"
+                  className="flex-1 bg-[var(--color-bg-elevated)] border border-[var(--color-border)] rounded px-1.5 py-1 text-xs outline-none focus:border-[var(--color-text-weak)]"
                   placeholder={t('chat.groupNamePh')}
                   value={newGroupName}
                   maxLength={40}
@@ -951,18 +952,18 @@ export const ConversationList: React.FC<Props> = ({
           <button
             onClick={() => handleExportSelected('md')}
             disabled={selectedConvs.length === 0}
-            className="text-[11px] px-2 py-1.5 rounded bg-[var(--color-accent)] text-[var(--color-on-accent)] hover:opacity-90 disabled:opacity-40 whitespace-nowrap"
+            className="text-[11px] px-2 py-1.5 rounded bg-[var(--color-text)] text-[var(--color-surface)] hover:opacity-90 disabled:opacity-40 whitespace-nowrap"
           >{t('chat.exportSelectedMd')}</button>
           <button
             onClick={() => handleExportSelected('html')}
             disabled={selectedConvs.length === 0}
-            className="text-[11px] px-2 py-1.5 rounded border border-[var(--color-border)] hover:border-[var(--color-accent)] text-[var(--color-text)] disabled:opacity-40 whitespace-nowrap"
+            className="text-[11px] px-2 py-1.5 rounded border border-[var(--color-border)] hover:border-[var(--rule-strong)] text-[var(--color-text)] disabled:opacity-40 whitespace-nowrap"
           >{t('chat.exportSelectedHtml')}</button>
           {onBatchExportSelected && (
             <button
               onClick={() => handleExportSelected('pdf')}
               disabled={selectedConvs.length === 0}
-              className="text-[11px] px-2 py-1.5 rounded border border-[var(--color-border)] hover:border-[var(--color-accent)] text-[var(--color-text)] disabled:opacity-40 whitespace-nowrap"
+              className="text-[11px] px-2 py-1.5 rounded border border-[var(--color-border)] hover:border-[var(--rule-strong)] text-[var(--color-text)] disabled:opacity-40 whitespace-nowrap"
             >{t('chat.exportSelectedPdf')}</button>
           )}
           {onBatchDelete && (
@@ -1080,26 +1081,29 @@ const ConvItem: React.FC<{
         e.dataTransfer.setData('application/x-pocketai-conv', conv.id)
         e.dataTransfer.effectAllowed = 'move'
       }}
-      className={`group flex items-center gap-1 px-2.5 py-2 rounded text-sm ${indented ? 'ml-3' : ''} ${
+      className={`group relative flex items-center gap-1 px-2.5 py-2 rounded text-sm ${indented ? 'ml-3' : ''} ${
         editing ? '' : 'cursor-pointer ' + (rowActive
-          ? 'bg-[var(--color-accent-soft)] text-[var(--color-accent)]'
+          ? 'bg-[var(--color-surface-hover)] text-[var(--color-text)] font-medium'
           : 'hover:bg-[var(--color-hover-overlay)] text-[var(--color-text)]')
       } ${draggable && !editing ? 'cursor-grab active:cursor-grabbing' : ''}`}
     >
+      {rowActive && (
+        <span aria-hidden className="absolute left-0 top-1.5 bottom-1.5 w-[2px] rounded-full bg-[var(--color-accent)]" />
+      )}
       {selectMode && (
         <input
           type="checkbox"
           checked={!!checked}
           onChange={() => onToggleSelect?.()}
           onClick={(e) => e.stopPropagation()}
-          className="shrink-0 w-3.5 h-3.5 accent-[var(--color-accent)] cursor-pointer"
+          className="shrink-0 w-3.5 h-3.5 accent-[var(--color-text)] cursor-pointer"
           aria-label={conv.title}
         />
       )}
       {editing ? (
         <input
           ref={inputRef}
-          className="flex-1 bg-[var(--color-bg-elevated)] border border-[var(--color-border)] rounded px-1 py-0.5 text-sm outline-none focus:border-[var(--color-accent)]"
+          className="flex-1 bg-[var(--color-bg-elevated)] border border-[var(--color-border)] rounded px-1 py-0.5 text-sm outline-none focus:border-[var(--color-text-weak)]"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onClick={(e) => e.stopPropagation()}
@@ -1116,7 +1120,7 @@ const ConvItem: React.FC<{
             {!selectMode && conv.hasDraft && <span className="mr-1 text-[10px]" title={t('chat.draftHint')}>📝</span>}
             {conv.agentMode === true && (
               <span
-                className="mr-1 inline-block align-middle text-[9px] px-1 rounded bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
+                className="mr-1 inline-block align-middle text-[9px] px-1 rounded bg-[var(--color-surface-hover)] text-[var(--color-text)]"
                 title={t('chat.tools.badge')}
               >{t('chat.tools.badge')}</span>
             )}
@@ -1131,7 +1135,7 @@ const ConvItem: React.FC<{
                 }
                 className={`mr-1 inline-block align-middle w-1.5 h-1.5 rounded-full ${
                   runtime?.state === 'running'
-                    ? 'bg-[var(--color-accent)] animate-pulse motion-reduce:animate-none'
+                    ? 'bg-[var(--color-text-weak)] animate-pulse motion-reduce:animate-none'
                     : runtime?.state === 'pending_approval'
                       ? 'bg-[var(--color-warning)]'
                       : runtime?.state === 'failed'
@@ -1161,7 +1165,7 @@ const ConvItem: React.FC<{
           {!selectMode && noteEditing ? (
             <input
               ref={noteInputRef}
-              className="block w-full mt-0.5 bg-[var(--color-bg-elevated)] border border-[var(--color-border)] rounded px-1 py-0.5 text-[10px] outline-none focus:border-[var(--color-accent)]"
+              className="block w-full mt-0.5 bg-[var(--color-bg-elevated)] border border-[var(--color-border)] rounded px-1 py-0.5 text-[10px] outline-none focus:border-[var(--color-text-weak)]"
               value={noteDraft}
               placeholder={t('chat.notePh')}
               maxLength={200}
@@ -1185,7 +1189,7 @@ const ConvItem: React.FC<{
           role="status"
           aria-label={t('chat.unread')}
           title={t('chat.unread')}
-          className="shrink-0 ml-1 w-1.5 h-1.5 rounded-full bg-[var(--color-accent)]"
+          className="shrink-0 ml-1 w-1.5 h-1.5 rounded-full bg-[var(--color-text-weak)]"
         />
       )}
       {/* 最后活跃相对时间：非编辑/非多选态显示，避免布局挤压 */}
@@ -1206,7 +1210,7 @@ const ConvItem: React.FC<{
         <ExportMenu
           triggerTitle={t('chat.more')}
           triggerContent="⋯"
-          triggerClassName="opacity-0 group-hover:opacity-100 text-[var(--color-text-muted)] hover:text-[var(--color-accent)] w-4 h-4 flex items-center justify-center text-sm leading-none"
+          triggerClassName="opacity-0 group-hover:opacity-100 text-[var(--color-text-muted)] hover:text-[var(--color-text)] w-4 h-4 flex items-center justify-center text-sm leading-none"
           items={[
             ...(onTogglePin && !inArchive ? [{ key: 'pin', label: conv.pinned ? t('chat.unpin') : t('chat.pin') }] : []),
             ...(onSetArchived ? [{ key: 'archive', label: inArchive ? t('chat.unarchive') : t('chat.archive') }] : []),
@@ -1251,7 +1255,7 @@ const ConvItem: React.FC<{
         <ExportMenu
           triggerTitle={t('chat.exportMenu')}
           triggerContent="↓"
-          triggerClassName="opacity-0 group-hover:opacity-100 text-[var(--color-text-muted)] hover:text-[var(--color-accent)] w-4 h-4 flex items-center justify-center text-xs"
+          triggerClassName="opacity-0 group-hover:opacity-100 text-[var(--color-text-muted)] hover:text-[var(--color-text)] w-4 h-4 flex items-center justify-center text-xs"
           items={[
             ...(onExport ? [{ key: 'md', label: t('chat.exportMd') }] : []),
             ...(onExportHtml ? [{ key: 'html', label: t('chat.exportHtml') }] : []),
@@ -1263,7 +1267,7 @@ const ConvItem: React.FC<{
       {onExportEncrypted && !editing && !selectMode && (
         <button
           onClick={(e) => { e.stopPropagation(); onExportEncrypted(conv.id) }}
-          className="opacity-0 group-hover:opacity-100 text-[var(--color-text-muted)] hover:text-[var(--color-accent)] w-4 h-4 flex items-center justify-center text-xs"
+          className="opacity-0 group-hover:opacity-100 text-[var(--color-text-muted)] hover:text-[var(--color-text)] w-4 h-4 flex items-center justify-center text-xs"
           title={t('chat.exportEncrypted')}
           aria-label={t('chat.exportEncrypted')}
         >🔐</button>
@@ -1304,18 +1308,41 @@ export const ExportMenu: React.FC<{
 }> = ({ triggerTitle, triggerContent, triggerClassName, items, onPick }) => {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null)
+
+  // portal + fixed：会话列表是 overflow-y-auto，absolute 菜单在列表底部会被裁掉。
+  // 打开时实测触发器与菜单矩形，按上下空间翻转、右沿对齐、左右夹进取景框。
+  useLayoutEffect(() => {
+    if (!open || !ref.current || !menuRef.current) return
+    const r = ref.current.getBoundingClientRect()
+    const mh = menuRef.current.offsetHeight
+    const mw = menuRef.current.offsetWidth
+    const up = window.innerHeight - r.bottom < mh + 8 && r.top > mh + 8
+    setPos({
+      top: Math.max(8, Math.min(up ? r.top - mh - 4 : r.bottom + 4, window.innerHeight - mh - 8)),
+      left: Math.max(8, Math.min(r.right - mw, window.innerWidth - mw - 8))
+    })
+  }, [open, items.length])
 
   useEffect(() => {
     if (!open) return
     const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
+      const t = e.target as Node
+      if (ref.current?.contains(t) || menuRef.current?.contains(t)) return
+      setOpen(false)
     }
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    const onReflow = () => setOpen(false)
     document.addEventListener('mousedown', onDown)
     document.addEventListener('keydown', onKey)
+    window.addEventListener('resize', onReflow)
+    window.addEventListener('scroll', onReflow, true)
     return () => {
       document.removeEventListener('mousedown', onDown)
       document.removeEventListener('keydown', onKey)
+      window.removeEventListener('resize', onReflow)
+      window.removeEventListener('scroll', onReflow, true)
     }
   }, [open])
 
@@ -1328,22 +1355,35 @@ export const ExportMenu: React.FC<{
         className={triggerClassName}
         onClick={(e) => { e.stopPropagation(); setOpen((v) => !v) }}
       >{triggerContent}</button>
-      {open && (
-        <div className="absolute right-0 top-full z-50 mt-0.5 min-w-[140px] py-1 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-elevated)] shadow-lg">
-          {items.map((it) => (
-            <button
-              key={it.key}
-              type="button"
-              className="w-full text-left px-3 py-1.5 text-xs text-[var(--color-text)] hover:bg-[var(--color-hover-overlay)] whitespace-nowrap"
-              onClick={(e) => {
-                e.stopPropagation()
-                setOpen(false)
-                onPick(it.key)
-              }}
-            >{it.label}</button>
-          ))}
-        </div>
-      )}
+      {open &&
+        createPortal(
+          <div
+            ref={menuRef}
+            data-testid="export-menu"
+            className="fixed z-[9000] min-w-[140px] py-1 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-elevated)] shadow-lg"
+            style={{
+              top: pos?.top ?? -9999,
+              left: pos?.left ?? -9999,
+              maxHeight: window.innerHeight - 16,
+              overflowY: 'auto'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {items.map((it) => (
+              <button
+                key={it.key}
+                type="button"
+                className="w-full text-left px-3 py-1.5 text-xs text-[var(--color-text)] hover:bg-[var(--color-hover-overlay)] whitespace-nowrap"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  setOpen(false)
+                  onPick(it.key)
+                }}
+              >{it.label}</button>
+            ))}
+          </div>,
+          document.body
+        )}
     </div>
   )
 }
@@ -1383,7 +1423,7 @@ const StarredResults: React.FC<{
               type="button"
               title={t('chat.unstar')}
               aria-label={t('chat.unstar')}
-              className="opacity-0 group-hover:opacity-100 shrink-0 px-0.5 rounded text-[var(--color-text-muted)] hover:text-[var(--color-accent)]"
+              className="opacity-0 group-hover:opacity-100 shrink-0 px-0.5 rounded text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
               onClick={(e) => { e.stopPropagation(); onUnstar(m.id) }}
             >☆</button>
           </div>

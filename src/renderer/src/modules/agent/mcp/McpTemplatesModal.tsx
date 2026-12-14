@@ -74,11 +74,11 @@ export const McpTemplatesModal: React.FC<Props> = ({ onClose, onCreated }) => {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--color-modal-overlay)]"
       onClick={onClose}
     >
       <div
-        className="bg-[var(--color-bg)] border border-[var(--color-border)] rounded-lg shadow-xl w-[640px] max-w-[95vw] max-h-[90vh] flex flex-col"
+        className="bg-[var(--color-bg-elevated)] border border-[var(--color-border)] rounded-[var(--radius-lg)] shadow-[var(--shadow-soft)] w-[640px] max-w-[95vw] max-h-[90vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="p-4 border-b border-[var(--color-border)] flex items-center justify-between">

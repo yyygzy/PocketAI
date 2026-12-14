@@ -37,6 +37,7 @@ import { safeHttpHref } from '../../utils/external-url'
 import { EmptyState } from '../../components/EmptyState'
 import { LoadFailNotice } from '../../components/LoadFailNotice'
 import { StaleValueNotice } from '../../components/StaleValueNotice'
+import { Select } from '../../components/Select'
 import { ShowingDefaultsNotice } from '../../components/ShowingDefaultsNotice'
 import { useConfirm } from '../../components/ConfirmDialog'
 import { useToast } from '../../components/ToastProvider'
@@ -143,7 +144,7 @@ export const ConversationSettingsPanel: React.FC = () => {
             disabled={enabled === null}
             onClick={() => void toggle()}
             className={`relative shrink-0 w-9 h-5 rounded-full transition-colors disabled:opacity-50 ${
-              enabled ? 'bg-[var(--color-accent)]' : 'bg-[var(--color-border)]'
+              enabled ? 'bg-[var(--color-text)]' : 'bg-[var(--color-border)]'
             }`}
           >
             <span
@@ -701,7 +702,7 @@ const Modal: React.FC<{ open: boolean; title: string; onClose: () => void; child
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--color-modal-overlay)] backdrop-blur-sm" onClick={dismissible ? onClose : undefined}>
       <div
-        className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-2xl p-5"
+        className="rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-bg-elevated)] shadow-[var(--shadow-soft)] p-5"
         style={{ width }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -858,18 +859,13 @@ const AutoLockRow: React.FC<{ encrypted: boolean }> = ({ encrypted }) => {
       {readErr && <ShowingDefaultsNotice what={t('enc.autoLock')} msg={readErr} />}
       <div className="flex items-center gap-2 text-xs">
         <span className="text-[var(--color-text-muted)] w-16">{t('enc.autoLock')}</span>
-        <select
+        <Select
           className="input py-1 text-xs w-32"
           value={value ?? 0}
           disabled={value === null}
-          onChange={(e) => change(Number(e.target.value))}
-        >
-          {AUTO_LOCK_OPTIONS.map((ms) => (
-            <option key={ms} value={ms}>
-              {label(ms)}
-            </option>
-          ))}
-        </select>
+          onChange={(v) => change(Number(v))}
+          options={AUTO_LOCK_OPTIONS.map((ms) => ({ value: String(ms), label: label(ms) }))}
+        />
         {saved && <span className="text-[11px] text-[var(--color-success)]">{t('enc.autoLockSaved')}</span>}
       </div>
       {writeErr && <Notice ok={false} text={t('common.opFailed', { msg: writeErr })} />}
@@ -1822,7 +1818,7 @@ export const BackupPanel: React.FC<{ enc: EncryptionStatus | null }> = ({ enc })
           <label className="flex items-center gap-2 cursor-pointer">
             <input
               type="checkbox"
-              className="w-4 h-4 accent-[var(--color-accent)]"
+              className="w-4 h-4 accent-[var(--color-text)]"
               checked={schedule.enabled}
               onChange={(e) => saveSchedule({ enabled: e.target.checked })}
             />
@@ -1832,27 +1828,24 @@ export const BackupPanel: React.FC<{ enc: EncryptionStatus | null }> = ({ enc })
             <div className="mt-2 space-y-1.5">
               <div className="flex items-center gap-2">
                 <span className="text-xs text-[var(--color-text-muted)]">{t('bk.scheduleInterval')}</span>
-                <select
+                <Select
                   className="input py-1 text-xs w-32"
                   value={schedule.intervalHours}
-                  onChange={(e) => saveSchedule({ intervalHours: Number(e.target.value) })}
-                >
-                  {INTERVAL_OPTIONS.map((h) => (
-                    <option key={h} value={h}>{intervalLabel(h)}</option>
-                  ))}
-                </select>
+                  onChange={(v) => saveSchedule({ intervalHours: Number(v) })}
+                  options={INTERVAL_OPTIONS.map((h) => ({ value: String(h), label: intervalLabel(h) }))}
+                />
               </div>
               <div className="flex items-center gap-2">
                 <span className="text-xs text-[var(--color-text-muted)]">{t('bk.retention')}</span>
-                <select
+                <Select
                   className="input py-1 text-xs w-32"
                   value={schedule.retentionCount}
-                  onChange={(e) => saveSchedule({ retentionCount: Number(e.target.value) })}
-                >
-                  {RETENTION_OPTIONS.map((n) => (
-                    <option key={n} value={n}>{n === 0 ? t('bk.retentionNever') : String(n)}</option>
-                  ))}
-                </select>
+                  onChange={(v) => saveSchedule({ retentionCount: Number(v) })}
+                  options={RETENTION_OPTIONS.map((n) => ({
+                    value: String(n),
+                    label: n === 0 ? t('bk.retentionNever') : String(n)
+                  }))}
+                />
               </div>
               <div className="text-[11px] text-[var(--color-text-muted)]">{t('bk.scheduleHint')}</div>
               {schedule.retentionCount > 0 && (
@@ -1925,7 +1918,7 @@ export const BackupPanel: React.FC<{ enc: EncryptionStatus | null }> = ({ enc })
                         {f.encrypted && <span className="text-[var(--color-warning)] mr-1">🔒</span>}
                         {f.kind === 'incremental' && (
                           <span
-                            className="mr-1 px-1 py-0.5 text-[9px] rounded border border-[var(--color-accent)] text-[var(--color-accent)] align-middle"
+                            className="mr-1 px-1 py-0.5 text-[9px] rounded border border-[var(--rule-strong)] text-[var(--color-text-weak)] align-middle"
                             title={t('bk.incBadgeTip')}
                           >
                             {t('bk.incBadge')}
@@ -1958,7 +1951,7 @@ export const BackupPanel: React.FC<{ enc: EncryptionStatus | null }> = ({ enc })
           onClick={() => !mergeExecuting && setMergeOpen(false)}
         >
           <div
-            className="w-full max-w-md rounded-2xl bg-[var(--color-surface)] border border-[var(--color-border)] p-5 shadow-lg"
+            className="w-full max-w-md rounded-[var(--radius-lg)] bg-[var(--color-bg-elevated)] border border-[var(--color-border)] p-5 shadow-[var(--shadow-soft)]"
             onClick={(e) => e.stopPropagation()}
           >
             <h3 className="text-sm font-semibold mb-3">{t('bk.mergeTitle')}</h3>
@@ -1986,7 +1979,7 @@ export const BackupPanel: React.FC<{ enc: EncryptionStatus | null }> = ({ enc })
                   )}
                   <div className="flex justify-end mt-3">
                     <button
-                      className="px-3 py-1.5 rounded text-sm bg-[var(--color-accent)] text-[var(--color-on-accent)] hover:opacity-90 disabled:opacity-40"
+                      className="px-3 py-1.5 rounded text-sm bg-[var(--color-text)] text-[var(--color-surface)] hover:opacity-90 disabled:opacity-40"
                       disabled={mergeExecuting || !mergePwd.trim()}
                       onClick={() => void doMergeRescanWithPwd()}
                     >
@@ -2012,7 +2005,7 @@ export const BackupPanel: React.FC<{ enc: EncryptionStatus | null }> = ({ enc })
                     <div key={tb.table} className="flex justify-between text-xs">
                       <span className="font-mono text-[var(--color-text)]">{tb.table}</span>
                       <span className="text-[var(--color-text-muted)]">
-                        {tb.cloudOnly > 0 && <span className="text-[var(--color-accent)]">+{tb.cloudOnly} </span>}
+                        {tb.cloudOnly > 0 && <span className="text-[var(--color-text-weak)]">+{tb.cloudOnly} </span>}
                         {tb.localOnly > 0 && <span className="text-[var(--color-text-muted)]">{t('bk.mergeLocalOnly', { n: tb.localOnly })}</span>}
                         {tb.both > 0 && <span className="text-[var(--color-warning)]">{t('bk.mergeConflict', { n: tb.both })}</span>}
                       </span>
@@ -2021,7 +2014,7 @@ export const BackupPanel: React.FC<{ enc: EncryptionStatus | null }> = ({ enc })
                   {mergeReport.attachmentsToAdd > 0 && (
                     <div className="flex justify-between text-xs">
                       <span className="font-mono text-[var(--color-text)]">attachments</span>
-                      <span className="text-[var(--color-accent)]">+{mergeReport.attachmentsToAdd}</span>
+                      <span className="text-[var(--color-text-weak)]">+{mergeReport.attachmentsToAdd}</span>
                     </div>
                   )}
                 </div>
@@ -2077,7 +2070,7 @@ export const BackupPanel: React.FC<{ enc: EncryptionStatus | null }> = ({ enc })
           onClick={() => !restorePwdBusy && setRestoreTarget(null)}
         >
           <div
-            className="w-full max-w-md rounded-2xl bg-[var(--color-surface)] border border-[var(--color-border)] p-5 shadow-lg"
+            className="w-full max-w-md rounded-[var(--radius-lg)] bg-[var(--color-bg-elevated)] border border-[var(--color-border)] p-5 shadow-[var(--shadow-soft)]"
             onClick={(e) => e.stopPropagation()}
           >
             <h3 className="text-sm font-semibold mb-2">{t('bk.restorePwdTitle')}</h3>
@@ -2108,7 +2101,7 @@ export const BackupPanel: React.FC<{ enc: EncryptionStatus | null }> = ({ enc })
               <button
                 onClick={() => void doRestoreWithPassword()}
                 disabled={restorePwdBusy}
-                className="px-3 py-1.5 rounded text-sm bg-[var(--color-accent)] text-[var(--color-on-accent)] hover:opacity-90 disabled:opacity-40"
+                className="px-3 py-1.5 rounded text-sm bg-[var(--color-text)] text-[var(--color-surface)] hover:opacity-90 disabled:opacity-40"
               >
                 {restorePwdBusy ? t('common.loading') : t('bk.restorePwdConfirm')}
               </button>
@@ -2689,7 +2682,7 @@ export const PopupPanel: React.FC = () => {
               disabled={r.disabled}
               onClick={() => toggle(r.key)}
               className={`relative shrink-0 w-9 h-5 rounded-full transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
-                cfg[r.key] ? 'bg-[var(--color-accent)]' : 'bg-[var(--color-border)]'
+                cfg[r.key] ? 'bg-[var(--color-text)]' : 'bg-[var(--color-border)]'
               }`}
             >
               <span
@@ -2710,14 +2703,14 @@ export const PopupPanel: React.FC = () => {
                   onBlur={() => {
                     /* 不在 blur 取消：允许点击保存按钮 */
                   }}
-                  className="px-2 py-0.5 text-[10px] rounded font-mono border border-[var(--color-accent)] text-[var(--color-accent)] bg-[var(--color-sidebar)] outline-none"
+                  className="px-2 py-0.5 text-[10px] rounded font-mono border border-[var(--rule-strong)] text-[var(--color-text)] bg-[var(--color-sidebar)] outline-none"
                 >
                   {candidate ? fmtAccel(candidate) : t('popup.accelCapturing')}
                 </button>
                 <button
                   onClick={confirmCapture}
                   disabled={!candidate}
-                  className="px-2 py-0.5 text-[10px] rounded bg-[var(--color-accent)] text-[var(--color-on-accent)] disabled:opacity-40"
+                  className="px-2 py-0.5 text-[10px] rounded bg-[var(--color-text)] text-[var(--color-surface)] disabled:opacity-40"
                 >
                   {t('ui.save')}
                 </button>
@@ -2824,7 +2817,7 @@ export const NetworkPanel: React.FC = () => {
           spellCheck={false}
           autoCapitalize="off"
           autoCorrect="off"
-          className="flex-1 min-w-0 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)] px-2.5 py-1.5 font-mono text-[var(--color-text)] outline-none focus:border-[var(--color-accent)]"
+          className="flex-1 min-w-0 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)] px-2.5 py-1.5 font-mono text-[var(--color-text)] outline-none focus:border-[var(--color-text-weak)]"
         />
         <button type="button" className="btn-primary shrink-0" disabled={saving} onClick={() => void save()}>
           {t('set.proxySave')}
@@ -3127,7 +3120,7 @@ export const AppearancePanel: React.FC = () => {
           <label className="flex items-center gap-2 cursor-pointer">
             <input
               type="checkbox"
-              className="w-4 h-4 accent-[var(--color-accent)]"
+              className="w-4 h-4 accent-[var(--color-text)]"
               checked={launchAtLogin}
               onChange={(e) => void toggleLaunchAtLogin(e.target.checked)}
             />
@@ -3139,7 +3132,7 @@ export const AppearancePanel: React.FC = () => {
           <label className="flex items-center gap-2 cursor-pointer">
             <input
               type="checkbox"
-              className="w-4 h-4 accent-[var(--color-accent)]"
+              className="w-4 h-4 accent-[var(--color-text)]"
               checked={closeToTray}
               onChange={(e) => void toggleCloseToTray(e.target.checked)}
             />
@@ -3160,7 +3153,7 @@ export const AppearancePanel: React.FC = () => {
                 onClick={() => void changeChatFontSize(s)}
                 className={`px-2.5 py-1 text-[11px] rounded border transition-colors ${
                   chatFontSize === s
-                    ? 'border-[var(--color-accent)] text-[var(--color-accent)] bg-[var(--color-accent-soft)]'
+                    ? 'border-[var(--color-text-weak)] text-[var(--color-text)] bg-[var(--color-surface-hover)]'
                     : 'border-[var(--color-border)] text-[var(--color-text-muted)] hover:bg-[var(--color-hover-overlay)]'
                 }`}
               >
@@ -3202,7 +3195,7 @@ export const AppearancePanel: React.FC = () => {
         <label className="flex items-center gap-2 cursor-pointer">
           <input
             type="checkbox"
-            className="w-4 h-4 accent-[var(--color-accent)]"
+            className="w-4 h-4 accent-[var(--color-text)]"
             checked={replyNotify}
             onChange={(e) => void toggleReplyNotify(e.target.checked)}
           />
@@ -3218,7 +3211,7 @@ export const AppearancePanel: React.FC = () => {
           <input
             data-testid="settings-auto-validate"
             type="checkbox"
-            className="w-4 h-4 accent-[var(--color-accent)]"
+            className="w-4 h-4 accent-[var(--color-text)]"
             checked={postEditValidation}
             onChange={(e) => void togglePostEditValidation(e.target.checked)}
           />
@@ -3234,7 +3227,7 @@ export const AppearancePanel: React.FC = () => {
           <input
             data-testid="settings-per-run-grant"
             type="checkbox"
-            className="w-4 h-4 accent-[var(--color-accent)]"
+            className="w-4 h-4 accent-[var(--color-text)]"
             checked={perRunGrant}
             onChange={(e) => void togglePerRunGrant(e.target.checked)}
           />
@@ -3398,7 +3391,7 @@ export const UpdatePanel: React.FC<{ info: UpdateInfo | null; err: string | null
           aria-checked={autoUpdate}
           onClick={handleToggleAutoUpdate}
           className={`relative shrink-0 w-9 h-5 rounded-full transition-colors ${
-            autoUpdate ? 'bg-[var(--color-accent)]' : 'bg-[var(--color-border)]'
+            autoUpdate ? 'bg-[var(--color-text)]' : 'bg-[var(--color-border)]'
           }`}
         >
           <span
@@ -3491,7 +3484,7 @@ export const UpdatePanel: React.FC<{ info: UpdateInfo | null; err: string | null
                       href={safeHttpHref(r.url)!}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-block mt-1 text-[11px] text-[var(--color-accent)] hover:underline"
+                      className="inline-block mt-1 text-[11px] text-[var(--color-text)] hover:underline"
                     >
                       {t('upd.changelogViewOnGitHub')} →
                     </a>

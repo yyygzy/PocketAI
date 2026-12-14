@@ -31,7 +31,7 @@ function getCssVar(name: string, fallback: string): string {
 const ExportMessage: React.FC<{ msg: MessageRecord }> = ({ msg }) => {
   const isUser = msg.role === 'user'
   const bg = isUser
-    ? getCssVar('--color-accent-soft', '#eef2ff')
+    ? getCssVar('--color-surface-hover', '#eef2ff')
     : getCssVar('--color-sidebar', '#f5f5f5')
   const fg = isUser ? getCssVar('--color-text', '#111') : getCssVar('--color-text', '#111')
   return (

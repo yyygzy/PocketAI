@@ -439,7 +439,7 @@ export const OllamaPanel: React.FC<{ compact?: boolean }> = ({ compact = false }
         <div className="space-y-1">
           <div className="h-2 rounded bg-[var(--color-hover-overlay)] overflow-hidden">
             <div
-              className="h-full bg-[var(--color-accent)] transition-[width] duration-200"
+              className="h-full bg-[var(--color-text-weak)] transition-[width] duration-200"
               style={{ width: `${starting ? 100 : Math.max(2, installEvt?.percent ?? 0)}%` }}
             />
           </div>
@@ -594,7 +594,7 @@ export const OllamaPanel: React.FC<{ compact?: boolean }> = ({ compact = false }
             />
             <button
               data-testid="ollama-decision-run"
-              className="px-2 py-1 rounded border border-[var(--color-border)] text-[var(--color-text)] hover:border-[var(--color-accent)] disabled:opacity-50"
+              className="px-2 py-1 rounded border border-[var(--color-border)] text-[var(--color-text)] hover:border-[var(--rule-strong)] disabled:opacity-50"
               disabled={systemOneRunning}
               onClick={() => void runDecision()}
             >
@@ -710,7 +710,7 @@ export const OllamaPanel: React.FC<{ compact?: boolean }> = ({ compact = false }
                     className={`text-[10px] px-2 py-1 rounded border font-mono ${
                       p.installed
                         ? 'border-[var(--color-success)] text-[var(--color-success)] cursor-default'
-                        : 'border-[var(--color-border)] text-[var(--color-text)] hover:border-[var(--color-accent)] disabled:opacity-50'
+                        : 'border-[var(--color-border)] text-[var(--color-text)] hover:border-[var(--rule-strong)] disabled:opacity-50'
                     }`}
                   >
                     {p.installed ? '✓ ' : '⬇️ '}
@@ -725,7 +725,7 @@ export const OllamaPanel: React.FC<{ compact?: boolean }> = ({ compact = false }
                     className={`text-[10px] px-2 py-1 rounded border font-mono ${
                       embedPick.installed
                         ? 'border-[var(--color-success)] text-[var(--color-success)] cursor-default'
-                        : 'border-dashed border-[var(--color-border)] text-[var(--color-text-muted)] hover:border-[var(--color-accent)] disabled:opacity-50'
+                        : 'border-dashed border-[var(--color-border)] text-[var(--color-text-muted)] hover:border-[var(--rule-strong)] disabled:opacity-50'
                     }`}
                   >
                     {embedPick.installed ? '✓ ' : '⬇️ '}
@@ -748,7 +748,7 @@ export const OllamaPanel: React.FC<{ compact?: boolean }> = ({ compact = false }
                 className={`text-[10px] px-2 py-1 rounded border font-mono ${
                   coderPick.installed
                     ? 'border-[var(--color-success)] text-[var(--color-success)] cursor-default'
-                    : 'border-dashed border-[var(--color-accent)] text-[var(--color-text)] hover:bg-[var(--color-accent)] disabled:opacity-50'
+                    : 'border-dashed border-[var(--color-text-weak)] text-[var(--color-text)] hover:bg-[var(--color-surface-hover)] disabled:opacity-50'
                 }`}
               >
                 {coderPick.installed ? '✓ ' : '⬇️ '}
@@ -766,7 +766,7 @@ export const OllamaPanel: React.FC<{ compact?: boolean }> = ({ compact = false }
                     />
                     <button
                       data-testid="ollama-ctx-create"
-                      className="px-2 py-1 rounded border border-[var(--color-border)] text-[10px] text-[var(--color-text)] hover:border-[var(--color-accent)] disabled:opacity-50"
+                      className="px-2 py-1 rounded border border-[var(--color-border)] text-[10px] text-[var(--color-text)] hover:border-[var(--rule-strong)] disabled:opacity-50"
                       disabled={ctxCreating}
                       onClick={() => void createCtxModel()}
                     >
@@ -801,7 +801,7 @@ export const OllamaPanel: React.FC<{ compact?: boolean }> = ({ compact = false }
                 ✕ {t('ollama.abort')}
               </button>
             ) : (
-              <button className="text-xs px-3 py-1.5 rounded-lg border border-[var(--color-border)] text-[var(--color-text)] hover:border-[var(--color-accent)]"
+              <button className="text-xs px-3 py-1.5 rounded-lg border border-[var(--color-border)] text-[var(--color-text)] hover:border-[var(--rule-strong)]"
                 onClick={() => void doPull(customModel).then((ok) => { if (ok) setCustomModel('') })}>
                 {t('ollama.pullBtn')}
               </button>
@@ -820,7 +820,7 @@ export const OllamaPanel: React.FC<{ compact?: boolean }> = ({ compact = false }
       {pulling && pullEvt && (
             <div className="space-y-1">
               <div className="h-1.5 rounded bg-[var(--color-hover-overlay)] overflow-hidden">
-                <div className="h-full bg-[var(--color-accent)] transition-[width] duration-200" style={{ width: `${pullEvt.percent}%` }} />
+                <div className="h-full bg-[var(--color-text-weak)] transition-[width] duration-200" style={{ width: `${pullEvt.percent}%` }} />
               </div>
               <div className="text-[10px] text-[var(--color-text-muted)]">
                 {t('ollama.pulling')} {pulling} · {pullEvt.status} · {pullEvt.percent.toFixed(0)}%

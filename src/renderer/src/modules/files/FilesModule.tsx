@@ -202,7 +202,7 @@ export const FilesModule: React.FC = () => {
           <span
             className={`text-xs px-2 py-1 rounded ${
               notice.ok
-                ? 'bg-[var(--color-accent-soft)] text-[var(--color-accent)]'
+                ? 'bg-[var(--color-success-bg)] text-[var(--color-success)]'
                 : 'bg-[var(--color-danger-bg)] text-[var(--color-danger)]'
             }`}
           >
@@ -224,7 +224,7 @@ export const FilesModule: React.FC = () => {
           <React.Fragment key={c.rel || 'root'}>
             {i > 0 && <span className="opacity-50">/</span>}
             <button
-              className="hover:text-[var(--color-accent)] hover:underline"
+              className="hover:text-[var(--color-text)] hover:underline"
               onClick={() => setRelDir(c.rel)}
             >
               {c.name}
@@ -327,7 +327,7 @@ export const FilesModule: React.FC = () => {
           onClick={invalidatePreview}
         >
           <div
-            className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-2xl p-5 max-w-3xl w-[min(760px,90vw)] max-h-[80vh] flex flex-col"
+            className="rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-bg-elevated)] shadow-[var(--shadow-soft)] p-5 max-w-3xl w-[min(760px,90vw)] max-h-[80vh] flex flex-col"
             onClick={(ev) => ev.stopPropagation()}
           >
             <div className="flex items-center justify-between mb-3 shrink-0">
@@ -437,7 +437,7 @@ const MkdirDialog: React.FC<{
       onClick={onClose}
     >
       <div
-        className="w-[420px] bg-[var(--color-sidebar)] rounded-lg border border-[var(--color-border)]"
+        className="w-[420px] bg-[var(--color-bg-elevated)] rounded-[var(--radius-lg)] border border-[var(--color-border)]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--color-border)]">

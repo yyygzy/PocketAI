@@ -41,16 +41,34 @@ export const FloatingPanel: React.FC<Props> = ({
   anchorRef, width, onClose, children, align = 'start', ...rest
 }) => {
   const panelRef = useRef<HTMLDivElement>(null)
-  const [pos, setPos] = useState<{ bottom: number; left: number }>({ bottom: 0, left: EDGE })
+  const [pos, setPos] = useState<{
+    up: boolean
+    top?: number
+    bottom?: number
+    left: number
+    maxHeight: number
+  }>({ up: true, bottom: EDGE, left: EDGE, maxHeight: 320 })
 
   useLayoutEffect(() => {
     const rect = anchorRef.current?.getBoundingClientRect()
     if (!rect) return
+    // 实测面板高度（jsdom 里是 0 ⇒ 永远向上，既有 align 用例的精确 bottom 断言不受影响）
+    const h = panelRef.current?.offsetHeight ?? 0
+    const spaceAbove = rect.top - EDGE
+    const spaceBelow = window.innerHeight - rect.bottom - EDGE
+    // 默认向上；只有上方确实放不下、且下方更宽裕时才翻向下（靠窗口顶部时的顶出修复）
+    const up = !(h > spaceAbove && spaceBelow > spaceAbove)
+    const available = up ? spaceAbove : spaceBelow
+    const maxHeight = Math.max(120, Math.min(h || 320, available))
     setPos({
-      bottom: window.innerHeight - rect.top + GAP,
+      up,
+      ...(up
+        ? { bottom: window.innerHeight - rect.top + GAP }
+        : { top: rect.bottom + GAP }),
       left: align === 'right'
         ? clampLeft(sideLeft(rect.right + GAP, rect.left, width), width)
-        : clampLeft(rect.left, width)
+        : clampLeft(rect.left, width),
+      maxHeight
     })
   }, [anchorRef, width, align])
 
@@ -73,9 +91,14 @@ export const FloatingPanel: React.FC<Props> = ({
     }
     document.addEventListener('mousedown', onDown)
     document.addEventListener('keydown', onKey, true)
+    // 视口变化或页面滚动后，锚点矩形已失效：直接关掉，下次打开重算（与 Select 同口径）
+    window.addEventListener('resize', onClose)
+    window.addEventListener('scroll', onClose, true)
     return () => {
       document.removeEventListener('mousedown', onDown)
       document.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('resize', onClose)
+      window.removeEventListener('scroll', onClose, true)
     }
   }, [anchorRef, onClose])
 
@@ -83,8 +106,15 @@ export const FloatingPanel: React.FC<Props> = ({
     <div
       ref={panelRef}
       role="menu"
-      style={{ position: 'fixed', bottom: pos.bottom, left: pos.left, width }}
-      className="z-[9999] rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-elevated)] shadow-2xl py-1"
+      style={{
+        position: 'fixed',
+        ...(pos.up ? { bottom: pos.bottom } : { top: pos.top }),
+        left: pos.left,
+        width,
+        maxHeight: pos.maxHeight,
+        overflowY: 'auto'
+      }}
+      className="z-[9999] rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-bg-elevated)] shadow-[var(--shadow-soft)] py-1"
       {...rest}
     >
       {children}

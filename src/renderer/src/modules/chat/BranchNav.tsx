@@ -45,7 +45,7 @@ export const BranchNav: React.FC<Props> = ({ index, total, label, comparing, onT
           onClick={onToggleCompare}
           title={comparing ? t('chat.branchExitCompare') : t('chat.branchCompare')}
           aria-label={comparing ? t('chat.branchExitCompare') : t('chat.branchCompare')}
-          className={`${comparing ? 'text-[var(--color-accent)]' : ''} ${btnCls}`}
+          className={`${comparing ? 'text-[var(--color-text)]' : ''} ${btnCls}`}
         >
           ⇄
         </button>

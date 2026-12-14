@@ -196,7 +196,7 @@ export const SnippetManager: React.FC<Props> = ({ onInsert }) => {
             <button
               type="button"
               onClick={startCreate}
-              className="text-[11px] text-[var(--color-accent)] hover:opacity-80"
+              className="text-[11px] text-[var(--color-text)] hover:opacity-80"
             >
               ＋ {t('snippet.new')}
             </button>
@@ -222,7 +222,7 @@ export const SnippetManager: React.FC<Props> = ({ onInsert }) => {
                   <button
                     type="button"
                     onClick={startCreate}
-                    className="mt-2 text-[11px] text-[var(--color-accent)] hover:opacity-80"
+                    className="mt-2 text-[11px] text-[var(--color-text)] hover:opacity-80"
                   >
                     ＋ {t('snippet.new')}
                   </button>

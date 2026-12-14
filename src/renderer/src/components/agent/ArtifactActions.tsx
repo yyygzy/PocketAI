@@ -141,7 +141,7 @@ export const ArtifactActions: React.FC<{ resultContent: string }> = ({ resultCon
   return (
     <div className="mt-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-2">
       <div className="flex items-center gap-2 min-w-0">
-        <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
+        <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium bg-[var(--color-surface-hover)] text-[var(--color-text)]">
           {info.kind === 'pptx' ? 'PPTX' : info.kind === 'docx' ? 'DOCX' : info.kind === 'xlsx' ? 'XLSX' : info.kind === 'pdf' ? 'PDF' : 'MD'}
         </span>
         <span className="truncate text-[13px] font-medium text-[var(--color-text)]" title={info.title}>
@@ -314,7 +314,7 @@ export const ArtifactActions: React.FC<{ resultContent: string }> = ({ resultCon
                                       className={
                                         'whitespace-pre-wrap break-words border-b border-r border-[var(--color-border)] px-1.5 py-1 align-top ' +
                                         (ri === 0
-                                          ? 'bg-[var(--color-accent-soft)] font-medium text-[var(--color-text)]'
+                                          ? 'bg-[var(--color-surface-hover)] font-medium text-[var(--color-text)]'
                                           : 'text-[var(--color-text-muted)]')
                                       }
                                     >

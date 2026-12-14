@@ -14,6 +14,7 @@ import { enabledModelsOf } from '../../../../../shared/provider-models'
 import { useI18n } from '../../../i18n'
 import { assistantDisplayName } from '../../../utils/assistant-display'
 import { useToast } from '../../../components/ToastProvider'
+import { Select } from '../../../components/Select'
 import { hasIpcFailed, ipcFailText, logIpcError } from '../../../utils/ipc'
 import { LoadFailNotice } from '../../../components/LoadFailNotice'
 import { ShowingDefaultsNotice } from '../../../components/ShowingDefaultsNotice'
@@ -242,7 +243,7 @@ export const ChannelsPanel: React.FC = () => {
             key={type}
             className={`px-3 py-1.5 rounded-md border font-medium transition-colors ${
               activeType === type
-                ? 'bg-[var(--color-accent)] text-[var(--color-on-accent)] border-[var(--color-accent)]'
+                ? 'bg-[var(--color-text)] text-[var(--color-surface)] border-[var(--color-text-weak)]'
                 : 'border-[var(--color-border)] text-[var(--color-text-muted)] hover:bg-[var(--color-hover-overlay)] hover:text-[var(--color-text)]'
             }`}
             onClick={() => switchType(type)}
@@ -436,16 +437,15 @@ export const ChannelsPanel: React.FC = () => {
       <div className="grid grid-cols-2 gap-3">
         <div>
           <div className="text-xs text-[var(--color-text-muted)] mb-1">{t('channel.assistant')}</div>
-          <select
+          <Select
             className="select-mini w-full"
             value={cfg.assistantId}
-            onChange={(e) => void patchCfg({ assistantId: e.target.value })}
-          >
-            <option value="">{t('channel.assistantNone')}</option>
-            {assistants.map((a) => (
-              <option key={a.id} value={a.id}>{assistantDisplayName(a, t)}</option>
-            ))}
-          </select>
+            onChange={(v) => void patchCfg({ assistantId: v })}
+            options={[
+              { value: '', label: t('channel.assistantNone') },
+              ...assistants.map((a) => ({ value: a.id, label: assistantDisplayName(a, t) }))
+            ]}
+          />
           {/* §271：读不到就说读不到——「未绑定助手」那一项不是"你没有助手"的证据。键在 alert 盒子外面（§268） */}
           {assistantsUnread && (
             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -462,16 +462,15 @@ export const ChannelsPanel: React.FC = () => {
         </div>
         <div>
           <div className="text-xs text-[var(--color-text-muted)] mb-1">{t('channel.model')}</div>
-          <select
+          <Select
             className="select-mini w-full"
             value={cfg.providerId}
-            onChange={(e) => void patchCfg({ providerId: e.target.value, model: '' })}
-          >
-            <option value="">{t('agent.selectProvider')}</option>
-            {providers.map((p) => (
-              <option key={p.id} value={p.id}>{p.name}</option>
-            ))}
-          </select>
+            onChange={(v) => void patchCfg({ providerId: v, model: '' })}
+            options={[
+              { value: '', label: t('agent.selectProvider') },
+              ...providers.map((p) => ({ value: p.id, label: p.name }))
+            ]}
+          />
           {/* §271：这一发失败还会连带让下面那枚「模型」下拉整块不出现（`selectedProvider` 只能是 null）⇒ 那句要自己说清楚是哪一格读不到 */}
           {providersUnread && (
             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -488,17 +487,19 @@ export const ChannelsPanel: React.FC = () => {
         </div>
       </div>
       {selectedProvider && (
-        <select
+        // 启用集口径（方案 §1.3）：渠道运行模型只从启用集里挑；失效的旧配置仍显示原值便于改选
+        <Select
           className="select-mini w-full"
           value={cfg.model}
-          onChange={(e) => void patchCfg({ model: e.target.value })}
-        >
-          {/* 启用集口径（方案 §1.3）：渠道运行模型只从启用集里挑；失效的旧配置仍显示原值便于改选 */}
-          <option value="">{usableModels.length > 0 ? t('agent.selectModel') : t('agent.noModelsHint')}</option>
-          {usableModels.map((m) => (
-            <option key={m} value={m}>{m}</option>
-          ))}
-        </select>
+          onChange={(v) => void patchCfg({ model: v })}
+          options={[
+            {
+              value: '',
+              label: usableModels.length > 0 ? t('agent.selectModel') : t('agent.noModelsHint')
+            },
+            ...usableModels.map((m) => ({ value: m, label: m }))
+          ]}
+        />
       )}
       <div className="text-[11px] text-[var(--color-text-muted)]">{t('channel.modelHint')}</div>
 

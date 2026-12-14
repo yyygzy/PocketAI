@@ -95,7 +95,7 @@ export const ZeroToolCallNotice: React.FC<Props> = ({
                 <button
                   onClick={onProbe}
                   title={t('provider.toolCapFee')}
-                  className="text-left text-[var(--color-accent)] hover:underline"
+                  className="text-left text-[var(--color-text)] hover:underline"
                 >
                   {t('provider.toolCapProbe')}
                 </button>
@@ -118,7 +118,7 @@ export const ZeroToolCallNotice: React.FC<Props> = ({
       {flags.showSuggest && (
         <button
           onClick={onEnableTextProtocol}
-          className="mt-1.5 pl-6 text-left text-[var(--color-accent)] hover:underline"
+          className="mt-1.5 pl-6 text-left text-[var(--color-text)] hover:underline"
         >
           {t('agent.textProtocolSuggest')}
         </button>

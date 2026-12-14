@@ -169,9 +169,9 @@ export const McpMcpbModal: React.FC<Props> = ({ onClose, onInstalled }) => {
   const entries = m ? Object.entries(m.userConfig) : []
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--color-modal-overlay)]" onClick={onClose}>
       <div
-        className="bg-[var(--color-bg)] border border-[var(--color-border)] rounded-lg shadow-xl w-[620px] max-w-[95vw] max-h-[90vh] flex flex-col"
+        className="bg-[var(--color-bg-elevated)] border border-[var(--color-border)] rounded-[var(--radius-lg)] shadow-[var(--shadow-soft)] w-[620px] max-w-[95vw] max-h-[90vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
         data-testid="mcp-mcpb-modal"
       >

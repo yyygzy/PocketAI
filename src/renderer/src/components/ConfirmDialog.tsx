@@ -38,7 +38,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-sm rounded-2xl bg-[var(--color-surface)] border border-[var(--color-border)] p-5 shadow-lg"
+        className="w-full max-w-sm rounded-[var(--radius-lg)] bg-[var(--color-bg-elevated)] border border-[var(--color-border)] p-5 shadow-[var(--shadow-soft)]"
         onClick={(e) => e.stopPropagation()}
       >
         {title && <h3 className="text-sm font-semibold mb-2">{title}</h3>}
@@ -53,7 +53,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
           <button
             onClick={onConfirm}
             className={`px-3 py-1.5 rounded text-sm font-medium text-[var(--color-on-accent)] transition-colors ${
-              danger ? 'bg-[var(--color-danger)] hover:opacity-90' : 'bg-[var(--color-accent)] hover:opacity-90'
+              danger ? 'bg-[var(--color-danger)] hover:opacity-90' : 'bg-[var(--color-text)] hover:opacity-90'
             }`}
           >
             {confirmText ?? t('common.confirm')}

@@ -24,9 +24,13 @@ import { hasIpcFailed, isIpcFail, ipcFailText, ipcFailureText, logIpcError, repo
 import { KB_ASK_MAX_HISTORY } from '../../../../shared/types'
 import { LoadFailNotice } from '../../components/LoadFailNotice'
 import { ShowingDefaultsNotice } from '../../components/ShowingDefaultsNotice'
+import { Select } from '../../components/Select'
 
 const PROVIDER_KEY = 'kbask.providerId'
 const modelKey = (p: string) => `kbask.model.${p}`
+/** 自动清理保留条数/天数的候选（0 = 不限制） */
+const RETENTION_COUNT_OPTIONS = [0, 50, 100, 200, 500]
+const RETENTION_DAYS_OPTIONS = [0, 7, 30, 90, 180]
 
 /** 会话时间展示：当天只显示时分，跨天显示日期（同年省略年份） */
 export const fmtSessionTime = (ts: number): string => {
@@ -559,20 +563,24 @@ const KbAskPanel: React.FC<{
         </div>
       )}
       <div className="flex gap-2 mb-3">
-        <select className="input text-xs flex-1" value={providerId} onChange={(e) => selectProvider(e.target.value)}>
-          <option value="">{t('kb.pleaseSelect')}</option>
-          {providers.map((p) => (
-            <option key={p.id} value={p.id}>{p.name}</option>
-          ))}
-        </select>
+        <Select
+          className="input text-xs flex-1"
+          value={providerId}
+          onChange={(v) => selectProvider(v)}
+          options={[
+            { value: '', label: t('kb.pleaseSelect') },
+            ...providers.map((p) => ({ value: p.id, label: p.name }))
+          ]}
+        />
         {providers.find((p) => p.id === providerId)?.models.length ? (
-          <select className="input text-xs flex-1" value={model} onChange={(e) => selectModel(e.target.value)}>
-            {providers
+          <Select
+            className="input text-xs flex-1"
+            value={model}
+            onChange={(v) => selectModel(v)}
+            options={providers
               .find((p) => p.id === providerId)!
-              .models.map((m) => (
-                <option key={m} value={m}>{m}</option>
-              ))}
-          </select>
+              .models.map((m) => ({ value: m, label: m }))}
+          />
         ) : (
           <input
             className="input text-xs flex-1"
@@ -600,8 +608,8 @@ const KbAskPanel: React.FC<{
           }}
           className={`text-xs px-2 py-1 rounded border transition-colors${
             showHistory
-              ? ' border-[var(--color-accent)] text-[var(--color-accent)]'
-              : ' border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-accent)]'
+              ? ' border-[var(--color-text-weak)] text-[var(--color-text)]'
+              : ' border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-text)]'
           }`}
         >
           {/* §272：读不到就**不报条数**（§269 同一条：挂着"历史（0）"就是把通道故障演成"你一条都没有"）。
@@ -652,7 +660,7 @@ const KbAskPanel: React.FC<{
           <button
             onClick={() => setShowRetention(!showRetention)}
             className={`btn-ghost text-xs mb-1${
-              retention.keepCount > 0 || retention.keepDays > 0 ? ' text-[var(--color-accent)]' : ''
+              retention.keepCount > 0 || retention.keepDays > 0 ? ' text-[var(--color-text)]' : ''
             }`}
           >
             {t('kb.askRetention')}
@@ -678,29 +686,25 @@ const KbAskPanel: React.FC<{
           {showRetention && (
             <div className="flex items-center gap-2 mb-1 text-xs text-[var(--color-text-muted)]">
               <span>{t('kb.askRetentionCount')}</span>
-              <select
+              <Select
                 className="input text-xs"
                 value={retention.keepCount}
-                onChange={(e) => saveRetention({ ...retention, keepCount: Number(e.target.value) })}
-              >
-                {[0, 50, 100, 200, 500].map((n) => (
-                  <option key={n} value={n}>
-                    {n === 0 ? t('kb.askRetentionUnlimited') : n}
-                  </option>
-                ))}
-              </select>
+                onChange={(v) => saveRetention({ ...retention, keepCount: Number(v) })}
+                options={RETENTION_COUNT_OPTIONS.map((n) => ({
+                  value: String(n),
+                  label: n === 0 ? t('kb.askRetentionUnlimited') : String(n)
+                }))}
+              />
               <span>{t('kb.askRetentionDays')}</span>
-              <select
+              <Select
                 className="input text-xs"
                 value={retention.keepDays}
-                onChange={(e) => saveRetention({ ...retention, keepDays: Number(e.target.value) })}
-              >
-                {[0, 7, 30, 90, 180].map((n) => (
-                  <option key={n} value={n}>
-                    {n === 0 ? t('kb.askRetentionUnlimited') : n}
-                  </option>
-                ))}
-              </select>
+                onChange={(v) => saveRetention({ ...retention, keepDays: Number(v) })}
+                options={RETENTION_DAYS_OPTIONS.map((n) => ({
+                  value: String(n),
+                  label: n === 0 ? t('kb.askRetentionUnlimited') : String(n)
+                }))}
+              />
             </div>
           )}
           {/* §272：这一发不造重试键——那颗「历史」按钮的 onClick 里就有 `if (!showHistory) refreshSessions()`，
@@ -720,8 +724,8 @@ const KbAskPanel: React.FC<{
                 renamingId === s.id ? '' : ' cursor-pointer'
               }${
                 s.id === sessionId
-                  ? ' border-[var(--color-accent)]'
-                  : ' border-[var(--color-border)] hover:border-[var(--color-accent)]'
+                  ? ' border-[var(--color-text-weak)]'
+                  : ' border-[var(--color-border)] hover:border-[var(--rule-strong)]'
               }`}
               onClick={() => renamingId !== s.id && loadSession(s.id)}
             >
@@ -754,7 +758,7 @@ const KbAskPanel: React.FC<{
                       ev.stopPropagation()
                       beginRename(s.id, s.title)
                     }}
-                    className="shrink-0 text-[11px] text-[var(--color-text-muted)] hover:text-[var(--color-accent)] transition-colors"
+                    className="shrink-0 text-[11px] text-[var(--color-text-muted)] hover:text-[var(--color-text)] transition-colors"
                     title={t('chat.rename')}
                     aria-label={t('chat.rename')}
                   >
@@ -763,7 +767,7 @@ const KbAskPanel: React.FC<{
                   <ExportMenu
                     triggerTitle={t('chat.exportMenu')}
                     triggerContent="↓"
-                    triggerClassName="shrink-0 text-[11px] text-[var(--color-text-muted)] hover:text-[var(--color-accent)] transition-colors"
+                    triggerClassName="shrink-0 text-[11px] text-[var(--color-text-muted)] hover:text-[var(--color-text)] transition-colors"
                     items={[
                       { key: 'md', label: t('chat.exportMd') },
                       { key: 'html', label: t('chat.exportHtml') }
@@ -796,7 +800,7 @@ const KbAskPanel: React.FC<{
         {msgs.map((m, i) =>
           m.role === 'user' ? (
             <div key={i} className="flex justify-end">
-              <div className="max-w-[85%] px-3 py-2 rounded-lg bg-[var(--color-accent)] text-white text-[13px] leading-relaxed whitespace-pre-wrap select-text">
+              <div className="max-w-[85%] px-3.5 py-2.5 rounded-[var(--radius-md)] bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text)] text-[13px] leading-relaxed whitespace-pre-wrap select-text">
                 {m.content}
               </div>
             </div>
@@ -821,10 +825,10 @@ const KbAskPanel: React.FC<{
                         className="px-2.5 py-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-input-bg)] scroll-mt-2"
                       >
                         <div className="flex items-center gap-1.5 min-w-0">
-                          <span className="shrink-0 text-[10px] px-1 rounded border border-[var(--color-border)] text-[var(--color-accent)] font-medium">
+                          <span className="shrink-0 text-[10px] px-1 rounded border border-[var(--color-border)] text-[var(--color-text-weak)] font-medium">
                             [{si + 1}]
                           </span>
-                          <span className="text-[11px] text-[var(--color-accent)] font-medium truncate">
+                          <span className="text-[11px] text-[var(--color-text)] font-medium truncate">
                             {s.docTitle}
                           </span>
                           {s.kbId && s.seq !== undefined && (
@@ -834,7 +838,7 @@ const KbAskPanel: React.FC<{
                               }
                               title={t('chatview.viewSource')}
                               aria-label={t('chatview.viewSource')}
-                              className="ml-auto shrink-0 text-[11px] text-[var(--color-text-muted)] hover:text-[var(--color-accent)] transition-colors"
+                              className="ml-auto shrink-0 text-[11px] text-[var(--color-text-muted)] hover:text-[var(--color-text)] transition-colors"
                             >
                               ↗
                             </button>
@@ -861,7 +865,7 @@ const KbAskPanel: React.FC<{
                   citationCount={streamSources.length}
                 />
               ) : (
-                <span className="inline-block w-2 h-4 bg-[var(--color-accent)] animate-pulse align-middle" />
+                <span className="inline-block w-2 h-4 bg-[var(--color-text)] animate-pulse align-middle" />
               )}
             </div>
           </div>

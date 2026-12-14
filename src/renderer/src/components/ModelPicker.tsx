@@ -5,8 +5,10 @@
 //  · 选中值仍是 `providerId:model`，与 ChatTarget 完全兼容
 //  · 不做模型系列品牌推导，不设「其他」兜底分组（定稿决策 4）
 //  · 键盘：↑/↓ 在型号列表移动，←/→ 切来源，Enter 选中，Esc 先清搜索再关闭
-//  · `up`：浮窗内面板向上展开；点击外部关闭，关闭后焦点回触发器
+//  · `up`：浮窗内优先向上展开，空间不足自动翻向下（portal + fixed，不会被窗口裁掉）；
+//        点击外部关闭，关闭后焦点回触发器
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { ProviderRecord } from '../../../shared/types'
 import { enabledModelsOf } from '../../../shared/provider-models'
 import { useI18n } from '../i18n'
@@ -61,12 +63,20 @@ export const ModelPicker: React.FC<Props> = ({ providers, value, disabled, onCha
   const [activeSourceId, setActiveSourceId] = useState<string | null>(null)
   const [viewAll, setViewAll] = useState(false)
   const [highlight, setHighlight] = useState(-1)
-  /** 面板相对触发器的对齐方式：窄窗口右侧放不下 440px 时改为右对齐，避免溢出视口被裁 */
-  const [alignRight, setAlignRight] = useState(false)
+  /** 面板视口定位：fixed + portal，按触发器四周可用空间决定上下翻转并夹进取景框 */
+  const [rect, setRect] = useState<{
+    mode: 'below' | 'above'
+    top?: number
+    bottom?: number
+    left: number
+    width: number
+    maxHeight: number
+  } | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
 
   const sep = value.indexOf(':')
   const curProviderId = sep > 0 ? value.slice(0, sep) : ''
@@ -127,10 +137,27 @@ export const ModelPicker: React.FC<Props> = ({ providers, value, disabled, onCha
   // 打开时定位：有当前值定位到它的来源与型号；没有则定位到第一个有启用模型的来源（§4.4）
   const openPanel = () => {
     if (disabled) return
-    // 面板宽 440px：触发器右侧剩余空间不够就向右对齐（left 改为 right），
-    // 否则在窄窗口/顶栏靠右时会溢出视口右缘被裁。jsdom 下 rect 全 0 ⇒ 保持默认左对齐。
-    const rect = triggerRef.current?.getBoundingClientRect()
-    setAlignRight(!!rect && rect.width > 0 && window.innerWidth - rect.right < 448)
+    const triggerRect = triggerRef.current?.getBoundingClientRect()
+    if (!triggerRect) return
+    const vw = window.innerWidth
+    const vh = window.innerHeight
+    // 面板宽 440，窄窗口收窄并夹进取景框；jsdom 下 rect 全 0 ⇒ 取默认宽、贴左边
+    const width = Math.min(440, Math.max(240, vw - 16))
+    const left = Math.min(Math.max(8, triggerRect.left), Math.max(8, vw - width - 8))
+    const spaceBelow = vh - triggerRect.bottom - 8
+    const spaceAbove = triggerRect.top - 8
+    const DESIRED_H = 300 // 搜索框 ~42 + 两栏 ~256
+    // up 只是偏好：上方装不下就翻向下（浮窗里触发器靠上，硬向上会被顶出窗口）
+    const openUp = up
+      ? spaceAbove >= DESIRED_H || spaceAbove > spaceBelow
+      : spaceBelow < DESIRED_H && spaceAbove > spaceBelow
+    const avail = openUp ? spaceAbove : spaceBelow
+    const maxHeight = Math.max(160, Math.min(DESIRED_H, avail))
+    setRect(
+      openUp
+        ? { mode: 'above', bottom: vh - triggerRect.top + 4, left, width, maxHeight }
+        : { mode: 'below', top: triggerRect.bottom + 4, left, width, maxHeight }
+    )
     setOpen(true)
     setQuery('')
     setViewAll(false)
@@ -162,11 +189,14 @@ export const ModelPicker: React.FC<Props> = ({ providers, value, disabled, onCha
     closePanel()
   }, [onChange, closePanel])
 
-  // 点击外部关闭
+  // 点击外部关闭。面板 portal 到 body，不在 rootRef 内 ⇒ 必须同时判断 panelRef，
+  // 否则点面板里的搜索框/选项会被当成"点外部"当场关掉。
   useEffect(() => {
     if (!open) return
     const onDown = (e: MouseEvent) => {
-      if (!rootRef.current?.contains(e.target as Node)) closePanel(false)
+      const target = e.target as Node
+      if (rootRef.current?.contains(target) || panelRef.current?.contains(target)) return
+      closePanel(false)
     }
     document.addEventListener('mousedown', onDown)
     return () => document.removeEventListener('mousedown', onDown)
@@ -271,15 +301,24 @@ export const ModelPicker: React.FC<Props> = ({ providers, value, disabled, onCha
         </svg>
       </button>
 
-      {open && (
+      {open && rect && createPortal(
         <div
+          ref={panelRef}
           role="listbox"
-          className={`absolute z-50 w-[440px] max-w-[90vw] rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] shadow-lg ${
-            alignRight ? 'right-0' : 'left-0'
-          } ${up ? 'bottom-full mb-1' : 'top-full mt-1'}`}
+          style={{
+            position: 'fixed',
+            ...(rect.mode === 'above' ? { bottom: rect.bottom } : { top: rect.top }),
+            left: rect.left,
+            width: rect.width,
+            maxHeight: rect.maxHeight,
+            // 面板可能被嵌在 z-[9999] 的浮窗里，弹层 portal 到 body 后必须更高才不被盖住
+            zIndex: 10000
+          }}
+          className="flex flex-col rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-elevated)] shadow-[var(--shadow-soft)]"
           onClick={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
         >
-          <div className="p-2 border-b border-[var(--color-border)]">
+          <div className="shrink-0 p-2 border-b border-[var(--color-border)]">
             <input
               ref={searchRef}
               className="input text-xs py-1"
@@ -292,9 +331,9 @@ export const ModelPicker: React.FC<Props> = ({ providers, value, disabled, onCha
               placeholder={t('ms.pickerSearchPh')}
             />
           </div>
-          <div className="grid grid-cols-[140px_1fr]">
+          <div className="grid grid-cols-[140px_1fr] min-h-0 flex-1">
             {/* 一级：模型拉取来源（服务商） */}
-            <div className="border-r border-[var(--color-border)] max-h-64 overflow-y-auto py-1">
+            <div className="border-r border-[var(--color-border)] min-h-0 overflow-y-auto py-1">
               {q && (
                 <button
                   type="button"
@@ -304,7 +343,7 @@ export const ModelPicker: React.FC<Props> = ({ providers, value, disabled, onCha
                   }}
                   title={t('ms.pickerAllSources', { n: totalHits })}
                   className={`w-full text-left px-2 py-1 text-xs truncate ${
-                    viewAll ? 'bg-[var(--color-accent-soft)]' : 'hover:bg-[var(--color-hover-overlay)]'
+                    viewAll ? 'bg-[var(--color-surface-hover)]' : 'hover:bg-[var(--color-hover-overlay)]'
                   }`}
                 >
                   {t('ms.pickerAllSources', { n: totalHits })}
@@ -327,7 +366,7 @@ export const ModelPicker: React.FC<Props> = ({ providers, value, disabled, onCha
                     }}
                     title={s.host ? `${s.name}（${s.host}）` : s.name}
                     className={`w-full text-left px-2 py-1 text-xs ${
-                      active ? 'bg-[var(--color-accent-soft)]' : 'hover:bg-[var(--color-hover-overlay)]'
+                      active ? 'bg-[var(--color-surface-hover)]' : 'hover:bg-[var(--color-hover-overlay)]'
                     } ${empty ? 'opacity-40' : ''}`}
                   >
                     <span className="block truncate" title={t('ms.pickerSourceCount', { name: s.name, n })}>
@@ -343,7 +382,7 @@ export const ModelPicker: React.FC<Props> = ({ providers, value, disabled, onCha
               })}
             </div>
             {/* 二级：该来源下的具体型号 */}
-            <div ref={listRef} className="max-h-64 overflow-y-auto py-1">
+            <div ref={listRef} className="min-h-0 overflow-y-auto py-1">
               {q && hitSources.length === 0 ? (
                 <p className="px-3 py-2 text-xs text-[var(--color-text-muted)]">{t('ms.pickerNoMatch')}</p>
               ) : rows.length === 0 ? (
@@ -366,7 +405,7 @@ export const ModelPicker: React.FC<Props> = ({ providers, value, disabled, onCha
                       onMouseEnter={() => setHighlight(i)}
                       className={`w-full text-left px-3 py-1 text-xs font-mono flex items-center gap-2 ${
                         i === highlight ? 'bg-[var(--color-hover-overlay)]' : ''
-                      } ${isCur ? 'text-[var(--color-accent)]' : ''}`}
+                      } ${isCur ? 'text-[var(--color-text)]' : ''}`}
                       title={row.model}
                     >
                       <span className="truncate flex-1">{truncateMiddle(row.model)}</span>
@@ -382,7 +421,8 @@ export const ModelPicker: React.FC<Props> = ({ providers, value, disabled, onCha
               )}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   )

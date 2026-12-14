@@ -145,7 +145,7 @@ export const OutboundPanel: React.FC = () => {
             data-testid="outbound-policy-save"
             disabled={saving}
             onClick={() => void savePolicy()}
-            className="ml-auto px-2 py-0.5 rounded border border-[var(--color-accent)] text-[var(--color-accent)] disabled:opacity-50"
+            className="ml-auto px-2 py-0.5 rounded border border-[var(--rule-strong)] text-[var(--color-text)] disabled:opacity-50"
           >
             {saving ? t('common.loading') : t('common.save')}
           </button>

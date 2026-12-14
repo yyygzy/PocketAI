@@ -115,7 +115,7 @@ export const HtmlBlockActions: React.FC<{ htmlBlock: string }> = ({ htmlBlock })
               {t('common.cancel')}
             </button>
             <button
-              className="text-[11px] px-2 py-0.5 rounded bg-[var(--color-accent)] text-[var(--color-on-accent)] hover:opacity-90 disabled:opacity-50"
+              className="text-[11px] px-2 py-0.5 rounded bg-[var(--color-text)] text-[var(--color-surface)] hover:opacity-90 disabled:opacity-50"
               disabled={installBusy}
               onClick={() => void installAsApp()}
             >

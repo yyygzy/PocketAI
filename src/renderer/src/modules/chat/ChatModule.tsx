@@ -16,6 +16,7 @@ import { ConversationList } from './ConversationList'
 import { ChatView } from './ChatView'
 import { assistantDisplayName, assistantDisplayWelcome } from '../../utils/assistant-display'
 import { LoadFailNotice } from '../../components/LoadFailNotice'
+import { Select } from '../../components/Select'
 import { useStreamSession } from './useStreamSession'
 import { useAgentQueue, MAX_QUEUE_ITEMS } from './useAgentQueue'
 import { useZeroToolCallNotice } from './useZeroToolCallNotice'
@@ -2152,7 +2153,7 @@ export const ChatModule: React.FC = () => {
   return (
     <div className="flex h-full min-w-0 relative">
       {/* 左栏：助手 + 该助手的会话 */}
-      <div className="w-60 shrink-0 flex flex-col bg-[var(--color-sidebar)] border-r border-[var(--color-border)]">
+      <div className="w-[272px] shrink-0 flex flex-col bg-[var(--color-sidebar)] border-r border-[var(--color-border)]">
         <AssistantRail
           assistants={assistants}
           activeId={currentAssistantId}
@@ -2370,11 +2371,11 @@ export const ChatModule: React.FC = () => {
       {/* 外部导入归属选择窗：选好文件后确认归属助手再入库 */}
       {importExternal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--color-modal-overlay)]"
           onClick={() => { if (!importBusy) setImportExternal(null) }}
         >
           <div
-            className="bg-[var(--color-bg)] border border-[var(--color-border)] rounded-lg shadow-xl w-96 p-5"
+            className="bg-[var(--color-bg-elevated)] border border-[var(--color-border)] rounded-[var(--radius-lg)] shadow-[var(--shadow-soft)] w-96 p-5"
             onClick={(e) => e.stopPropagation()}
           >
             <h3 className="text-base font-semibold mb-1">{t('chat.importExternalTitle')}</h3>
@@ -2388,19 +2389,18 @@ export const ChatModule: React.FC = () => {
             <label className="block text-xs text-[var(--color-text-muted)] mb-1">
               {t('chat.importExternalOwner')}
             </label>
-            <select
+            <Select
               value={importOwnerId}
-              onChange={(e) => setImportOwnerId(e.target.value)}
+              onChange={(v) => setImportOwnerId(v)}
               disabled={importBusy}
-              className="w-full px-2 py-2 border border-[var(--color-border)] rounded bg-[var(--color-input-bg)] text-sm outline-none focus:border-[var(--color-accent)] mb-4"
-            >
-              <option value="">{t('chat.importExternalOwnerNone')}</option>
-              {assistants
-                .filter((a) => a.id !== 'asst-default')
-                .map((a) => (
-                  <option key={a.id} value={a.id}>{assistantDisplayName(a, t)}</option>
-                ))}
-            </select>
+              className="w-full px-2 py-2 border border-[var(--color-border)] rounded bg-[var(--color-input-bg)] text-sm outline-none focus:border-[var(--color-text-weak)] mb-4"
+              options={[
+                { value: '', label: t('chat.importExternalOwnerNone') },
+                ...assistants
+                  .filter((a) => a.id !== 'asst-default')
+                  .map((a) => ({ value: a.id, label: assistantDisplayName(a, t) }))
+              ]}
+            />
             <div className="flex gap-2 justify-end">
               <button
                 onClick={() => setImportExternal(null)}
@@ -2412,7 +2412,7 @@ export const ChatModule: React.FC = () => {
               <button
                 onClick={() => void confirmImportExternal()}
                 disabled={importBusy}
-                className="px-3 py-1.5 text-xs bg-[var(--color-accent)] text-white rounded disabled:opacity-50 hover:opacity-90"
+                className="px-3 py-1.5 text-xs bg-[var(--color-text)] text-[var(--color-surface)] rounded disabled:opacity-50 hover:opacity-90"
               >
                 {importBusy ? t('common.loading') : t('chat.importExternalShort')}
               </button>
@@ -2423,8 +2423,8 @@ export const ChatModule: React.FC = () => {
 
       {/* 密码弹窗 — 加密导出/导入 */}
       {cryptoPrompt && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={() => setCryptoPrompt(null)}>
-          <div className="bg-[var(--color-bg)] border border-[var(--color-border)] rounded-lg shadow-xl w-96 p-5" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--color-modal-overlay)]" onClick={() => setCryptoPrompt(null)}>
+          <div className="bg-[var(--color-bg-elevated)] border border-[var(--color-border)] rounded-[var(--radius-lg)] shadow-[var(--shadow-soft)] w-96 p-5" onClick={(e) => e.stopPropagation()}>
             <h3 className="text-base font-semibold mb-1">
               {cryptoPrompt.kind === 'export' ? t('chatview.exportTitle') : t('chatview.importTitle')}
             </h3>
@@ -2440,11 +2440,11 @@ export const ChatModule: React.FC = () => {
               onChange={(e) => setCryptoPwd(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) confirmCrypto(); if (e.key === 'Escape') setCryptoPrompt(null) }}
               placeholder={t('common.enterPassword')}
-              className="w-full px-3 py-2 border border-[var(--color-border)] rounded bg-[var(--color-input-bg)] text-sm outline-none focus:border-[var(--color-accent)]"
+              className="w-full px-3 py-2 border border-[var(--color-border)] rounded bg-[var(--color-input-bg)] text-sm outline-none focus:border-[var(--color-text-weak)]"
             />
             <div className="flex gap-2 mt-4 justify-end">
               <button onClick={() => setCryptoPrompt(null)} className="px-3 py-1.5 text-xs border border-[var(--color-border)] rounded hover:bg-[var(--color-hover-overlay)]">{t('common.cancel')}</button>
-              <button onClick={confirmCrypto} disabled={!cryptoPwd} className="px-3 py-1.5 text-xs bg-[var(--color-accent)] text-white rounded disabled:opacity-50 hover:opacity-90">
+              <button onClick={confirmCrypto} disabled={!cryptoPwd} className="px-3 py-1.5 text-xs bg-[var(--color-text)] text-[var(--color-surface)] rounded disabled:opacity-50 hover:opacity-90">
                 {cryptoPrompt.kind === 'export' ? t('chatview.export') : t('chatview.decryptImport')}
               </button>
             </div>

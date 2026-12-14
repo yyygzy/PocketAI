@@ -97,7 +97,7 @@ describe('注册表自身', () => {
     expect(isUiTheme(null)).toBe(false)
     expect(DEFAULT_UI_THEME).toBe('dark')
     expect(normalizeUiTheme('bogus')).toBe('dark')
-    expect(normalizeUiTheme('ocean')).toBe('ocean')
+    expect(normalizeUiTheme('sand')).toBe('sand')
   })
 
   it('themeIdFromClasses 与 class 映射互逆；无 class/未知 class 落默认', () => {

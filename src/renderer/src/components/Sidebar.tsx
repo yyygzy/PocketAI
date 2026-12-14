@@ -240,7 +240,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   return (
     <aside
       className="flex flex-col bg-[var(--color-sidebar)] border-r border-[var(--color-border)] transition-all duration-200"
-      style={{ width: collapsed ? 56 : 200 }}
+      style={{ width: collapsed ? 68 : 200 }}
     >
       {/* Logo（WCO 生效时兼任窗口拖拽区；img 禁原生拖拽防抢拖动） */}
       <div
@@ -326,11 +326,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
               }}
               title={collapsed ? (pinned ? `${label} · ${t('sidebar.pinnedSuffix')}` : label) : undefined}
               aria-label={label}
-              className={`relative w-full flex items-center gap-3 px-3 py-2.5 text-sm transition-colors cursor-grab active:cursor-grabbing ${
+              className={`relative w-full flex items-center gap-3 ${
+                collapsed ? 'justify-center px-0' : 'px-3'
+              } py-2.5 text-sm transition-colors cursor-grab active:cursor-grabbing ${
                 draggingId === id ? 'opacity-40' : ''
               } ${
                 active === id
-                  ? 'bg-[var(--color-accent-soft)] text-[var(--color-accent)] font-semibold'
+                  ? 'bg-[var(--color-surface-hover)] text-[var(--color-text)] font-semibold'
                   : 'text-[var(--color-text-muted)] hover:bg-[var(--color-hover-overlay)] hover:text-[var(--color-text)]'
               }`}
             >
@@ -370,7 +372,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {!collapsed && <span>{t('reminder.center.entry')}</span>}
           {(pendingReminders === null || pendingReminders > 0) && (
             <span
-              className="absolute bg-[var(--color-accent)] text-white text-[9px] leading-none font-semibold rounded-full min-w-[15px] h-[15px] px-1 flex items-center justify-center"
+              className="absolute bg-[var(--color-text)] text-[var(--color-surface)] text-[9px] leading-none font-semibold rounded-full min-w-[15px] h-[15px] px-1 flex items-center justify-center"
               style={collapsed ? { top: 4, right: 6 } : { top: 4, right: 10 }}
               title={pendingReminders === null ? t('reminder.center.pendingUnread') : undefined}
             >
@@ -407,7 +409,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {menu && (
         <div
           className="fixed z-[9000] min-w-[150px] rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] py-1 text-xs shadow-lg"
-          style={{ left: menu.x, top: menu.y }}
+          style={{
+            left: Math.max(8, Math.min(menu.x, window.innerWidth - 158)),
+            top: Math.max(8, Math.min(menu.y, window.innerHeight - 120))
+          }}
           onClick={(e) => e.stopPropagation()}
           onContextMenu={(e) => e.preventDefault()}
         >

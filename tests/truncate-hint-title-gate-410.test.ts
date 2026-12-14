@@ -276,7 +276,10 @@ describe('§410 闸门：truncate 位上的整句说明必须带 title', () => {
     // dc0852e9「彻底移除消息转发和编辑后重发」删掉两颗纯数据 truncate 位：转发来源摘要
     //   title={forwardSource.content}、会话选择按钮 title={c.title}（子节点均为数据表达式、无 t() 键，
     //   归纯数据桶）⇒ 总数 111→109、纯数据 90→88，其余三桶不变。功能真实移除，非漏补 title。
-    ).toBe('109/7/3/4/14/88')
+    // 纸墨自绘 Select：原生 select 全仓替换（49 处），Select.tsx 触发器当前选项 label 与弹层
+    //   每行 opt.label 各挂一颗 min-w-0 truncate（均裁数据值，无 t() 键）⇒ 纯数据 +2 ⇒
+    //   总数 109→111、纯数据 88→90，其余三桶不变。
+    ).toBe('111/7/3/4/14/90')
   })
 
   it('名单等式：4 颗「整句说明挂在 truncate 且没 title」逐颗认身份，多一颗少一颗都红', () => {
@@ -416,7 +419,9 @@ describe('§410 闸门：truncate 位上的整句说明必须带 title', () => {
     //   ProviderSettings 双栏型号行 span（+2）；型号行均 `title={m}` 与正文同源，触发器模型名由
     //   外层 button 的 title 覆盖 ⇒ 85→90。
     // dc0852e9 移除消息转发/编辑后重发，删掉转发来源摘要与会话选择按钮两颗纯数据位 ⇒ 90→88。
-    expect(dataSites.length, `纯数据位现数 ${dataSites.length}＝裁的是文件名／标题这类值`).toBe(88)
+    // 纸墨自绘 Select：触发器当前选项 label、弹层每行 opt.label 各一颗 min-w-0 truncate（裁数据值）
+    //   ⇒ 纯数据 88→90。
+    expect(dataSites.length, `纯数据位现数 ${dataSites.length}＝裁的是文件名／标题这类值`).toBe(90)
     // 混合位里最像"句子被连坐"的一档：字典句 ≥10 字（这些将来要单独判，本枚只列不判）
     const longish = mixedSites.filter((r) => r.maxZh >= 10).map((r) => `${r.file}:${r.line}(${r.maxZh}字)`)
     expect(longish.join(' '), `混合位里字典句 ≥10 字的现数：${longish.join(' ')}`).toBe(
@@ -431,7 +436,8 @@ describe('§410 闸门：truncate 位上的整句说明必须带 title', () => {
       //   U-13 共享数据目录：「数据」页签前新增 DataRootPanel（+146 行），WebDAV 文件列表那格随之下移 ⇒ 实测 1848。
       //   2026-12-04 IPC 失败信封收口：智能标题开关失败回滚 +7 行 ⇒ 实测 1855。
       //   设置页 Linear 改造批：侧栏/搜索/锚点与 i18n 补丁使该格下移 ⇒ 实测 1924。
-      'src/renderer/src/modules/settings/SettingsModule.tsx:1924(16字)'
+      //   纸墨自绘 Select 替换 SettingsModule 里 3 处原生 select（净删 7 行）⇒ 实测 1917。
+      'src/renderer/src/modules/settings/SettingsModule.tsx:1917(16字)'
     )
   })
 })

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import type { AssistantRecord, ProviderRecord, KnowledgeBase, ToolSchema, SkillRecord } from '../../../../shared/types'
 import { enabledModelsOf } from '../../../../shared/provider-models'
 import { ModelPicker } from '../../components/ModelPicker'
+import { Select } from '../../components/Select'
 import { planResidentSkills, RESIDENT_SKILL_TOTAL_CHAR_BUDGET } from '../../../../shared/skill-budget'
 import { useI18n } from '../../i18n'
 import { hasIpcFailed, isIpcFail, ipcFailText, logIpcError } from '../../utils/ipc'
@@ -178,8 +179,8 @@ export const AssistantEditor: React.FC<Props> = ({ initial, providers, onCancel,
       blocked
         ? 'border-[var(--color-border)] text-[var(--color-text-muted)] opacity-50'
         : on
-          ? 'bg-[var(--color-accent-soft)] border-[var(--color-accent)] text-[var(--color-accent)]'
-          : 'border-[var(--color-border)] text-[var(--color-text-muted)] hover:border-[var(--color-accent)]'
+          ? 'bg-[var(--color-surface-hover)] border-[var(--color-text-weak)] text-[var(--color-text)]'
+          : 'border-[var(--color-border)] text-[var(--color-text-muted)] hover:border-[var(--rule-strong)]'
     }`
 
   const handleSave = async () => {
@@ -268,19 +269,18 @@ export const AssistantEditor: React.FC<Props> = ({ initial, providers, onCancel,
         <label className="block text-xs text-[var(--color-text-muted)] mb-1">{t('ae.defaultModel')}</label>
         <div className="flex gap-2">
           {/* 「跟随当前」保留为独立选项；选定服务商后具体模型走两级选择器（启用集口径） */}
-          <select
+          <Select
             className="select-mini shrink-0"
             value={providerId}
-            onChange={(e) => {
-              setProviderId(e.target.value)
+            onChange={(v) => {
+              setProviderId(v)
               setModel('')
             }}
-          >
-            <option value="">{t('ae.followCurrent')}</option>
-            {enabledProviders.map((p) => (
-              <option key={p.id} value={p.id}>{p.name}</option>
-            ))}
-          </select>
+            options={[
+              { value: '', label: t('ae.followCurrent') },
+              ...enabledProviders.map((p) => ({ value: p.id, label: p.name }))
+            ]}
+          />
           {provider && (
             <ModelPicker
               providers={enabledProviders}
@@ -302,7 +302,7 @@ export const AssistantEditor: React.FC<Props> = ({ initial, providers, onCancel,
             onClick={() => setPromptTab('system')}
             className={`text-xs px-2.5 py-1 border-b-2 transition-colors ${
               promptTab === 'system'
-                ? 'border-[var(--color-accent)] text-[var(--color-accent)]'
+                ? 'border-[var(--color-text-weak)] text-[var(--color-text)]'
                 : 'border-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text)]'
             }`}
           >
@@ -315,7 +315,7 @@ export const AssistantEditor: React.FC<Props> = ({ initial, providers, onCancel,
             onClick={() => setPromptTab('snippets')}
             className={`text-xs px-2.5 py-1 border-b-2 transition-colors ${
               promptTab === 'snippets'
-                ? 'border-[var(--color-accent)] text-[var(--color-accent)]'
+                ? 'border-[var(--color-text-weak)] text-[var(--color-text)]'
                 : 'border-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text)]'
             }`}
           >
@@ -468,14 +468,14 @@ export const AssistantEditor: React.FC<Props> = ({ initial, providers, onCancel,
               <button
                 onClick={() => selectGroup(builtinTools)}
                 disabled={allowAll}
-                className="text-[10px] text-[var(--color-text-muted)] hover:text-[var(--color-accent)] disabled:opacity-40"
+                className="text-[10px] text-[var(--color-text-muted)] hover:text-[var(--color-text)] disabled:opacity-40"
               >
                 {t('ae.selectAll')}
               </button>
               <button
                 onClick={() => clearGroup(builtinTools)}
                 disabled={allowAll}
-                className="text-[10px] text-[var(--color-text-muted)] hover:text-[var(--color-accent)] disabled:opacity-40"
+                className="text-[10px] text-[var(--color-text-muted)] hover:text-[var(--color-text)] disabled:opacity-40"
               >
                 {t('ae.clearAll')}
               </button>
@@ -502,7 +502,7 @@ export const AssistantEditor: React.FC<Props> = ({ initial, providers, onCancel,
             ref={mcpGroupRef}
             className={
               focusToolGroup === 'mcp'
-                ? 'rounded-md outline outline-1 outline-[var(--color-accent)] p-2'
+                ? 'rounded-md outline outline-1 outline-[var(--color-text-weak)] p-2'
                 : undefined
             }
           >
@@ -512,13 +512,13 @@ export const AssistantEditor: React.FC<Props> = ({ initial, providers, onCancel,
               </span>
               <button
                 onClick={() => selectGroup(mcpTools)}
-                className="text-[10px] text-[var(--color-text-muted)] hover:text-[var(--color-accent)]"
+                className="text-[10px] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
               >
                 {t('ae.selectAll')}
               </button>
               <button
                 onClick={() => clearGroup(mcpTools)}
-                className="text-[10px] text-[var(--color-text-muted)] hover:text-[var(--color-accent)]"
+                className="text-[10px] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
               >
                 {t('ae.clearAll')}
               </button>

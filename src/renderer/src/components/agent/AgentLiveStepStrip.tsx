@@ -35,10 +35,10 @@ export function AgentLiveStepStrip({
       data-testid="agent-live-step-strip"
       className={`flex items-center gap-2 text-xs text-[var(--color-text-muted)] ${className}`}
     >
-      <span className="inline-block w-2 h-2 shrink-0 rounded-full bg-[var(--color-accent)] animate-pulse" />
+      <span className="inline-block w-2 h-2 shrink-0 rounded-full bg-[var(--color-text-weak)] animate-pulse" />
       <span className="shrink-0">{t('agent.runningStep', { n: stepNo })}</span>
       {deepSearchRunning && (
-        <span className="shrink-0 text-[var(--color-accent)]">{t('agent.websearch.deepRunning')}</span>
+        <span className="shrink-0 text-[var(--color-text)]">{t('agent.websearch.deepRunning')}</span>
       )}
       <div className="flex-1 min-w-0 overflow-x-auto flex items-center gap-1 py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {steps.map((s, i) => {
@@ -51,16 +51,16 @@ export function AgentLiveStepStrip({
                 s.type === 'error'
                   ? 'border-[var(--color-danger)] text-[var(--color-danger)]'
                   : 'border-[var(--color-border)] text-[var(--color-text-muted)]'
-              } ${isLast ? 'animate-pulse border-[var(--color-accent)] text-[var(--color-accent)]' : ''}`}
+              } ${isLast ? 'animate-pulse border-[var(--color-text-weak)] text-[var(--color-text)]' : ''}`}
             >
               <span>{t(`agent.liveStep.${s.type}`)}</span>
               {/* 委派那一步用角色标签替掉裸工具名：delegate_task 对用户不如"派了谁"有用 */}
               {s.role ? (
-                <span className="text-[var(--color-accent)]" data-delegate-role={s.role}>
+                <span className="text-[var(--color-text)]" data-delegate-role={s.role}>
                   {delegateRoleLabel(t, s.role)}
                 </span>
               ) : (
-                s.toolName && <span className="text-[var(--color-accent)]">{s.toolName}</span>
+                s.toolName && <span className="text-[var(--color-text)]">{s.toolName}</span>
               )}
               <span className="opacity-60">#{s.stepIndex}</span>
             </span>

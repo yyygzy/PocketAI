@@ -21,10 +21,10 @@ interface ToastApi {
 const ToastContext = createContext<ToastApi | null>(null)
 
 const KIND_STYLE: Record<ToastKind, string> = {
-  info: 'bg-[var(--color-info-bg)] text-[var(--color-info)] border-[var(--color-info)]',
-  success: 'bg-[var(--color-success-bg)] text-[var(--color-success)] border-[var(--color-success)]',
-  error: 'bg-[var(--color-danger-bg)] text-[var(--color-danger)] border-[var(--color-danger)]',
-  warning: 'bg-[var(--color-warning-bg)] text-[var(--color-warning)] border-[var(--color-warning)]'
+  info: 'border-l-[var(--color-info)]',
+  success: 'border-l-[var(--color-success)]',
+  error: 'border-l-[var(--color-danger)]',
+  warning: 'border-l-[var(--color-warning)]'
 }
 
 // 错误类需要更长时间阅读
@@ -88,7 +88,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             key={it.id}
             role="status"
             onClick={() => dismiss(it.id)}
-            className={`pointer-events-auto cursor-pointer whitespace-pre-line rounded-lg border px-4 py-2.5 text-sm max-w-sm break-words shadow-lg ${KIND_STYLE[it.kind]}`}
+            className={`pointer-events-auto cursor-pointer whitespace-pre-line rounded-[var(--radius-md)] border border-[var(--color-border)] border-l-2 bg-[var(--color-bg-elevated)] px-4 py-2.5 text-sm text-[var(--color-text)] max-w-sm break-words shadow-[var(--shadow-soft)] ${KIND_STYLE[it.kind]}`}
           >
             {it.message}
           </div>

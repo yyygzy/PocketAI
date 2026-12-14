@@ -28,7 +28,7 @@ export const AgentRunSummary: React.FC<AgentRunSummaryProps> = ({ run, highlight
     <div className="text-[11px] text-[var(--color-text-muted)]">
       <div
         className={`flex flex-wrap items-center gap-x-1.5 gap-y-1 px-1 ${
-          highlight ? 'rounded bg-[var(--color-bg-secondary)] ring-1 ring-[var(--color-accent)]' : ''
+          highlight ? 'rounded bg-[var(--color-bg-secondary)] ring-1 ring-[var(--color-text-weak)]' : ''
         }`}
         data-testid="agent-run-summary"
         data-request-id={run.requestId}

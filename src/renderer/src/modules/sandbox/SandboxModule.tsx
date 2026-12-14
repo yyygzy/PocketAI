@@ -190,7 +190,7 @@ export const SandboxModule: React.FC = () => {
           {tab === 'all' && (
             <button
               onClick={() => setCreating((v) => !v)}
-              className="text-xs px-2 py-1 rounded bg-[var(--color-accent)] text-[var(--color-on-accent)] hover:opacity-90"
+              className="text-xs px-2 py-1 rounded bg-[var(--color-text)] text-[var(--color-surface)] hover:opacity-90"
             >
               {creating ? t('common.cancel') : t('sandbox.new')}
             </button>
@@ -318,7 +318,7 @@ export const SandboxModule: React.FC = () => {
       </div>
 
       {toast && (
-        <div className="fixed bottom-6 right-6 px-3 py-2 rounded-md bg-[var(--color-accent)] text-[var(--color-on-accent)] text-xs shadow-lg">
+        <div className="fixed bottom-6 right-6 px-3 py-2 rounded-md bg-[var(--color-text)] text-[var(--color-surface)] text-xs shadow-lg">
           {toast}
         </div>
       )}
@@ -338,7 +338,7 @@ const TabBtn: React.FC<{ active: boolean; onClick: () => void; children: React.R
     onClick={onClick}
     className={`px-2 py-1 rounded border ${
       active
-        ? 'border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-accent)]'
+        ? 'border-[var(--color-text-weak)] bg-[var(--color-surface-hover)] text-[var(--color-text)]'
         : 'border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-text)]'
     }`}
   >
@@ -398,7 +398,7 @@ const SandboxItem: React.FC<{
   return (
     <div
       className={`px-3 py-2 rounded text-sm border ${
-        selected ? 'border-[var(--color-accent)] bg-[var(--color-accent-soft)]' : 'border-[var(--color-border)] hover:bg-[var(--color-hover-overlay)]'
+        selected ? 'border-[var(--color-text-weak)] bg-[var(--color-surface-hover)]' : 'border-[var(--color-border)] hover:bg-[var(--color-hover-overlay)]'
       }`}
     >
       <div className="flex items-center justify-between gap-2">
@@ -434,7 +434,7 @@ const SandboxItem: React.FC<{
               <button
                 key={ic}
                 onClick={() => setIcon(ic)}
-                className={`w-6 h-6 rounded text-sm ${icon === ic ? 'bg-[var(--color-accent-soft)]' : 'hover:bg-[var(--color-hover-overlay)]'}`}
+                className={`w-6 h-6 rounded text-sm ${icon === ic ? 'bg-[var(--color-surface-hover)]' : 'hover:bg-[var(--color-hover-overlay)]'}`}
               >
                 {ic}
               </button>
@@ -454,7 +454,7 @@ const SandboxItem: React.FC<{
             <div className="flex gap-1">
               <MiniBtn danger onClick={onDelete}>{t('common.delete')}</MiniBtn>
               <button
-                className="text-[10px] px-2 py-0.5 rounded bg-[var(--color-accent)] text-[var(--color-on-accent)] hover:opacity-90 disabled:opacity-50"
+                className="text-[10px] px-2 py-0.5 rounded bg-[var(--color-text)] text-[var(--color-surface)] hover:opacity-90 disabled:opacity-50"
                 disabled={saving}
                 onClick={() => void save()}
               >

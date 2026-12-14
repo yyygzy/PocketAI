@@ -12,7 +12,7 @@
 // 必须与该预设的 `--color-surface` 逐字一致，否则首帧会先看到一条异色的底）。
 
 /** 内置预设清单（侧栏/设置页选择器与 IPC 白名单都直接迭代它） */
-export const UI_THEME_IDS = ['dark', 'light', 'ocean', 'sand', 'sage'] as const
+export const UI_THEME_IDS = ['dark', 'light', 'sand'] as const
 
 export type UiTheme = (typeof UI_THEME_IDS)[number]
 
@@ -32,41 +32,29 @@ export interface UiThemePreset {
 }
 
 export const UI_THEMES: Readonly<Record<UiTheme, UiThemePreset>> = {
+  // 夜墨：深色纸面，默认
   dark: {
     id: 'dark',
     className: '',
-    windowBackground: '#1e1e2e',
+    windowBackground: '#191713',
     mermaidTheme: 'dark',
     labelKey: 'ui.theme.dark'
   },
+  // 纸白：纯白纸面
   light: {
     id: 'light',
     className: 'light',
-    windowBackground: '#eff1f5',
+    windowBackground: '#ffffff',
     mermaidTheme: 'default',
     labelKey: 'ui.theme.light'
   },
-  ocean: {
-    id: 'ocean',
-    className: 'ocean',
-    windowBackground: '#0f2033',
-    mermaidTheme: 'dark',
-    labelKey: 'ui.theme.ocean'
-  },
+  // 宣纸：暖白纸面 + 朱砂
   sand: {
     id: 'sand',
     className: 'sand',
     windowBackground: '#faf7f0',
     mermaidTheme: 'default',
     labelKey: 'ui.theme.sand'
-  },
-  // 护眼绿：低饱和、偏暖的绿灰调，深色底，长时间阅读不刺眼。
-  sage: {
-    id: 'sage',
-    className: 'sage',
-    windowBackground: '#1a201a',
-    mermaidTheme: 'dark',
-    labelKey: 'ui.theme.sage'
   }
 }
 

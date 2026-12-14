@@ -108,7 +108,7 @@ export const SkillModule: React.FC = () => {
                 setMode('create')
                 setSelectedId(null)
               }}
-              className="text-xs px-2 py-1 rounded bg-[var(--color-accent)] text-[var(--color-on-accent)] hover:opacity-90"
+              className="text-xs px-2 py-1 rounded bg-[var(--color-text)] text-[var(--color-surface)] hover:opacity-90"
             >
               {t('skill.new')}
             </button>
@@ -133,7 +133,7 @@ export const SkillModule: React.FC = () => {
               }}
               className={`w-full text-left px-3 py-2 rounded text-sm ${
                 mode === 'detail' && selectedId === s.id
-                  ? 'bg-[var(--color-accent-soft)] ring-1 ring-[var(--color-accent)]'
+                  ? 'bg-[var(--color-surface-hover)] ring-1 ring-[var(--color-text-weak)]'
                   : 'hover:bg-[var(--color-hover-overlay)]'
               }`}
             >
@@ -307,8 +307,8 @@ const SkillFilesPanel: React.FC<{ skillId: string }> = ({ skillId }) => {
         </div>
       )}
       {preview && (
-        <div data-testid="skill-file-preview-modal" role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="max-h-[80vh] w-full max-w-2xl overflow-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] p-4 space-y-2">
+        <div data-testid="skill-file-preview-modal" role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--color-modal-overlay)] p-4">
+          <div className="max-h-[80vh] w-full max-w-2xl overflow-auto rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-bg-elevated)] p-4 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="text-sm font-semibold">{t('skill.filePreviewTitle')}：{preview.path}</span>
               <button type="button" data-testid="skill-file-preview-close" className="btn-ghost" onClick={() => setPreview(null)}>
@@ -515,7 +515,7 @@ const SkillDetail: React.FC<{
         <span
           className={`text-[11px] px-2 py-1 rounded ${
             skill.enabled
-              ? 'bg-[var(--color-accent-soft)] text-[var(--color-accent)]'
+              ? 'bg-[var(--color-surface-hover)] text-[var(--color-text)]'
               : 'bg-[var(--color-inline-code-bg)] text-[var(--color-text-muted)]'
           }`}
         >
@@ -536,7 +536,7 @@ const SkillDetail: React.FC<{
           data-testid="skill-resident-badge"
           className={`text-[11px] px-2 py-1 rounded ${
             skill.resident
-              ? 'bg-[var(--color-accent-soft)] text-[var(--color-accent)]'
+              ? 'bg-[var(--color-surface-hover)] text-[var(--color-text)]'
               : 'bg-[var(--color-inline-code-bg)] text-[var(--color-text-muted)]'
           }`}
         >

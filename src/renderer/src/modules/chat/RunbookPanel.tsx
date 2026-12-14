@@ -422,7 +422,7 @@ export const RunbookPanel: React.FC<Props> = ({ onApply, assistantId, onSaveCurr
                 disabled={busy}
                 title={t('runbook.saveFromConversationHint')}
                 data-testid="runbook-save-conversation"
-                className="ml-auto px-2 py-0.5 rounded border border-[var(--color-accent)] text-[var(--color-accent)] hover:opacity-80 disabled:opacity-50"
+                className="ml-auto px-2 py-0.5 rounded border border-[var(--color-text-weak)] text-[var(--color-text)] hover:opacity-80 disabled:opacity-50"
               >
                 {t('runbook.saveFromConversation')}
               </button>
@@ -486,7 +486,7 @@ export const RunbookPanel: React.FC<Props> = ({ onApply, assistantId, onSaveCurr
                   data-testid="runbook-item"
                   className={`px-2 py-0.5 rounded border text-[11px] ${
                     item.id === selectedId
-                      ? 'border-[var(--color-accent)] text-[var(--color-text)]'
+                      ? 'border-[var(--color-text-weak)] text-[var(--color-text)]'
                       : 'border-[var(--color-border)] text-[var(--color-text-muted)] hover:bg-[var(--color-bg-secondary)]'
                   }`}
                 >
@@ -698,7 +698,7 @@ export const RunbookPanel: React.FC<Props> = ({ onApply, assistantId, onSaveCurr
                   onClick={() => void handleApply()}
                   disabled={busy}
                   data-testid="runbook-apply"
-                  className="px-2 py-0.5 rounded bg-[var(--color-accent)] text-[var(--color-on-accent)] disabled:opacity-50"
+                  className="px-2 py-0.5 rounded bg-[var(--color-text)] text-[var(--color-surface)] hover:opacity-90 disabled:opacity-50"
                 >
                   {t('runbook.apply')}
                 </button>

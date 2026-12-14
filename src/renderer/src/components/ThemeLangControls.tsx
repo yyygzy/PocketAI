@@ -3,6 +3,7 @@
 // 可选预设来自 shared/themes.ts 注册表——这里不再有"非浅即深"的取反判断。
 import React, { useSyncExternalStore } from 'react'
 import { useI18n, LANGS } from '../i18n'
+import { Select } from './Select'
 import { hasIpcFailed, logIpcError, reportIpcError } from '../utils/ipc'
 import {
   normalizeUiTheme,
@@ -65,9 +66,9 @@ export const ThemeSelect: React.FC<{ compact?: boolean }> = ({ compact }) => {
   const { t } = useI18n()
   const theme = useSyncExternalStore(subscribe, getSnapshot)
   return (
-    <select
+    <Select
       value={theme}
-      onChange={(e) => applyTheme(normalizeUiTheme(e.target.value))}
+      onChange={(v) => applyTheme(normalizeUiTheme(v))}
       title={t('ui.themeHint')}
       aria-label={t('ui.theme')}
       className={
@@ -75,13 +76,8 @@ export const ThemeSelect: React.FC<{ compact?: boolean }> = ({ compact }) => {
           ? 'h-6 w-12 shrink-0 rounded border border-[var(--color-border)] bg-[var(--color-input-bg)] px-0.5 text-[10px] text-[var(--color-text-muted)]'
           : 'h-7 rounded border border-[var(--color-border)] bg-[var(--color-input-bg)] px-1.5 text-xs text-[var(--color-text)]'
       }
-    >
-      {UI_THEME_IDS.map((id) => (
-        <option key={id} value={id}>
-          {t(UI_THEMES[id].labelKey)}
-        </option>
-      ))}
-    </select>
+      options={UI_THEME_IDS.map((id) => ({ value: id, label: t(UI_THEMES[id].labelKey) }))}
+    />
   )
 }
 
@@ -115,7 +111,7 @@ export const ThemeLangControls: React.FC<{ collapsed?: boolean }> = ({ collapsed
             title={l.label}
             className={`px-1.5 h-6 transition-colors ${
               lang === l.code
-                ? 'bg-[var(--color-accent-soft)] text-[var(--color-accent)]'
+                ? 'bg-[var(--color-surface-hover)] text-[var(--color-text)]'
                 : 'text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-hover-overlay)]'
             }`}
           >

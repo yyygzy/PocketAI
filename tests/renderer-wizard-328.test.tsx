@@ -178,8 +178,11 @@ describe('328 向导：探针判定认模型', () => {
     await waitFor(() => expect(container.querySelector('[data-probe-verdict]')).toBeTruthy())
     expect(container.querySelector('[data-probe-verdict]')!.textContent).toContain('可当管控者')
 
-    const sel = container.querySelector('[data-probe-block] select') as HTMLSelectElement
-    fireEvent.change(sel, { target: { value: 'm-b' } })
+    // 自绘下拉：点开触发器 + 点选项，当前值回显在触发器文本里
+    const sel = container.querySelector('[data-probe-block] [role="combobox"]') as HTMLElement
+    fireEvent.click(sel)
+    fireEvent.click(screen.getByRole('option', { name: 'm-b' }))
+    expect(sel.textContent).toBe('m-b')
     await waitFor(() => expect(container.querySelector('[data-probe-verdict]')).toBeNull())
 
     // 反向对照：真去测 m-b，判定该回来（收回不等于永久禁掉那一格）
@@ -194,8 +197,9 @@ describe('328 向导：探针判定认模型', () => {
     })
     fireEvent.click(screen.getByText('测一下'))
     await waitFor(() => expect(container.querySelector('[data-probe-error]')).toBeTruthy())
-    const sel = container.querySelector('[data-probe-block] select') as HTMLSelectElement
-    fireEvent.change(sel, { target: { value: 'm-b' } })
+    const sel = container.querySelector('[data-probe-block] [role="combobox"]') as HTMLElement
+    fireEvent.click(sel)
+    fireEvent.click(screen.getByRole('option', { name: 'm-b' }))
     await waitFor(() => expect(container.querySelector('[data-probe-error]')).toBeNull())
   })
 })

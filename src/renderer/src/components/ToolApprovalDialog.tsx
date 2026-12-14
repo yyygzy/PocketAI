@@ -92,7 +92,7 @@ export const ToolApprovalDialog: React.FC = () => {
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-[var(--color-modal-overlay)] backdrop-blur-sm p-4">
-      <div className="w-[min(640px,94vw)] max-h-[85vh] flex flex-col rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-2xl overflow-hidden">
+      <div className="w-[min(640px,94vw)] max-h-[85vh] flex flex-col rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-bg-elevated)] shadow-[var(--shadow-soft)] overflow-hidden">
         {/* 头部 */}
         <div className="flex items-center gap-2 px-5 py-4 border-b border-[var(--color-border)] shrink-0">
           <span className="text-lg leading-none">{isDanger ? '⚠️' : '🔧'}</span>
@@ -113,8 +113,8 @@ export const ToolApprovalDialog: React.FC = () => {
           <p
             className="text-xs rounded-md px-2.5 py-1.5"
             style={{
-              color: isDanger ? 'var(--color-danger)' : 'var(--color-accent)',
-              background: isDanger ? 'var(--color-danger-bg)' : 'var(--color-accent-soft)'
+              color: isDanger ? 'var(--color-danger)' : 'var(--color-text)',
+              background: isDanger ? 'var(--color-danger-bg)' : 'var(--color-surface-hover)'
             }}
           >
             {isDanger ? '🛑 ' : 'ℹ️ '}
@@ -184,7 +184,7 @@ export const ToolApprovalDialog: React.FC = () => {
                 checked={alwaysAllow}
                 disabled={busy}
                 onChange={(e) => setAlwaysAllow(e.target.checked)}
-                className="accent-[var(--color-accent)]"
+                className="accent-[var(--color-text)]"
               />
               {t('agent.approval.alwaysAllow')}
             </label>

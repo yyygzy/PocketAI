@@ -14,6 +14,7 @@ import type {
 import { useI18n } from '../../i18n'
 import { useToast } from '../../components/ToastProvider'
 import { useConfirm } from '../../components/ConfirmDialog'
+import { Select } from '../../components/Select'
 import { LoadFailNotice } from '../../components/LoadFailNotice'
 import { StaleValueNotice } from '../../components/StaleValueNotice'
 import { reportIpcError, hasIpcFailed, ipcFailText } from '../../utils/ipc'
@@ -382,19 +383,14 @@ export const DataHealthPanel: React.FC = () => {
           {t('dh.task.autoNamed', { name: label })}
         </label>
         <span>{t('dh.task.interval')}</span>
-        <select
+        <Select
           value={s.intervalHours}
-          onChange={(e) => saveSchedule(key, { intervalHours: Number(e.target.value) })}
+          onChange={(v) => saveSchedule(key, { intervalHours: Number(v) })}
           data-testid={`dh-task-interval-${key}`}
           className="chip"
           aria-label={t('dh.task.intervalNamed', { name: label })}
-        >
-          {opts.map((h) => (
-            <option key={h} value={h}>
-              {t('dh.task.hours', { n: h })}
-            </option>
-          ))}
-        </select>
+          options={opts.map((h) => ({ value: String(h), label: t('dh.task.hours', { n: h }) }))}
+        />
         {!s.enabled && <span data-testid={`dh-task-off-${key}`}>{t('dh.task.off')}</span>}
       </div>
     )

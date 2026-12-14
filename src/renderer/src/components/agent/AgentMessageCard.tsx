@@ -41,7 +41,7 @@ const CardActions: React.FC<{
       {onRegenerate && (
         <button
           onClick={onRegenerate}
-          className={`${cardBtnClass} hover:text-[var(--color-accent)]`}
+          className={`${cardBtnClass} hover:text-[var(--color-text)]`}
           title={t('agent.regenerate')}
           aria-label={t('agent.regenerate')}
         >
@@ -51,7 +51,7 @@ const CardActions: React.FC<{
       {onRerun && (
         <button
           onClick={onRerun}
-          className={`${cardBtnClass} hover:text-[var(--color-accent)]`}
+          className={`${cardBtnClass} hover:text-[var(--color-text)]`}
           title={t('agent.rerun')}
           aria-label={t('agent.rerun')}
         >
@@ -116,13 +116,13 @@ const UserCardBody: React.FC<{
             }
           }}
           rows={Math.min(8, Math.max(2, draft.split('\n').length))}
-          className="w-full rounded border border-[var(--color-border)] bg-[var(--color-input-bg)] px-2 py-1 text-sm outline-none focus:border-[var(--color-accent)]"
+          className="w-full rounded border border-[var(--color-border)] bg-[var(--color-input-bg)] px-2 py-1 text-sm outline-none focus:border-[var(--color-text-weak)]"
         />
         <div className="flex justify-end gap-1 mt-1">
           <button onClick={() => onEditingChange(false)} className={cardBtnClass}>
             {t('common.cancel')}
           </button>
-          <button onClick={submit} disabled={!draft.trim()} className={`${cardBtnClass} hover:text-[var(--color-accent)] disabled:opacity-40`}>
+          <button onClick={submit} disabled={!draft.trim()} className={`${cardBtnClass} hover:text-[var(--color-text)] disabled:opacity-40`}>
             {t('common.save')}
           </button>
         </div>
@@ -138,7 +138,7 @@ const UserCardBody: React.FC<{
         {canEdit && (
           <button
             onClick={() => onEditingChange(true)}
-            className={`${cardBtnClass} hover:text-[var(--color-accent)]`}
+            className={`${cardBtnClass} hover:text-[var(--color-text)]`}
             title={t('common.edit')}
             aria-label={t('common.edit')}
           >
@@ -245,7 +245,7 @@ const AgentMessageCardImpl: React.FC<{
         onContextMenu={(e) => { e.preventDefault(); setCtxMenu(null) }}
       />
       <div
-        className="fixed z-50 min-w-[140px] py-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)] shadow-xl"
+        className="fixed z-50 min-w-[140px] py-1 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-bg-elevated)] shadow-[var(--shadow-soft)]"
         style={{
           left: Math.min(ctxMenu.x, window.innerWidth - 160),
           top: Math.min(ctxMenu.y, window.innerHeight - ctxItems.length * 30 - 16)
@@ -257,7 +257,7 @@ const AgentMessageCardImpl: React.FC<{
             className={`w-full text-left px-3 py-1.5 text-xs transition-colors ${
               item.danger
                 ? 'text-[var(--color-danger)] hover:bg-[var(--color-hover-overlay)]'
-                : 'text-[var(--color-text)] hover:bg-[var(--color-hover-overlay)] hover:text-[var(--color-accent)]'
+                : 'text-[var(--color-text)] hover:bg-[var(--color-hover-overlay)] hover:text-[var(--color-text)]'
             }`}
             onClick={() => { setCtxMenu(null); item.onClick() }}
           >
@@ -283,7 +283,7 @@ const AgentMessageCardImpl: React.FC<{
   if (m.role === 'user') {
     return (
       <div className="flex justify-end" onContextMenu={handleCtx}>
-        <div className="bg-[var(--color-accent-soft)] px-3 py-2 rounded-lg max-w-[80%] text-sm select-text">
+        <div className="bg-[var(--color-surface-hover)] px-3 py-2 rounded-lg max-w-[80%] text-sm select-text">
           <UserCardBody m={m} editing={editing} onEditingChange={setEditing} onDelete={del} onRerun={onRerun} />
         </div>
         {ctxMenuNode}
@@ -302,7 +302,7 @@ const AgentMessageCardImpl: React.FC<{
           {delegateRole && (
             <span
               data-delegate-role={delegateRole}
-              className="ml-1.5 px-1.5 py-0.5 rounded border border-[var(--color-border)] text-[var(--color-accent)] text-[10px] font-sans"
+              className="ml-1.5 px-1.5 py-0.5 rounded border border-[var(--color-border)] text-[var(--color-text)] text-[10px] font-sans"
             >
               {delegateRoleLabel(t, delegateRole)}
             </span>
@@ -357,7 +357,7 @@ const AgentMessageCardImpl: React.FC<{
                 onClick={() => onOpenSubSession(k.id)}
                 data-testid={`agent-msg-open-sub-${m.id}-${i}`}
                 title={k.id}
-                className="px-1.5 py-0.5 rounded border border-[var(--color-accent)] text-[var(--color-accent)] hover:opacity-80 transition-opacity"
+                className="px-1.5 py-0.5 rounded border border-[var(--color-text-weak)] text-[var(--color-text)] hover:opacity-80 transition-opacity"
               >
                 {t('agent.openSubSession')}
               </button>
@@ -452,7 +452,7 @@ const AgentMessageCardImpl: React.FC<{
           )}
         </div>
       )}
-      {m.isFinal && <div className="text-[10px] text-[var(--color-accent)] mb-1">{t('agent.finalAnswer')}</div>}
+      {m.isFinal && <div className="text-[10px] text-[var(--color-text-weak)] mb-1">{t('agent.finalAnswer')}</div>}
       <div className={`whitespace-pre-wrap ${m.isError ? 'text-[var(--color-danger)]' : ''}`}>{m.text || (m.isFinal ? '' : t('agent.thinking'))}</div>
       {htmlBlock && <HtmlBlockActions htmlBlock={htmlBlock} />}
       {/* P0-2b：检索事实——「没启用 / 检索了 0 条 / 检索失败」不再和「有来源」混为一谈 */}
@@ -470,7 +470,7 @@ const AgentMessageCardImpl: React.FC<{
         <div className="mt-2">
           <button
             onClick={() => setShowSources((v) => !v)}
-            className="flex items-center gap-1 text-[11px] text-[var(--color-text-muted)] hover:text-[var(--color-accent)] transition-colors"
+            className="flex items-center gap-1 text-[11px] text-[var(--color-text-muted)] hover:text-[var(--color-text)] transition-colors"
           >
             <span>{showSources ? '▼' : '▶'}</span>
             <span>{t('chatview.sources', { count: m.sources.length })}</span>
@@ -489,12 +489,12 @@ const AgentMessageCardImpl: React.FC<{
                         href={s.url}
                         target="_blank"
                         rel="noreferrer"
-                        className="text-[11px] text-[var(--color-accent)] font-medium truncate hover:underline"
+                        className="text-[11px] text-[var(--color-text)] font-medium truncate hover:underline"
                       >
                         {i + 1}. {s.docTitle}
                       </a>
                     ) : (
-                      <span className="text-[11px] text-[var(--color-accent)] font-medium truncate">
+                      <span className="text-[11px] text-[var(--color-text)] font-medium truncate">
                         {i + 1}. {s.docTitle}
                       </span>
                     )}
@@ -516,7 +516,7 @@ const AgentMessageCardImpl: React.FC<{
                         }
                         title={t('chatview.viewSource')}
                         aria-label={t('chatview.viewSource')}
-                        className="ml-auto shrink-0 text-[11px] text-[var(--color-text-muted)] hover:text-[var(--color-accent)] transition-colors"
+                        className="ml-auto shrink-0 text-[11px] text-[var(--color-text-muted)] hover:text-[var(--color-text)] transition-colors"
                       >
                         ↗
                       </button>

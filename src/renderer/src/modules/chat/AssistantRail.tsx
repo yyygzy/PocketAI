@@ -29,7 +29,7 @@ export const AssistantRail: React.FC<Props> = ({ assistants, activeId, onSelect,
           {onImport && (
             <button
               onClick={onImport}
-              className="text-[11px] text-[var(--color-text-muted)] hover:text-[var(--color-accent)]"
+              className="text-[11px] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
               title={t('rail.importTitle')}
             >
               {t('rail.import')}
@@ -38,7 +38,7 @@ export const AssistantRail: React.FC<Props> = ({ assistants, activeId, onSelect,
           {onExport && (
             <button
               onClick={onExport}
-              className="text-[11px] text-[var(--color-text-muted)] hover:text-[var(--color-accent)]"
+              className="text-[11px] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
               title={t('rail.exportTitle')}
             >
               {t('rail.export')}
@@ -46,7 +46,7 @@ export const AssistantRail: React.FC<Props> = ({ assistants, activeId, onSelect,
           )}
           <button
             onClick={onOpenMarket}
-            className="text-[11px] text-[var(--color-text-muted)] hover:text-[var(--color-accent)] flex items-center gap-1"
+            className="text-[11px] text-[var(--color-text-muted)] hover:text-[var(--color-text)] flex items-center gap-1"
             title={t('rail.marketTitle')}
           >
             {t('rail.market')}
@@ -58,7 +58,7 @@ export const AssistantRail: React.FC<Props> = ({ assistants, activeId, onSelect,
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder={t('rail.searchPh')}
-          className="w-full h-7 px-2 text-xs rounded border border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-text)] outline-none focus:border-[var(--color-accent)]"
+          className="w-full h-7 px-2 text-xs rounded border border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-text)] outline-none focus:border-[var(--color-text-weak)]"
         />
       </div>
       <div className="max-h-44 overflow-y-auto px-2 pb-2 space-y-0.5">
@@ -72,7 +72,7 @@ export const AssistantRail: React.FC<Props> = ({ assistants, activeId, onSelect,
             title={assistantDisplayDescription(a, t)}
             className={`group w-full flex items-center gap-2 px-2 py-1.5 rounded text-[13px] cursor-pointer ${
               activeId === a.id
-                ? 'bg-[var(--color-accent-soft)] text-[var(--color-accent)]'
+                ? 'bg-[var(--color-surface-hover)] text-[var(--color-text)]'
                 : 'hover:bg-[var(--color-hover-overlay)] text-[var(--color-text)]'
             }`}
           >
@@ -86,7 +86,7 @@ export const AssistantRail: React.FC<Props> = ({ assistants, activeId, onSelect,
             {!a.isBuiltin && onEdit && (
               <button
                 onClick={(e) => { e.stopPropagation(); onEdit(a.id) }}
-                className="opacity-0 group-hover:opacity-100 text-[var(--color-text-muted)] hover:text-[var(--color-accent)] w-4 h-4 flex items-center justify-center text-xs shrink-0"
+                className="opacity-0 group-hover:opacity-100 text-[var(--color-text-muted)] hover:text-[var(--color-text)] w-4 h-4 flex items-center justify-center text-xs shrink-0"
                 title={t('common.edit')}
                 aria-label={t('common.edit')}
               >✎</button>

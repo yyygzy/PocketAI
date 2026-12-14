@@ -22,6 +22,7 @@ import { hasIpcFailed, ipcFailText, logIpcError, reportIpcError } from '../../ut
 import { errText } from '../../utils/error'
 import { LoadFailNotice } from '../../components/LoadFailNotice'
 import { useConfirm } from '../../components/ConfirmDialog'
+import { Select } from '../../components/Select'
 
 const MAX_PROMPT_CHARS = 4000
 const THUMB_MISSING_ICON = '🖼️'
@@ -351,24 +352,25 @@ export const ImageModule: React.FC = () => {
           </div>
         )}
         <div className="flex flex-wrap items-center gap-2">
-          <select
+          <Select
             className="input text-xs py-1 w-auto"
             value={providerId}
             disabled={running}
-            onChange={(e) => {
-              setProviderId(e.target.value)
-              const p = enabledProviders.find((x) => x.id === e.target.value)
+            onChange={(v) => {
+              setProviderId(v)
+              const p = enabledProviders.find((x) => x.id === v)
               setModel(p ? enabledModelsOf(p)[0] ?? '' : '')
             }}
-          >
-            {enabledProviders.length === 0 && !providersUnread && <option value="">{t('image.noProvider')}</option>}
-            {enabledProviders.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-                {p.type === 'ollama' ? `（${t('image.ollamaHint')}）` : ''}
-              </option>
-            ))}
-          </select>
+            options={[
+              ...(enabledProviders.length === 0 && !providersUnread
+                ? [{ value: '', label: t('image.noProvider') }]
+                : []),
+              ...enabledProviders.map((p) => ({
+                value: p.id,
+                label: `${p.name}${p.type === 'ollama' ? `（${t('image.ollamaHint')}）` : ''}`
+              }))
+            ]}
+          />
           <input
             className="input text-xs py-1 w-52"
             list="image-model-options"
@@ -382,19 +384,14 @@ export const ImageModule: React.FC = () => {
               <option key={m} value={m} />
             ))}
           </datalist>
-          <select
+          <Select
             className="input text-xs py-1 w-auto"
             value={size}
             disabled={running}
-            onChange={(e) => setSize(e.target.value as ImageSize)}
+            onChange={(v) => setSize(v as ImageSize)}
             title={t('image.sizeHint')}
-          >
-            {IMAGE_SIZES.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
+            options={IMAGE_SIZES.map((s) => ({ value: s, label: s }))}
+          />
         </div>
         <div className="relative">
           <textarea
@@ -438,7 +435,7 @@ export const ImageModule: React.FC = () => {
             <span
               className={`text-xs px-2 py-1 rounded ${
                 notice.ok
-                  ? 'bg-[var(--color-accent-soft)] text-[var(--color-accent)]'
+                  ? 'bg-[var(--color-success-bg)] text-[var(--color-success)]'
                   : 'bg-[var(--color-danger-bg)] text-[var(--color-danger)]'
               }`}
             >
@@ -502,7 +499,7 @@ export const ImageModule: React.FC = () => {
             {gallery.map((g) => (
               <div
                 key={g.id}
-                className="group rounded-lg border border-[var(--color-border)] overflow-hidden cursor-pointer hover:border-[var(--color-accent)] transition-colors bg-[var(--color-bg-secondary)]"
+                className="group rounded-lg border border-[var(--color-border)] overflow-hidden cursor-pointer hover:border-[var(--rule-strong)] transition-colors bg-[var(--color-bg-secondary)]"
                 onClick={() => setPreviewId(g.id)}
               >
                 <div className="aspect-square flex items-center justify-center bg-[var(--color-hover-overlay)] overflow-hidden">
@@ -531,7 +528,7 @@ export const ImageModule: React.FC = () => {
           onClick={() => setPreviewId(null)}
         >
           <div
-            className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-2xl p-5 max-w-4xl w-[min(860px,92vw)] max-h-[86vh] flex flex-col"
+            className="rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-bg-elevated)] shadow-[var(--shadow-soft)] p-5 max-w-4xl w-[min(860px,92vw)] max-h-[86vh] flex flex-col"
             onClick={(ev) => ev.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3 mb-3 shrink-0">

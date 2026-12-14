@@ -204,9 +204,16 @@ describe('② 保留策略那一发：「这里显示的是默认值」那句＋
     fireEvent.click(historyBtn())
     await waitFor(() => expect(alerts()).toContain(RETENTION_FAIL), MOUNT_BUDGET)
     fireEvent.click(screen.getByRole('button', { name: RETENTION_WHAT }))
-    const selects = screen.getAllByRole('combobox').filter((el) => (el as HTMLSelectElement).options.length >= 5)
-    expect(selects.length, '那两个数字下拉在场').toBeGreaterThanOrEqual(2)
-    for (const s of selects) expect((s as HTMLSelectElement).disabled, '不被那句吃掉').toBe(false)
+    // 自绘下拉没有 `.options`：逐个触发器点开数 option（点第二次收起），选项数 ≥5 的就是那两个数字下拉
+    const wide: HTMLButtonElement[] = []
+    for (const c of screen.getAllByRole('combobox') as HTMLButtonElement[]) {
+      fireEvent.click(c)
+      const count = screen.getAllByRole('option').length
+      fireEvent.click(c)
+      if (count >= 5) wide.push(c)
+    }
+    expect(wide.length, '那两个数字下拉在场').toBeGreaterThanOrEqual(2)
+    for (const s of wide) expect(s.disabled, '不被那句吃掉').toBe(false)
   })
 
   // 两个方向各一条：**同一条用例里挂两棵树会让 queryAllByRole 把两个 DOM 都数进来**（第一次跑就是这么红的）

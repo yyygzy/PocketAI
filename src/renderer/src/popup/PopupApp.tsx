@@ -635,13 +635,13 @@ export const PopupApp: React.FC = () => {
     >
       <div
         className={`relative flex flex-col h-full rounded-xl overflow-hidden border transition-shadow ${
-          dragOver ? 'border-[var(--color-accent)] ring-2 ring-[var(--color-accent)] ring-opacity-60' : 'border-[var(--color-border)]'
+          dragOver ? 'border-[var(--color-text-weak)] ring-2 ring-[var(--color-text-weak)]' : 'border-[var(--color-border)]'
         }`}
         style={{ background: 'var(--color-bg)', boxShadow: '0 12px 40px rgba(0,0,0,.35)' }}
       >
         {dragOver && (
-          <div className="absolute inset-0 z-40 flex items-center justify-center bg-[var(--color-accent)] bg-opacity-10 pointer-events-none">
-            <span className="text-xs font-semibold text-[var(--color-accent)]">{t('popup.dropToAttach')}</span>
+          <div className="absolute inset-0 z-40 flex items-center justify-center bg-[var(--color-text-weak)] bg-opacity-10 pointer-events-none">
+            <span className="text-xs font-semibold text-[var(--color-text)]">{t('popup.dropToAttach')}</span>
           </div>
         )}
         {/* 标题栏（可拖拽；按钮必须 no-drag） */}
@@ -816,7 +816,7 @@ export const PopupApp: React.FC = () => {
               key={i}
               className={`rounded-lg px-2.5 py-1.5 text-xs break-words ${
                 m.role === 'user'
-                  ? 'bg-[var(--color-accent)] bg-opacity-10 text-[var(--color-text)] ml-6'
+                  ? 'bg-[var(--color-surface-hover)] text-[var(--color-text)] ml-6'
                   : m.error
                     ? 'bg-[var(--color-danger-bg)] text-[var(--color-danger)] mr-6'
                     : 'bg-[var(--color-sidebar)] text-[var(--color-text)] mr-6'
@@ -991,7 +991,7 @@ export const PopupApp: React.FC = () => {
             return (
               <div
                 data-testid="popup-region-box"
-                className="absolute border-2 border-[var(--color-accent)] bg-[var(--color-accent-soft)]"
+                className="absolute border-2 border-[var(--color-text-weak)] bg-[var(--color-text-weak)] bg-opacity-10"
                 style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}
               />
             )

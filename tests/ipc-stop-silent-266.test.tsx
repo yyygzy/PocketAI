@@ -129,15 +129,28 @@ const imageStubs = (over: Record<string, (...a: any[]) => unknown> = {}): Record
 const imageStopBtn = (): HTMLButtonElement | undefined =>
   Array.from(document.querySelectorAll('button')).find((b) => (b.textContent ?? '').includes(L('image.stop')))
 
+/** 服务商下拉没有 testid：逐个触发器点开看选项文字里有没有这家服务商，命中即收起并返回
+ *  （自绘下拉的 value 不在 DOM 上，只能按可见文字认） */
+const providerTrigger = (name: string): HTMLButtonElement | undefined => {
+  for (const c of screen.queryAllByRole('combobox') as HTMLButtonElement[]) {
+    fireEvent.click(c)
+    const hit = screen.queryAllByRole('option').some((o) => (o.textContent ?? '').includes(name))
+    fireEvent.click(c)
+    if (hit) return c
+  }
+  return undefined
+}
+
 /** 走到"这一发正在生成"那一帧：填提示词→点生成（generateImage 永不落定，running 就一直留着） */
 async function imageAndRun(impls: Record<string, (...a: any[]) => unknown>): Promise<void> {
   stubPocketai(imageStubs(impls))
   mountWithProviders(<ImageModule />)
   await waitFor(() => expect(bodyText()).toContain('PROBE-PROVIDER'), MOUNT_BUDGET)
   // 模型只在"换服务商"那条 onChange 里落到 models[0]（初始 effect 只填 providerId）⇒ 先选一次服务商
-  const sel = Array.from(document.querySelectorAll('select')).find((s) => Array.from(s.options).some((o) => o.value === 'p1'))
+  const sel = providerTrigger('PROBE-PROVIDER')
   expect(sel, '服务商下拉在场').toBeTruthy()
-  fireEvent.change(sel!, { target: { value: 'p1' } })
+  fireEvent.click(sel!)
+  fireEvent.click(screen.getByRole('option', { name: 'PROBE-PROVIDER' }))
   // §401：改前这道门等的是 `sel!.value`——上面那句 fireEvent 已经把它设成 'p1'＝t=0 就为真＝**没牙**；
   // 而紧随的 `expect(go, '生成键在场')` 读的是"换过服务商之后才长出来的那颗键"（读屏走的是
   // `const go = …querySelectorAll('button')…` 那颗本地量＝本面旧版看不见）。修法按 §364 口径＝

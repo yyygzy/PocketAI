@@ -85,7 +85,7 @@ function renderItem(
       }`}
     >
       <span className="flex items-center gap-1.5">
-        <span className="text-[var(--color-accent)] font-mono text-xs">
+        <span className="text-[var(--color-text)] font-mono text-xs">
           {c.kind === 'builtin' ? `/${c.name}` : `#${c.label}`}
         </span>
         {c.kind === 'builtin' && <span className="text-[var(--color-text)]">{c.label}</span>}

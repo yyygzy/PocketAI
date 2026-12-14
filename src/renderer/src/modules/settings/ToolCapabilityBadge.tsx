@@ -62,7 +62,7 @@ export const ToolCapabilityBadge: React.FC<{
           data-testid="tool-cap-stop"
           onClick={onStopProbe}
           title={t('provider.toolCapStopHint')}
-          className="text-[10px] px-1 py-0.5 rounded border border-[var(--color-accent)] text-[var(--color-accent)] hover:opacity-80 leading-none"
+          className="text-[10px] px-1 py-0.5 rounded border border-[var(--rule-strong)] text-[var(--color-text)] hover:opacity-80 leading-none"
         >
           {t('provider.toolCapStop')}
         </button>

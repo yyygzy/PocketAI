@@ -26,7 +26,7 @@ export const OllamaStewardBanner: React.FC<Props> = ({ rec }) => {
       {/* 标题行 */}
       <div className="flex items-center gap-2">
         <span className="text-xs font-semibold text-[var(--color-text)]">🦙 {t('ollama.stewardBannerTitle')}</span>
-        <span className="px-1.5 py-0.5 text-[10px] rounded bg-[var(--color-accent)]/15 text-[var(--color-accent)] font-medium">
+        <span className="px-1.5 py-0.5 text-[10px] rounded bg-[var(--color-surface-hover)] text-[var(--color-text-weak)] font-medium">
           {t(modelRecKey('tier', tier))}
         </span>
       </div>

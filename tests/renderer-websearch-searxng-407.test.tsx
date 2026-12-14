@@ -77,10 +77,11 @@ const allowBox = (): HTMLInputElement =>
   (screen.getByText(ALLOW_LABEL).closest('label') as HTMLLabelElement).querySelector('input') as HTMLInputElement
 /** 那颗勾头顶的 label 带 title＝同一句的第二个落点（两处同源） */
 const allowLabel = (): HTMLLabelElement => screen.getByText(ALLOW_LABEL).closest('label') as HTMLLabelElement
-const providerSelect = (): HTMLSelectElement =>
-  (screen.getByText('服务商').parentElement as HTMLElement).querySelector('select') as HTMLSelectElement
-const depthSelect = (): HTMLSelectElement =>
-  (screen.getByText('搜索深度').parentElement as HTMLElement).querySelector('select') as HTMLSelectElement
+/** 自绘下拉：触发器带 role=combobox（原生 select 已换掉），当前档＝它的文本内容 */
+const providerSelect = (): HTMLButtonElement =>
+  (screen.getByText('服务商').parentElement as HTMLElement).querySelector('[role="combobox"]') as HTMLButtonElement
+const depthSelect = (): HTMLButtonElement =>
+  (screen.getByText('搜索深度').parentElement as HTMLElement).querySelector('[role="combobox"]') as HTMLButtonElement
 const keyInput = (): HTMLInputElement => screen.getByPlaceholderText('输入 API Key') as HTMLInputElement
 
 /** 落定一拍：用来读「不该发生第二发」那种负向句 */
@@ -214,7 +215,8 @@ describe('provider=SearXNG 那一支：三个新件各按各自的条件画', { 
     mount()
     await waitFor(() => expect(urlLabel()).toBeTruthy())
 
-    fireEvent.change(providerSelect(), { target: { value: 'tavily' } })
+    fireEvent.click(providerSelect())
+    fireEvent.click(screen.getByRole('option', { name: 'Tavily' }))
     await waitFor(() => expect(keyInput()).toBeTruthy())
     expect(setWebSearchConfig).toHaveBeenCalledWith({ provider: 'tavily' })
     expect(screen.queryByText('实例地址')).toBeNull()

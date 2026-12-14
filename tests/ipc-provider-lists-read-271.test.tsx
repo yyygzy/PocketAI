@@ -28,7 +28,19 @@ const ASSISTANTS_WHAT = L('common.assistantsList')
 const CAPS_WHAT = L('common.capabilityVerdicts')
 const alerts = (): string[] => screen.queryAllByRole('alert').map((e) => (e.textContent ?? '').trim())
 const bodyText = (): string => document.body.textContent ?? ''
-const options = (): string[] => Array.from(document.querySelectorAll('option')).map((o) => (o.textContent ?? '').trim())
+// 自绘 Select：选项不在静态 DOM 里，只有展开时才 portal 到 body 渲染 role="option"。
+// 逐个 combobox 展开读选项、读完即收起（保持幂等，waitFor 会反复调用本 helper）。
+const options = (): string[] => {
+  const combos = Array.from(document.querySelectorAll('[role="combobox"]')) as HTMLElement[]
+  const found: string[] = []
+  for (const combo of combos) {
+    const wasOpen = combo.getAttribute('aria-expanded') === 'true'
+    if (!wasOpen) fireEvent.click(combo)
+    found.push(...Array.from(document.querySelectorAll('[role="option"]')).map((o) => (o.textContent ?? '').trim()))
+    if (!wasOpen) fireEvent.click(combo)
+  }
+  return found
+}
 const MOUNT_BUDGET = { timeout: 8000, interval: 50 }
 const REASON = 'IO:通道断了'
 

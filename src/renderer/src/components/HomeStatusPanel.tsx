@@ -273,7 +273,7 @@ export const HomeStatusPanel: React.FC = () => {
                     onFocus={(e) => e.currentTarget.select()}
                   />
                   <a
-                    className="text-[11px] text-[var(--color-accent)] underline break-all"
+                    className="text-[11px] text-[var(--color-text)] underline break-all"
                     href={downloadUrl}
                     target="_blank"
                     rel="noreferrer"

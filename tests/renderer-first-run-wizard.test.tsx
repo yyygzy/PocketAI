@@ -263,9 +263,11 @@ describe('147 完成页探针：只在点名时发，失败不阻塞完成', () 
     await waitFor(() => expect(probeCalls()).toHaveLength(1))
     expect(probeCalls()[0]!.args).toEqual(['p-ollama', 'm-a'])
 
-    // 换一家再点：第二发的参数必须跟着 select 走（默认那发只证明"发了"，不证明"发对了"）
-    const sel = container.querySelector('[data-probe-block] select') as HTMLSelectElement
-    fireEvent.change(sel, { target: { value: 'm-b' } })
+    // 换一家再点：第二发的参数必须跟着下拉走（默认那发只证明"发了"，不证明"发对了"）
+    // 自绘下拉：点开触发器 + 点选项，当前值回显在触发器文本里
+    const sel = container.querySelector('[data-probe-block] [role="combobox"]') as HTMLElement
+    fireEvent.click(sel)
+    fireEvent.click(screen.getByRole('option', { name: 'm-b' }))
     fireEvent.click(screen.getByText('测一下'))
     await waitFor(() => expect(probeCalls()).toHaveLength(2))
     expect(probeCalls()[1]!.args).toEqual(['p-ollama', 'm-b'])

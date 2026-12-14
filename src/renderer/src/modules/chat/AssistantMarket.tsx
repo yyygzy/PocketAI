@@ -7,6 +7,7 @@ import { LoadFailNotice } from '../../components/LoadFailNotice'
 import { errText } from '../../utils/error'
 import { useTransientNotice } from '../../hooks/useTransientNotice'
 import { useToast } from '../../components/ToastProvider'
+import { useConfirm } from '../../components/ConfirmDialog'
 import { assistantDisplayName, assistantDisplayDescription, assistantDisplayWelcome } from '../../utils/assistant-display'
 
 interface Props {
@@ -28,6 +29,7 @@ type View =
 export const AssistantMarket: React.FC<Props> = ({ providers, onClose, onChanged, onUse, initialDetailId }) => {
   const { t } = useI18n()
   const toast = useToast()
+  const { confirm, dialog } = useConfirm()
   const [assistants, setAssistants] = useState<AssistantRecord[]>([])
   const [view, setView] = useState<View>(initialDetailId ? { mode: 'detail', id: initialDetailId } : { mode: 'grid' })
   const { notice, show: flash } = useTransientNotice<string>(2000)
@@ -149,7 +151,7 @@ export const AssistantMarket: React.FC<Props> = ({ providers, onClose, onChanged
   }
 
   const handleDelete = async (id: string) => {
-    if (!confirm(t('am.deleteConfirm'))) return
+    if (!(await confirm({ message: t('am.deleteConfirm'), danger: true }))) return
     const r = await window.pocketai.deleteAssistant(id)
     // §217：失败不判就照常 reload＋关详情 ⇒ 看起来删掉了，而库里还在（会话仍挂着它）
     if (hasIpcFailed(r)) {
@@ -176,13 +178,13 @@ export const AssistantMarket: React.FC<Props> = ({ providers, onClose, onChanged
     return p ? `${p.name} / ${a.defaultModel}` : a.defaultModel
   }
 
-  const builtinBadge = `text-[9px] px-1.5 py-0.5 rounded bg-[var(--color-accent-soft)] text-[var(--color-accent)]`
+  const builtinBadge = `text-[9px] px-1.5 py-0.5 rounded bg-[var(--color-surface-hover)] text-[var(--color-text)]`
   const mineBadge = `text-[9px] px-1.5 py-0.5 rounded bg-[var(--color-inline-code-bg)] text-[var(--color-text-muted)]`
 
   return (
     <div className="fixed inset-0 z-50 bg-[var(--color-modal-overlay)] backdrop-blur-sm flex items-center justify-center p-6" onClick={onClose}>
       <div
-        className="w-full max-w-4xl h-[80vh] flex flex-col rounded-2xl bg-[var(--color-surface)] border border-[var(--color-border)] overflow-hidden"
+        className="w-full max-w-4xl h-[80vh] flex flex-col rounded-[var(--radius-lg)] bg-[var(--color-bg-elevated)] border border-[var(--color-border)] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* 头部 */}
@@ -232,7 +234,7 @@ export const AssistantMarket: React.FC<Props> = ({ providers, onClose, onChanged
                 <div
                   key={a.id}
                   onClick={() => setView({ mode: 'detail', id: a.id })}
-                  className="cursor-pointer rounded-xl border border-[var(--color-border)] bg-[var(--color-sidebar)] p-4 hover:border-[var(--color-accent)] transition-colors"
+                  className="cursor-pointer rounded-xl border border-[var(--color-border)] bg-[var(--color-sidebar)] p-4 hover:border-[var(--rule-strong)] transition-colors"
                 >
                   <div className="flex items-start justify-between">
                     <span className="text-3xl">{a.avatar}</span>
@@ -252,7 +254,7 @@ export const AssistantMarket: React.FC<Props> = ({ providers, onClose, onChanged
                   <p className="mt-1 text-xs text-[var(--color-text-muted)] line-clamp-3 leading-relaxed">{assistantDisplayDescription(a, t)}</p>
                   {a.isBuiltin && (
                     <button
-                      className="mt-3 text-xs px-2 py-1 rounded border border-[var(--color-border)] hover:border-[var(--color-accent)]"
+                      className="mt-3 text-xs px-2 py-1 rounded border border-[var(--color-border)] hover:border-[var(--rule-strong)]"
                       onClick={(e) => {
                         e.stopPropagation()
                         void handleToggleEnabled(a)
@@ -377,11 +379,12 @@ export const AssistantMarket: React.FC<Props> = ({ providers, onClose, onChanged
         </div>
 
         {notice && (
-          <div className="shrink-0 px-5 py-2 text-xs text-center bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
+          <div className="shrink-0 px-5 py-2 text-xs text-center bg-[var(--color-surface-hover)] text-[var(--color-text)]">
             {notice}
           </div>
         )}
       </div>
+      {dialog}
     </div>
   )
 }

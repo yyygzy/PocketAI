@@ -1,7 +1,7 @@
 // 「提醒我」锚点浮层：3 个相对时长 + 4 个定点预设（共用一个可选时间点）+ 自定义分钟。
 // 三个循环项各带一条展开设置（每 N 天 / 周几 / 几号），省掉「先建周一再去提醒中心改」。
 // 纯展示/输入组件，IPC 调用与文本截取由 ChatModule 统一处理（需要会话 id 与消息正文）。
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useI18n } from '../i18n'
 import type { ReminderRepeatRule } from '../../../shared/types'
 import { normalizeWeekdays, repeatRuleLabel } from '../../../shared/reminder-rule'
@@ -37,6 +37,16 @@ export const ReminderMenu: React.FC<Props> = ({ anchor, onPick, onClose }) => {
   // now 只在时间点或规则变化时重取，避免每次渲染让「15 分钟后」漂移
   const presets = useMemo(() => buildReminderPresets(Date.now(), minute, cfg), [minute, cfg])
   const [minutes, setMinutes] = useState('60')
+  const menuRef = useRef<HTMLDivElement>(null)
+  const [top, setTop] = useState(anchor.y)
+
+  // 展开设置条会改变面板高度：实测后按上下空间决定向下还是翻到锚点上方，并夹进取景框
+  useLayoutEffect(() => {
+    const h = menuRef.current?.offsetHeight ?? 0
+    const spaceBelow = window.innerHeight - anchor.y - 8
+    const placeAbove = h > spaceBelow && anchor.y > h + 8
+    setTop(Math.max(8, Math.min(placeAbove ? anchor.y - h - 4 : anchor.y, window.innerHeight - h - 8)))
+  }, [anchor.x, anchor.y, openKey])
 
   const ruleWords = useMemo(
     () => ({
@@ -85,17 +95,19 @@ export const ReminderMenu: React.FC<Props> = ({ anchor, onPick, onClose }) => {
   }
 
   const inputCls =
-    'w-14 px-1.5 py-0.5 text-[11px] rounded border border-[var(--color-border)] bg-[var(--color-input-bg,var(--color-sidebar))] outline-none focus:border-[var(--color-accent)]'
+    'w-14 px-1.5 py-0.5 text-[11px] rounded border border-[var(--color-border)] bg-[var(--color-input-bg,var(--color-sidebar))] outline-none focus:border-[var(--color-text-weak)]'
 
   return (
     <>
       <div className="fixed inset-0 z-40" onClick={onClose} onContextMenu={(e) => { e.preventDefault(); onClose() }} />
       <div
-        className="fixed z-50 w-48 py-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)] shadow-xl"
+        ref={menuRef}
+        className="fixed z-50 w-48 py-1 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-bg-elevated)] shadow-[var(--shadow-soft)]"
         style={{
-          left: Math.min(anchor.x, window.innerWidth - 200),
-          // 展开设置条时浮层变高，贴底时留出更多空间免得被裁掉
-          top: Math.min(anchor.y, window.innerHeight - (openKey ? 380 : 280))
+          left: Math.max(8, Math.min(anchor.x, window.innerWidth - 200)),
+          top,
+          maxHeight: window.innerHeight - 16,
+          overflowY: 'auto'
         }}
       >
         <div className="px-3 pt-1 pb-1 text-[11px] text-[var(--color-text-muted)]">{t('reminder.menu.remindMe')}</div>
@@ -106,7 +118,7 @@ export const ReminderMenu: React.FC<Props> = ({ anchor, onPick, onClose }) => {
             <div key={p.key}>
               <div className="flex items-stretch">
                 <button
-                  className="flex-1 min-w-0 text-left px-3 py-1.5 text-xs text-[var(--color-text)] hover:bg-[var(--color-hover-overlay)] hover:text-[var(--color-accent)] transition-colors"
+                  className="flex-1 min-w-0 text-left px-3 py-1.5 text-xs text-[var(--color-text)] hover:bg-[var(--color-hover-overlay)] hover:text-[var(--color-text)] transition-colors"
                   onClick={() => onPick(p.fireAt, p.repeatRule)}
                 >
                   {labelOf(p.key, p.repeatRule)}
@@ -118,7 +130,7 @@ export const ReminderMenu: React.FC<Props> = ({ anchor, onPick, onClose }) => {
                     title={t('reminder.menu.rule')}
                     aria-expanded={isOpen}
                     onClick={() => setOpenKey(isOpen ? null : (p.key as RecurringKey))}
-                    className="px-2 text-[10px] text-[var(--color-text-muted)] hover:text-[var(--color-accent)]"
+                    className="px-2 text-[10px] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
                   >
                     {isOpen ? '▾' : '▸'}
                   </button>
@@ -153,7 +165,7 @@ export const ReminderMenu: React.FC<Props> = ({ anchor, onPick, onClose }) => {
                         className={
                           'px-1.5 py-0.5 text-[10px] rounded border transition-colors ' +
                           (on
-                            ? 'bg-[var(--color-accent)] text-[var(--color-on-accent)] border-[var(--color-accent)]'
+                            ? 'bg-[var(--color-text)] text-[var(--color-surface)] border-[var(--color-text-weak)]'
                             : 'border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-text)]')
                         }
                       >
@@ -191,7 +203,7 @@ export const ReminderMenu: React.FC<Props> = ({ anchor, onPick, onClose }) => {
             type="time"
             value={hhmm}
             onChange={(e) => setHhmm(e.target.value)}
-            className="ml-auto w-[86px] px-1.5 py-1 text-xs rounded border border-[var(--color-border)] bg-[var(--color-input-bg,var(--color-sidebar))] outline-none focus:border-[var(--color-accent)]"
+            className="ml-auto w-[86px] px-1.5 py-1 text-xs rounded border border-[var(--color-border)] bg-[var(--color-input-bg,var(--color-sidebar))] outline-none focus:border-[var(--color-text-weak)]"
           />
         </div>
         <div className="flex items-center gap-1.5 px-2 py-1.5 border-t border-[var(--color-border)] mt-1">
@@ -204,14 +216,14 @@ export const ReminderMenu: React.FC<Props> = ({ anchor, onPick, onClose }) => {
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); submitCustom() }
             }}
-            className="w-16 px-1.5 py-1 text-xs rounded border border-[var(--color-border)] bg-[var(--color-input-bg,var(--color-sidebar))] outline-none focus:border-[var(--color-accent)]"
+            className="w-16 px-1.5 py-1 text-xs rounded border border-[var(--color-border)] bg-[var(--color-input-bg,var(--color-sidebar))] outline-none focus:border-[var(--color-text-weak)]"
           />
           <span className="text-[11px] text-[var(--color-text-muted)] whitespace-nowrap">
             {t('reminder.menu.customMinutes')}
           </span>
           <button
             onClick={submitCustom}
-            className="ml-auto text-[11px] px-2 py-1 rounded bg-[var(--color-accent)] text-[var(--color-on-accent)] hover:opacity-90"
+            className="ml-auto text-[11px] px-2 py-1 rounded bg-[var(--color-text)] text-[var(--color-surface)] hover:opacity-90"
           >
             {t('reminder.menu.create')}
           </button>

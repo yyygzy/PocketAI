@@ -18,7 +18,7 @@ export const HighlightedSnippet: React.FC<{ text: string }> = ({ text }) => {
         if (at < 0) return <React.Fragment key={i}>{seg}</React.Fragment>
         return (
           <React.Fragment key={i}>
-            <mark className="bg-[var(--color-accent-soft)] text-[var(--color-text)] rounded px-0.5 font-medium">
+            <mark className="bg-[var(--color-surface-hover)] text-[var(--color-text)] rounded px-0.5 font-medium">
               {seg.slice(0, at)}
             </mark>
             {seg.slice(at + SNIPPET_MARK_CLOSE.length)}
@@ -76,7 +76,7 @@ export const MessageSearchResults: React.FC<{
         <div key={convId} className="mb-2">
           <button
             onClick={() => onSelectConv(convId)}
-            className="w-full text-left text-[11px] text-[var(--color-accent)] px-2 py-0.5 hover:underline truncate"
+            className="w-full text-left text-[11px] text-[var(--color-text)] px-2 py-0.5 hover:underline truncate"
             title={group.title}
           >
             📁 {group.title}
@@ -102,7 +102,7 @@ export const MessageSearchResults: React.FC<{
         <button
           onClick={onLoadMore}
           disabled={loadingMore}
-          className="w-full text-center text-[11px] text-[var(--color-accent)] px-2 py-2 hover:underline disabled:opacity-50"
+          className="w-full text-center text-[11px] text-[var(--color-text)] px-2 py-2 hover:underline disabled:opacity-50"
         >
           {loadingMore ? t('chat.searchLoading') : t('chat.searchLoadMore')}
         </button>

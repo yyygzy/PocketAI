@@ -55,7 +55,8 @@ describe('McpForm 便携解释器回显', () => {
         onSaved={() => {}}
       />
     )
-    const select = (await screen.findByTestId('mcp-python-interpreter')) as HTMLSelectElement
-    expect(select.value).toBe('portable')
+    // 自绘下拉：当前值就是触发器上的文字，'portable' 对应「便携 Python…」那条文案
+    const select = (await screen.findByTestId('mcp-python-interpreter')) as HTMLButtonElement
+    expect(select.textContent).toContain(ZH['agent.f.pythonPortable'])
   })
 })

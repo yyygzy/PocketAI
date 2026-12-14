@@ -12,6 +12,7 @@ import type {
 } from '../../../../shared/types'
 import { useI18n } from '../../i18n'
 import { LoadFailNotice } from '../../components/LoadFailNotice'
+import { Select } from '../../components/Select'
 import { hasIpcFailed, ipcFailText, logIpcError } from '../../utils/ipc'
 import { approvalReasonText } from '../../utils/approval-reason'
 
@@ -38,6 +39,14 @@ function dayEnd(value: string): number | undefined {
   return new Date(y, m - 1, d + 1, 0, 0, 0, 0).getTime() - 1
 }
 
+const DECISION_OPTIONS: DecisionValue[] = [
+  'auto_allow',
+  'user_approve',
+  'user_deny',
+  'timeout_deny',
+  'policy_deny'
+]
+
 function decisionText(decision: DecisionValue, t: TFn): string {
   switch (decision) {
     case 'auto_allow':
@@ -60,7 +69,7 @@ function decisionTone(decision: DecisionValue): string {
     case 'auto_allow':
       return 'text-[var(--color-success)] bg-[var(--color-success-bg)]'
     case 'user_approve':
-      return 'text-[var(--color-accent)] bg-[var(--color-info-bg)]'
+      return 'text-[var(--color-info)] bg-[var(--color-info-bg)]'
     case 'timeout_deny':
       return 'text-[var(--color-warning)] bg-[var(--color-warning-bg)]'
     case 'user_deny':
@@ -276,33 +285,27 @@ export const ApprovalAuditPanel: React.FC = () => {
       <div className="flex flex-wrap items-end gap-2">
         <label className="flex flex-col gap-1 text-[11px] text-[var(--color-text-muted)]">
           <span>{t('approvalAudit.filter.conversation')}</span>
-          <select
+          <Select
             className="rounded border border-[var(--color-border)] bg-[var(--color-bg)] px-2 py-1 text-xs text-[var(--color-text)] max-w-[220px]"
             value={conversationId}
-            onChange={(e) => setConversationId(e.target.value)}
-          >
-            <option value="">{t('approvalAudit.filter.allConversations')}</option>
-            {conversations.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.title}
-              </option>
-            ))}
-          </select>
+            onChange={(v) => setConversationId(v)}
+            options={[
+              { value: '', label: t('approvalAudit.filter.allConversations') },
+              ...conversations.map((c) => ({ value: c.id, label: c.title }))
+            ]}
+          />
         </label>
         <label className="flex flex-col gap-1 text-[11px] text-[var(--color-text-muted)]">
           <span>{t('approvalAudit.filter.decision')}</span>
-          <select
+          <Select
             className="rounded border border-[var(--color-border)] bg-[var(--color-bg)] px-2 py-1 text-xs text-[var(--color-text)]"
             value={decision}
-            onChange={(e) => setDecision(e.target.value as '' | DecisionValue)}
-          >
-            <option value="">{t('approvalAudit.filter.allDecisions')}</option>
-            <option value="auto_allow">{t('approvalAudit.decision.autoAllow')}</option>
-            <option value="user_approve">{t('approvalAudit.decision.userApprove')}</option>
-            <option value="user_deny">{t('approvalAudit.decision.userDeny')}</option>
-            <option value="timeout_deny">{t('approvalAudit.decision.timeoutDeny')}</option>
-            <option value="policy_deny">{t('approvalAudit.decision.policyDeny')}</option>
-          </select>
+            onChange={(v) => setDecision(v as '' | DecisionValue)}
+            options={[
+              { value: '', label: t('approvalAudit.filter.allDecisions') },
+              ...DECISION_OPTIONS.map((d) => ({ value: d, label: decisionText(d, t) }))
+            ]}
+          />
         </label>
         <label className="flex flex-col gap-1 text-[11px] text-[var(--color-text-muted)]">
           <span>{t('approvalAudit.filter.from')}</span>

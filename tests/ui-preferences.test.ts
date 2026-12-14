@@ -197,7 +197,7 @@ describe('主题底色（ui.theme，A-3 / D1）', () => {
 
   it('无值 → 按现有默认深色（不改默认）', () => {
     expect(getUiTheme()).toBe('dark')
-    expect(windowBackground()).toBe('#1e1e2e')
+    expect(windowBackground()).toBe('#191713')
     expect(normalizeUiTheme(null)).toBe('dark')
     expect(normalizeUiTheme('bogus')).toBe('dark')
   })
@@ -205,7 +205,7 @@ describe('主题底色（ui.theme，A-3 / D1）', () => {
   it('切到浅色 → 写 KV、底色变浅、只作用于打了主题标记的窗口', () => {
     expect(setUiTheme('light')).toBe('light')
     expect(mocks.store.get('ui.theme')).toBe('light')
-    expect(windowBackground('light')).toBe('#eff1f5')
+    expect(windowBackground('light')).toBe('#ffffff')
 
     const themed = fakeWindow()
     const popup = fakeWindow()
@@ -213,27 +213,24 @@ describe('主题底色（ui.theme，A-3 / D1）', () => {
     mocks.windows.push(themed.win, popup.win)
 
     setUiTheme('light')
-    expect(themed.setBackgroundColor).toHaveBeenLastCalledWith('#eff1f5')
+    expect(themed.setBackgroundColor).toHaveBeenLastCalledWith('#ffffff')
     expect(popup.setBackgroundColor).not.toHaveBeenCalled()
 
     setUiTheme('dark')
-    expect(themed.setBackgroundColor).toHaveBeenLastCalledWith('#1e1e2e')
+    expect(themed.setBackgroundColor).toHaveBeenLastCalledWith('#191713')
   })
 
   it('重新启动读回上次主题（无缓存，直接读 KV）', () => {
     setUiTheme('light')
     expect(getUiTheme()).toBe('light')
-    expect(windowBackground()).toBe('#eff1f5')
+    expect(windowBackground()).toBe('#ffffff')
   })
 
-  it('新预设 id（ocean/sand）走同一套读写：窗口底色查表，不再落回深色', () => {
-    expect(windowBackground('ocean')).toBe('#0f2033')
+  it('非默认预设 sand 走同一套读写：窗口底色查表，不再落回深色', () => {
     expect(windowBackground('sand')).toBe('#faf7f0')
-    expect(setUiTheme('ocean')).toBe('ocean')
-    expect(mocks.store.get('ui.theme')).toBe('ocean')
-    expect(getUiTheme()).toBe('ocean')
-    expect(readStoredUiTheme()).toBe('ocean')
     expect(setUiTheme('sand')).toBe('sand')
+    expect(mocks.store.get('ui.theme')).toBe('sand')
+    expect(getUiTheme()).toBe('sand')
     expect(readStoredUiTheme()).toBe('sand')
   })
 
@@ -266,7 +263,7 @@ describe('主题底色（ui.theme，A-3 / D1）', () => {
     }
     try {
       expect(getUiTheme()).toBe('dark')
-      expect(windowBackground()).toBe('#1e1e2e')
+      expect(windowBackground()).toBe('#191713')
     } finally {
       mocks.appConfigRepo.get = original
     }
@@ -343,7 +340,7 @@ describe('首帧主题上报（D1：首启不闪深色）', () => {
     awaitRendererTheme(win as never, onReport)
 
     reportRendererTheme({ id: 7 } as never, 'light')
-    expect(setBackgroundColor).toHaveBeenLastCalledWith('#eff1f5')
+    expect(setBackgroundColor).toHaveBeenLastCalledWith('#ffffff')
     expect(onReport).toHaveBeenCalledTimes(1)
 
     reportRendererTheme({ id: 7 } as never, 'light')
@@ -375,6 +372,6 @@ describe('首帧主题上报（D1：首启不闪深色）', () => {
     markThemedWindow(win as never)
     awaitRendererTheme(win as never, vi.fn())
     reportRendererTheme({ id: 10 } as never, 'bogus' as never)
-    expect(setBackgroundColor).toHaveBeenLastCalledWith('#1e1e2e')
+    expect(setBackgroundColor).toHaveBeenLastCalledWith('#191713')
   })
 })

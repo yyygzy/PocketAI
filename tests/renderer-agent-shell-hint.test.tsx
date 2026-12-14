@@ -36,8 +36,10 @@ function mount(enabled: boolean) {
 }
 
 function hintSpan(): HTMLElement {
-  const el = document.querySelector('span.truncate')
-  if (!el) throw new Error('找不到承载终端提示的 truncate span（容器或类名变了，用例要跟着改）')
+  // 自绘 Select 的触发器里也有 span.truncate（当前选项文字），document.querySelector('span.truncate')
+  // 会先命中它（"逐条确认"）。改用稳定的 data-testid 精确定位这行受限终端提示。
+  const el = document.querySelector('[data-testid="agent-shell-hint"]')
+  if (!el) throw new Error('找不到承载终端提示的 span（data-testid 变了，用例要跟着改）')
   return el as HTMLElement
 }
 

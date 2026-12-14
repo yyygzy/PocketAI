@@ -13,6 +13,7 @@ import { logIpcError, hasIpcFailed, ipcFailText } from '../../../utils/ipc'
 import { usePythonEnv } from './usePythonEnv'
 import { McpOauthSection } from './McpOauthSection'
 import { LoadFailNotice } from '../../../components/LoadFailNotice'
+import { Select } from '../../../components/Select'
 import type { McpAuthMode } from '../../../../../shared/types'
 
 const ARGS_PLACEHOLDER = '["-y","@modelcontextprotocol/server-filesystem","/tmp"]'
@@ -375,14 +376,15 @@ export const McpForm: React.FC<Props> = ({ initial, onCancel, onSaved }) => {
       {showDirs && (
         <div>
           <label className="block text-xs text-[var(--color-text-muted)] mb-1">{t('agent.f.networkMode')}</label>
-          <select
+          <Select
             className="select-mini w-full"
             value={networkMode}
-            onChange={(e) => setNetworkMode(e.target.value as 'deny' | 'allow')}
-          >
-            <option value="deny">{t('agent.f.networkDeny')}</option>
-            <option value="allow">{t('agent.f.networkAllow')}</option>
-          </select>
+            onChange={(v) => setNetworkMode(v as 'deny' | 'allow')}
+            options={[
+              { value: 'deny', label: t('agent.f.networkDeny') },
+              { value: 'allow', label: t('agent.f.networkAllow') }
+            ]}
+          />
         </div>
       )}
       <p className="text-[11px] text-[var(--color-warning)] leading-relaxed" data-testid="mcp-policy-not-enforced">
@@ -410,28 +412,29 @@ export const McpForm: React.FC<Props> = ({ initial, onCancel, onSaved }) => {
       </div>
       <div>
         <label className="block text-xs text-[var(--color-text-muted)] mb-1">{t('agent.f.transport')}</label>
-        <select
+        <Select
           className="select-mini w-full"
           value={transport}
-          onChange={(e) => {
-            const next = e.target.value as 'stdio' | 'http'
+          onChange={(v) => {
+            const next = v as 'stdio' | 'http'
             setTransport(next)
             setAuthMode((prev) => (next === 'stdio' ? 'none' : prev === 'none' ? 'headers' : prev))
           }}
-        >
-          <option value="stdio">{t('agent.f.stdio')}</option>
-          <option value="http">{t('agent.f.http')}</option>
-        </select>
+          options={[
+            { value: 'stdio', label: t('agent.f.stdio') },
+            { value: 'http', label: t('agent.f.http') }
+          ]}
+        />
       </div>
       {transport === 'stdio' ? (
         <>
           <div>
             <label className="block text-xs text-[var(--color-text-muted)] mb-1">{t('agent.f.runtime')}</label>
-            <select
+            <Select
               className="select-mini w-full"
               value={runtime}
-              onChange={(e) => {
-                const r = e.target.value as McpRuntime
+              onChange={(v) => {
+                const r = v as McpRuntime
                 setRuntime(r)
                 // 切换运行时给一个合理的默认 command
                 if (r === 'node') setCommand('node')
@@ -444,11 +447,12 @@ export const McpForm: React.FC<Props> = ({ initial, onCancel, onSaved }) => {
                   }
                 }
               }}
-            >
-              <option value="binary">{t('agent.f.runtimeBinary')}</option>
-              <option value="node">{t('agent.f.runtimeNode')}</option>
-              <option value="python">{t('agent.f.runtimePython')}</option>
-            </select>
+              options={[
+                { value: 'binary', label: t('agent.f.runtimeBinary') },
+                { value: 'node', label: t('agent.f.runtimeNode') },
+                { value: 'python', label: t('agent.f.runtimePython') }
+              ]}
+            />
           </div>
 
           {runtime === 'python' && (
@@ -496,32 +500,29 @@ export const McpForm: React.FC<Props> = ({ initial, onCancel, onSaved }) => {
                 />
               )}
               {!pyRuntimesUnread && (
-                <select
+                <Select
                   className="select-mini w-full"
                   data-testid="mcp-python-interpreter"
                   value={selectedCommand}
-                  onChange={(e) => {
-                    if (e.target.value === PORTABLE_COMMAND) {
+                  onChange={(v) => {
+                    if (v === PORTABLE_COMMAND) {
                       setInterpreterRef('portable')
                       setCommand(PORTABLE_COMMAND)
                     } else {
                       setInterpreterRef('custom')
-                      setCommand(e.target.value)
+                      setCommand(v)
                     }
                   }}
-                >
-                  {/* v91：固定首项 = 便携运行时逻辑身份（推荐·随盘走）；具体路径由主进程按当前平台解析 */}
-                  <option value="portable">{t('agent.f.pythonPortable')}</option>
-                  <option value="">{t('agent.f.pythonSelect')}</option>
-                  {/* 便携版已由上面的固定首项代表，列表只列系统解释器，避免同一环境出现两个选项 */}
-                  {pyRuntimes
-                    .filter((r) => r.source !== 'portable')
-                    .map((r) => (
-                      <option key={r.path} value={r.path}>
-                        {r.name} — {r.path}
-                      </option>
-                    ))}
-                </select>
+                  options={[
+                    /* v91：固定首项 = 便携运行时逻辑身份（推荐·随盘走）；具体路径由主进程按当前平台解析 */
+                    { value: PORTABLE_COMMAND, label: t('agent.f.pythonPortable') },
+                    { value: '', label: t('agent.f.pythonSelect') },
+                    /* 便携版已由上面的固定首项代表，列表只列系统解释器，避免同一环境出现两个选项 */
+                    ...pyRuntimes
+                      .filter((r) => r.source !== 'portable')
+                      .map((r) => ({ value: r.path, label: `${r.name} — ${r.path}` }))
+                  ]}
+                />
               )}
               {!pyRuntimesUnread && interpreterRef === 'portable' && (
                 <>
@@ -703,18 +704,15 @@ export const McpForm: React.FC<Props> = ({ initial, onCancel, onSaved }) => {
                 <p className="text-[11px] text-[var(--color-text-muted)]">{t('agent.f.nodeEmpty')}</p>
               ) : null}
               {!nodeUnread && nodeRuntimes.length > 0 && (
-                <select
+                <Select
                   className="select-mini w-full"
                   value={command}
-                  onChange={(e) => setCommand(e.target.value)}
-                >
-                  <option value="">{t('agent.f.nodeSelect')}</option>
-                  {nodeRuntimes.map((r) => (
-                    <option key={r.path} value={r.path}>
-                      {r.name} — {r.path}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(v) => setCommand(v)}
+                  options={[
+                    { value: '', label: t('agent.f.nodeSelect') },
+                    ...nodeRuntimes.map((r) => ({ value: r.path, label: `${r.name} — ${r.path}` }))
+                  ]}
+                />
               )}
               <label className="flex items-start gap-2 text-[11px] cursor-pointer">
                 <input
@@ -778,15 +776,16 @@ export const McpForm: React.FC<Props> = ({ initial, onCancel, onSaved }) => {
           </div>
           <div>
             <label className="block text-xs text-[var(--color-text-muted)] mb-1">{t('agent.f.authMode')}</label>
-            <select
+            <Select
               className="select-mini w-full"
               value={authMode}
-              onChange={(e) => setAuthMode(e.target.value as McpAuthMode)}
-            >
-              <option value="headers">{t('agent.f.authHeaders')}</option>
-              <option value="oauth">{t('agent.f.authOauth')}</option>
-              <option value="none">{t('agent.f.authNone')}</option>
-            </select>
+              onChange={(v) => setAuthMode(v as McpAuthMode)}
+              options={[
+                { value: 'headers', label: t('agent.f.authHeaders') },
+                { value: 'oauth', label: t('agent.f.authOauth') },
+                { value: 'none', label: t('agent.f.authNone') }
+              ]}
+            />
             <p className="text-[11px] text-[var(--color-text-muted)] mt-1">
               {authMode === 'oauth'
                 ? t('agent.f.authOauthHint')

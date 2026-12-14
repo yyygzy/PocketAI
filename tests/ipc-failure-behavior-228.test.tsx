@@ -20,8 +20,16 @@ import type { EncryptionStatus } from '../src/shared/types'
 const L = (key: string): string => (zh as unknown as Record<string, string>)[key]!
 const FAILED = (msg: string): string => L('common.opFailed').replace('{msg}', msg)
 const alerts = (): string[] => screen.queryAllByRole('alert').map((e) => (e.textContent ?? '').trim())
-const sel = (): HTMLSelectElement => screen.getAllByRole('combobox')[0] as HTMLSelectElement
-const shown = (): string => sel().options[sel().selectedIndex]?.text ?? '(没有选中项)'
+/** 自绘下拉：触发器带 role=combobox，当前档就是它的文本内容 */
+const sel = (): HTMLButtonElement => screen.getAllByRole('combobox')[0] as HTMLButtonElement
+const shown = (): string => sel().textContent ?? '(没有选中项)'
+/** 那一档的文案（与 AutoLockRow 的 label() 同口径：永不 / 1 小时 / N 分钟） */
+const labelOf = (ms: number): string =>
+  ms === 0
+    ? L('enc.autoLockNever')
+    : ms === 3_600_000
+      ? L('enc.autoLockHour')
+      : L('enc.autoLockMin').replace('{n}', String(Math.round(ms / 60_000)))
 
 let warns: string[] = []
 beforeEach(() => {
@@ -46,7 +54,8 @@ const mount = (writeImpl: () => unknown): void => {
   mountWithProviders(<EncryptionPanel enc={enc()} err={null} onChange={() => {}} />)
 }
 const pick = async (ms: number): Promise<void> => {
-  fireEvent.change(sel(), { target: { value: String(ms) } })
+  fireEvent.click(sel())
+  fireEvent.click(screen.getByRole('option', { name: labelOf(ms) }))
   await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
 }
 

@@ -90,7 +90,7 @@ export const AgentTraceList: React.FC<AgentTraceListProps> = ({
               {tr.status === 'error' ? '✕' : '✓'}
             </span>
             <span>{t(`agent.traceType.${tr.stepType}`)}</span>
-            {tr.toolName && <span className="text-[var(--color-accent)]">{tr.toolName}</span>}
+            {tr.toolName && <span className="text-[var(--color-text)]">{tr.toolName}</span>}
             <span className="text-[var(--color-text-muted)]">{formatRunDuration(tr.durationMs ?? 0)}</span>
             {stepTokens && <span className="text-[var(--color-text-muted)]">{stepTokens}</span>}
             {/* 回放状态的行内徽标挂主行右端（ml-auto）：不另起一行，也不挤压工具名。
@@ -131,7 +131,7 @@ export const AgentTraceList: React.FC<AgentTraceListProps> = ({
                     key={k.id}
                     onClick={() => onOpenSubSession(k.id)}
                     data-testid={`trace-open-sub-${tr.id}`}
-                    className="px-1 py-0.5 rounded border border-[var(--color-accent)] text-[var(--color-accent)] hover:opacity-80 transition-opacity"
+                    className="px-1 py-0.5 rounded border border-[var(--color-text-weak)] text-[var(--color-text)] hover:opacity-80 transition-opacity"
                   >
                     {t('agent.openSubSession')}
                   </button>

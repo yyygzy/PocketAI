@@ -328,14 +328,14 @@ export const UserMemoryPanel: React.FC = () => {
         <button
           data-testid="user-memory-tab-active"
           onClick={() => setView('active')}
-          className={view === 'active' ? 'text-[var(--color-accent)]' : 'text-[var(--color-text-muted)]'}
+          className={view === 'active' ? 'text-[var(--color-text)]' : 'text-[var(--color-text-muted)]'}
         >
           {t('set.memoryTabActive', { count: items.length })}
         </button>
         <button
           data-testid="user-memory-tab-deleted"
           onClick={openDeleted}
-          className={view === 'deleted' ? 'text-[var(--color-accent)]' : 'text-[var(--color-text-muted)]'}
+          className={view === 'deleted' ? 'text-[var(--color-text)]' : 'text-[var(--color-text-muted)]'}
         >
           {deletedLoaded
             ? t('set.memoryTabDeletedCount', { count: deletedItems.length })
@@ -359,12 +359,12 @@ export const UserMemoryPanel: React.FC = () => {
               maxLength={MEMORY_MAX_CONTENT_CHARS}
               disabled={atLimit}
               placeholder={t('set.memoryPlaceholder')}
-              className="flex-1 text-xs px-2 py-1.5 rounded border border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-text)] outline-none focus:border-[var(--color-accent)] disabled:opacity-50"
+              className="flex-1 text-xs px-2 py-1.5 rounded border border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-text)] outline-none focus:border-[var(--color-text-weak)] disabled:opacity-50"
             />
             <button
               onClick={add}
               disabled={busy || !draft.trim() || atLimit}
-              className="text-xs px-3 py-1.5 rounded bg-[var(--color-accent)] text-[var(--color-on-accent)] disabled:opacity-50"
+              className="text-xs px-3 py-1.5 rounded bg-[var(--color-text)] text-[var(--color-surface)] hover:opacity-90 disabled:opacity-50"
             >
               {t('common.add')}
             </button>
@@ -399,9 +399,9 @@ export const UserMemoryPanel: React.FC = () => {
                           if (e.key === 'Enter' && !e.nativeEvent.isComposing) saveEdit()
                           if (e.key === 'Escape') setEditingId(null)
                         }}
-                        className="flex-1 px-2 py-1 rounded border border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-text)] outline-none focus:border-[var(--color-accent)]"
+                        className="flex-1 px-2 py-1 rounded border border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-text)] outline-none focus:border-[var(--color-text-weak)]"
                       />
-                      <button onClick={saveEdit} disabled={busy || !editDraft.trim()} className="text-[var(--color-accent)] disabled:opacity-50 shrink-0">
+                      <button onClick={saveEdit} disabled={busy || !editDraft.trim()} className="text-[var(--color-text)] disabled:opacity-50 shrink-0">
                         {t('common.save')}
                       </button>
                       <button onClick={() => setEditingId(null)} className="text-[var(--color-text-muted)] shrink-0">
@@ -411,10 +411,10 @@ export const UserMemoryPanel: React.FC = () => {
                   ) : (
                     <div className="flex items-start gap-2 text-xs">
                       <span className="flex-1 min-w-0 break-words text-[var(--color-text)]">{m.content}</span>
-                      <button onClick={() => startEdit(m)} className="text-[var(--color-text-muted)] hover:text-[var(--color-accent)] shrink-0">
+                      <button onClick={() => startEdit(m)} className="text-[var(--color-text-muted)] hover:text-[var(--color-text)] shrink-0">
                         {t('common.edit')}
                       </button>
-                      <button onClick={() => remove(m)} className="text-[var(--color-text-muted)] hover:text-red-500 shrink-0">
+                      <button onClick={() => remove(m)} className="text-[var(--color-text-muted)] hover:text-[var(--color-danger)] shrink-0">
                         {t('common.delete')}
                       </button>
                     </div>
@@ -489,7 +489,7 @@ export const UserMemoryPanel: React.FC = () => {
                     <button
                       onClick={() => restore(m)}
                       disabled={busy}
-                      className="text-[var(--color-accent)] disabled:opacity-50 shrink-0"
+                      className="text-[var(--color-text)] disabled:opacity-50 shrink-0"
                     >
                       {t('set.memoryRestore')}
                     </button>

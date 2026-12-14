@@ -4,6 +4,7 @@ import { enabledModelsOf } from '../../../../shared/provider-models'
 import { useI18n } from '../../i18n'
 import { isIpcFail, hasIpcFailed, ipcFailText, logIpcError } from '../../utils/ipc'
 import { LoadFailNotice } from '../../components/LoadFailNotice'
+import { Select } from '../../components/Select'
 import { errText } from '../../utils/error'
 import { useConfirm } from '../../components/ConfirmDialog'
 import { isPlainRemoteHttp } from '../../../../shared/url-policy'
@@ -494,7 +495,7 @@ export const ProviderSettings: React.FC = () => {
           <h3 className="text-sm font-semibold">{t('provider.title')}</h3>
           <button
             onClick={() => startEdit(null)}
-            className="text-xs px-2 py-1 rounded bg-[var(--color-accent)] text-[var(--color-on-accent)] hover:opacity-90"
+            className="text-xs px-2 py-1 rounded bg-[var(--color-text)] text-[var(--color-surface)] hover:opacity-90"
           >
             {t('provider.add')}
           </button>
@@ -521,7 +522,7 @@ export const ProviderSettings: React.FC = () => {
               key={p.id}
               onClick={() => startEdit(p)}
               className={`w-full text-left px-3 py-2 rounded text-sm ${
-                editing?.id === p.id ? 'bg-[var(--color-accent-soft)] ring-1 ring-[var(--color-accent)]' : 'hover:bg-[var(--color-hover-overlay)]'
+                editing?.id === p.id ? 'bg-[var(--color-surface-hover)] ring-1 ring-[var(--color-text-weak)]' : 'hover:bg-[var(--color-hover-overlay)]'
               }`}
             >
               <div className="flex items-center gap-2">
@@ -552,7 +553,7 @@ export const ProviderSettings: React.FC = () => {
                   <button
                     key={preset.label}
                     onClick={() => applyPreset(preset)}
-                    className="text-[11px] px-2 py-1 rounded border border-[var(--color-border)] hover:border-[var(--color-accent)]"
+                    className="text-[11px] px-2 py-1 rounded border border-[var(--color-border)] hover:border-[var(--rule-strong)]"
                     title={preset.needKey ? t('provider.needKey') : t('provider.noKey')}
                   >
                     {preset.label}
@@ -571,16 +572,17 @@ export const ProviderSettings: React.FC = () => {
             </Field>
 
             <Field label={t('provider.f.type')}>
-              <select
+              <Select
                 className="input"
                 value={editing.type}
-                onChange={(e) => setEditing({ ...editing, type: e.target.value as ProviderType })}
-              >
-                <option value="openai-compatible">{t('provider.f.type1')}</option>
-                <option value="ollama">{t('provider.f.type2')}</option>
-                <option value="anthropic">{t('provider.f.type3')}</option>
-                <option value="gemini">{t('provider.f.type4')}</option>
-              </select>
+                onChange={(v) => setEditing({ ...editing, type: v as ProviderType })}
+                options={[
+                  { value: 'openai-compatible', label: t('provider.f.type1') },
+                  { value: 'ollama', label: t('provider.f.type2') },
+                  { value: 'anthropic', label: t('provider.f.type3') },
+                  { value: 'gemini', label: t('provider.f.type4') }
+                ]}
+              />
             </Field>
 
             <Field label={t('set.provider.baseUrl')}>
@@ -757,7 +759,7 @@ export const ProviderSettings: React.FC = () => {
                     {enabledDirty && (
                       <span
                         data-testid="provider-enabled-unsaved"
-                        className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
+                        className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--color-surface-hover)] text-[var(--color-text)]"
                       >
                         {t('provider.unsaved')}
                       </span>

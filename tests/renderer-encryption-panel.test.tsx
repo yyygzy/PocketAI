@@ -124,6 +124,6 @@ describe('自动锁屏那行的说明（清单 A6）', () => {
     mount(none)
     const cell = screen.getByText(zh['enc.autoLockDescNone']).parentElement!
     expect(cell.textContent).toContain(zh['enc.autoLock'])
-    expect(cell.querySelector('select')).toBeTruthy()
+    expect(cell.querySelector('[role="combobox"]')).toBeTruthy()
   })
 })

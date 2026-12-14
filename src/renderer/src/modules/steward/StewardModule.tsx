@@ -632,7 +632,7 @@ export const StewardModule: React.FC = () => {
             </div>
           )}
           <div className="flex flex-wrap items-center gap-2 mb-2">
-            <span className="text-[11px] px-2 py-0.5 rounded-full bg-[var(--color-accent)] text-[var(--color-on-accent)]">
+            <span className="text-[11px] px-2 py-0.5 rounded-full bg-[var(--color-text)] text-[var(--color-surface)]">
               {t(modelRecKey('tier', recommendation.tier))}
             </span>
             <span className={`text-[11px] px-2 py-0.5 rounded-full ${
@@ -683,7 +683,7 @@ export const StewardModule: React.FC = () => {
                     <div className="mt-2 space-y-1">
                       <div className="h-1.5 rounded bg-[var(--color-hover-overlay)] overflow-hidden">
                         <div
-                          className="h-full bg-[var(--color-accent)] transition-[width] duration-200"
+                          className="h-full bg-[var(--color-text-weak)] transition-[width] duration-200"
                           style={{ width: `${pullEvt.percent}%` }}
                         />
                       </div>
@@ -708,7 +708,7 @@ export const StewardModule: React.FC = () => {
                   ) : pullState === 'pullable' || pullState === 'busy-other' || pullState === 'disabled' ? (
                     <div className="mt-1.5 flex justify-end">
                       <button
-                        className="text-[10px] px-2 py-1 rounded border border-[var(--color-border)] text-[var(--color-text)] hover:border-[var(--color-accent)] disabled:opacity-50"
+                        className="text-[10px] px-2 py-1 rounded border border-[var(--color-border)] text-[var(--color-text)] hover:border-[var(--rule-strong)] disabled:opacity-50"
                         disabled={pullState !== 'pullable'}
                         title={pullState === 'disabled' ? t('steward.pullNeedRunning') : t(modelRecKey('reason', p.reason))}
                         onClick={() => void pullModel(p.id)}
@@ -803,7 +803,7 @@ export const StewardModule: React.FC = () => {
           <button
             onClick={handleAudit}
             disabled={checking !== null}
-            className="px-3 py-1.5 text-xs rounded bg-[var(--color-accent)] text-[var(--color-on-accent)] disabled:opacity-50 hover:opacity-90 transition-opacity"
+            className="px-3 py-1.5 text-xs rounded bg-[var(--color-text)] text-[var(--color-surface)] disabled:opacity-50 hover:opacity-90 transition-opacity"
           >
             {checking === 'audit' ? t('steward.auditing') : t('steward.startAudit')}
           </button>
@@ -881,7 +881,7 @@ export const StewardModule: React.FC = () => {
           <button
             onClick={handleCleanup}
             disabled={cleaning}
-            className="px-3 py-1.5 text-xs rounded bg-[var(--color-accent)] text-[var(--color-on-accent)] disabled:opacity-50 hover:opacity-90 transition-opacity"
+            className="px-3 py-1.5 text-xs rounded bg-[var(--color-text)] text-[var(--color-surface)] disabled:opacity-50 hover:opacity-90 transition-opacity"
           >
             {cleaning ? t('steward.cleaning') : t('steward.startCleanup')}
           </button>
@@ -937,7 +937,7 @@ export const StewardModule: React.FC = () => {
 
 const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
   <div className="bg-[var(--color-sidebar)] rounded-lg border border-[var(--color-border)] p-4">
-    <h3 className="text-sm font-semibold mb-3 text-[var(--color-accent)]">{title}</h3>
+    <h3 className="text-sm font-semibold mb-3 text-[var(--color-text)]">{title}</h3>
     <div className="space-y-1.5">{children}</div>
   </div>
 )
