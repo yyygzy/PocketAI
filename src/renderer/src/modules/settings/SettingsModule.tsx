@@ -234,10 +234,10 @@ export const SettingsModule: React.FC = () => {
   const [pathsErr, setPathsErr] = useState<string | null>(null)
   const [updErr, setUpdErr] = useState<string | null>(null)
 
-  // 页签：默认停在「模型与用量」，不做"记住上次页签"。
+  // 页签：默认停在「外观与交互」（页签顺序第一项），不做"记住上次页签"。
   // visitedTabs 只增不减：未访问过的页签不渲染，访问后一律保活（hidden），草稿与滚动位置都还在。
-  const [activeTab, setActiveTab] = useState<SettingsTab>('models')
-  const [visitedTabs, setVisitedTabs] = useState<ReadonlySet<SettingsTab>>(() => new Set<SettingsTab>(['models']))
+  const [activeTab, setActiveTab] = useState<SettingsTab>('appearance')
+  const [visitedTabs, setVisitedTabs] = useState<ReadonlySet<SettingsTab>>(() => new Set<SettingsTab>(['appearance']))
   const [query, setQuery] = useState('')
   const firstPanelRef = useRef<HTMLDivElement | null>(null)
 
@@ -386,7 +386,7 @@ export const SettingsModule: React.FC = () => {
 
       <main className="settings-content">
         {visitedTabs.has('models') && (
-          <div ref={firstPanelRef} hidden={activeTab !== 'models'} className="h-full overflow-auto">
+          <div hidden={activeTab !== 'models'} className="h-full overflow-auto">
             <div id="settings-section-providers">
               <ProviderSettings />
             </div>
@@ -433,7 +433,7 @@ export const SettingsModule: React.FC = () => {
         )}
 
         {visitedTabs.has('appearance') && (
-          <div hidden={activeTab !== 'appearance'} className="h-full overflow-auto">
+          <div ref={firstPanelRef} hidden={activeTab !== 'appearance'} className="h-full overflow-auto">
             <div id="settings-section-appearance" className="settings-section">
               <h3 className="settings-section-title">{t('set.appearance')}</h3>
               <AppearancePanel />
