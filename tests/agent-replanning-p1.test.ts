@@ -241,6 +241,24 @@ describe('mergeLocalReplan', () => {
   it('既无保留步骤也无修订步骤时返回 null', () => {
     expect(mergeLocalReplan(null, { steps: [], invalidatedAssumptions: [], note: '' }, new Set())).toBeNull()
   })
+
+  it('修订步骤依赖成环时断环并按依赖重排', () => {
+    const merged = mergeLocalReplan(
+      null,
+      {
+        steps: [
+          { id: '2', title: '第二步', doneWhen: '', deps: ['3'], tools: [] },
+          { id: '3', title: '第三步', doneWhen: '', deps: ['2'], tools: [] }
+        ],
+        invalidatedAssumptions: [],
+        note: ''
+      },
+      new Set()
+    )
+    expect(merged?.steps.map((s) => s.id)).toEqual(['2', '3'])
+    expect(merged?.steps[0]!.deps).toEqual([])
+    expect(merged?.steps[1]!.deps).toEqual(['2'])
+  })
 })
 
 describe('renderLocalReplanInjection', () => {

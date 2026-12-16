@@ -2,7 +2,8 @@
 // 规划器不再只看最后一条用户消息：把主循环同款上下文（助手角色、可用工具、工作目录、知识库/记忆片段）
 // 交给它，并要求先做问题分析（目标/约束/假设/成功判据/关键歧义）再输出结构化步骤。
 // 解析失败或模型仍吐旧式纯文本时回退到纯文本计划，行为与旧版一致，不阻塞主流程。
-import type { AgentPlanSummary, ToolSchema } from '../../shared/types'
+import type { AgentPlanSummary, TodoItem, ToolSchema } from '../../shared/types'
+import type { TodoClosureSnapshot } from '../tools/todo-write'
 
 export const MAX_PLAN_STEPS = 12
 const MAX_ANALYSIS_ITEMS = 8
@@ -187,10 +188,8 @@ export function normalizePlan(
     steps.push({ id, title, doneWhen, deps, tools })
   }
 
-  // 依赖只保留指向本计划内步骤的 id；工具只保留本轮真实可用的 id
-  const ids = new Set(steps.map((s) => s.id))
+  // 工具只保留本轮真实可用的 id；依赖去重、断环并按依赖顺序稳定拓扑排序
   for (const step of steps) {
-    step.deps = [...new Set(step.deps.filter((d) => ids.has(d) && d !== step.id))]
     const allowed = allowedToolIds
       ? step.tools.filter((t) => allowedToolIds.has(t))
       : step.tools
@@ -198,7 +197,134 @@ export function normalizePlan(
   }
 
   if (steps.length === 0 && !analysis.clarification) return null
-  return { analysis, steps }
+  return { analysis, steps: normalizeStepOrder(steps) }
+}
+
+/** 标题归一化：忽略空白与大小写，用于计划步骤与 todo 条目的兜底匹配 */
+export function normTitle(text: string): string {
+  return text.trim().replace(/\s+/g, '').toLowerCase()
+}
+
+/** 从 todo 快照里找出某计划步骤的状态：优先模型回填的 stepId，其次按归一化标题匹配 */
+export function todoStatusForStep(
+  step: Pick<PlanStep, 'id' | 'title'>,
+  todo: TodoClosureSnapshot | null
+): TodoItem['status'] | undefined {
+  if (!todo) return undefined
+  const byId = todo.items.find((it) => it.stepId === step.id)
+  if (byId) return byId.status
+  const title = normTitle(step.title)
+  return todo.items.find((it) => normTitle(it.content) === title)?.status
+}
+
+/** 从 todo 快照里找出已完成的计划步骤 id（优先 stepId 关联，缺省按标题匹配） */
+export function completedStepIdsFromTodo(
+  plan: AgentPlan | null,
+  todo: TodoClosureSnapshot | null
+): Set<string> {
+  const done = new Set<string>()
+  if (!plan || !todo) return done
+  const doneStepIds = new Set(
+    todo.items
+      .filter((it) => it.status === 'completed' && typeof it.stepId === 'string' && it.stepId)
+      .map((it) => it.stepId as string)
+  )
+  // 带 stepId 的条目只认 id，不再按标题误伤别的步骤
+  const doneTitles = new Set(
+    todo.items
+      .filter((it) => it.status === 'completed' && !it.stepId)
+      .map((it) => normTitle(it.content))
+  )
+  if (doneStepIds.size === 0 && doneTitles.size === 0) return done
+  for (const step of plan.steps) {
+    if (doneStepIds.has(step.id) || doneTitles.has(normTitle(step.title))) done.add(step.id)
+  }
+  return done
+}
+
+/** 在 pending 步骤里找一个环上的节点（DFS 三色法）；无环返回 null */
+function findCycleNode(steps: PlanStep[]): PlanStep | null {
+  const byId = new Map(steps.map((s) => [s.id, s]))
+  const state = new Map<string, 1 | 2>()
+  const dfs = (id: string): PlanStep | null => {
+    state.set(id, 1)
+    const step = byId.get(id)
+    if (step) {
+      for (const d of step.deps) {
+        if (!byId.has(d)) continue
+        const st = state.get(d)
+        if (st === 1) return byId.get(d) ?? null
+        if (!st) {
+          const found = dfs(d)
+          if (found) return found
+        }
+      }
+    }
+    state.set(id, 2)
+    return null
+  }
+  for (const s of steps) {
+    if (!state.has(s.id)) {
+      const found = dfs(s.id)
+      if (found) return found
+    }
+  }
+  return null
+}
+
+/**
+ * 依赖图规范化：只保留指向本计划内步骤的依赖、去掉自依赖，断掉环边，并按依赖顺序稳定拓扑排序。
+ * 同等可执行时保持原顺序；成环时按原顺序解开环上的边（不丢步骤），保证每个步骤的依赖都排在它前面。
+ */
+export function normalizeStepOrder(steps: PlanStep[]): PlanStep[] {
+  const pending = [...steps]
+  const ids = new Set(pending.map((s) => s.id))
+  for (const s of pending) {
+    s.deps = [...new Set(s.deps.filter((d) => ids.has(d) && d !== s.id))]
+  }
+  const emitted = new Set<string>()
+  const ordered: PlanStep[] = []
+  while (pending.length > 0) {
+    const idx = pending.findIndex((s) => s.deps.every((d) => emitted.has(d)))
+    if (idx >= 0) {
+      const step = pending.splice(idx, 1)[0]!
+      ordered.push(step)
+      emitted.add(step.id)
+      continue
+    }
+    // 剩余步骤成环：找一个环上节点，去掉它指向未排出步骤的依赖边（断环），下一轮即可排出
+    const target = findCycleNode(pending) ?? pending[0]!
+    const pendingIds = new Set(pending.map((s) => s.id))
+    target.deps = target.deps.filter((d) => emitted.has(d) || !pendingIds.has(d))
+  }
+  return ordered
+}
+
+/**
+ * final 前的一次性计划收尾提醒：对照 todo 状态找出仍未完成的计划步骤，要求模型回写 todo 或如实说明。
+ * 无结构化计划 / 已提醒过 / 计划步骤全部完成时返回 null。
+ */
+export function buildPlanClosureReminder(
+  plan: AgentPlan | null,
+  todo: TodoClosureSnapshot | null,
+  reminded: boolean
+): string | null {
+  if (!plan || reminded || plan.steps.length === 0) return null
+  const done = completedStepIdsFromTodo(plan, todo)
+  const remaining = plan.steps.filter((s) => !done.has(s.id))
+  if (remaining.length === 0) return null
+  const lines = remaining
+    .map((s) => `- (${s.id}) ${s.title}${s.doneWhen ? `｜完成判据：${s.doneWhen}` : ''}`)
+    .join('\n')
+  const criteria =
+    plan.analysis.successCriteria.length > 0
+      ? `\n成功判据：\n${plan.analysis.successCriteria.map((c) => `- ${c}`).join('\n')}`
+      : ''
+  return (
+    `收尾检查：执行计划仍有 ${remaining.length} 步未标记完成：\n${lines}${criteria}\n` +
+    '请先对照完成判据核对：若这些步骤实际已完成，必须调用 todo_write 建立/更新清单，把对应项标为 completed 并填上对应步骤的 stepId；' +
+    '若确实未完成或无法完成，不要声称全部完成，并在最终回答中如实说明未完成项、原因与剩余风险。'
+  )
 }
 
 /** 解析规划输出：JSON → 结构化计划；"无需计划"/空 → none；非 JSON 纯文本 → legacy 回退 */

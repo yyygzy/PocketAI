@@ -1,13 +1,16 @@
 // 规划阶段 P0：规划器上下文补全 / 结构化计划解析 / 问题分析规则 / 计划渲染
 import { describe, it, expect } from 'vitest'
 import {
+  buildPlanClosureReminder,
   buildPlanSummary,
   buildPlanSystemPrompt,
+  normalizeStepOrder,
   parsePlanResult,
   renderPlanInjection,
   renderPlanMarkdown,
   MAX_PLAN_STEPS
 } from '../src/main/agent/planning'
+import type { TodoClosureSnapshot } from '../src/main/tools/todo-write'
 
 describe('buildPlanSystemPrompt', () => {
   const baseInput = {
@@ -246,5 +249,137 @@ describe('buildPlanSummary（计划卡片用结构化摘要）', () => {
       steps: []
     })
     expect(summary).toEqual({ steps: [] })
+  })
+})
+
+describe('normalizeStepOrder（断环 + 拓扑排序）', () => {
+  it('按依赖顺序重排，无依赖的步骤保持原顺序', () => {
+    const ordered = normalizeStepOrder([
+      { id: '2', title: '第二步', doneWhen: '', deps: ['1'], tools: [] },
+      { id: '3', title: '第三步', doneWhen: '', deps: ['2'], tools: [] },
+      { id: '1', title: '第一步', doneWhen: '', deps: [], tools: [] }
+    ])
+    expect(ordered.map((s) => s.id)).toEqual(['1', '2', '3'])
+    const stable = normalizeStepOrder([
+      { id: 'b', title: 'B', doneWhen: '', deps: [], tools: [] },
+      { id: 'a', title: 'A', doneWhen: '', deps: [], tools: [] }
+    ])
+    expect(stable.map((s) => s.id)).toEqual(['b', 'a'])
+  })
+
+  it('依赖成环时断环，每个步骤的依赖都排在它前面', () => {
+    const ordered = normalizeStepOrder([
+      { id: 'a', title: 'A', doneWhen: '', deps: ['b'], tools: [] },
+      { id: 'b', title: 'B', doneWhen: '', deps: ['a'], tools: [] },
+      { id: 'c', title: 'C', doneWhen: '', deps: ['a'], tools: [] }
+    ])
+    expect(ordered.map((s) => s.id)).toEqual(['a', 'b', 'c'])
+    expect(ordered[0]!.deps).toEqual([])
+    expect(ordered[1]!.deps).toEqual(['a'])
+    expect(ordered[2]!.deps).toEqual(['a'])
+  })
+
+  it('parsePlanResult 产出的计划已断环并按依赖排序', () => {
+    const ordered = parsePlanResult(
+      JSON.stringify({
+        needPlan: true,
+        steps: [
+          { id: '3', title: '运行测试', deps: ['2'] },
+          { id: '2', title: '升级依赖', deps: ['1'] },
+          { id: '1', title: '查看依赖', deps: [] }
+        ]
+      })
+    )
+    expect(ordered.kind).toBe('structured')
+    if (ordered.kind !== 'structured') return
+    expect(ordered.plan.steps.map((s) => s.id)).toEqual(['1', '2', '3'])
+
+    const cyclic = parsePlanResult(
+      JSON.stringify({
+        needPlan: true,
+        steps: [
+          { id: 'a', title: 'A', deps: ['b'] },
+          { id: 'b', title: 'B', deps: ['a'] }
+        ]
+      })
+    )
+    expect(cyclic.kind).toBe('structured')
+    if (cyclic.kind !== 'structured') return
+    expect(cyclic.plan.steps.map((s) => s.id)).toEqual(['a', 'b'])
+    expect(cyclic.plan.steps[0]!.deps).toEqual([])
+    expect(cyclic.plan.steps[1]!.deps).toEqual(['a'])
+  })
+})
+
+function todoSnapshot(
+  items: { content: string; status: 'pending' | 'in_progress' | 'completed'; stepId?: string }[]
+): TodoClosureSnapshot {
+  const completed = items.filter((i) => i.status === 'completed').length
+  const inProgress = items.filter((i) => i.status === 'in_progress').length
+  const pending = items.filter((i) => i.status === 'pending').length
+  const remainingItems = items.filter((i) => i.status !== 'completed')
+  return {
+    ok: true,
+    total: items.length,
+    completed,
+    inProgress,
+    pending,
+    allDone: remainingItems.length === 0,
+    items,
+    remainingItems
+  }
+}
+
+describe('buildPlanClosureReminder（计划收尾检查）', () => {
+  const plan = {
+    analysis: {
+      goal: '升级依赖并验证测试',
+      constraints: [],
+      assumptions: [],
+      successCriteria: ['测试全部通过'],
+      clarification: ''
+    },
+    steps: [
+      { id: '1', title: '查看依赖', doneWhen: '读到 package.json', deps: [], tools: [] },
+      { id: '2', title: '升级依赖', doneWhen: '安装成功', deps: ['1'], tools: [] }
+    ]
+  }
+
+  it('无计划 / 已提醒 / 无步骤时返回 null', () => {
+    expect(buildPlanClosureReminder(null, null, false)).toBeNull()
+    expect(buildPlanClosureReminder(plan, null, true)).toBeNull()
+    expect(buildPlanClosureReminder({ ...plan, steps: [] }, null, false)).toBeNull()
+  })
+
+  it('列出未完成步骤、完成判据与成功判据，并要求回写 todo 或如实说明', () => {
+    const todo = todoSnapshot([{ content: '看依赖', status: 'completed', stepId: '1' }])
+    const text = buildPlanClosureReminder(plan, todo, false)!
+    expect(text).toContain('仍有 1 步未标记完成')
+    expect(text).toContain('- (2) 升级依赖｜完成判据：安装成功')
+    expect(text).not.toContain('(1) 查看依赖')
+    expect(text).toContain('成功判据')
+    expect(text).toContain('- 测试全部通过')
+    expect(text).toContain('todo_write')
+    expect(text).toContain('stepId')
+    expect(text).toContain('如实说明')
+  })
+
+  it('todo 已通过 stepId 或标题把计划步骤全部标为 completed 时返回 null', () => {
+    const byId = todoSnapshot([
+      { content: '看依赖', status: 'completed', stepId: '1' },
+      { content: '装依赖', status: 'completed', stepId: '2' }
+    ])
+    expect(buildPlanClosureReminder(plan, byId, false)).toBeNull()
+    const byTitle = todoSnapshot([
+      { content: ' 查看依赖 ', status: 'completed' },
+      { content: '升级依赖', status: 'completed' }
+    ])
+    expect(buildPlanClosureReminder(plan, byTitle, false)).toBeNull()
+  })
+
+  it('todo 全部完成但没关联到计划步骤时仍提醒（不能静默跳过计划步骤）', () => {
+    const todo = todoSnapshot([{ content: '别的任务', status: 'completed' }])
+    const text = buildPlanClosureReminder(plan, todo, false)!
+    expect(text).toContain('仍有 2 步未标记完成')
   })
 })

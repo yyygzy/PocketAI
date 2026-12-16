@@ -76,6 +76,7 @@ import { errMsg, isAbortError } from '../error'
 import { createLogger } from '../logger'
 import { createApproval, toolArgsFingerprint } from './tool-approval'
 import {
+  buildPlanClosureReminder,
   buildPlanSummary,
   buildPlanSystemPrompt,
   parsePlanResult,
@@ -453,6 +454,8 @@ interface AgentRunContext {
   latestTodoClosure: TodoClosureSnapshot | null
   /** todo 收尾提醒只注入一次，避免模型忽略后无限循环 */
   todoClosureReminded: boolean
+  /** 计划收尾提醒只注入一次，避免模型忽略后无限循环 */
+  planClosureReminded: boolean
   /** 本轮最近一次删除类 shell 命令的复查要求；final 前防止“口头声称已删除但没查” */
   pendingDeleteVerification: ShellDeleteVerification | null
   /** 删除复查提醒只注入一次，避免模型忽略后无限循环 */
@@ -2214,6 +2217,7 @@ class AgentEngine {
         toolStepsDone: resume?.startToolStepsDone ?? 0,
         latestTodoClosure: null,
         todoClosureReminded: false,
+        planClosureReminded: false,
         pendingDeleteVerification: null,
         deleteVerificationReminded: false,
         assistantRole,
@@ -2966,6 +2970,36 @@ class AgentEngine {
           stepIndex,
           type: 'thought',
           text: '_（todo 收尾检查：仍有未闭环项，已要求模型回写或说明）_'
+        })
+        safeTrace({
+          requestId: ctx.requestId,
+          conversationId,
+          stepIndex,
+          stepType: 'llm',
+          durationMs: Date.now() - stepStart,
+          tokenUsage,
+          promptTokens,
+          completionTokens,
+          status: 'success'
+        })
+        return 'llm'
+      }
+
+      // 结构化计划收尾检查：计划仍有未完成步骤时只提醒一次，要求回写 todo 或如实说明
+      const planClosureReminder = buildPlanClosureReminder(
+        ctx.currentPlan,
+        ctx.latestTodoClosure,
+        ctx.planClosureReminded
+      )
+      if (planClosureReminder) {
+        ctx.planClosureReminded = true
+        messages.push({ role: 'user', content: planClosureReminder })
+        emit(IPC.AGENT_STEP_EVENT, {
+          requestId: ctx.requestId,
+          conversationId,
+          stepIndex,
+          type: 'thought',
+          text: '_（计划收尾检查：执行计划仍有未完成步骤，已要求模型回写 todo 或如实说明）_'
         })
         safeTrace({
           requestId: ctx.requestId,

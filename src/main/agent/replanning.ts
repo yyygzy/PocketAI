@@ -2,14 +2,20 @@
 // 只请模型修订「剩余计划」，已完成步骤保留不动，并限制整轮重规划次数。
 // 纯逻辑（触发判断、提示词、解析、合并、注入文本）集中在这里，便于单测。
 import type { TodoClosureSnapshot } from '../tools/todo-write'
-import type { AgentReplanNotice, ReplanStepBrief, TodoItem } from '../../shared/types'
+import type { AgentReplanNotice, ReplanStepBrief } from '../../shared/types'
 import {
+  completedStepIdsFromTodo,
   extractJsonObject,
   normalizePlan,
+  normalizeStepOrder,
+  normTitle,
+  todoStatusForStep,
   MAX_PLAN_STEPS,
   type AgentPlan,
   type PlanStep
 } from './planning'
+
+export { completedStepIdsFromTodo, todoStatusForStep }
 
 /** 一轮对话最多触发几次局部重规划（防震荡、控成本） */
 export const MAX_LOCAL_REPLANS = 2
@@ -54,10 +60,6 @@ function clip(text: string, max: number): string {
   return t.length <= max ? t : `${t.slice(0, max)}…`
 }
 
-function normTitle(text: string): string {
-  return text.trim().replace(/\s+/g, '').toLowerCase()
-}
-
 /** 是否达到局部重规划触发条件（连续失败阈值 + 次数上限） */
 export function shouldTriggerLocalReplan(input: {
   consecutiveFailedToolSteps: number
@@ -68,43 +70,6 @@ export function shouldTriggerLocalReplan(input: {
     input.consecutiveFailedToolSteps >= LOCAL_REPLAN_FAILURE_THRESHOLD &&
     input.localReplanCount < (input.maxLocalReplans ?? MAX_LOCAL_REPLANS)
   )
-}
-
-/** 从 todo 快照里找出某计划步骤的状态：优先模型回填的 stepId，其次按归一化标题匹配 */
-export function todoStatusForStep(
-  step: Pick<PlanStep, 'id' | 'title'>,
-  todo: TodoClosureSnapshot | null
-): TodoItem['status'] | undefined {
-  if (!todo) return undefined
-  const byId = todo.items.find((it) => it.stepId === step.id)
-  if (byId) return byId.status
-  const title = normTitle(step.title)
-  return todo.items.find((it) => normTitle(it.content) === title)?.status
-}
-
-/** 从 todo 快照里找出已完成的计划步骤 id（优先 stepId 关联，缺省按标题匹配） */
-export function completedStepIdsFromTodo(
-  plan: AgentPlan | null,
-  todo: TodoClosureSnapshot | null
-): Set<string> {
-  const done = new Set<string>()
-  if (!plan || !todo) return done
-  const doneStepIds = new Set(
-    todo.items
-      .filter((it) => it.status === 'completed' && typeof it.stepId === 'string' && it.stepId)
-      .map((it) => it.stepId as string)
-  )
-  // 带 stepId 的条目只认 id，不再按标题误伤别的步骤
-  const doneTitles = new Set(
-    todo.items
-      .filter((it) => it.status === 'completed' && !it.stepId)
-      .map((it) => normTitle(it.content))
-  )
-  if (doneStepIds.size === 0 && doneTitles.size === 0) return done
-  for (const step of plan.steps) {
-    if (doneStepIds.has(step.id) || doneTitles.has(normTitle(step.title))) done.add(step.id)
-  }
-  return done
 }
 
 /** 局部重规划提示词（system 一段 + user 一段，调用方按需拼） */
@@ -246,10 +211,8 @@ export function mergeLocalReplan(
 
   const all = [...kept, ...revised]
   if (all.length > MAX_PLAN_STEPS) all.length = MAX_PLAN_STEPS
-  const ids = new Set(all.map((s) => s.id))
-  for (const step of all) {
-    step.deps = [...new Set(step.deps.filter((d) => ids.has(d) && d !== step.id))]
-  }
+  // 依赖过滤、断环并按依赖顺序稳定重排（已完成步骤排在前面）
+  const ordered = normalizeStepOrder(all)
 
   const prevAnalysis = previous?.analysis
   const invalidated = output.invalidatedAssumptions.map((a) => normTitle(a))
@@ -266,7 +229,7 @@ export function mergeLocalReplan(
       successCriteria: [...(prevAnalysis?.successCriteria ?? [])],
       clarification: prevAnalysis?.clarification ?? ''
     },
-    steps: all
+    steps: ordered
   }
 }
 
