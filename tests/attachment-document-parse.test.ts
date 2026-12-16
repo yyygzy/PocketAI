@@ -36,7 +36,7 @@ describe('主进程：文档字节直接解析', () => {
     expect(parsed.text).toContain('Hello 文档')
     expect(parsed.text).not.toContain('<p>')
     expect(parsed.text).not.toContain('color:red')
-  })
+  }, 20_000) // 首次 await import('cheerio') 冷加载约 2s，全量并行跑时需放宽
 
   it('图片不能冒充文档附件', async () => {
     await expect(parseDocumentBytes('a.png', new Uint8Array([1, 2, 3]))).rejects.toThrow(

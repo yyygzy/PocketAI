@@ -269,7 +269,7 @@ describe('回码的 throw 站点从 IPC 入口可达（V4-Iter-247）', () => {
 
   it('放宽一档（把编译期会擦掉的 import type 也算边）名单不变——两种口径都得是空的', () => {
     expect(unreachableCodes(ipcClosure({ includeTypeOnly: true }))).toEqual([])
-  })
+  }, 20_000) // 全量重扫 import 图约 3s，全量并行跑时需放宽
 
   it('扫描器不是空转：① 多行 import 的文件收得到 ② 闭包确实有边界（不是"全都可达"）', () => {
     // ① 这两个只能靠**多行** import 收到；第一版单行／`[^;{}]` 正则把它们漏成了孤儿码

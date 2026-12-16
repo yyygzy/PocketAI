@@ -155,7 +155,7 @@ describe('parseDocument — 真实文件解析', () => {
     expect(r.text).not.toContain('alert')
     expect(r.text).not.toContain('color:red')
     expect(r.text).not.toContain('导航菜单')
-  })
+  }, 20_000) // 首次 await import('cheerio') 冷加载约 2s，全量并行跑时需放宽
 
   it('html 无 title 时回退到 h1', async () => {
     const p = writeTmp('noh1.html', '<html><body><h1>回退标题</h1><p>x</p></body></html>')

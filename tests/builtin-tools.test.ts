@@ -218,7 +218,7 @@ describe('web.fetch execute', () => {
     expect(out.content).not.toContain('导航栏')
     expect(out.content).not.toContain('var x=1')
     expect(out.content).not.toContain('页脚')
-  })
+  }, 20_000) // 首次 await import('cheerio') 冷加载约 2s，全量并行跑时需放宽
 
   it('maxChars 截断 → 末尾加 …', async () => {
     const longBody = '<html><head><title>x</title></head><body><main>' + 'a'.repeat(100) + '</main></body></html>'
