@@ -177,7 +177,7 @@ export const KnowledgeModule: React.FC = () => {
                   : 'hover:bg-[var(--color-hover-overlay)]'
               }`}
             >
-              <div className="truncate">{k.name}</div>
+              <div className="truncate" title={k.name}>{k.name}</div>
               <div className="text-[11px] text-[var(--color-text-muted)] mt-0.5">
                 {t('kb.counts', { n: k.documentCount, m: k.chunkCount })}
               </div>
@@ -1122,8 +1122,8 @@ export const KbDetail: React.FC<{
       />
       <StatusBadge status={d.status} />
       <div className="flex-1 min-w-0">
-        <div className="text-sm truncate">{d.title || d.source}</div>
-        <div className="text-[11px] text-[var(--color-text-muted)] truncate">
+        <div className="text-sm truncate" title={d.title || d.source}>{d.title || d.source}</div>
+        <div className="text-[11px] text-[var(--color-text-muted)] truncate" title={`${d.sourceType} · ${d.chunkCount} ${t('kb.chunks')}`}>
           {d.sourceType} · {d.chunkCount} {t('kb.chunks')}
           {d.source.startsWith('msg_') && (
             <span className="ml-1.5 px-1 py-px rounded text-[10px] bg-[var(--color-text-weak)]/15 text-[var(--color-text-weak)]">

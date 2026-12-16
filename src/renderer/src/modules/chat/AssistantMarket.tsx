@@ -233,7 +233,10 @@ export const AssistantMarket: React.FC<Props> = ({ providers, onClose, onChanged
               {assistants.map((a) => (
                 <div
                   key={a.id}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => setView({ mode: 'detail', id: a.id })}
+                  onKeyDown={(e) => { if (e.target === e.currentTarget && ['Enter', ' '].includes(e.key)) { e.preventDefault(); setView({ mode: 'detail', id: a.id }) } }}
                   className="cursor-pointer rounded-xl border border-[var(--color-border)] bg-[var(--color-sidebar)] p-4 hover:border-[var(--rule-strong)] transition-colors"
                 >
                   <div className="flex items-start justify-between">

@@ -311,7 +311,7 @@ export const ApprovalAuditPanel: React.FC = () => {
           <span>{t('approvalAudit.filter.from')}</span>
           <input
             type="date"
-            className="rounded border border-[var(--color-border)] bg-[var(--color-bg)] px-2 py-1 text-xs text-[var(--color-text)]"
+            className="input-mini w-full"
             value={from}
             onChange={(e) => setFrom(e.target.value)}
           />
@@ -320,7 +320,7 @@ export const ApprovalAuditPanel: React.FC = () => {
           <span>{t('approvalAudit.filter.to')}</span>
           <input
             type="date"
-            className="rounded border border-[var(--color-border)] bg-[var(--color-bg)] px-2 py-1 text-xs text-[var(--color-text)]"
+            className="input-mini w-full"
             value={to}
             onChange={(e) => setTo(e.target.value)}
           />

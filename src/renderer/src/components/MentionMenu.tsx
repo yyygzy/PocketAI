@@ -96,7 +96,7 @@ function renderRow(
       }`}
     >
       <span className="text-[var(--color-text-weak)] font-mono text-xs">{item.type === 'kb' ? '📚' : '📄'}</span>
-      <span className="text-[var(--color-text)] truncate">{item.label}</span>
+      <span className="text-[var(--color-text)] truncate" title={item.label}>{item.label}</span>
       {item.meta && <span className="text-[10px] text-[var(--color-text-muted)] ml-auto shrink-0">{item.meta}</span>}
     </button>
   )
@@ -125,7 +125,7 @@ function renderNewFileRow(
       }`}
     >
       <span className="text-[var(--color-text-weak)] font-mono text-xs">+</span>
-      <span className="text-[var(--color-text)] truncate">{item.label}</span>
+      <span className="text-[var(--color-text)] truncate" title={item.label}>{item.label}</span>
     </button>
   )
 }

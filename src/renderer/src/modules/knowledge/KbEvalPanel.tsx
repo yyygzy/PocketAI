@@ -173,14 +173,14 @@ export const KbEvalPanel: React.FC<{ kbId: string }> = ({ kbId }) => {
                 <span className="ml-1.5 text-[var(--color-text-muted)]">
                   {r.firstRank === null ? '—' : `#${r.firstRank}`}
                 </span>
-                <div className="truncate text-[var(--color-text-muted)]">{r.query}</div>
+                <div className="truncate text-[var(--color-text-muted)]" title={r.query}>{r.query}</div>
                 {r.missing.length > 0 && (
                   <div>
                     {t('kb.evalMissing')}：
                     {r.missing.map((x) => (x.seq === undefined ? x.docId : `${x.docId}#${x.seq}`)).join('、')}
                   </div>
                 )}
-                <div className="truncate">
+                <div className="truncate" title={r.returned.map((x) => `${x.title || x.docId}(${x.seq})`).join(' · ')}>
                   {t('kb.evalReturned')}：
                   {r.returned.map((x) => `${x.title || x.docId}(${x.seq})`).join(' · ')}
                 </div>

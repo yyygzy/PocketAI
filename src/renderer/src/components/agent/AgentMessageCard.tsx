@@ -247,8 +247,8 @@ const AgentMessageCardImpl: React.FC<{
       <div
         className="fixed z-50 min-w-[140px] py-1 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-bg-elevated)] shadow-[var(--shadow-soft)]"
         style={{
-          left: Math.min(ctxMenu.x, window.innerWidth - 160),
-          top: Math.min(ctxMenu.y, window.innerHeight - ctxItems.length * 30 - 16)
+          left: Math.max(8, Math.min(ctxMenu.x, window.innerWidth - 160)),
+          top: Math.max(8, Math.min(ctxMenu.y, window.innerHeight - ctxItems.length * 30 - 16))
         }}
       >
         {ctxItems.map((item) => (

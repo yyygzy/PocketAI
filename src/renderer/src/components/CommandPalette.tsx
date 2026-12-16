@@ -208,9 +208,9 @@ export const CommandPalette: React.FC = () => {
                         active ? 'bg-[var(--color-surface-hover)]' : ''
                       }`}
                     >
-                      <span className="truncate text-[var(--color-text)]">{item.title}</span>
+                      <span className="truncate text-[var(--color-text)]" title={item.title}>{item.title}</span>
                       {item.subtitle && (
-                        <span className="truncate ml-auto text-[10px] text-[var(--color-text-muted)] max-w-[55%]">
+                        <span className="truncate ml-auto text-[10px] text-[var(--color-text-muted)] max-w-[55%]" title={item.subtitle}>
                           {item.subtitle}
                         </span>
                       )}

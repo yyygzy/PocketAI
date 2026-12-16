@@ -851,14 +851,14 @@ export const PopupApp: React.FC = () => {
                   <img src={att.data} alt={att.name} title={att.name} className="w-10 h-10 object-cover rounded-lg border border-[var(--color-border)]" />
                 ) : (
                   <div className="h-10 max-w-[140px] flex items-center gap-1 px-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-sidebar)] text-[10px] text-[var(--color-text-muted)]">
-                    📄 <span className="truncate">{att.name}</span>
+                    📄 <span className="truncate" title={att.name}>{att.name}</span>
                   </div>
                 )}
                 <button
                   type="button"
                   onClick={() => removeAttachment(i)}
                   title={t('popup.removeAttachment')}
-                  className="absolute -top-1.5 -right-1.5 w-4 h-4 flex items-center justify-center rounded-full bg-[var(--color-danger)] text-white text-[9px] leading-none opacity-90 hover:opacity-100"
+                  className="absolute -top-1.5 -right-1.5 w-4 h-4 flex items-center justify-center rounded-full bg-[var(--color-danger)] text-[var(--color-on-accent)] text-[9px] leading-none opacity-90 hover:opacity-100"
                 >
                   ✕
                 </button>

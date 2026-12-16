@@ -84,7 +84,10 @@ export const MessageSearchResults: React.FC<{
           {group.items.map((r) => (
             <div
               key={r.messageId}
+              role="button"
+              tabIndex={0}
               onClick={() => onSelectMessage(r.conversationId, r.messageId)}
+              onKeyDown={(e) => { if (e.target === e.currentTarget && ['Enter', ' '].includes(e.key)) { e.preventDefault(); onSelectMessage(r.conversationId, r.messageId) } }}
               className="text-[11px] px-2.5 py-1.5 rounded cursor-pointer hover:bg-[var(--color-hover-overlay)] border border-transparent hover:border-[var(--color-border)]"
             >
               <div className="flex items-center gap-1 mb-0.5">

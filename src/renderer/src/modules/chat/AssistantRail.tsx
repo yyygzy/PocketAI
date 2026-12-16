@@ -68,7 +68,10 @@ export const AssistantRail: React.FC<Props> = ({ assistants, activeId, onSelect,
         {filtered.map((a) => (
           <div
             key={a.id}
+            role="button"
+            tabIndex={0}
             onClick={() => onSelect(a.id)}
+            onKeyDown={(e) => { if (e.target === e.currentTarget && ['Enter', ' '].includes(e.key)) { e.preventDefault(); onSelect(a.id) } }}
             title={assistantDisplayDescription(a, t)}
             className={`group w-full flex items-center gap-2 px-2 py-1.5 rounded text-[13px] cursor-pointer ${
               activeId === a.id

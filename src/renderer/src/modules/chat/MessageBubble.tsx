@@ -421,9 +421,12 @@ const MessageBubbleImpl: React.FC<Props> = ({
         {/* token 微展示：总量 + 命中单价时的估算费用，点击展开详情弹窗 */}
         {!isUser && usage && !streaming && (
           <div
+            role="button"
+            tabIndex={0}
             className="mt-1 text-[10px] text-[var(--color-text-muted)] font-mono cursor-pointer hover:opacity-80"
             title={tokenHint ? `${tokenHint}\n${t('chat.usageDetailHint')}` : t('chat.usageDetailHint')}
             onClick={() => setUsageModal(true)}
+            onKeyDown={(e) => { if (e.target === e.currentTarget && ['Enter', ' '].includes(e.key)) { e.preventDefault(); setUsageModal(true) } }}
           >
             {t('chatview.tokenLine', { tokens: fmtTokens(usage.totalTokens) })}
             {costText && <span className="ml-1.5 text-[var(--color-text-weak)]">{currencySymbol}{costText}</span>}
@@ -531,8 +534,8 @@ const MessageBubbleImpl: React.FC<Props> = ({
           <div
             className="fixed z-50 min-w-[140px] py-1 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-bg-elevated)] shadow-[var(--shadow-soft)]"
             style={{
-              left: Math.min(ctxMenu.x, window.innerWidth - 160),
-              top: Math.min(ctxMenu.y, window.innerHeight - ctxItems.length * 30 - 16)
+              left: Math.max(8, Math.min(ctxMenu.x, window.innerWidth - 160)),
+              top: Math.max(8, Math.min(ctxMenu.y, window.innerHeight - ctxItems.length * 30 - 16))
             }}
           >
             {ctxItems.map((item) => (

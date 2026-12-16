@@ -720,6 +720,8 @@ const KbAskPanel: React.FC<{
           {sessionList.map((s) => (
             <div
               key={s.id}
+              role="button"
+              tabIndex={renamingId === s.id ? -1 : 0}
               className={`flex items-center gap-2 px-2.5 py-1.5 rounded bg-[var(--color-sidebar)] border transition-colors${
                 renamingId === s.id ? '' : ' cursor-pointer'
               }${
@@ -728,6 +730,7 @@ const KbAskPanel: React.FC<{
                   : ' border-[var(--color-border)] hover:border-[var(--rule-strong)]'
               }`}
               onClick={() => renamingId !== s.id && loadSession(s.id)}
+              onKeyDown={(e) => { if (e.target === e.currentTarget && renamingId !== s.id && ['Enter', ' '].includes(e.key)) { e.preventDefault(); loadSession(s.id) } }}
             >
               <div className="flex-1 min-w-0">
                 {renamingId === s.id ? (

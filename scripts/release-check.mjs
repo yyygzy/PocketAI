@@ -15,7 +15,7 @@ import { createPublicKey, verify as cryptoVerify } from 'node:crypto'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 
-const ROOT = resolve(new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'))
+const ROOT = resolve(import.meta.dirname, '..')
 const quick = process.argv.includes('--quick')
 
 // ── 结果收集 ─────────────────────────────────────────────
@@ -175,7 +175,7 @@ result(git('check-ignore licenses') !== '' ? 'PASS' : 'WARN', 'licenses/ 签发�
 
 // 签发 → 验签闭环（按签名字段前缀走 RSA-SHA256 / Ed25519，与应用主进程同口径）
 try {
-  const { issueLicense, canonicalize } = await import('./lib/issue-license.js')
+  const { issueLicense, canonicalize } = await import('./lib/issue-license.cjs')
   const tmp = mkdtempSync(join(tmpdir(), 'pocketai-rc-'))
   const { licenseJson, payload } = issueLicense({
     owner: '发布检查',

@@ -330,11 +330,11 @@ export const NotesModule: React.FC = () => {
               >
                 <div className="flex items-center gap-1 text-sm">
                   {n.pinned && <span className="text-[var(--color-warning)] text-xs">📌</span>}
-                  <span className={`truncate ${activeId === n.id ? 'text-[var(--color-text)]' : ''}`}>
+                  <span className={`truncate ${activeId === n.id ? 'text-[var(--color-text)]' : ''}`} title={n.title || t('notes.untitled')}>
                     {n.title || t('notes.untitled')}
                   </span>
                 </div>
-                <div className="text-[10px] text-[var(--color-text-muted)] mt-0.5 truncate">
+                <div className="text-[10px] text-[var(--color-text-muted)] mt-0.5 truncate" title={n.content || t('notes.emptyContent')}>
                   {n.content.slice(0, 40) || t('notes.emptyContent')}
                 </div>
                 {n.tags.length > 0 && (

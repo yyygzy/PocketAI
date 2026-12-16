@@ -256,7 +256,7 @@ export const SnippetManager: React.FC<Props> = ({ onInsert }) => {
                   onClick={() => void handleDelete(s)}
                   className={`shrink-0 h-4 px-1 text-[10px] leading-none rounded ${
                     confirmingId === s.id
-                      ? 'bg-[var(--color-danger)] text-white'
+                      ? 'bg-[var(--color-danger)] text-[var(--color-on-accent)]'
                       : 'text-[var(--color-text-muted)] hover:text-[var(--color-danger)] opacity-60 group-hover:opacity-100'
                   }`}
                 >

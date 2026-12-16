@@ -499,8 +499,11 @@ export const ImageModule: React.FC = () => {
             {gallery.map((g) => (
               <div
                 key={g.id}
+                role="button"
+                tabIndex={0}
                 className="group rounded-lg border border-[var(--color-border)] overflow-hidden cursor-pointer hover:border-[var(--rule-strong)] transition-colors bg-[var(--color-bg-secondary)]"
                 onClick={() => setPreviewId(g.id)}
+                onKeyDown={(e) => { if (e.target === e.currentTarget && ['Enter', ' '].includes(e.key)) { e.preventDefault(); setPreviewId(g.id) } }}
               >
                 <div className="aspect-square flex items-center justify-center bg-[var(--color-hover-overlay)] overflow-hidden">
                   {g.thumbDataUrl ? (

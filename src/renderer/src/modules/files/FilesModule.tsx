@@ -257,8 +257,11 @@ export const FilesModule: React.FC = () => {
                 >
                   <td className="px-3 py-2">
                     <div
+                      role="button"
+                      tabIndex={0}
                       className="flex items-center gap-2 cursor-pointer"
                       onClick={() => (e.isDir ? setRelDir(e.relPath) : handleOpenPreview(e))}
+                      onKeyDown={(ev) => { if (ev.target === ev.currentTarget && ['Enter', ' '].includes(ev.key)) { ev.preventDefault(); e.isDir ? setRelDir(e.relPath) : handleOpenPreview(e) } }}
                     >
                       <span>{iconOf(e)}</span>
                       <span className="truncate max-w-[380px]" title={e.name}>{e.name}</span>

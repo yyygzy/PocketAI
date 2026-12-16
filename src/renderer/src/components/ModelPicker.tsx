@@ -271,7 +271,7 @@ export const ModelPicker: React.FC<Props> = ({ providers, value, disabled, onCha
     const name = curSource?.name ?? curProviderId
     triggerLabel = (
       <span className="flex items-center gap-1 min-w-0">
-        <span className="truncate">{name} · {truncateMiddle(curModel)}</span>
+        <span className="truncate" title={`${name} · ${curModel}`}>{name} · {truncateMiddle(curModel)}</span>
         {!curAvailable && (
           <span className="text-[10px] px-1 rounded bg-[var(--color-danger-bg)] text-[var(--color-danger)] shrink-0">
             {t('ms.pickerUnavailable')}

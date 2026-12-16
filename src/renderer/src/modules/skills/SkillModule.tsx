@@ -139,7 +139,7 @@ export const SkillModule: React.FC = () => {
             >
               <div className="flex items-center gap-1.5">
                 <span>{s.icon}</span>
-                <span className="truncate">{s.name}</span>
+                <span className="truncate" title={s.name}>{s.name}</span>
                 {s.isBuiltin && (
                   <span className="text-[10px] px-1 rounded bg-[var(--color-inline-code-bg)] text-[var(--color-text-muted)] shrink-0">
                     {t('skill.builtin')}

@@ -1097,7 +1097,7 @@ export const Composer: React.FC<Props> = ({
                 </button>
                 <button
                   onClick={onStop}
-                  className="shrink-0 h-9 px-4 rounded-xl bg-[var(--color-danger)] hover:opacity-90 text-white text-sm font-medium"
+                  className="shrink-0 h-9 px-4 rounded-xl bg-[var(--color-danger)] hover:opacity-90 text-[var(--color-on-accent)] text-sm font-medium"
                 >
                   {t('common.stop')}
                 </button>
@@ -1105,7 +1105,7 @@ export const Composer: React.FC<Props> = ({
             ) : (
               <button
                 onClick={onStop}
-                className="shrink-0 h-9 px-4 rounded-xl bg-[var(--color-danger)] hover:opacity-90 text-white text-sm font-medium"
+                className="shrink-0 h-9 px-4 rounded-xl bg-[var(--color-danger)] hover:opacity-90 text-[var(--color-on-accent)] text-sm font-medium"
               >
                 {t('common.stop')}
               </button>

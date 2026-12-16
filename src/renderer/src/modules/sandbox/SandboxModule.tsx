@@ -476,8 +476,14 @@ const AppCard: React.FC<{
 }> = ({ f, onPreview, onEdit }) => {
   const { t } = useI18n()
   return (
-    <div className="p-2 rounded border border-[var(--color-border)] hover:bg-[var(--color-hover-overlay)] cursor-pointer flex flex-col gap-1">
-      <div className="flex items-start justify-between" onClick={onPreview}>
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={onPreview}
+      onKeyDown={(e) => { if (e.target === e.currentTarget && ['Enter', ' '].includes(e.key)) { e.preventDefault(); onPreview() } }}
+      className="p-2 rounded border border-[var(--color-border)] hover:bg-[var(--color-hover-overlay)] cursor-pointer flex flex-col gap-1"
+    >
+      <div className="flex items-start justify-between">
         <div className="text-2xl">{f.icon}</div>
         <button
           onClick={(e) => {
@@ -489,9 +495,7 @@ const AppCard: React.FC<{
           {t('miniapp.edit')}
         </button>
       </div>
-      <div className="text-xs font-medium truncate" onClick={onPreview}>
-        {f.name}
-      </div>
+      <div className="text-xs font-medium truncate">{f.name}</div>
       {f.description && (
         <div className="text-[10px] text-[var(--color-text-muted)] line-clamp-2 leading-snug">
           {f.description}

@@ -542,7 +542,10 @@ export const ConversationList: React.FC<Props> = ({
           </div>
         ) : (
           <div
+            role="button"
+            tabIndex={0}
             onClick={() => toggleGroupCollapse(group.id)}
+            onKeyDown={(e) => { if (e.target === e.currentTarget && ['Enter', ' '].includes(e.key)) { e.preventDefault(); toggleGroupCollapse(group.id) } }}
             onDragOver={(e) => { e.preventDefault(); setDragOverGroup(group.id) }}
             onDragLeave={() => setDragOverGroup(null)}
             onDrop={(e) => onGroupDrop(e, group.id)}
@@ -1074,7 +1077,16 @@ const ConvItem: React.FC<{
 
   return (
     <div
+      role="button"
+      tabIndex={editing || noteEditing ? -1 : 0}
       onClick={editing || noteEditing ? undefined : (selectMode && onToggleSelect ? onToggleSelect : onSelect)}
+      onKeyDown={(e) => {
+        if (e.target === e.currentTarget && !editing && !noteEditing && ['Enter', ' '].includes(e.key)) {
+          e.preventDefault()
+          if (selectMode && onToggleSelect) onToggleSelect()
+          else onSelect()
+        }
+      }}
       onDoubleClick={() => onRename && !selectMode && setEditing(true)}
       draggable={draggable && !editing && !selectMode}
       onDragStart={(e) => {
@@ -1408,7 +1420,10 @@ const StarredResults: React.FC<{
       {items.map((m) => (
         <div
           key={m.id}
+          role="button"
+          tabIndex={0}
           onClick={() => onSelectMessage(m.conversationId, m.id)}
+          onKeyDown={(e) => { if (e.target === e.currentTarget && ['Enter', ' '].includes(e.key)) { e.preventDefault(); onSelectMessage(m.conversationId, m.id) } }}
           className="group text-[11px] px-2.5 py-1.5 rounded cursor-pointer hover:bg-[var(--color-hover-overlay)] border border-transparent hover:border-[var(--color-border)]"
         >
           <div className="flex items-center gap-1 mb-0.5">

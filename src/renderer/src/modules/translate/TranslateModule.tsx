@@ -494,8 +494,11 @@ export const TranslateModule: React.FC = () => {
             history.map((h) => (
               <div
                 key={h.id}
+                role="button"
+                tabIndex={0}
                 className="group px-3 py-2 border-b border-[var(--color-border)] cursor-pointer hover:bg-[var(--color-hover-overlay)]"
                 onClick={() => handlePickHistory(h)}
+                onKeyDown={(e) => { if (e.target === e.currentTarget && ['Enter', ' '].includes(e.key)) { e.preventDefault(); handlePickHistory(h) } }}
               >
                 <div className="flex items-center justify-between text-[11px] text-[var(--color-text-muted)]">
                   <span>
