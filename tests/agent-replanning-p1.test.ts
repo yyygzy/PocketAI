@@ -1,0 +1,275 @@
+// 局部重规划 P1：触发阈值 / 提示词 / 解析 / 合并 / 注入文本
+import { describe, it, expect } from 'vitest'
+import {
+  buildLocalReplanSystemPrompt,
+  buildLocalReplanUserPrompt,
+  completedStepIdsFromTodo,
+  mergeLocalReplan,
+  parseLocalReplanResult,
+  renderLocalReplanInjection,
+  shouldTriggerLocalReplan,
+  LOCAL_REPLAN_FAILURE_THRESHOLD,
+  MAX_LOCAL_REPLANS,
+  type LocalReplanOutput
+} from '../src/main/agent/replanning'
+import { MAX_PLAN_STEPS, type AgentPlan } from '../src/main/agent/planning'
+import type { TodoClosureSnapshot } from '../src/main/tools/todo-write'
+
+function makePlan(overrides?: Partial<AgentPlan>): AgentPlan {
+  return {
+    analysis: {
+      goal: '升级依赖并验证测试',
+      constraints: ['不能改业务代码'],
+      assumptions: ['当前目录是项目根', '包管理器是 pnpm'],
+      successCriteria: ['测试全部通过'],
+      clarification: ''
+    },
+    steps: [
+      { id: '1', title: '查看依赖', doneWhen: '读到 package.json', deps: [], tools: ['fs.read'] },
+      { id: '2', title: '升级依赖', doneWhen: '安装成功', deps: ['1'], tools: ['shell.exec'] },
+      { id: '3', title: '运行测试', doneWhen: '退出码为 0', deps: ['2'], tools: ['shell.exec'] }
+    ],
+    ...overrides
+  }
+}
+
+function makeTodo(items: { content: string; status: 'pending' | 'in_progress' | 'completed' }[]): TodoClosureSnapshot {
+  const completed = items.filter((i) => i.status === 'completed').length
+  const inProgress = items.filter((i) => i.status === 'in_progress').length
+  const pending = items.filter((i) => i.status === 'pending').length
+  const remainingItems = items.filter((i) => i.status !== 'completed')
+  return {
+    ok: true,
+    total: items.length,
+    completed,
+    inProgress,
+    pending,
+    allDone: remainingItems.length === 0,
+    items,
+    remainingItems
+  }
+}
+
+describe('shouldTriggerLocalReplan', () => {
+  it('连续失败达到阈值才触发', () => {
+    expect(shouldTriggerLocalReplan({ consecutiveFailedToolSteps: 0, localReplanCount: 0 })).toBe(false)
+    expect(
+      shouldTriggerLocalReplan({ consecutiveFailedToolSteps: LOCAL_REPLAN_FAILURE_THRESHOLD - 1, localReplanCount: 0 })
+    ).toBe(false)
+    expect(
+      shouldTriggerLocalReplan({ consecutiveFailedToolSteps: LOCAL_REPLAN_FAILURE_THRESHOLD, localReplanCount: 0 })
+    ).toBe(true)
+  })
+
+  it('超过次数上限后不再触发', () => {
+    expect(shouldTriggerLocalReplan({ consecutiveFailedToolSteps: 5, localReplanCount: MAX_LOCAL_REPLANS })).toBe(false)
+    expect(shouldTriggerLocalReplan({ consecutiveFailedToolSteps: 5, localReplanCount: MAX_LOCAL_REPLANS - 1 })).toBe(true)
+    expect(
+      shouldTriggerLocalReplan({ consecutiveFailedToolSteps: 5, localReplanCount: 0, maxLocalReplans: 0 })
+    ).toBe(false)
+  })
+})
+
+describe('completedStepIdsFromTodo', () => {
+  it('按标题（忽略空白与大小写）匹配已完成步骤', () => {
+    const plan = makePlan()
+    const todo = makeTodo([
+      { content: ' 查看依赖 ', status: 'completed' },
+      { content: '升级依赖', status: 'in_progress' }
+    ])
+    const done = completedStepIdsFromTodo(plan, todo)
+    expect([...done]).toEqual(['1'])
+  })
+
+  it('无计划或无 todo 时返回空集', () => {
+    expect(completedStepIdsFromTodo(null, makeTodo([{ content: '查看依赖', status: 'completed' }])).size).toBe(0)
+    expect(completedStepIdsFromTodo(makePlan(), null).size).toBe(0)
+  })
+})
+
+describe('局部重规划提示词', () => {
+  it('system 提示词包含保留已完成步骤、推翻假设与 JSON 输出约定', () => {
+    const prompt = buildLocalReplanSystemPrompt()
+    expect(prompt).toContain('已完成步骤不得重做')
+    expect(prompt).toContain('invalidatedAssumptions')
+    expect(prompt).toContain('"replan": false')
+    expect(prompt).toContain('只输出一个 JSON 对象')
+  })
+
+  it('user 提示词带上计划完成标记、触发原因、工具结果与可用工具', () => {
+    const plan = makePlan()
+    const text = buildLocalReplanUserPrompt({
+      userRequest: '把依赖升级并跑通测试',
+      assistantRole: '助手：小墨',
+      plan,
+      completedStepIds: new Set(['1']),
+      trigger: 'tool_failures',
+      triggerDetail: '连续 2 步工具全部失败（最近：shell.exec）',
+      recentToolResults: [{ name: 'shell.exec', content: 'pnpm: command not found', isError: true }],
+      tools: [{ id: 'shell.exec', description: '执行命令' }],
+      workspaceDir: 'D:/proj/demo'
+    })
+    expect(text).toContain('把依赖升级并跑通测试')
+    expect(text).toContain('助手：小墨')
+    expect(text).toContain('D:/proj/demo')
+    expect(text).toContain('- [已完成] (1) 查看依赖')
+    expect(text).toContain('- [未完成] (2) 升级依赖')
+    expect(text).toContain('工具执行连续失败：连续 2 步工具全部失败')
+    expect(text).toContain('- shell.exec [ERROR]：pnpm: command not found')
+    expect(text).toContain('- shell.exec：执行命令')
+  })
+
+  it('用户插话触发时写明新要求，无计划时提示从当前情况给出剩余步骤', () => {
+    const text = buildLocalReplanUserPrompt({
+      userRequest: '整理目录',
+      plan: null,
+      completedStepIds: new Set(),
+      trigger: 'user_interjection',
+      triggerDetail: '顺便把临时文件也删掉',
+      recentToolResults: [],
+      tools: []
+    })
+    expect(text).toContain('用户在运行中补充了要求：顺便把临时文件也删掉')
+    expect(text).toContain('尚无结构化计划')
+  })
+})
+
+describe('parseLocalReplanResult', () => {
+  const allowedToolIds = new Set(['fs.read', 'shell.exec', 'fs.delete'])
+
+  it('replan=false、无需调整与空串都返回 none', () => {
+    expect(parseLocalReplanResult('{"replan": false}').kind).toBe('none')
+    expect(parseLocalReplanResult('{"needReplan":false}').kind).toBe('none')
+    expect(parseLocalReplanResult('无需调整').kind).toBe('none')
+    expect(parseLocalReplanResult('无需重规划。').kind).toBe('none')
+    expect(parseLocalReplanResult('   ').kind).toBe('none')
+  })
+
+  it('解析 revisedSteps 并过滤不存在工具与依赖', () => {
+    const raw = JSON.stringify({
+      replan: true,
+      invalidatedAssumptions: ['包管理器是 pnpm', 123, ' '],
+      note: '环境里没有 pnpm，改用 npm',
+      revisedSteps: [
+        { id: '2', title: '改用 npm 安装', doneWhen: '安装成功', deps: ['1'], tools: ['shell.exec', '不存在工具'] },
+        { id: '3', title: '运行测试', doneWhen: '退出码为 0', deps: ['2', '99'], tools: ['shell.exec'] }
+      ]
+    })
+    const parsed = parseLocalReplanResult(raw, { allowedToolIds })
+    expect(parsed.kind).toBe('structured')
+    if (parsed.kind !== 'structured') return
+    expect(parsed.output.note).toBe('环境里没有 pnpm，改用 npm')
+    expect(parsed.output.invalidatedAssumptions).toEqual(['包管理器是 pnpm'])
+    expect(parsed.output.steps).toHaveLength(2)
+    expect(parsed.output.steps[0]!.tools).toEqual(['shell.exec'])
+    expect(parsed.output.steps[1]!.deps).toEqual(['2'])
+  })
+
+  it('没有可用修订步骤时视为无需调整', () => {
+    expect(parseLocalReplanResult('{"replan":true,"revisedSteps":[]}').kind).toBe('none')
+    expect(parseLocalReplanResult('{"replan":true,"revisedSteps":[{"tools":["fs.read"]}]}').kind).toBe('none')
+  })
+
+  it('非 JSON 纯文本回退为 legacy', () => {
+    const parsed = parseLocalReplanResult('先改用 npm，再重新跑测试')
+    expect(parsed).toEqual({ kind: 'legacy', text: '先改用 npm，再重新跑测试' })
+  })
+})
+
+describe('mergeLocalReplan', () => {
+  const output: LocalReplanOutput = {
+    steps: [
+      { id: '2', title: '改用 npm 安装', doneWhen: '安装成功', deps: ['1'], tools: ['shell.exec'] },
+      { id: '3', title: '运行测试', doneWhen: '退出码为 0', deps: ['2'], tools: ['shell.exec'] }
+    ],
+    invalidatedAssumptions: ['包管理器是 pnpm'],
+    note: '改用 npm'
+  }
+
+  it('保留已完成步骤置前、剔除被推翻的假设并过滤依赖', () => {
+    const merged = mergeLocalReplan(makePlan(), output, new Set(['1']))
+    expect(merged).not.toBeNull()
+    if (!merged) return
+    expect(merged.steps.map((s) => s.id)).toEqual(['1', '2', '3'])
+    expect(merged.steps[0]!.title).toBe('查看依赖')
+    expect(merged.analysis.assumptions).toEqual(['当前目录是项目根'])
+    expect(merged.analysis.goal).toBe('升级依赖并验证测试')
+  })
+
+  it('修订步骤与已完成步骤按 id 或标题去重', () => {
+    const merged = mergeLocalReplan(
+      makePlan(),
+      {
+        steps: [
+          { id: '1', title: '别的标题', doneWhen: '', deps: [], tools: [] },
+          { id: 'x', title: '查看依赖', doneWhen: '', deps: [], tools: [] },
+          { id: '2', title: '新步骤', doneWhen: '', deps: ['1', '2'], tools: [] }
+        ],
+        invalidatedAssumptions: [],
+        note: ''
+      },
+      new Set(['1'])
+    )
+    expect(merged?.steps.map((s) => s.title)).toEqual(['查看依赖', '新步骤'])
+    // 自依赖被过滤，指向已完成步骤的依赖保留
+    expect(merged?.steps[1]!.deps).toEqual(['1'])
+  })
+
+  it('总步数不超过 MAX_PLAN_STEPS', () => {
+    const many = Array.from({ length: 20 }, (_, i) => ({
+      id: `n${i}`,
+      title: `新步骤 ${i}`,
+      doneWhen: '',
+      deps: [],
+      tools: []
+    }))
+    const merged = mergeLocalReplan(makePlan(), { steps: many, invalidatedAssumptions: [], note: '' }, new Set(['1']))
+    expect(merged?.steps).toHaveLength(MAX_PLAN_STEPS)
+    expect(merged?.steps[0]!.id).toBe('1')
+  })
+
+  it('原计划为空时直接使用修订步骤', () => {
+    const merged = mergeLocalReplan(null, output, new Set())
+    expect(merged?.steps.map((s) => s.id)).toEqual(['2', '3'])
+    expect(merged?.analysis.goal).toBe('')
+  })
+
+  it('既无保留步骤也无修订步骤时返回 null', () => {
+    expect(mergeLocalReplan(null, { steps: [], invalidatedAssumptions: [], note: '' }, new Set())).toBeNull()
+  })
+})
+
+describe('renderLocalReplanInjection', () => {
+  it('区分已完成与剩余步骤，并带出触发原因、被推翻假设与调整说明', () => {
+    const merged = mergeLocalReplan(makePlan(), {
+      steps: [{ id: '2', title: '改用 npm 安装', doneWhen: '安装成功', deps: ['1'], tools: ['shell.exec'] }],
+      invalidatedAssumptions: ['包管理器是 pnpm'],
+      note: '环境里没有 pnpm'
+    }, new Set(['1']))!
+    const text = renderLocalReplanInjection(merged, {
+      trigger: 'tool_failures',
+      completedStepIds: new Set(['1']),
+      invalidatedAssumptions: ['包管理器是 pnpm'],
+      note: '环境里没有 pnpm'
+    })
+    expect(text).toContain('[局部重规划] 触发原因：工具连续失败')
+    expect(text).toContain('已完成步骤（不要重做）：')
+    expect(text).toContain('- (1) 查看依赖')
+    expect(text).toContain('更新后的剩余步骤：')
+    expect(text).toContain('- (2) 改用 npm 安装｜完成判据：安装成功｜依赖：1｜工具：shell.exec')
+    expect(text).toContain('被推翻的假设：包管理器是 pnpm')
+    expect(text).toContain('调整说明：环境里没有 pnpm')
+    expect(text).toContain('已完成的步骤不要重做')
+  })
+
+  it('用户插话触发时写明原因，无剩余步骤时给出（无）', () => {
+    const text = renderLocalReplanInjection(makePlan(), {
+      trigger: 'user_interjection',
+      completedStepIds: new Set(['1', '2', '3']),
+      invalidatedAssumptions: [],
+      note: ''
+    })
+    expect(text).toContain('触发原因：用户运行中补充了新要求')
+    expect(text).toContain('更新后的剩余步骤：\n（无）')
+  })
+})

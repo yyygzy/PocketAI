@@ -136,7 +136,7 @@ export function buildPlanSystemPrompt(input: PlanPromptInput): string {
   return sections.join('\n\n')
 }
 
-function extractJsonObject(raw: string): string | null {
+export function extractJsonObject(raw: string): string | null {
   let text = raw.trim()
   const fence = text.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i)
   if (fence) text = (fence[1] ?? '').trim()
@@ -146,7 +146,7 @@ function extractJsonObject(raw: string): string | null {
   return null
 }
 
-function normalizePlan(
+export function normalizePlan(
   rec: Record<string, unknown>,
   allowedToolIds?: ReadonlySet<string>
 ): AgentPlan | null {

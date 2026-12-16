@@ -49,8 +49,10 @@ const TOOL_NAME = 'time.now'
 let server: http.Server
 let providerId = ''
 
-/** 每一次发给端点的**主推理步**载荷（带 system 的那一发；摘要与标题那两发不计） */
+/** 每一次发给端点的**主推理步**载荷（带 system 的那一发；摘要、标题与局部重规划旁路调用不计） */
 let bodies: Record<string, unknown>[] = []
+/** 局部重规划旁路调用次数（P1：用户插话会触发一次剩余计划评估） */
+let replanCalls = 0
 /** 主步开始前要做的事（测试在这里点「立即插队」），返回 Promise 会先把回话压住 */
 let onMainStep: ((step: number) => void | Promise<void>) | null = null
 /** 第几次主步要回 tool_call（其余回最终回答） */
@@ -92,10 +94,17 @@ beforeAll(async () => {
     req.on('data', (c: Buffer) => chunks.push(c))
     req.on('end', () => {
       const body = JSON.parse(Buffer.concat(chunks).toString('utf-8')) as Record<string, unknown>
-      const msgs = (body.messages ?? []) as { role: string }[]
+      const msgs = (body.messages ?? []) as { role: string; content?: unknown }[]
       // 摘要／标题那一发没有 system，回一句短的即可（本批没种历史，正常情况下走不到）
       if (!msgs.some((m) => m.role === 'system')) {
         sseText(res, '摘要：无要点')
+        return
+      }
+      // 局部重规划（P1）旁路调用：不是主推理步，不占 bodies 编号；回"无需调整"以免额外注入
+      const sysContent = msgs.find((m) => m.role === 'system')?.content
+      if (typeof sysContent === 'string' && sysContent.includes('局部重规划助手')) {
+        replanCalls += 1
+        sseText(res, '{"replan": false}')
         return
       }
       bodies.push(body)
@@ -163,6 +172,7 @@ async function runOne(opts: {
   asChild?: boolean
 }): Promise<RunOut> {
   bodies = []
+  replanCalls = 0
   toolAtSteps = new Set(opts.toolAt ?? [])
   const asst = assistantRepo.save({ name: `助手-${Date.now()}`, toolPermissions: [TOOL_NAME] })
   const conversationId = conversationRepo.create({
@@ -247,6 +257,9 @@ describe('① 步边界消费：插队那句话既进载荷也进库', () => {
     const dbIdx = dbMsgs.findIndex((m) => m.role === 'user' && m.content === '插队一句')
     expect(dbIdx, '插队句没有落成 messages 表的用户行').toBeGreaterThanOrEqual(0)
     expect(dbMsgs[0]!.content).toBe('任务开始')
+
+    // 插队句之后会先触发一次局部重规划旁路评估（回"无需调整"），主推理步的载荷编号不受影响
+    expect(replanCalls, '插话应触发一次局部重规划评估').toBeGreaterThanOrEqual(1)
 
     // 事件把 DB id 与 clientRef 一起带回来（渲染层靠它把排队项换成用户卡）
     const evt = out.events.find((e) => e.type === 'interject')

@@ -76,8 +76,21 @@ import {
   buildPlanSystemPrompt,
   parsePlanResult,
   renderPlanInjection,
-  renderPlanMarkdown
+  renderPlanMarkdown,
+  type AgentPlan
 } from './planning'
+import {
+  buildLocalReplanSystemPrompt,
+  buildLocalReplanUserPrompt,
+  completedStepIdsFromTodo,
+  mergeLocalReplan,
+  parseLocalReplanResult,
+  renderLocalReplanInjection,
+  shouldTriggerLocalReplan,
+  MAX_LOCAL_REPLANS,
+  type LocalReplanTrigger,
+  type RecentToolResult
+} from './replanning'
 import { assistantAllowsPerRunGrant, isPerRunToolGrantEnabled, resolveRunToolScope } from './run-tool-scope'
 import { withRunContext } from './run-context'
 import { markRunStarted, markRunFinished, markRunCheckpoint, markRunAnchor } from '../chat/runtime-registry'
@@ -448,6 +461,21 @@ interface AgentRunContext {
   catalogActive: boolean
   /** 当前仍在「可装载目录」里的工具；装载成功后同步收缩并回写提示词目录段 */
   catalogHeldBack: ToolSchema[]
+  // ---- 局部重规划（P1）：执行途中修订剩余计划 ----
+  /** 助手角色描述（规划/局部重规划共用，避免两处口径不一致） */
+  assistantRole: string
+  /** 本轮工作目录（局部重规划提示词里告知环境） */
+  runWorkspaceDir: string | null
+  /** 规划阶段产出的结构化计划；legacy 文本计划时为 null */
+  currentPlan: AgentPlan | null
+  /** 最近几步工具结果摘要（供局部重规划参考，只保留最近若干条） */
+  recentToolResults: RecentToolResult[]
+  /** 连续多少个工具步全部失败（成功一步即清零） */
+  consecutiveFailedToolSteps: number
+  /** 本轮已触发过几次局部重规划（上限 MAX_LOCAL_REPLANS） */
+  localReplanCount: number
+  /** 待处理的局部重规划请求（由工具步或插话设置，下一轮 llm 步执行） */
+  pendingLocalReplan: { trigger: LocalReplanTrigger; detail: string } | null
 }
 
 /**
@@ -1962,9 +1990,19 @@ class AgentEngine {
       // 无工具/短单行输入时跳过规划（shouldSkipPlanning），避免白付一次 LLM 往返。
       let planInjection = ''
       let planDisplay = ''
+      let currentPlan: AgentPlan | null = null
       const hasToolHistory = messages.some(
         (m) => m.role === 'tool' || (m.role === 'assistant' && m.tool_calls?.length)
       )
+      // 规划器与局部重规划共用同一份助手角色描述
+      const assistantRole = assistant
+        ? [
+            assistant.name ? `助手：${assistant.name}` : '',
+            assistant.systemPrompt?.trim() ?? ''
+          ]
+            .filter(Boolean)
+            .join('\n')
+        : ''
       // 规划是旁路 LLM 调用，usage 计入总用量（usage_events.kind='planning'），与主循环同一单价口径。
       // 仍遵守"每次 LLM 调用前查预算"：触顶就跳过规划，交给主循环的同一道闸收尾停止。
       // v73 续跑跳过：计划文本本来就不落库（见下面 planInjection 的 emit 注释），统计上无从恢复，
@@ -1977,14 +2015,6 @@ class AgentEngine {
             typeof lastUserMsg?.content === 'string' ? lastUserMsg.content : content
           // 规划器与主循环共用同一份事实：助手角色、本轮实际工具面、工作目录、知识库/记忆片段。
           // 只给最后一条用户消息时，规划容易写出当前工具做不到的步骤（见 planning.ts 头部说明）。
-          const assistantRole = assistant
-            ? [
-                assistant.name ? `助手：${assistant.name}` : '',
-                assistant.systemPrompt?.trim() ?? ''
-              ]
-                .filter(Boolean)
-                .join('\n')
-            : ''
           const planSystem = buildPlanSystemPrompt({
             userRequest,
             assistantRole,
@@ -2017,6 +2047,7 @@ class AgentEngine {
             allowedToolIds: new Set(catalogTools.map((t) => t.id))
           })
           if (parsedPlan.kind === 'structured') {
+            currentPlan = parsedPlan.plan
             planInjection = renderPlanInjection(parsedPlan.plan)
             planDisplay = renderPlanMarkdown(parsedPlan.plan)
           } else if (parsedPlan.kind === 'legacy') {
@@ -2102,7 +2133,14 @@ class AgentEngine {
         latestTodoClosure: null,
         todoClosureReminded: false,
         pendingDeleteVerification: null,
-        deleteVerificationReminded: false
+        deleteVerificationReminded: false,
+        assistantRole,
+        runWorkspaceDir: runWorkspaceDir ?? null,
+        currentPlan,
+        recentToolResults: [],
+        consecutiveFailedToolSteps: 0,
+        localReplanCount: 0,
+        pendingLocalReplan: null
       }
 
       /** v73：所有检查点都带上起点快照（checkpoint 用 COALESCE，重复写同值不会覆盖成空） */
@@ -3398,6 +3436,42 @@ class AgentEngine {
       })
     }
 
+    // 局部重规划（P1）：记录本步工具结果摘要与连续失败步数，达到阈值时排队重规划。
+    // 参数格式错误（BAD_ARGS）不计入失败：模型改正参数即可，不必因此推翻计划。
+    for (const r of results) {
+      if (!r) continue
+      ctx.recentToolResults.push({
+        name: r.name,
+        content: (r.content ?? '').slice(0, 400),
+        isError: Boolean(r.isError)
+      })
+    }
+    if (ctx.recentToolResults.length > 8) {
+      ctx.recentToolResults.splice(0, ctx.recentToolResults.length - 8)
+    }
+    const allFailed = results.length > 0 && results.every((r) => r?.isError)
+    if (allFailed && !hasBadArgs) {
+      ctx.consecutiveFailedToolSteps += 1
+    } else if (!allFailed) {
+      ctx.consecutiveFailedToolSteps = 0
+    }
+    if (
+      ctx.pendingLocalReplan === null &&
+      shouldTriggerLocalReplan({
+        consecutiveFailedToolSteps: ctx.consecutiveFailedToolSteps,
+        localReplanCount: ctx.localReplanCount
+      })
+    ) {
+      const failedNames = results
+        .filter((r) => r?.isError)
+        .map((r) => r?.name)
+        .join(',')
+      ctx.pendingLocalReplan = {
+        trigger: 'tool_failures',
+        detail: `连续 ${ctx.consecutiveFailedToolSteps} 步工具全部失败（最近：${failedNames}）`
+      }
+    }
+
     // trace：工具执行步骤（记录工具名列表与是否有错误）
     const toolNames = toolCalls.map((tc) => tc.function.name).join(',')
     const hasError = results.some((r) => r?.isError)
@@ -3463,6 +3537,17 @@ class AgentEngine {
         messageId: msg.id,
         clientRef: item.clientRef
       })
+    }
+    // 局部重规划（P1）：用户运行中补充要求时，排队一次局部重规划评估剩余计划。
+    // 还没开始做事（无计划、零步）时不必重规划：整轮本来就会按新要求直接开始。
+    if (ctx.currentPlan || ctx.toolStepsDone > 0 || ctx.stepCount > 0) {
+      ctx.pendingLocalReplan = {
+        trigger: 'user_interjection',
+        detail: pending
+          .map((p) => p.text)
+          .join(' / ')
+          .slice(0, 300)
+      }
     }
   }
 
@@ -3561,6 +3646,12 @@ class AgentEngine {
     if (state === 'llm') {
       // 步与步之间的唯一安全插入点：见 drainInterjections 上方那条消息顺序约束
       this.drainInterjections(ctx)
+      // 局部重规划（P1）：工具连续失败或用户插话后，在进入下一步 LLM 前修订剩余计划
+      const pendingReplan = ctx.pendingLocalReplan
+      if (pendingReplan) {
+        ctx.pendingLocalReplan = null
+        await this.maybeRunLocalReplan(ctx, pendingReplan.trigger, pendingReplan.detail)
+      }
       checkpoint('model', stepIndex - 1)
       return this.runLLMStep(ctx, stepIndex)
     }
@@ -3568,6 +3659,105 @@ class AgentEngine {
     ctx.toolStepsDone += 1
     checkpoint('tools', stepIndex - 1)
     return this.runToolsStep(ctx, stepIndex)
+  }
+
+  /**
+   * 局部重规划（P1）：旁路一次 LLM 调用，只修订剩余计划并注入主循环上下文。
+   * 失败静默（记 warn），绝不阻塞主流程；每轮次数由 MAX_LOCAL_REPLANS 限制。
+   */
+  private async maybeRunLocalReplan(
+    ctx: AgentRunContext,
+    trigger: LocalReplanTrigger,
+    detail: string
+  ): Promise<void> {
+    if (ctx.localReplanCount >= MAX_LOCAL_REPLANS) return
+    if (usageService.getHardBlockExceeded()) return
+    // 一次尝试就计数：即使模型判断"无需调整"，也避免同一情况反复触发白付往返
+    ctx.localReplanCount += 1
+    ctx.consecutiveFailedToolSteps = 0
+    const stepStart = Date.now()
+    try {
+      const adapter = providerManager.getAdapter(ctx.target.providerId)
+      const allowedToolIds = new Set(ctx.tools.map((t) => t.id))
+      const completedStepIds = completedStepIdsFromTodo(ctx.currentPlan, ctx.latestTodoClosure)
+      const result = await adapter.streamChat(
+        [
+          { role: 'system', content: buildLocalReplanSystemPrompt() },
+          {
+            role: 'user',
+            content: buildLocalReplanUserPrompt({
+              userRequest: ctx.userMsg.content,
+              assistantRole: ctx.assistantRole,
+              plan: ctx.currentPlan,
+              completedStepIds,
+              trigger,
+              triggerDetail: detail,
+              recentToolResults: ctx.recentToolResults,
+              tools: ctx.tools.map((t) => ({ id: t.id, description: t.description })),
+              workspaceDir: ctx.runWorkspaceDir
+            })
+          }
+        ],
+        {
+          model: ctx.target.model,
+          signal: ctx.master.signal,
+          maxTokens: 1024,
+          temperature: 0.2
+        },
+        { onDelta: () => {} }
+      )
+      recordSideCallUsage(
+        'planning',
+        { conversationId: ctx.conversationId, requestId: ctx.requestId, stepIndex: ctx.stepCount },
+        ctx.target.providerId,
+        ctx.target.model,
+        result.usage
+      )
+      const parsed = parseLocalReplanResult(result.content || '', { allowedToolIds })
+      if (parsed.kind === 'none') return
+
+      let injection: string
+      if (parsed.kind === 'structured') {
+        const merged = mergeLocalReplan(ctx.currentPlan, parsed.output, completedStepIds)
+        ctx.currentPlan = merged
+        injection = merged
+          ? renderLocalReplanInjection(merged, {
+              trigger,
+              completedStepIds,
+              invalidatedAssumptions: parsed.output.invalidatedAssumptions,
+              note: parsed.output.note
+            })
+          : `[局部重规划] 触发原因：${
+              trigger === 'tool_failures' ? '工具连续失败' : '用户运行中补充了新要求'
+            }\n调整说明：${parsed.output.note || '原计划不再适用，请根据当前情况继续完成任务。'}`
+      } else {
+        // 模型返回纯文本调整建议：原样注入，旧结构化计划不再约束后续执行
+        ctx.currentPlan = null
+        injection = `[局部重规划]\n${parsed.text}`
+      }
+
+      ctx.messages.push({ role: 'user', content: injection })
+      ctx.emit(IPC.AGENT_STEP_EVENT, {
+        requestId: ctx.requestId,
+        conversationId: ctx.conversationId,
+        stepIndex: ctx.stepCount,
+        type: 'replan',
+        text: injection
+      })
+      safeTrace({
+        requestId: ctx.requestId,
+        conversationId: ctx.conversationId,
+        stepIndex: ctx.stepCount,
+        stepType: 'replan',
+        durationMs: Date.now() - stepStart,
+        status: 'success',
+        toolResult: capRedactedTraceText(injection)
+      })
+    } catch (e) {
+      // 用户中止时让异常继续向上传播，中止不能被当成"重规划失败"吞掉
+      if (isAbortError(e) || ctx.master.signal.aborted) throw e
+      logger.warn(`[agent] 局部重规划失败（已跳过）: ${errMsg(e)}`)
+    }
   }
 
   /**
