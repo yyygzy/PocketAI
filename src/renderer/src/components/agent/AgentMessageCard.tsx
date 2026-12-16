@@ -155,6 +155,12 @@ const UserCardBody: React.FC<{
   )
 }
 
+const replanTodoStatusText = (t: (k: string) => string, status: 'pending' | 'in_progress' | 'completed'): string => {
+  if (status === 'completed') return t('agent.replan.todoStatus.completed')
+  if (status === 'in_progress') return t('agent.replan.todoStatus.in_progress')
+  return t('agent.replan.todoStatus.pending')
+}
+
 const AgentMessageCardImpl: React.FC<{
   m: AgentMessage
   onDelete?: (id: string) => void
@@ -180,6 +186,10 @@ const AgentMessageCardImpl: React.FC<{
   const [showSources, setShowSources] = useState(false)
   // 已被重试取代的失败占位：默认折叠，只留「已重试」一行；展开才看原始失败文本
   const [showSuperseded, setShowSuperseded] = useState(false)
+  // 局部重规划折叠卡片：默认只留标题 + 触发原因 + 剩余步骤变化，展开看明细
+  const [showReplan, setShowReplan] = useState(false)
+  // 执行计划卡片：默认折叠（clarification 待确认区始终可见）
+  const [showPlan, setShowPlan] = useState(false)
   // 用户卡编辑态提升到本层：右键菜单「编辑」可直接进入编辑
   const [editing, setEditing] = useState(false)
   // 右键菜单：点项即执行，点击外部/Esc 关闭（与 Chat MessageBubble 同模式）
@@ -393,6 +403,208 @@ const AgentMessageCardImpl: React.FC<{
             </li>
           ))}
         </ul>
+      </div>
+    )
+  }
+
+  // 规划失败轻量提示（P2 失败可观测性）：只占一行，不阻塞主流程
+  if (m.role === 'assistant' && m.planNotice) {
+    const n = m.planNotice
+    return (
+      <div
+        className="px-3 py-1.5 rounded-lg text-[12px] border border-[var(--color-border)] bg-[var(--color-input-bg)] text-[var(--color-text-muted)] max-w-[80%]"
+        data-testid="agent-plan-notice"
+        data-plan-notice-stage={n.stage}
+      >
+        <span>{n.stage === 'plan' ? t('agent.planNotice.planFailed') : t('agent.planNotice.replanFailed')}</span>
+        {n.detail && <span className="ml-1.5 text-[11px] text-[var(--color-text-weak)] break-all">{n.detail}</span>}
+      </div>
+    )
+  }
+
+  // 执行计划卡片（P2）：结构化展示目标/步骤；clarification 非空时突出「待确认」区
+  if (m.role === 'assistant' && m.plan) {
+    const p = m.plan
+    return (
+      <div
+        className="px-3 py-2 rounded-lg text-sm border border-[var(--color-border)] bg-[var(--color-input-bg)] max-w-[80%]"
+        data-testid="agent-plan-card"
+      >
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={() => setShowPlan((v) => !v)}
+            aria-expanded={showPlan}
+            className="flex items-center gap-1.5 text-left min-w-0"
+          >
+            <span className="text-[10px] text-[var(--color-text-muted)]">{showPlan ? '▼' : '▶'}</span>
+            <span className="text-xs font-medium text-[var(--color-text)]">{t('agent.plan.title')}</span>
+            {p.goal && (
+              <span className="text-[11px] text-[var(--color-text-muted)] truncate max-w-[260px]">{p.goal}</span>
+            )}
+          </button>
+          <span className="ml-auto shrink-0 text-[11px] text-[var(--color-text-muted)]">
+            {t('agent.plan.stepCount', { count: p.steps.length })}
+          </span>
+        </div>
+        {p.clarification && (
+          <div
+            className="mt-2 px-2 py-1.5 rounded border border-[var(--color-info-bg)] bg-[var(--color-info-bg)]"
+            data-testid="agent-plan-clarification"
+          >
+            <div className="text-[11px] font-medium text-[var(--color-info)]">{t('agent.plan.clarification.title')}</div>
+            <div className="text-[13px] text-[var(--color-text)] whitespace-pre-wrap break-words">{p.clarification}</div>
+            <div className="mt-0.5 text-[11px] text-[var(--color-text-muted)]">{t('agent.plan.clarification.hint')}</div>
+          </div>
+        )}
+        {showPlan && (
+          <div className="mt-2 space-y-1.5 text-[12px] text-[var(--color-text-muted)]">
+            {p.constraints && p.constraints.length > 0 && (
+              <div>
+                <div className="text-[11px] text-[var(--color-text-weak)]">{t('agent.plan.constraints')}</div>
+                <ul className="list-disc pl-4 space-y-0.5">
+                  {p.constraints.map((c, i) => (
+                    <li key={i}>{c}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {p.assumptions && p.assumptions.length > 0 && (
+              <div>
+                <div className="text-[11px] text-[var(--color-text-weak)]">{t('agent.plan.assumptions')}</div>
+                <ul className="list-disc pl-4 space-y-0.5">
+                  {p.assumptions.map((a, i) => (
+                    <li key={i}>{a}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {p.successCriteria && p.successCriteria.length > 0 && (
+              <div>
+                <div className="text-[11px] text-[var(--color-text-weak)]">{t('agent.plan.successCriteria')}</div>
+                <ul className="list-disc pl-4 space-y-0.5">
+                  {p.successCriteria.map((c, i) => (
+                    <li key={i}>{c}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <div>
+              <div className="text-[11px] text-[var(--color-text-weak)]">{t('agent.plan.steps')}</div>
+              <ol className="list-decimal pl-4 space-y-0.5">
+                {p.steps.map((s) => (
+                  <li key={s.id}>
+                    {s.title}
+                    {s.doneWhen && (
+                      <div className="text-[11px] text-[var(--color-text-weak)]">
+                        {t('agent.replan.doneWhen', { text: s.doneWhen })}
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  // 局部重规划折叠卡片：触发原因 + 剩余步骤变化（不再把整段注入提示词铺进聊天区）
+  if (m.role === 'assistant' && m.replan) {
+    const r = m.replan
+    const triggerLabel =
+      r.trigger === 'tool_failures'
+        ? t('agent.replan.trigger.toolFailures')
+        : t('agent.replan.trigger.interjection')
+    const summary = !r.structured
+      ? t('agent.replan.fallback')
+      : typeof r.previousRemainingCount === 'number'
+        ? t('agent.replan.stepsChange', { from: r.previousRemainingCount, to: r.remaining.length })
+        : t('agent.replan.remainingCount', { count: r.remaining.length })
+    return (
+      <div
+        className="px-3 py-2 rounded-lg text-sm border border-[var(--color-border)] bg-[var(--color-input-bg)] max-w-[80%]"
+        data-testid="agent-replan-card"
+      >
+        <button
+          onClick={() => setShowReplan((v) => !v)}
+          aria-expanded={showReplan}
+          className="w-full flex items-center gap-1.5 text-left"
+        >
+          <span className="text-[10px] text-[var(--color-text-muted)]">{showReplan ? '▼' : '▶'}</span>
+          <span className="text-xs font-medium text-[var(--color-text)]">{t('agent.replan.title')}</span>
+          <span className="text-[11px] text-[var(--color-text-muted)]">{triggerLabel}</span>
+          <span className="ml-auto shrink-0 text-[11px] text-[var(--color-text-muted)]">{summary}</span>
+        </button>
+        {showReplan && (
+          <div className="mt-2 space-y-1.5 text-[12px] text-[var(--color-text-muted)]">
+            {r.detail && (
+              <div>
+                <div className="text-[11px] text-[var(--color-text-weak)]">{t('agent.replan.detail')}</div>
+                <div className="whitespace-pre-wrap break-words">{r.detail}</div>
+              </div>
+            )}
+            {r.structured && r.completed.length > 0 && (
+              <div>
+                <div className="text-[11px] text-[var(--color-text-weak)]">{t('agent.replan.completed')}</div>
+                <ul className="list-disc pl-4 space-y-0.5">
+                  {r.completed.map((s) => (
+                    <li key={s.id}>
+                      {s.title}
+                      {s.todoStatus && (
+                        <span className="ml-1 text-[11px] text-[var(--color-text-weak)]">
+                          （{replanTodoStatusText(t, s.todoStatus)}）
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {r.structured && (
+              <div>
+                <div className="text-[11px] text-[var(--color-text-weak)]">{t('agent.replan.remaining')}</div>
+                {r.remaining.length > 0 ? (
+                  <ol className="list-decimal pl-4 space-y-0.5">
+                    {r.remaining.map((s) => (
+                      <li key={s.id}>
+                        {s.title}
+                        {s.todoStatus && (
+                          <span className="ml-1 text-[11px] text-[var(--color-text-weak)]">
+                            （{replanTodoStatusText(t, s.todoStatus)}）
+                          </span>
+                        )}
+                        {s.doneWhen && (
+                          <div className="text-[11px] text-[var(--color-text-weak)]">
+                            {t('agent.replan.doneWhen', { text: s.doneWhen })}
+                          </div>
+                        )}
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <div className="pl-1">{t('agent.replan.noRemaining')}</div>
+                )}
+              </div>
+            )}
+            {r.invalidatedAssumptions && r.invalidatedAssumptions.length > 0 && (
+              <div>
+                <div className="text-[11px] text-[var(--color-text-weak)]">{t('agent.replan.invalidated')}</div>
+                <ul className="list-disc pl-4 space-y-0.5">
+                  {r.invalidatedAssumptions.map((a, i) => (
+                    <li key={i}>{a}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {r.note && (
+              <div>
+                <div className="text-[11px] text-[var(--color-text-weak)]">{t('agent.replan.note')}</div>
+                <div className="whitespace-pre-wrap break-words">{r.note}</div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     )
   }

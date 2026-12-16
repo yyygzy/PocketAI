@@ -120,10 +120,41 @@ export function messagesReducer(prev: AgentMessage[], action: MessagesAction): A
         }
         return [...prev, { id, role: 'assistant', text: '', todos: e.todos, stepIndex: e.stepIndex }]
       }
-      if (e.type === 'replan') {
-        // 重规划提示：纯文本提示条（无 DB 消息），渲染端按普通 assistant 文本显示
+      if (e.type === 'plan') {
+        if (!e.plan) return prev
         return [...prev, {
-          id: `replan-${e.requestId}-${e.stepIndex}`,
+          id: `plan-${e.requestId}`,
+          role: 'assistant',
+          text: '',
+          plan: e.plan,
+          stepIndex: e.stepIndex
+        }]
+      }
+      if (e.type === 'plan_notice') {
+        if (!e.planNotice) return prev
+        return [...prev, {
+          id: `plan-notice-${e.requestId}-${e.planNotice.stage}-${e.stepIndex}`,
+          role: 'assistant',
+          text: '',
+          planNotice: e.planNotice,
+          stepIndex: e.stepIndex
+        }]
+      }
+      if (e.type === 'replan') {
+        const id = `replan-${e.requestId}-${e.stepIndex}`
+        // 局部重规划：带结构化摘要 → 折叠卡片（触发原因 + 剩余步骤变化），不再把整段注入文本铺进聊天区
+        if (e.replan) {
+          return [...prev, {
+            id,
+            role: 'assistant',
+            text: '',
+            replan: e.replan,
+            stepIndex: e.stepIndex
+          }]
+        }
+        // 步数触顶重规划等旧事件：纯文本提示条（无 DB 消息），按普通 assistant 文本显示
+        return [...prev, {
+          id,
           role: 'assistant',
           text: `💡 ${e.text ?? ''}`,
           stepIndex: e.stepIndex

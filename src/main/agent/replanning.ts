@@ -2,6 +2,7 @@
 // 只请模型修订「剩余计划」，已完成步骤保留不动，并限制整轮重规划次数。
 // 纯逻辑（触发判断、提示词、解析、合并、注入文本）集中在这里，便于单测。
 import type { TodoClosureSnapshot } from '../tools/todo-write'
+import type { AgentReplanNotice, ReplanStepBrief, TodoItem } from '../../shared/types'
 import {
   extractJsonObject,
   normalizePlan,
@@ -69,19 +70,39 @@ export function shouldTriggerLocalReplan(input: {
   )
 }
 
-/** 从 todo 快照里找出已完成的计划步骤 id（按标题匹配） */
+/** 从 todo 快照里找出某计划步骤的状态：优先模型回填的 stepId，其次按归一化标题匹配 */
+export function todoStatusForStep(
+  step: Pick<PlanStep, 'id' | 'title'>,
+  todo: TodoClosureSnapshot | null
+): TodoItem['status'] | undefined {
+  if (!todo) return undefined
+  const byId = todo.items.find((it) => it.stepId === step.id)
+  if (byId) return byId.status
+  const title = normTitle(step.title)
+  return todo.items.find((it) => normTitle(it.content) === title)?.status
+}
+
+/** 从 todo 快照里找出已完成的计划步骤 id（优先 stepId 关联，缺省按标题匹配） */
 export function completedStepIdsFromTodo(
   plan: AgentPlan | null,
   todo: TodoClosureSnapshot | null
 ): Set<string> {
   const done = new Set<string>()
   if (!plan || !todo) return done
-  const doneTitles = new Set(
-    todo.items.filter((it) => it.status === 'completed').map((it) => normTitle(it.content))
+  const doneStepIds = new Set(
+    todo.items
+      .filter((it) => it.status === 'completed' && typeof it.stepId === 'string' && it.stepId)
+      .map((it) => it.stepId as string)
   )
-  if (doneTitles.size === 0) return done
+  // 带 stepId 的条目只认 id，不再按标题误伤别的步骤
+  const doneTitles = new Set(
+    todo.items
+      .filter((it) => it.status === 'completed' && !it.stepId)
+      .map((it) => normTitle(it.content))
+  )
+  if (doneStepIds.size === 0 && doneTitles.size === 0) return done
   for (const step of plan.steps) {
-    if (doneTitles.has(normTitle(step.title))) done.add(step.id)
+    if (doneStepIds.has(step.id) || doneTitles.has(normTitle(step.title))) done.add(step.id)
   }
   return done
 }
@@ -283,4 +304,55 @@ export function renderLocalReplanInjection(
   if (meta.note) lines.push(`调整说明：${meta.note}`)
   lines.push('请按更新后的剩余步骤继续执行；已完成的步骤不要重做。')
   return lines.join('\n')
+}
+
+const MAX_NOTICE_DETAIL_CHARS = 300
+const MAX_NOTICE_NOTE_CHARS = 600
+const MAX_NOTICE_ASSUMPTIONS = 8
+
+function toStepBrief(step: PlanStep, todo: TodoClosureSnapshot | null): ReplanStepBrief {
+  const brief: ReplanStepBrief = { id: step.id, title: step.title }
+  if (step.doneWhen) brief.doneWhen = step.doneWhen
+  const status = todoStatusForStep(step, todo)
+  if (status) brief.todoStatus = status
+  return brief
+}
+
+/**
+ * 构造 replan 事件的结构化摘要（渲染端折叠卡片：触发原因 + 剩余步骤变化）。
+ * - structured：nextPlan 为合并后的计划，列出保留的已完成步骤与更新后的剩余步骤；
+ * - legacy：nextPlan 为 null，只带 note（模型原文建议），卡片不显示步骤清单。
+ */
+export function buildLocalReplanNotice(input: {
+  trigger: LocalReplanTrigger
+  detail: string
+  previousPlan: AgentPlan | null
+  nextPlan: AgentPlan | null
+  completedStepIds: ReadonlySet<string>
+  /** 当前 todo 快照：用于给步骤摘要附上 todo 状态（计划步骤与 todo 关联） */
+  todo?: TodoClosureSnapshot | null
+  note?: string
+  invalidatedAssumptions?: string[]
+  legacyText?: string
+}): AgentReplanNotice {
+  const previousRemainingCount = input.previousPlan
+    ? input.previousPlan.steps.filter((s) => !input.completedStepIds.has(s.id)).length
+    : undefined
+  const steps = input.nextPlan?.steps ?? []
+  const todo = input.todo ?? null
+  const notice: AgentReplanNotice = {
+    trigger: input.trigger,
+    structured: input.nextPlan !== null,
+    completed: steps.filter((s) => input.completedStepIds.has(s.id)).map((s) => toStepBrief(s, todo)),
+    remaining: steps.filter((s) => !input.completedStepIds.has(s.id)).map((s) => toStepBrief(s, todo))
+  }
+  const detail = clip(input.detail, MAX_NOTICE_DETAIL_CHARS)
+  if (detail) notice.detail = detail
+  if (previousRemainingCount !== undefined) notice.previousRemainingCount = previousRemainingCount
+  const note = clip(input.legacyText ?? input.note ?? '', MAX_NOTICE_NOTE_CHARS)
+  if (note) notice.note = note
+  if (input.invalidatedAssumptions && input.invalidatedAssumptions.length > 0) {
+    notice.invalidatedAssumptions = input.invalidatedAssumptions.slice(0, MAX_NOTICE_ASSUMPTIONS)
+  }
+  return notice
 }

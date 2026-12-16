@@ -2,7 +2,7 @@
 // 规划器不再只看最后一条用户消息：把主循环同款上下文（助手角色、可用工具、工作目录、知识库/记忆片段）
 // 交给它，并要求先做问题分析（目标/约束/假设/成功判据/关键歧义）再输出结构化步骤。
 // 解析失败或模型仍吐旧式纯文本时回退到纯文本计划，行为与旧版一致，不阻塞主流程。
-import type { ToolSchema } from '../../shared/types'
+import type { AgentPlanSummary, ToolSchema } from '../../shared/types'
 
 export const MAX_PLAN_STEPS = 12
 const MAX_ANALYSIS_ITEMS = 8
@@ -266,12 +266,31 @@ export function renderPlanInjection(plan: AgentPlan): string {
   if (steps.length > 0) {
     lines.push(
       '',
-      '执行要求：按步骤顺序推进，有依赖的步骤等前置步骤完成后再做；每步先调用工具拿到证据，再对照「完成判据」确认完成；若关键假设被推翻或步骤无法执行，说明原因并调整剩余计划，不要假装完成。任务超过 3 步时，先用 todo_write 建立与步骤标题一致的清单，并随进度回写状态。全部步骤完成后给出最终回答。'
+      '执行要求：按步骤顺序推进，有依赖的步骤等前置步骤完成后再做；每步先调用工具拿到证据，再对照「完成判据」确认完成；若关键假设被推翻或步骤无法执行，说明原因并调整剩余计划，不要假装完成。任务超过 3 步时，先用 todo_write 建立与步骤标题一致的清单，并在每一项填上对应步骤的 stepId，随进度回写状态。全部步骤完成后给出最终回答。'
     )
   } else if (analysis.clarification) {
     lines.push('', '执行要求：先向用户提出上面的问题，得到答复前不要执行不可逆操作。')
   }
   return lines.join('\n')
+}
+
+/** 计划摘要（渲染端计划卡用）：只保留展示所需字段，空值不写入 */
+export function buildPlanSummary(plan: AgentPlan): AgentPlanSummary {
+  const { analysis, steps } = plan
+  const summary: AgentPlanSummary = { steps: [] }
+  if (analysis.goal) summary.goal = analysis.goal
+  if (analysis.constraints.length > 0) summary.constraints = [...analysis.constraints]
+  if (analysis.assumptions.length > 0) summary.assumptions = [...analysis.assumptions]
+  if (analysis.successCriteria.length > 0) summary.successCriteria = [...analysis.successCriteria]
+  if (analysis.clarification) summary.clarification = analysis.clarification
+  for (const s of steps) {
+    const brief: AgentPlanSummary['steps'][number] = { id: s.id, title: s.title }
+    if (s.doneWhen) brief.doneWhen = s.doneWhen
+    if (s.deps.length > 0) brief.deps = [...s.deps]
+    if (s.tools.length > 0) brief.tools = [...s.tools]
+    summary.steps.push(brief)
+  }
+  return summary
 }
 
 /** 推给前端展示的计划摘要（Markdown） */

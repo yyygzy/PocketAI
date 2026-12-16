@@ -14,6 +14,9 @@ import type {
   AgentDoneEvent,
   AgentRunStats,
   AgentErrorEvent,
+  AgentReplanNotice,
+  AgentPlanNotice,
+  AgentPlanSummary,
   ChatTarget,
   ChatRunStage,
   ToolCall,
@@ -73,6 +76,7 @@ import { errMsg, isAbortError } from '../error'
 import { createLogger } from '../logger'
 import { createApproval, toolArgsFingerprint } from './tool-approval'
 import {
+  buildPlanSummary,
   buildPlanSystemPrompt,
   parsePlanResult,
   renderPlanInjection,
@@ -80,6 +84,7 @@ import {
   type AgentPlan
 } from './planning'
 import {
+  buildLocalReplanNotice,
   buildLocalReplanSystemPrompt,
   buildLocalReplanUserPrompt,
   completedStepIdsFromTodo,
@@ -1990,6 +1995,7 @@ class AgentEngine {
       // 无工具/短单行输入时跳过规划（shouldSkipPlanning），避免白付一次 LLM 往返。
       let planInjection = ''
       let planDisplay = ''
+      let planSummary: AgentPlanSummary | null = null
       let currentPlan: AgentPlan | null = null
       const hasToolHistory = messages.some(
         (m) => m.role === 'tool' || (m.role === 'assistant' && m.tool_calls?.length)
@@ -2008,6 +2014,7 @@ class AgentEngine {
       // v73 续跑跳过：计划文本本来就不落库（见下面 planInjection 的 emit 注释），统计上无从恢复，
       // 重跑一次等于白付一次往返、还可能换出一份和已答内容不一致的计划 ⇒ 宁可不带计划继续。
       if (!resume && !hasToolHistory && !shouldSkipPlanning(content, tools.length) && !usageService.getHardBlockExceeded()) {
+        const planStart = Date.now()
         try {
           const planAdapter = providerManager.getAdapter(target.providerId)
           const lastUserMsg = [...messages].reverse().find((m) => m.role === 'user')
@@ -2050,14 +2057,78 @@ class AgentEngine {
             currentPlan = parsedPlan.plan
             planInjection = renderPlanInjection(parsedPlan.plan)
             planDisplay = renderPlanMarkdown(parsedPlan.plan)
+            planSummary = buildPlanSummary(parsedPlan.plan)
+            safeTrace({
+              requestId,
+              conversationId,
+              stepIndex: 0,
+              stepType: 'planning',
+              durationMs: Date.now() - planStart,
+              status: 'success',
+              toolResult: capRedactedTraceText(`structured: ${parsedPlan.plan.steps.length} steps`)
+            })
           } else if (parsedPlan.kind === 'legacy') {
             // 模型没吐 JSON 时退回旧式纯文本计划，行为不变
             planInjection = `\n\n## 执行计划\n${parsedPlan.text}\n\n请按以上计划逐步执行，每步可调用工具获取中间结果，全部完成后给出最终回答。`
             planDisplay = `**执行计划**\n${parsedPlan.text}`
+            safeTrace({
+              requestId,
+              conversationId,
+              stepIndex: 0,
+              stepType: 'planning',
+              durationMs: Date.now() - planStart,
+              status: 'success',
+              toolResult: 'legacy: parse_fallback'
+            })
+          } else {
+            safeTrace({
+              requestId,
+              conversationId,
+              stepIndex: 0,
+              stepType: 'planning',
+              durationMs: Date.now() - planStart,
+              status: 'success',
+              toolResult: 'none: no_plan'
+            })
           }
-        } catch {
-          // 规划失败不阻塞主流程，降级为无计划模式
+        } catch (e) {
+          // 规划失败不阻塞主流程，降级为无计划模式；但要留痕并给前端一条轻量提示
+          if (!isAbortError(e) && !master.signal.aborted) {
+            const detail = capRedactedTraceText(errMsg(e)) ?? ''
+            logger.warn(`[agent] 规划失败（已按无计划继续）: ${detail}`)
+            safeTrace({
+              requestId,
+              conversationId,
+              stepIndex: 0,
+              stepType: 'planning',
+              durationMs: Date.now() - planStart,
+              status: 'error',
+              error: detail
+            })
+            emit(IPC.AGENT_STEP_EVENT, {
+              requestId,
+              conversationId,
+              stepIndex: 0,
+              type: 'plan_notice',
+              planNotice: {
+                stage: 'plan',
+                status: 'failed',
+                reason: 'llm_error',
+                detail: detail.slice(0, 300)
+              } satisfies AgentPlanNotice
+            })
+          }
         }
+      } else {
+        // 未执行规划属正常路径，只记日志，便于排查"为什么这次没有计划"
+        const skipReason = resume
+          ? 'skipped_resume'
+          : hasToolHistory
+            ? 'skipped_history'
+            : shouldSkipPlanning(content, tools.length)
+              ? 'skipped_simple'
+              : 'budget_blocked'
+        logger.info(`[agent] 跳过规划: ${skipReason}`)
       }
 
       // 将计划注入 system prompt，引导后续 ReAct 循环按计划执行
@@ -2067,13 +2138,24 @@ class AgentEngine {
           sysMsg.content += planInjection
         }
         // emit 计划到前端展示（stepIndex=0，不持久化到 DB，避免污染对话历史）
-        emit(IPC.AGENT_STEP_EVENT, {
-          requestId,
-          conversationId,
-          stepIndex: 0,
-          type: 'thought',
-          text: planDisplay
-        })
+        if (planSummary) {
+          emit(IPC.AGENT_STEP_EVENT, {
+            requestId,
+            conversationId,
+            stepIndex: 0,
+            type: 'plan',
+            text: planDisplay,
+            plan: planSummary
+          })
+        } else {
+          emit(IPC.AGENT_STEP_EVENT, {
+            requestId,
+            conversationId,
+            stepIndex: 0,
+            type: 'thought',
+            text: planDisplay
+          })
+        }
       }
 
       // 点名走文本协议的模型：先抹掉跨轮历史里还原回来的 assistant.tool_calls（见 helper 注释）
@@ -3670,8 +3752,14 @@ class AgentEngine {
     trigger: LocalReplanTrigger,
     detail: string
   ): Promise<void> {
-    if (ctx.localReplanCount >= MAX_LOCAL_REPLANS) return
-    if (usageService.getHardBlockExceeded()) return
+    if (ctx.localReplanCount >= MAX_LOCAL_REPLANS) {
+      logger.info('[agent] 跳过局部重规划: limit_reached')
+      return
+    }
+    if (usageService.getHardBlockExceeded()) {
+      logger.info('[agent] 跳过局部重规划: budget_blocked')
+      return
+    }
     // 一次尝试就计数：即使模型判断"无需调整"，也避免同一情况反复触发白付往返
     ctx.localReplanCount += 1
     ctx.consecutiveFailedToolSteps = 0
@@ -3714,11 +3802,24 @@ class AgentEngine {
         result.usage
       )
       const parsed = parseLocalReplanResult(result.content || '', { allowedToolIds })
-      if (parsed.kind === 'none') return
+      if (parsed.kind === 'none') {
+        safeTrace({
+          requestId: ctx.requestId,
+          conversationId: ctx.conversationId,
+          stepIndex: ctx.stepCount,
+          stepType: 'planning',
+          durationMs: Date.now() - stepStart,
+          status: 'success',
+          toolResult: 'replan none: no_adjustment'
+        })
+        return
+      }
 
+      const previousPlan = ctx.currentPlan
       let injection: string
+      let notice: AgentReplanNotice
       if (parsed.kind === 'structured') {
-        const merged = mergeLocalReplan(ctx.currentPlan, parsed.output, completedStepIds)
+        const merged = mergeLocalReplan(previousPlan, parsed.output, completedStepIds)
         ctx.currentPlan = merged
         injection = merged
           ? renderLocalReplanInjection(merged, {
@@ -3730,10 +3831,28 @@ class AgentEngine {
           : `[局部重规划] 触发原因：${
               trigger === 'tool_failures' ? '工具连续失败' : '用户运行中补充了新要求'
             }\n调整说明：${parsed.output.note || '原计划不再适用，请根据当前情况继续完成任务。'}`
+        notice = buildLocalReplanNotice({
+          trigger,
+          detail,
+          previousPlan,
+          nextPlan: merged,
+          completedStepIds,
+          todo: ctx.latestTodoClosure,
+          note: parsed.output.note,
+          invalidatedAssumptions: parsed.output.invalidatedAssumptions
+        })
       } else {
         // 模型返回纯文本调整建议：原样注入，旧结构化计划不再约束后续执行
         ctx.currentPlan = null
         injection = `[局部重规划]\n${parsed.text}`
+        notice = buildLocalReplanNotice({
+          trigger,
+          detail,
+          previousPlan,
+          nextPlan: null,
+          completedStepIds,
+          legacyText: parsed.text
+        })
       }
 
       ctx.messages.push({ role: 'user', content: injection })
@@ -3742,7 +3861,8 @@ class AgentEngine {
         conversationId: ctx.conversationId,
         stepIndex: ctx.stepCount,
         type: 'replan',
-        text: injection
+        text: injection,
+        replan: notice
       })
       safeTrace({
         requestId: ctx.requestId,
@@ -3756,7 +3876,29 @@ class AgentEngine {
     } catch (e) {
       // 用户中止时让异常继续向上传播，中止不能被当成"重规划失败"吞掉
       if (isAbortError(e) || ctx.master.signal.aborted) throw e
-      logger.warn(`[agent] 局部重规划失败（已跳过）: ${errMsg(e)}`)
+      const detail = capRedactedTraceText(errMsg(e)) ?? ''
+      logger.warn(`[agent] 局部重规划失败（已跳过）: ${detail}`)
+      safeTrace({
+        requestId: ctx.requestId,
+        conversationId: ctx.conversationId,
+        stepIndex: ctx.stepCount,
+        stepType: 'planning',
+        durationMs: Date.now() - stepStart,
+        status: 'error',
+        error: detail
+      })
+      ctx.emit(IPC.AGENT_STEP_EVENT, {
+        requestId: ctx.requestId,
+        conversationId: ctx.conversationId,
+        stepIndex: ctx.stepCount,
+        type: 'plan_notice',
+        planNotice: {
+          stage: 'replan',
+          status: 'failed',
+          reason: 'llm_error',
+          detail: detail.slice(0, 300)
+        }
+      })
     }
   }
 

@@ -1287,11 +1287,86 @@ export type AgentStepType =
   | 'user'
   /** 运行中插队（V4-Iter-238）：引擎在步与步之间收下并落库，渲染端据此把排队项换成用户卡 */
   | 'interject'
+  /** 规划阶段产出的结构化计划摘要（P2）：渲染端画计划卡（含 clarification 待确认区） */
+  | 'plan'
+  /** 规划/局部重规划失败的轻量提示（P2 失败可观测性）：只给异常情况，不落库 */
+  | 'plan_notice'
 
 /** 任务清单条目（todo_write 工具维护，渲染端步骤化 checklist 展示） */
 export interface TodoItem {
   content: string
   status: 'pending' | 'in_progress' | 'completed'
+  /** 对应执行计划的步骤 id（P2 步骤与 todo 关联）：模型可在 todo_write 里回填，缺省时按标题匹配 */
+  stepId?: string
+}
+
+/** 重规划卡片里的一步摘要（渲染端折叠卡片展示，不落库） */
+export interface ReplanStepBrief {
+  id: string
+  title: string
+  doneWhen?: string
+  /** 该步骤在 todo 清单里的状态（P2 关联；没有对应 todo 项时缺省） */
+  todoStatus?: TodoItem['status']
+}
+
+/** 计划卡片里的一步摘要（渲染端展示，不落库） */
+export interface AgentPlanStepBrief {
+  id: string
+  title: string
+  doneWhen?: string
+  deps?: string[]
+  tools?: string[]
+}
+
+/**
+ * 规划阶段产出的结构化计划摘要（type='plan'）。
+ * 渲染端画计划卡：目标/约束/假设/成功判据/步骤，clarification 非空时显示「待确认」区。
+ */
+export interface AgentPlanSummary {
+  goal?: string
+  constraints?: string[]
+  assumptions?: string[]
+  successCriteria?: string[]
+  /** 关键歧义：非空时卡片突出显示「待确认」，提示用户回复后再继续 */
+  clarification?: string
+  steps: AgentPlanStepBrief[]
+}
+
+/**
+ * 规划/局部重规划的结果诊断（P2 失败可观测性）。
+ * 写入 trace（stepType='planning'）；失败时随 type='plan_notice' 事件给前端一条轻量提示。
+ */
+export interface AgentPlanNotice {
+  stage: 'plan' | 'replan'
+  /** ok=产出计划/调整；legacy=纯文本兜底；none=无需计划/无需调整；failed=调用异常；skipped=未执行 */
+  status: 'ok' | 'legacy' | 'none' | 'failed' | 'skipped'
+  /** 机器可读原因码：structured / parse_fallback / no_plan / no_adjustment / llm_error / limit_reached / budget_blocked / ... */
+  reason: string
+  /** 可读细节（已截断），失败时为错误信息 */
+  detail?: string
+}
+
+/**
+ * 局部重规划事件的结构化摘要（type='replan'）。
+ * 渲染端据此画折叠卡片（触发原因 + 剩余步骤变化），不再把整段注入提示词铺在聊天区；
+ * 旧事件或步数触顶重规划没有这个字段，仍按纯文本提示条展示。
+ */
+export interface AgentReplanNotice {
+  trigger: 'tool_failures' | 'user_interjection'
+  /** 触发细节：工具失败摘要或用户插话原文（已截断） */
+  detail?: string
+  /** 是否给出结构化步骤（false=模型只回了纯文本建议，没有步骤清单） */
+  structured: boolean
+  /** 已完成并保留的步骤 */
+  completed: ReplanStepBrief[]
+  /** 更新后的剩余步骤 */
+  remaining: ReplanStepBrief[]
+  /** 重规划前未完成的步骤数（无原计划时缺省） */
+  previousRemainingCount?: number
+  /** 调整说明（结构化时为模型 note；纯文本兜底时为模型原文） */
+  note?: string
+  /** 被推翻的假设 */
+  invalidatedAssumptions?: string[]
 }
 
 export interface AgentStepEvent {
@@ -1303,6 +1378,9 @@ export interface AgentStepEvent {
   toolCall?: ToolCall // tool_call 步骤
   toolResult?: ToolResult // tool_result 步骤
   todos?: TodoItem[] // todo 步骤：当前完整任务清单
+  replan?: AgentReplanNotice // replan 步骤：局部重规划的结构化摘要（折叠卡片用）
+  plan?: AgentPlanSummary // plan 步骤：规划阶段的结构化计划摘要（计划卡用）
+  planNotice?: AgentPlanNotice // plan_notice 步骤：规划/重规划失败提示
   error?: string
   messageId?: string // 持久化到 DB 的消息 ID（assistant/tool 消息）
   done?: boolean // 是否为最后一步
@@ -1479,7 +1557,7 @@ export interface AgentTraceRecord {
    */
   parentRequestId?: string | null
   stepIndex: number
-  stepType: 'llm' | 'tools' | 'final' | 'degrade' | 'replan'
+  stepType: 'llm' | 'tools' | 'final' | 'degrade' | 'replan' | 'planning'
   toolName?: string
   durationMs?: number
   tokenUsage?: number

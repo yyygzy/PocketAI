@@ -1,6 +1,7 @@
 // 规划阶段 P0：规划器上下文补全 / 结构化计划解析 / 问题分析规则 / 计划渲染
 import { describe, it, expect } from 'vitest'
 import {
+  buildPlanSummary,
   buildPlanSystemPrompt,
   parsePlanResult,
   renderPlanInjection,
@@ -210,5 +211,40 @@ describe('计划渲染', () => {
     expect(md).toContain('> 待确认：要升级到哪个大版本？')
     expect(md).toContain('1. **查看依赖**（工具 fs.read） — 完成判据：读到 package.json')
     expect(md).toContain('2. **升级依赖**（依赖 1；工具 shell.exec）')
+  })
+})
+
+describe('buildPlanSummary（计划卡片用结构化摘要）', () => {
+  it('带出目标/约束/假设/成功判据/待确认与步骤明细', () => {
+    const summary = buildPlanSummary({
+      analysis: {
+        goal: '升级依赖并验证测试',
+        constraints: ['不能改业务代码'],
+        assumptions: ['当前目录是项目根'],
+        successCriteria: ['测试全部通过'],
+        clarification: '要升级到哪个大版本？'
+      },
+      steps: [
+        { id: '1', title: '查看依赖', doneWhen: '读到 package.json', deps: [], tools: ['fs.read'] },
+        { id: '2', title: '升级依赖', doneWhen: '', deps: ['1'], tools: [] }
+      ]
+    })
+    expect(summary.goal).toBe('升级依赖并验证测试')
+    expect(summary.constraints).toEqual(['不能改业务代码'])
+    expect(summary.assumptions).toEqual(['当前目录是项目根'])
+    expect(summary.successCriteria).toEqual(['测试全部通过'])
+    expect(summary.clarification).toBe('要升级到哪个大版本？')
+    expect(summary.steps).toEqual([
+      { id: '1', title: '查看依赖', doneWhen: '读到 package.json', tools: ['fs.read'] },
+      { id: '2', title: '升级依赖', deps: ['1'] }
+    ])
+  })
+
+  it('空字段不写入（渲染端据此不画空区块）', () => {
+    const summary = buildPlanSummary({
+      analysis: { goal: '', constraints: [], assumptions: [], successCriteria: [], clarification: '' },
+      steps: []
+    })
+    expect(summary).toEqual({ steps: [] })
   })
 })

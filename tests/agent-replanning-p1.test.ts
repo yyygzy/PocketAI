@@ -1,6 +1,7 @@
 // 局部重规划 P1：触发阈值 / 提示词 / 解析 / 合并 / 注入文本
 import { describe, it, expect } from 'vitest'
 import {
+  buildLocalReplanNotice,
   buildLocalReplanSystemPrompt,
   buildLocalReplanUserPrompt,
   completedStepIdsFromTodo,
@@ -8,6 +9,7 @@ import {
   parseLocalReplanResult,
   renderLocalReplanInjection,
   shouldTriggerLocalReplan,
+  todoStatusForStep,
   LOCAL_REPLAN_FAILURE_THRESHOLD,
   MAX_LOCAL_REPLANS,
   type LocalReplanOutput
@@ -33,7 +35,9 @@ function makePlan(overrides?: Partial<AgentPlan>): AgentPlan {
   }
 }
 
-function makeTodo(items: { content: string; status: 'pending' | 'in_progress' | 'completed' }[]): TodoClosureSnapshot {
+function makeTodo(
+  items: { content: string; status: 'pending' | 'in_progress' | 'completed'; stepId?: string }[]
+): TodoClosureSnapshot {
   const completed = items.filter((i) => i.status === 'completed').length
   const inProgress = items.filter((i) => i.status === 'in_progress').length
   const pending = items.filter((i) => i.status === 'pending').length
@@ -271,5 +275,125 @@ describe('renderLocalReplanInjection', () => {
     })
     expect(text).toContain('触发原因：用户运行中补充了新要求')
     expect(text).toContain('更新后的剩余步骤：\n（无）')
+  })
+})
+
+describe('buildLocalReplanNotice', () => {
+  it('结构化结果：保留已完成步骤、给出剩余步骤变化与假设/说明', () => {
+    const previous = makePlan()
+    const completedStepIds = new Set(['1'])
+    const merged = mergeLocalReplan(previous, {
+      steps: [{ id: '2', title: '改用 npm 安装', doneWhen: '安装成功', deps: ['1'], tools: ['shell.exec'] }],
+      invalidatedAssumptions: ['包管理器是 pnpm'],
+      note: '环境里没有 pnpm'
+    }, completedStepIds)!
+    const notice = buildLocalReplanNotice({
+      trigger: 'tool_failures',
+      detail: '连续 2 步工具失败：shell_exec / shell_exec',
+      previousPlan: previous,
+      nextPlan: merged,
+      completedStepIds,
+      note: '环境里没有 pnpm',
+      invalidatedAssumptions: ['包管理器是 pnpm']
+    })
+    expect(notice.trigger).toBe('tool_failures')
+    expect(notice.structured).toBe(true)
+    expect(notice.detail).toContain('连续 2 步工具失败')
+    expect(notice.previousRemainingCount).toBe(2)
+    expect(notice.completed).toEqual([{ id: '1', title: '查看依赖', doneWhen: '读到 package.json' }])
+    expect(notice.remaining.map((s) => s.id)).toEqual(['2'])
+    expect(notice.remaining[0]!.title).toBe('改用 npm 安装')
+    expect(notice.invalidatedAssumptions).toEqual(['包管理器是 pnpm'])
+    expect(notice.note).toBe('环境里没有 pnpm')
+  })
+
+  it('无原计划时不给 previousRemainingCount；空 detail 不写入', () => {
+    const notice = buildLocalReplanNotice({
+      trigger: 'user_interjection',
+      detail: '   ',
+      previousPlan: null,
+      nextPlan: makePlan(),
+      completedStepIds: new Set()
+    })
+    expect(notice.previousRemainingCount).toBeUndefined()
+    expect(notice.detail).toBeUndefined()
+    expect(notice.completed).toEqual([])
+    expect(notice.remaining).toHaveLength(3)
+  })
+
+  it('legacy 兜底：structured=false，仅带 note 原文，不列步骤', () => {
+    const notice = buildLocalReplanNotice({
+      trigger: 'user_interjection',
+      detail: '先跑 lint',
+      previousPlan: makePlan(),
+      nextPlan: null,
+      completedStepIds: new Set(['1']),
+      legacyText: '建议先跑 lint 再继续升级'
+    })
+    expect(notice.structured).toBe(false)
+    expect(notice.completed).toEqual([])
+    expect(notice.remaining).toEqual([])
+    expect(notice.previousRemainingCount).toBe(2)
+    expect(notice.note).toBe('建议先跑 lint 再继续升级')
+  })
+
+  it('步骤摘要附上 todo 状态：优先 stepId 关联，缺省按标题匹配', () => {
+    const previous = makePlan()
+    const completedStepIds = new Set(['1'])
+    const merged = mergeLocalReplan(
+      previous,
+      {
+        steps: [
+          { id: '2', title: '改用 npm 安装', doneWhen: '安装成功', deps: ['1'], tools: ['shell.exec'] },
+          { id: '3', title: '运行测试', doneWhen: '退出码为 0', deps: ['2'], tools: ['shell.exec'] }
+        ],
+        invalidatedAssumptions: [],
+        note: ''
+      },
+      completedStepIds
+    )!
+    const notice = buildLocalReplanNotice({
+      trigger: 'tool_failures',
+      detail: '连续 2 步工具失败',
+      previousPlan: previous,
+      nextPlan: merged,
+      completedStepIds,
+      todo: makeTodo([
+        { content: '随便写的标题', status: 'completed', stepId: '1' },
+        { content: '改用 npm 安装', status: 'in_progress' },
+        { content: '还没开始的项', status: 'pending' }
+      ])
+    })
+    expect(notice.completed[0]!.todoStatus).toBe('completed')
+    expect(notice.remaining.find((s) => s.id === '2')!.todoStatus).toBe('in_progress')
+    // 步骤 3 在 todo 里没有对应项：不硬塞状态
+    expect(notice.remaining.find((s) => s.id === '3')!.todoStatus).toBeUndefined()
+  })
+})
+
+describe('todo 与计划步骤的关联匹配', () => {
+  it('stepId 优先：标题不同也能认出来', () => {
+    const done = completedStepIdsFromTodo(
+      makePlan(),
+      makeTodo([{ content: '完全不同的写法', status: 'completed', stepId: '2' }])
+    )
+    expect([...done]).toEqual(['2'])
+  })
+
+  it('带 stepId 的条目只按 id 认，不再按标题误伤别的步骤', () => {
+    const done = completedStepIdsFromTodo(
+      makePlan(),
+      makeTodo([{ content: '查看依赖', status: 'completed', stepId: '2' }])
+    )
+    expect([...done]).toEqual(['2'])
+  })
+
+  it('无 stepId 时退回标题匹配；todoStatusForStep 同样先看 stepId', () => {
+    const plan = makePlan()
+    const todo = makeTodo([{ content: ' 升级依赖 ', status: 'in_progress' }])
+    expect(completedStepIdsFromTodo(plan, todo).size).toBe(0)
+    expect(todoStatusForStep(plan.steps[1]!, todo)).toBe('in_progress')
+    expect(todoStatusForStep(plan.steps[0]!, todo)).toBeUndefined()
+    expect(todoStatusForStep(plan.steps[0]!, null)).toBeUndefined()
   })
 })

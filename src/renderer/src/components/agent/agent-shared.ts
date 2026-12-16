@@ -1,5 +1,5 @@
 // Agent 模块共享：类型、常量与纯函数（MCP 面板 / 对话壳 / Channels 共用）
-import type { ChatAttachment, MessageRecord, MessageRetrieval, TodoItem, ToolCall, ToolResult, MessageSource } from '../../../../shared/types'
+import type { AgentPlanNotice, AgentPlanSummary, AgentReplanNotice, ChatAttachment, MessageRecord, MessageRetrieval, TodoItem, ToolCall, ToolResult, MessageSource } from '../../../../shared/types'
 import { readDelegateRoleForDisplay, type DelegateRole } from '../../../../shared/delegation-rules'
 import type { SlashCommand } from '../../utils/snippet-slash'
 import { hasIpcFailed } from '../../utils/ipc'
@@ -12,6 +12,12 @@ export interface AgentMessage {
   toolCall?: ToolCall
   toolResult?: ToolResult
   todos?: TodoItem[] // 任务清单卡片（todo_write 步骤，随每次调用整卡更新）
+  /** 局部重规划折叠卡片（replan 事件带结构化摘要时才有） */
+  replan?: AgentReplanNotice
+  /** 规划卡片（plan 事件带结构化计划摘要时才有；含 clarification 待确认区） */
+  plan?: AgentPlanSummary
+  /** 规划/重规划失败轻量提示条（plan_notice 事件） */
+  planNotice?: AgentPlanNotice
   stepIndex?: number
   isFinal?: boolean
   isError?: boolean

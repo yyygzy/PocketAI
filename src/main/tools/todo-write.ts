@@ -15,12 +15,14 @@ export function normalizeTodos(raw: unknown): TodoItem[] {
   const out: TodoItem[] = []
   for (const item of raw) {
     if (typeof item !== 'object' || item === null) continue
-    const { content, status } = item as { content?: unknown; status?: unknown }
+    const { content, status, stepId } = item as { content?: unknown; status?: unknown; stepId?: unknown }
     if (typeof content !== 'string' || !content.trim()) continue
-    out.push({
+    const normalized: TodoItem = {
       content: content.trim().slice(0, 500),
       status: typeof status === 'string' && STATUSES.has(status) ? (status as TodoItem['status']) : 'pending'
-    })
+    }
+    if (typeof stepId === 'string' && stepId.trim()) normalized.stepId = stepId.trim().slice(0, 40)
+    out.push(normalized)
   }
   return out
 }
@@ -28,6 +30,8 @@ export function normalizeTodos(raw: unknown): TodoItem[] {
 export interface TodoClosureItem {
   content: string
   status: TodoItem['status']
+  /** 对应执行计划的步骤 id（模型回填；缺省时按标题匹配） */
+  stepId?: string
 }
 
 export interface TodoClosureSnapshot {
@@ -59,7 +63,9 @@ export function parseTodoClosureSnapshot(content: string): TodoClosureSnapshot |
     if (!v || typeof v !== 'object') return null
     const item = v as Record<string, unknown>
     if (typeof item.content !== 'string' || !isStatus(item.status)) return null
-    return { content: item.content, status: item.status }
+    const out: TodoClosureItem = { content: item.content, status: item.status }
+    if (typeof item.stepId === 'string' && item.stepId.trim()) out.stepId = item.stepId.trim().slice(0, 40)
+    return out
   }
   const items = raw.items.map(asItem).filter((x): x is TodoClosureItem => x !== null)
   const remainingItems = raw.remainingItems.map(asItem).filter((x): x is TodoClosureItem => x !== null)
@@ -87,7 +93,9 @@ export function buildTodoClosureReminder(
 ): string | null {
   if (!closure || reminded || closure.allDone || closure.remainingItems.length === 0) return null
   const shown = closure.remainingItems.slice(0, 20)
-  const lines = shown.map((item) => `- [${item.status}] ${item.content}`).join('\n')
+  const lines = shown
+    .map((item) => `- [${item.status}] ${item.content}${item.stepId ? `（步骤 ${item.stepId}）` : ''}`)
+    .join('\n')
   const more =
     closure.remainingItems.length > shown.length
       ? `\n- ……另有 ${closure.remainingItems.length - shown.length} 项未展示`
@@ -104,14 +112,14 @@ export const todoWriteTool: BuiltinTool = {
     id: 'todo.write',
     name: 'todo_write',
     description:
-      '维护任务清单（步骤化待办），用于向用户展示多步任务的执行进度。每次调用提交「完整列表」覆盖上一版。参数：todos (数组，每项 { content: string, status: "pending" | "in_progress" | "completed" })。' +
-        '建议在复杂任务开始时建立清单，每完成一步就更新对应项状态；最终回答前必须把已完成项回写为 completed，不能留下 done/finished 等非法状态。',
+      '维护任务清单（步骤化待办），用于向用户展示多步任务的执行进度。每次调用提交「完整列表」覆盖上一版。参数：todos (数组，每项 { content: string, status: "pending" | "in_progress" | "completed", stepId?: string })。' +
+        '建议在复杂任务开始时建立清单，每完成一步就更新对应项状态；若当前有执行计划，请把每项对应的计划步骤 id 填进 stepId；最终回答前必须把已完成项回写为 completed，不能留下 done/finished 等非法状态。',
     parameters: {
       type: 'object',
       properties: {
         todos: {
           type: 'array',
-          description: '完整任务列表，每项 { content, status }；status 取 pending/in_progress/completed',
+          description: '完整任务列表，每项 { content, status, stepId? }；status 取 pending/in_progress/completed',
           items: {
             type: 'object',
             properties: {
@@ -120,6 +128,10 @@ export const todoWriteTool: BuiltinTool = {
                 type: 'string',
                 enum: [...TODO_STATUSES],
                 description: '状态：pending / in_progress / completed（必须是这三个值之一）'
+              },
+              stepId: {
+                type: 'string',
+                description: '对应执行计划的步骤 id（如 "1"；无计划或无法对应时可省略）'
               }
             },
             required: ['content', 'status'],
@@ -166,7 +178,7 @@ export const todoWriteTool: BuiltinTool = {
     const pending = todos.length - completed - inProgress
     const remainingItems = todos
       .filter((t) => t.status !== 'completed')
-      .map((t) => ({ content: t.content, status: t.status }))
+      .map((t) => (t.stepId ? { content: t.content, status: t.status, stepId: t.stepId } : { content: t.content, status: t.status }))
     return JSON.stringify({
       ok: true,
       total: todos.length,
