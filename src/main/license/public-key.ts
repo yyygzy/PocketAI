@@ -10,9 +10,10 @@ export const PUBLIC_KEY_DER_B64 =
  * SEC-16-15 密钥版本分流：新证签名字段带 `ed25519:` 前缀，只走这把公钥验签；
  * 历史 RSA 证（裸 base64 签名）继续走上面的 PUBLIC_KEY_DER_B64，互不影响。
  *
- * 2026-12-04 已完成 SEC-16-02 密钥轮换：新的 Ed25519 公钥已填入；对应私钥在仓库外
- * 离线生成并保管（当前临时目录 /tmp/pocketai-ed25519.8Vmg3L，需转入 CI Secret / HSM /
- * 离线签名机后删除临时目录）。历史 RSA 证仍走 PUBLIC_KEY_DER_B64，互不影响。
+ * 2026-12-04 完成 SEC-16-02 密钥轮换，公钥已填入。对应私钥已不可得
+ * （临时生成目录 /tmp/pocketai-ed25519.8Vmg3L 已不存在，也未转入 CI Secret/HSM），
+ * 故本应用只能验签、无法再签发新的 Ed25519 许可证；验签不受影响（公钥内置于此）。
+ * 若需恢复签发，须走密钥轮换流程生成新密钥对并替换本常量。
  * 填错/填错格式时 createPublicKey 抛错，验签 fail-closed。
  */
 export const ED25519_PUBLIC_KEY_B64 = 'MCowBQYDK2VwAyEAevJcbhgeWcLVlbZnUt5wy7eEOwdPsi2O88c6LFohTMg='
