@@ -18,7 +18,9 @@ import { UserMemoryPanel } from './UserMemoryPanel'
 import { UsagePanel } from './UsagePanel'
 import { DataHealthPanel } from './DataHealthPanel'
 import { ApprovalAuditPanel } from './ApprovalAuditPanel'
+import { OllamaPanel } from '../../components/OllamaPanel'
 import { ThemeSelect } from '../../components/ThemeLangControls'
+import { LocalJudgementPanel } from './LocalJudgementPanel'
 import { OutboundPanel } from './OutboundPanel'
 import { CapabilitySettingsPanel, ConnectionSettingsPanel } from './EmbeddedAgentPanels'
 import { useI18n } from '../../i18n'
@@ -217,7 +219,7 @@ export function useLicenseCopy(): { lic: LicenseStatus | null; err: string | nul
   return { lic, err, refresh: () => { void syncLic() } }
 }
 
-type SettingsTab = 'models' | 'capability' | 'appearance' | 'network' | 'license' | 'data'
+type SettingsTab = 'models' | 'capability' | 'localmodel' | 'appearance' | 'network' | 'license' | 'data'
 
 export const SettingsModule: React.FC = () => {
   const { t } = useI18n()
@@ -249,10 +251,11 @@ export const SettingsModule: React.FC = () => {
     firstPanelRef.current?.scrollTo({ top: 0 })
   }, [])
 
-  // 页签名逐条字面量取字典（不拼动态 key）；顺序按「常用 → 数据 → 能力 → 网络 → 授权」排。
+  // 页签名逐条字面量取字典（不拼动态 key）；顺序按「外观 → 模型 → 本地 → 数据 → 能力 → 网络 → 授权」排。
   const tabs: Array<{ id: SettingsTab; label: string }> = [
-    { id: 'models', label: t('set.tab.models') },
     { id: 'appearance', label: t('set.tab.appearance') },
+    { id: 'models', label: t('set.tab.models') },
+    { id: 'localmodel', label: t('set.tab.localmodel') },
     { id: 'data', label: t('set.tab.data') },
     { id: 'capability', label: t('set.tab.capability') },
     { id: 'network', label: t('set.tab.network') },
@@ -275,6 +278,8 @@ export const SettingsModule: React.FC = () => {
     { tab: 'data', anchor: 'settings-section-memory', label: t('set.memory'), tabLabel: t('set.tab.data'), keywords: 'memory user 记忆 用户' },
     { tab: 'capability', anchor: 'settings-section-capability', label: t('set.capability'), tabLabel: t('set.tab.capability'), keywords: 'mcp skill tool 能力 工具' },
     { tab: 'capability', anchor: 'settings-section-connection', label: t('set.connection'), tabLabel: t('set.tab.capability'), keywords: 'im gateway channel 连接 网关 渠道' },
+    { tab: 'localmodel', anchor: 'settings-section-local-model', label: t('set.localModel'), tabLabel: t('set.tab.localmodel'), keywords: 'ollama local 本地 模型' },
+    { tab: 'localmodel', anchor: 'settings-section-local-judgement', label: t('set.localJudgement'), tabLabel: t('set.tab.localmodel'), keywords: 'hardware policy 本机 判据' },
     { tab: 'network', anchor: 'settings-section-network', label: t('set.network'), tabLabel: t('set.tab.network'), keywords: 'proxy network 代理 网络' },
     { tab: 'network', anchor: 'settings-section-update', label: t('set.update'), tabLabel: t('set.tab.network'), keywords: 'update version 更新 版本' },
     { tab: 'network', anchor: 'settings-section-outbound', label: t('set.outbound'), tabLabel: t('set.tab.network'), keywords: 'outbound firewall 出站 网络' },
@@ -407,6 +412,22 @@ export const SettingsModule: React.FC = () => {
               <h3 className="settings-section-title">{t('set.connection')}</h3>
               <p className="settings-section-desc">{t('set.connectionHint')}</p>
               <ConnectionSettingsPanel />
+            </div>
+          </div>
+        )}
+
+        {visitedTabs.has('localmodel') && (
+          <div hidden={activeTab !== 'localmodel'} className="h-full overflow-auto">
+            <div id="settings-section-local-model" className="settings-section">
+              <h3 className="settings-section-title">{t('set.localModel')}</h3>
+              <OllamaPanel />
+            </div>
+
+            {/* 本机判据（V4-Iter-146）：紧跟「本地模型」——这块屏解释的正是"这台机器被允许怎么跑"，
+                放在服务商那屏旁边会被读成"某台模型的属性"，而它一半是硬件、一半是助手级事实 */}
+            <div id="settings-section-local-judgement" className="settings-section">
+              <h3 className="settings-section-title">{t('set.localJudgement')}</h3>
+              <LocalJudgementPanel />
             </div>
           </div>
         )}

@@ -437,8 +437,8 @@ describe('§410 闸门：truncate 位上的整句说明必须带 title', () => {
       //   2026-12-04 IPC 失败信封收口：智能标题开关失败回滚 +7 行 ⇒ 实测 1855。
       //   设置页 Linear 改造批：侧栏/搜索/锚点与 i18n 补丁使该格下移 ⇒ 实测 1924。
       //   纸墨自绘 Select 替换 SettingsModule 里 3 处原生 select（净删 7 行）⇒ 实测 1917。
-      //   本地模型/本机判据抽成独立页（SettingsModule 净删 16 行）⇒ 实测 1901。
-      'src/renderer/src/modules/settings/SettingsModule.tsx:1901(16字)'
+      //   本地模型从「能力与连接」独立成设置页签（SettingsModule 净 +5 行）⇒ 实测 1922。
+      'src/renderer/src/modules/settings/SettingsModule.tsx:1922(16字)'
     )
   })
 })

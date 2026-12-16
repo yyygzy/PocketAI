@@ -19,7 +19,6 @@ const TranslateModule = lazy(() => import('../modules/translate/TranslateModule'
 const ImageModule = lazy(() => import('../modules/image/ImageModule').then((m) => ({ default: m.ImageModule })))
 const SandboxModule = lazy(() => import('../modules/sandbox/SandboxModule').then((m) => ({ default: m.SandboxModule })))
 const TerminalModule = lazy(() => import('../modules/terminal/TerminalModule').then((m) => ({ default: m.TerminalModule })))
-const LocalModelModule = lazy(() => import('../modules/localmodel/LocalModelModule').then((m) => ({ default: m.LocalModelModule })))
 
 interface WorkspaceProps {
   activeModule: ModuleId
@@ -156,18 +155,6 @@ const ModuleBody: React.FC<{ id: ModuleId }> = ({ id }) => {
         <div className="flex-1 min-h-0">
           <Suspense fallback={<ModuleFallback />}>
             <TerminalModule />
-          </Suspense>
-        </div>
-      </div>
-    )
-  }
-  if (id === 'localmodel') {
-    return (
-      <div className="flex-1 overflow-hidden p-5 flex flex-col">
-        <Header title={t('workspace.localmodel.title')} subtitle={t('workspace.localmodel.subtitle')} />
-        <div className="flex-1 min-h-0 overflow-auto">
-          <Suspense fallback={<ModuleFallback />}>
-            <LocalModelModule />
           </Suspense>
         </div>
       </div>

@@ -101,7 +101,6 @@ export const zh = {
   'sidebar.image': '绘图',
   'sidebar.sandbox': '应用工坊',
   'sidebar.terminal': '终端',
-  'sidebar.localmodel': '本地模型',
   'sidebar.steward': '平台管家',
   'sidebar.settings': '设置',
   'sidebar.expand': '展开侧栏',
@@ -128,7 +127,6 @@ export const zh = {
   'tab.image': '绘图',
   'tab.sandbox': '沙箱',
   'tab.terminal': '终端',
-  'tab.localmodel': '本地模型',
   'tab.steward': '平台管家',
   'tab.settings': '设置',
 
@@ -145,8 +143,6 @@ export const zh = {
   'workspace.sandbox.subtitle': 'AI 生成迷你应用 · 隔离预览 · 产物管理',
   'workspace.terminal.title': '终端',
   'workspace.terminal.subtitle': '命令执行 · 输出查看 · 历史命令',
-  'workspace.localmodel.title': '本地模型',
-  'workspace.localmodel.subtitle': 'Ollama 引擎 · 本机判据',
   'workspace.settings.title': '设置',
   'workspace.settings.subtitle': '模型 · 能力 · 外观 · 网络 · 授权 · 数据',
   'workspace.steward.title': '平台管家',
@@ -1526,6 +1522,7 @@ export const zh = {
   // 设置页签（默认「模型与用量」）
   'set.tab.models': '模型与用量',
   'set.tab.capability': '能力与连接',
+  'set.tab.localmodel': '本地模型',
   'set.tab.appearance': '外观与交互',
   'set.tab.network': '网络与更新',
   'set.tab.license': '授权与路径',

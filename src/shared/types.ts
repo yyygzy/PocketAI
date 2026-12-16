@@ -2984,7 +2984,6 @@ export type SidebarModuleId =
   | 'image'
   | 'sandbox'
   | 'terminal'
-  | 'localmodel'
   | 'steward'
   | 'settings'
 
@@ -2999,7 +2998,6 @@ export const DEFAULT_SIDEBAR_ORDER: SidebarModuleId[] = [
   'image',
   'sandbox',
   'terminal',
-  'localmodel',
   'steward',
   'settings'
 ]
@@ -3013,8 +3011,8 @@ export const MAX_PINNED_SIDEBAR_MODULES = 4
 
 /**
  * 支持「弹出独立窗口」的模块（侧栏右键入口 + 渲染层路由 `#/detached?module=` 白名单共用）。
- * terminal / localmodel / steward / settings 不在列：terminal 依赖主窗口的审批与设备上下文，
- * 其余是全局面板，单独开窗没有意义。
+ * terminal / steward / settings 不在列：前者依赖主窗口的审批与设备上下文，后两者是全局面板，
+ * 单独开窗没有意义。
  */
 export const DETACHABLE_MODULE_IDS: SidebarModuleId[] = [
   'chat',

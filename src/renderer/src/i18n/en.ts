@@ -101,7 +101,6 @@ export const en = {
   'sidebar.image': 'Image',
   'sidebar.sandbox': 'App Studio',
   'sidebar.terminal': 'Terminal',
-  'sidebar.localmodel': 'Local Models',
   'sidebar.steward': 'Steward',
   'sidebar.settings': 'Settings',
   'sidebar.expand': 'Expand sidebar',
@@ -128,7 +127,6 @@ export const en = {
   'tab.image': 'Image',
   'tab.sandbox': 'Sandbox',
   'tab.terminal': 'Terminal',
-  'tab.localmodel': 'Local Models',
   'tab.steward': 'Steward',
   'tab.settings': 'Settings',
 
@@ -145,8 +143,6 @@ export const en = {
   'workspace.sandbox.subtitle': 'AI-generated mini apps · Isolated preview · Artifacts',
   'workspace.terminal.title': 'Terminal',
   'workspace.terminal.subtitle': 'Command execution · Output viewer · History',
-  'workspace.localmodel.title': 'Local Models',
-  'workspace.localmodel.subtitle': 'Ollama engine · Machine judgements',
   'workspace.settings.title': 'Settings',
   'workspace.settings.subtitle': 'Models · Capabilities · Appearance · Network · License · Data',
   'workspace.steward.title': 'Steward',
@@ -1525,6 +1521,7 @@ export const en = {
   // Settings tabs (default: Models & Usage)
   'set.tab.models': 'Models & Usage',
   'set.tab.capability': 'Capabilities & Connections',
+  'set.tab.localmodel': 'Local Models',
   'set.tab.appearance': 'Appearance & Interaction',
   'set.tab.network': 'Network & Updates',
   'set.tab.license': 'License & Paths',
