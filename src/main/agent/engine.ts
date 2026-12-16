@@ -72,6 +72,12 @@ import { injectAttachments, appendTextAttachments, buildImageParts } from '../ch
 import { errMsg, isAbortError } from '../error'
 import { createLogger } from '../logger'
 import { createApproval, toolArgsFingerprint } from './tool-approval'
+import {
+  buildPlanSystemPrompt,
+  parsePlanResult,
+  renderPlanInjection,
+  renderPlanMarkdown
+} from './planning'
 import { assistantAllowsPerRunGrant, isPerRunToolGrantEnabled, resolveRunToolScope } from './run-tool-scope'
 import { withRunContext } from './run-context'
 import { markRunStarted, markRunFinished, markRunCheckpoint, markRunAnchor } from '../chat/runtime-registry'
@@ -1954,23 +1960,39 @@ class AgentEngine {
       // 首轮对话（无历史工具调用）先让 LLM 输出执行计划，注入 system prompt 引导后续执行。
       // 规划失败不阻塞主流程；简单任务模型会输出"无需计划"。
       // 无工具/短单行输入时跳过规划（shouldSkipPlanning），避免白付一次 LLM 往返。
-      let planText = ''
+      let planInjection = ''
+      let planDisplay = ''
       const hasToolHistory = messages.some(
         (m) => m.role === 'tool' || (m.role === 'assistant' && m.tool_calls?.length)
       )
       // 规划是旁路 LLM 调用，usage 计入总用量（usage_events.kind='planning'），与主循环同一单价口径。
       // 仍遵守"每次 LLM 调用前查预算"：触顶就跳过规划，交给主循环的同一道闸收尾停止。
-      // v73 续跑跳过：计划文本本来就不落库（见下面 planText 的 emit 注释），统计上无从恢复，
+      // v73 续跑跳过：计划文本本来就不落库（见下面 planInjection 的 emit 注释），统计上无从恢复，
       // 重跑一次等于白付一次往返、还可能换出一份和已答内容不一致的计划 ⇒ 宁可不带计划继续。
       if (!resume && !hasToolHistory && !shouldSkipPlanning(content, tools.length) && !usageService.getHardBlockExceeded()) {
         try {
           const planAdapter = providerManager.getAdapter(target.providerId)
-          const planSystem = `你是一个任务规划助手。请分析用户的最新请求，制定简洁的执行计划。
-要求：
-1. 用数字编号列出步骤（1. 2. 3. ...），每步不超过 20 字
-2. 简单任务（问好、闲聊、一句话可答）输出"无需计划"
-3. 只输出计划本身，不要额外解释`
           const lastUserMsg = [...messages].reverse().find((m) => m.role === 'user')
+          const userRequest =
+            typeof lastUserMsg?.content === 'string' ? lastUserMsg.content : content
+          // 规划器与主循环共用同一份事实：助手角色、本轮实际工具面、工作目录、知识库/记忆片段。
+          // 只给最后一条用户消息时，规划容易写出当前工具做不到的步骤（见 planning.ts 头部说明）。
+          const assistantRole = assistant
+            ? [
+                assistant.name ? `助手：${assistant.name}` : '',
+                assistant.systemPrompt?.trim() ?? ''
+              ]
+                .filter(Boolean)
+                .join('\n')
+            : ''
+          const planSystem = buildPlanSystemPrompt({
+            userRequest,
+            assistantRole,
+            tools: catalogTools.map((t) => ({ id: t.id, description: t.description })),
+            knowledgeContext,
+            memoryContext,
+            workspaceDir: runWorkspaceDir
+          })
           const planMessages: AdapterChatMessage[] = [{ role: 'system', content: planSystem }]
           if (lastUserMsg) planMessages.push(lastUserMsg)
 
@@ -1979,12 +2001,11 @@ class AgentEngine {
             {
               model: target.model,
               signal: master.signal,
-              maxTokens: 512,
-              temperature: 0.3
+              maxTokens: 1024,
+              temperature: 0.2
             },
             { onDelta: () => {} }
           )
-          planText = (planResult.content || '').trim()
           recordSideCallUsage(
             'planning',
             { conversationId, requestId, stepIndex: 0 },
@@ -1992,14 +2013,24 @@ class AgentEngine {
             target.model,
             planResult.usage
           )
+          const parsedPlan = parsePlanResult(planResult.content || '', {
+            allowedToolIds: new Set(catalogTools.map((t) => t.id))
+          })
+          if (parsedPlan.kind === 'structured') {
+            planInjection = renderPlanInjection(parsedPlan.plan)
+            planDisplay = renderPlanMarkdown(parsedPlan.plan)
+          } else if (parsedPlan.kind === 'legacy') {
+            // 模型没吐 JSON 时退回旧式纯文本计划，行为不变
+            planInjection = `\n\n## 执行计划\n${parsedPlan.text}\n\n请按以上计划逐步执行，每步可调用工具获取中间结果，全部完成后给出最终回答。`
+            planDisplay = `**执行计划**\n${parsedPlan.text}`
+          }
         } catch {
           // 规划失败不阻塞主流程，降级为无计划模式
         }
       }
 
       // 将计划注入 system prompt，引导后续 ReAct 循环按计划执行
-      if (planText && planText !== '无需计划') {
-        const planInjection = `\n\n## 执行计划\n${planText}\n\n请按以上计划逐步执行，每步可调用工具获取中间结果，全部完成后给出最终回答。`
+      if (planInjection) {
         const sysMsg = messages.find((m) => m.role === 'system')
         if (sysMsg && typeof sysMsg.content === 'string') {
           sysMsg.content += planInjection
@@ -2010,7 +2041,7 @@ class AgentEngine {
           conversationId,
           stepIndex: 0,
           type: 'thought',
-          text: `**执行计划**\n${planText}`
+          text: planDisplay
         })
       }
 

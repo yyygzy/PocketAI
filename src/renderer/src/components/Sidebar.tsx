@@ -31,6 +31,7 @@ const MODULE_ICONS: Record<ModuleId, string> = {
   image: '🎨',
   sandbox: '🧩',
   terminal: '🖥️',
+  localmodel: '🦙',
   steward: '🛠️',
   settings: '⚙️'
 }

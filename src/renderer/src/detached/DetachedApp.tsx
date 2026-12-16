@@ -22,6 +22,7 @@ const MODULE_TITLES: Record<ModuleId, string> = {
   image: 'tab.image',
   sandbox: 'tab.sandbox',
   terminal: 'tab.terminal',
+  localmodel: 'tab.localmodel',
   steward: 'tab.steward',
   settings: 'tab.settings'
 }

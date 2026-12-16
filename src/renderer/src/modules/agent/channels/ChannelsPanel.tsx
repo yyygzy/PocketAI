@@ -225,7 +225,7 @@ export const ChannelsPanel: React.FC = () => {
   const needAppId = activeType === 'feishu' || activeType === 'dingtalk'
 
   return (
-    <div className="h-full overflow-y-auto pr-1 max-w-2xl space-y-3">
+    <div className="max-w-2xl space-y-3">
       {/* 说明 */}
       <p className="text-xs text-[var(--color-text-muted)] leading-relaxed">
         {t('channel.desc')}
