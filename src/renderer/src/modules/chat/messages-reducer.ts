@@ -113,12 +113,15 @@ export function messagesReducer(prev: AgentMessage[], action: MessagesAction): A
       if (e.type === 'todo' && e.todos) {
         // 任务清单：同一次运行内复用同一张卡片，每次 todo_write 整卡替换
         const id = `todos-${e.requestId}`
+        const planId = `plan-${e.requestId}`
+        const withPlanTodos = (list: AgentMessage[]): AgentMessage[] =>
+          list.map((m) => (m.id === planId && m.plan ? { ...m, planTodos: e.todos } : m))
         const idx = prev.findIndex((m) => m.id === id)
         if (idx !== -1) {
           const updated: AgentMessage = { ...prev[idx]!, todos: e.todos }
-          return prev.map((m, i) => (i === idx ? updated : m))
+          return withPlanTodos(prev.map((m, i) => (i === idx ? updated : m)))
         }
-        return [...prev, { id, role: 'assistant', text: '', todos: e.todos, stepIndex: e.stepIndex }]
+        return withPlanTodos([...prev, { id, role: 'assistant', text: '', todos: e.todos, stepIndex: e.stepIndex }])
       }
       if (e.type === 'plan') {
         if (!e.plan) return prev

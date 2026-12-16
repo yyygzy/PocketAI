@@ -24,7 +24,12 @@ export const LOCAL_REPLAN_FAILURE_THRESHOLD = 2
 const MAX_RECENT_RESULTS = 6
 const MAX_RESULT_CHARS = 300
 
-export type LocalReplanTrigger = 'tool_failures' | 'user_interjection'
+export type LocalReplanTrigger =
+  | 'tool_failures'
+  | 'user_interjection'
+  | 'step_budget'
+  | 'user_correction'
+  | 'plan_drift'
 
 export interface RecentToolResult {
   name: string
@@ -60,15 +65,58 @@ function clip(text: string, max: number): string {
   return t.length <= max ? t : `${t.slice(0, max)}…`
 }
 
-/** 是否达到局部重规划触发条件（连续失败阈值 + 次数上限） */
-export function shouldTriggerLocalReplan(input: {
-  consecutiveFailedToolSteps: number
+/** 触发原因的可读前缀，提示词与注入文本共用一份，避免两处说法漂移 */
+function triggerReason(trigger: LocalReplanTrigger, detail: string): string {
+  switch (trigger) {
+    case 'tool_failures':
+      return `工具执行连续失败：${clip(detail, 400)}`
+    case 'step_budget':
+      return `已达步数上限：${clip(detail, 400)}`
+    case 'user_correction':
+      return `用户明确否定当前做法：${clip(detail, 600)}`
+    case 'plan_drift':
+      return `计划与 todo 长期偏离：${clip(detail, 400)}`
+    default:
+      return `用户在运行中补充了要求：${clip(detail, 600)}`
+  }
+}
+
+/** 用户插话里带明确否定/纠偏信号时，按「用户否定」触发，而不是普通补充要求 */
+const USER_CORRECTION_RE = /(不对|不是这样|不是这个|搞错|搞错了|错了|别这样|不要这样|改成|改为|重来|重新来|取消刚才|先别|跑偏|偏了)/
+
+export function isUserCorrection(text: string): boolean {
+  return USER_CORRECTION_RE.test(text)
+}
+
+/**
+ * 计划与 todo 长期偏离：已执行若干工具步，计划步骤却一项都没被 todo 标记过进度。
+ * 只做「长期没有进展」这一件事的判断，不在这里改计划；触发后由模型修订剩余步骤。
+ */
+export function detectPlanTodoDrift(
+  plan: AgentPlan | null,
+  todo: TodoClosureSnapshot | null,
+  toolStepsDone: number
+): boolean {
+  if (!plan || !todo || plan.steps.length === 0 || todo.items.length === 0 || toolStepsDone < 4) return false
+  if (completedStepIdsFromTodo(plan, todo).size > 0) return false
+  return !todo.items.some((it) => it.status === 'completed' || it.status === 'in_progress')
+}
+
+export interface LocalReplanTriggerSignals {
+  consecutiveFailedToolSteps?: number
   localReplanCount: number
   maxLocalReplans?: number
-}): boolean {
+  userCorrection?: boolean
+  planDrift?: boolean
+}
+
+/** 是否达到局部重规划触发条件（循环失败 / 用户否定 / 计划偏离 + 次数上限） */
+export function shouldTriggerLocalReplan(input: LocalReplanTriggerSignals): boolean {
+  if (input.localReplanCount >= (input.maxLocalReplans ?? MAX_LOCAL_REPLANS)) return false
   return (
-    input.consecutiveFailedToolSteps >= LOCAL_REPLAN_FAILURE_THRESHOLD &&
-    input.localReplanCount < (input.maxLocalReplans ?? MAX_LOCAL_REPLANS)
+    (input.consecutiveFailedToolSteps ?? 0) >= LOCAL_REPLAN_FAILURE_THRESHOLD ||
+    input.userCorrection === true ||
+    input.planDrift === true
   )
 }
 
@@ -123,11 +171,7 @@ export function buildLocalReplanUserPrompt(input: LocalReplanPromptInput): strin
   }
 
   lines.push('\n## 触发原因')
-  if (input.trigger === 'tool_failures') {
-    lines.push(`工具执行连续失败：${clip(input.triggerDetail, 400)}`)
-  } else {
-    lines.push(`用户在运行中补充了要求：${clip(input.triggerDetail, 600)}`)
-  }
+  lines.push(triggerReason(input.trigger, input.triggerDetail))
 
   if (input.recentToolResults.length > 0) {
     lines.push('\n## 最近工具结果')
@@ -244,7 +288,15 @@ export function renderLocalReplanInjection(
   }
 ): string {
   const reason =
-    meta.trigger === 'tool_failures' ? '工具连续失败' : '用户运行中补充了新要求'
+    meta.trigger === 'tool_failures'
+      ? '工具连续失败'
+      : meta.trigger === 'step_budget'
+        ? '已达步数上限'
+        : meta.trigger === 'user_correction'
+          ? '用户否定当前做法'
+          : meta.trigger === 'plan_drift'
+            ? '计划与 todo 长期偏离'
+            : '用户运行中补充了新要求'
   const lines: string[] = [`[局部重规划] 触发原因：${reason}`]
   const done = plan.steps.filter((s) => meta.completedStepIds.has(s.id))
   const remaining = plan.steps.filter((s) => !meta.completedStepIds.has(s.id))

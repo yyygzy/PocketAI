@@ -86,6 +86,42 @@ describe('plan 事件 → 计划卡片', () => {
   })
 })
 
+describe('计划卡片实时进度', () => {
+  it('todo 事件回填计划卡：头部进度、步骤状态与依赖/工具随 todo 更新', () => {
+    stubPocketai({})
+    const planCards = messagesReducer([], {
+      type: 'step',
+      event: event({ plan: PLAN }),
+      unknownErrorText: '未知错误'
+    })
+    const cards = messagesReducer(planCards, {
+      type: 'step',
+      event: event({
+        type: 'todo',
+        stepIndex: 1,
+        todos: [
+          { content: '查看依赖', status: 'completed', stepId: '1' },
+          { content: '升级依赖', status: 'in_progress', stepId: '2' }
+        ]
+      }),
+      unknownErrorText: '未知错误'
+    })
+    expect(cards).toHaveLength(2)
+    expect(cards[0]!.planTodos).toHaveLength(2)
+    expect(cards[1]!.todos).toHaveLength(2)
+
+    const r = mountWithProviders(<AgentMessageCard m={cards[0]!} />)
+    expect(r.baseElement.querySelector('[data-testid="agent-plan-progress"]')!.textContent).toContain('1/2 已完成')
+    fireEvent.click(r.getByText(zh['agent.plan.title']))
+    const steps = r.baseElement.querySelectorAll('ol li')
+    expect(steps[0]!.getAttribute('data-plan-step-status')).toBe('completed')
+    expect(steps[0]!.textContent).toContain('fs.read')
+    expect(steps[1]!.getAttribute('data-plan-step-status')).toBe('in_progress')
+    expect(steps[1]!.textContent).toContain('依赖：1')
+    r.unmount()
+  })
+})
+
 describe('clarification 待确认区', () => {
   it('clarification 非空时默认（不展开）就显示待确认问题与回复提示', () => {
     stubPocketai({})

@@ -89,6 +89,9 @@ import {
   buildLocalReplanSystemPrompt,
   buildLocalReplanUserPrompt,
   completedStepIdsFromTodo,
+  detectPlanTodoDrift,
+  isUserCorrection,
+  LOCAL_REPLAN_FAILURE_THRESHOLD,
   mergeLocalReplan,
   parseLocalReplanResult,
   renderLocalReplanInjection,
@@ -2243,16 +2246,60 @@ class AgentEngine {
       }
 
       try {
+        // 仅澄清、无步骤：规划阶段已经问清楚了，本轮不进 LLM 循环，直接把问题作为最终回答，
+        // 等用户下一轮补充信息。否则模型会一边"等待回答"一边自作主张开工具。
+        const clarificationText = planSummary?.clarification?.trim() ?? ''
+        const clarificationOnly = clarificationText.length > 0 && (planSummary?.steps.length ?? 0) === 0
         // 状态机驱动：llm → tools → llm → ... → final
         // 首次触顶（stepCount >= maxSteps）时注入重规划提示并追加步数预算继续执行；
         // 再次触顶才跳出循环进入 degrade 降级
-        let state: AgentState = 'llm'
+        let state: AgentState = clarificationOnly ? 'final' : 'llm'
+        if (clarificationOnly) {
+          ctx.stepCount += 1
+          checkpoint('final', ctx.stepCount)
+          const msg = messageRepo.insert({
+            conversationId,
+            role: 'assistant',
+            content: clarificationText,
+            provider: target.providerId,
+            model: target.model,
+            status: 'done',
+            parentId: userMsg.id
+          })
+          ctx.finalContent = clarificationText
+          ctx.finalMessageId = msg.id
+          ctx.lastAssistantMsgId = msg.id
+          emit(IPC.AGENT_STEP_EVENT, {
+            requestId,
+            conversationId,
+            stepIndex: ctx.stepCount,
+            type: 'thought',
+            text: '_（计划需要补充信息，本轮等待你的回答）_'
+          })
+          emit(IPC.AGENT_STEP_EVENT, {
+            requestId,
+            conversationId,
+            stepIndex: ctx.stepCount,
+            type: 'final',
+            text: clarificationText,
+            messageId: msg.id,
+            done: true
+          })
+          safeTrace({
+            requestId,
+            conversationId,
+            stepIndex: ctx.stepCount,
+            stepType: 'final',
+            durationMs: 0,
+            status: 'success'
+          })
+        }
         let replanned = false
         while (state !== 'final') {
           // ── 闸门 1：中止（throw 让外层 catch 清理） ──
           this.checkAbort(ctx)
           // ── 闸门 2：maxSteps + 重规划（首次触顶 replan 后 continue；再次触顶 break） ──
-          const replanDecision = this.checkMaxSteps(ctx, replanned, checkpoint)
+          const replanDecision = await this.checkMaxSteps(ctx, replanned, checkpoint)
           if (replanDecision.replanned) replanned = true
           if (replanDecision.action === 'continue') continue
           if (replanDecision.action === 'break') break
@@ -3571,20 +3618,29 @@ class AgentEngine {
     } else if (!allFailed) {
       ctx.consecutiveFailedToolSteps = 0
     }
+    const planDrift = detectPlanTodoDrift(ctx.currentPlan, ctx.latestTodoClosure, ctx.toolStepsDone)
     if (
       ctx.pendingLocalReplan === null &&
       shouldTriggerLocalReplan({
         consecutiveFailedToolSteps: ctx.consecutiveFailedToolSteps,
-        localReplanCount: ctx.localReplanCount
+        localReplanCount: ctx.localReplanCount,
+        planDrift
       })
     ) {
-      const failedNames = results
-        .filter((r) => r?.isError)
-        .map((r) => r?.name)
-        .join(',')
-      ctx.pendingLocalReplan = {
-        trigger: 'tool_failures',
-        detail: `连续 ${ctx.consecutiveFailedToolSteps} 步工具全部失败（最近：${failedNames}）`
+      if (ctx.consecutiveFailedToolSteps >= LOCAL_REPLAN_FAILURE_THRESHOLD) {
+        const failedNames = results
+          .filter((r) => r?.isError)
+          .map((r) => r?.name)
+          .join(',')
+        ctx.pendingLocalReplan = {
+          trigger: 'tool_failures',
+          detail: `连续 ${ctx.consecutiveFailedToolSteps} 步工具全部失败（最近：${failedNames}）`
+        }
+      } else if (planDrift) {
+        ctx.pendingLocalReplan = {
+          trigger: 'plan_drift',
+          detail: `已执行 ${ctx.toolStepsDone} 个工具步，计划 ${ctx.currentPlan?.steps.length ?? 0} 步，todo 仍无任何步骤进度`
+        }
       }
     }
 
@@ -3657,22 +3713,32 @@ class AgentEngine {
     // 局部重规划（P1）：用户运行中补充要求时，排队一次局部重规划评估剩余计划。
     // 还没开始做事（无计划、零步）时不必重规划：整轮本来就会按新要求直接开始。
     if (ctx.currentPlan || ctx.toolStepsDone > 0 || ctx.stepCount > 0) {
+      const detail = pending
+        .map((p) => p.text)
+        .join(' / ')
+        .slice(0, 300)
       ctx.pendingLocalReplan = {
-        trigger: 'user_interjection',
-        detail: pending
-          .map((p) => p.text)
-          .join(' / ')
-          .slice(0, 300)
+        trigger: isUserCorrection(detail) ? 'user_correction' : 'user_interjection',
+        detail
       }
     }
   }
 
   /**
-   * 重规划节点（同步，无 LLM 调用）：首次超步数时注入重规划提示到内存上下文、
-   * 追加步数预算、emit replan 事件（渲染端显示提示条）、记 trace。
+   * 重规划节点：首次超步数时走局部重规划链路（LLM 产出结构化卡片并注入上下文）、
+   * 追加步数预算；失败时用旧文本提示兜底。trace 由链路或兜底各记一次。
    */
-  private runReplanStep(ctx: AgentRunContext): void {
+  private async runReplanStep(ctx: AgentRunContext): Promise<void> {
+    const previousMax = ctx.maxSteps
     ctx.maxSteps += REPLAN_EXTRA_STEPS
+    // 步数触顶也走同一条局部重规划链路：LLM 产出结构化摘要并上屏卡片。
+    // 失败/次数用尽时退回旧文本提示，保证内存上下文里始终有一条续跑指令。
+    const injected = await this.maybeRunLocalReplan(
+      ctx,
+      'step_budget',
+      `已达步数上限（${ctx.stepCount}/${previousMax}），请重新评估剩余步骤`
+    )
+    if (injected) return
     ctx.messages.push({ role: 'user', content: buildReplanPrompt(ctx.stepCount, REPLAN_EXTRA_STEPS) })
     ctx.emit(IPC.AGENT_STEP_EVENT, {
       requestId: ctx.requestId,
@@ -3704,16 +3770,16 @@ class AgentEngine {
    *  - 首次触顶 → replan 后返回 { action: 'continue', replanned: true }（while 上层 continue）
    *  - 再次触顶 → 返回 { action: 'break', replanned: true }（while 上层 break 进 degrade）
    */
-  private checkMaxSteps(
+  private async checkMaxSteps(
     ctx: AgentRunContext,
     replanned: boolean,
     checkpoint: (stage: ChatRunStage, stepsDone: number) => void
-  ): { action: 'none' | 'continue' | 'break'; replanned: boolean } {
+  ): Promise<{ action: 'none' | 'continue' | 'break'; replanned: boolean }> {
     if (ctx.stepCount < ctx.maxSteps) return { action: 'none', replanned: false }
     if (replanned) return { action: 'break', replanned: true }
     // v66：重规划也是一次模型调用，检查点先落到"第 N 步之后、正在思考"
     checkpoint('model', ctx.stepCount)
-    this.runReplanStep(ctx)
+    await this.runReplanStep(ctx)
     return { action: 'continue', replanned: true }
   }
 
@@ -3785,14 +3851,14 @@ class AgentEngine {
     ctx: AgentRunContext,
     trigger: LocalReplanTrigger,
     detail: string
-  ): Promise<void> {
+  ): Promise<boolean> {
     if (ctx.localReplanCount >= MAX_LOCAL_REPLANS) {
       logger.info('[agent] 跳过局部重规划: limit_reached')
-      return
+      return false
     }
     if (usageService.getHardBlockExceeded()) {
       logger.info('[agent] 跳过局部重规划: budget_blocked')
-      return
+      return false
     }
     // 一次尝试就计数：即使模型判断"无需调整"，也避免同一情况反复触发白付往返
     ctx.localReplanCount += 1
@@ -3846,7 +3912,7 @@ class AgentEngine {
           status: 'success',
           toolResult: 'replan none: no_adjustment'
         })
-        return
+        return false
       }
 
       const previousPlan = ctx.currentPlan
@@ -3862,9 +3928,19 @@ class AgentEngine {
               invalidatedAssumptions: parsed.output.invalidatedAssumptions,
               note: parsed.output.note
             })
-          : `[局部重规划] 触发原因：${
-              trigger === 'tool_failures' ? '工具连续失败' : '用户运行中补充了新要求'
-            }\n调整说明：${parsed.output.note || '原计划不再适用，请根据当前情况继续完成任务。'}`
+          : (() => {
+              const reason =
+                trigger === 'tool_failures'
+                  ? '工具连续失败'
+                  : trigger === 'step_budget'
+                    ? '已达步数上限'
+                    : trigger === 'user_correction'
+                      ? '用户否定当前做法'
+                      : trigger === 'plan_drift'
+                        ? '计划与 todo 长期偏离'
+                        : '用户运行中补充了新要求'
+              return `[局部重规划] 触发原因：${reason}\n调整说明：${parsed.output.note || '原计划不再适用，请根据当前情况继续完成任务。'}`
+            })()
         notice = buildLocalReplanNotice({
           trigger,
           detail,
@@ -3907,6 +3983,7 @@ class AgentEngine {
         status: 'success',
         toolResult: capRedactedTraceText(injection)
       })
+      return true
     } catch (e) {
       // 用户中止时让异常继续向上传播，中止不能被当成"重规划失败"吞掉
       if (isAbortError(e) || ctx.master.signal.aborted) throw e
@@ -3933,6 +4010,7 @@ class AgentEngine {
           detail: detail.slice(0, 300)
         }
       })
+      return false
     }
   }
 

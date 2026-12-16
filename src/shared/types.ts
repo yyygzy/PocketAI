@@ -1349,10 +1349,10 @@ export interface AgentPlanNotice {
 /**
  * 局部重规划事件的结构化摘要（type='replan'）。
  * 渲染端据此画折叠卡片（触发原因 + 剩余步骤变化），不再把整段注入提示词铺在聊天区；
- * 旧事件或步数触顶重规划没有这个字段，仍按纯文本提示条展示。
+ * 旧事件或重规划失败后的兜底文本提示没有这个字段，仍按纯文本提示条展示。
  */
 export interface AgentReplanNotice {
-  trigger: 'tool_failures' | 'user_interjection'
+  trigger: 'tool_failures' | 'user_interjection' | 'step_budget' | 'user_correction' | 'plan_drift'
   /** 触发细节：工具失败摘要或用户插话原文（已截断） */
   detail?: string
   /** 是否给出结构化步骤（false=模型只回了纯文本建议，没有步骤清单） */

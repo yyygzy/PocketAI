@@ -5,6 +5,8 @@ import {
   buildLocalReplanSystemPrompt,
   buildLocalReplanUserPrompt,
   completedStepIdsFromTodo,
+  detectPlanTodoDrift,
+  isUserCorrection,
   mergeLocalReplan,
   parseLocalReplanResult,
   renderLocalReplanInjection,
@@ -74,6 +76,46 @@ describe('shouldTriggerLocalReplan', () => {
   })
 })
 
+describe('新增触发信号', () => {
+  it('用户明确否定与计划偏离都能触发，且仍受次数上限约束', () => {
+    expect(shouldTriggerLocalReplan({ localReplanCount: 0, userCorrection: true })).toBe(true)
+    expect(shouldTriggerLocalReplan({ localReplanCount: 0, planDrift: true })).toBe(true)
+    expect(shouldTriggerLocalReplan({ localReplanCount: MAX_LOCAL_REPLANS, userCorrection: true })).toBe(false)
+    expect(shouldTriggerLocalReplan({ localReplanCount: MAX_LOCAL_REPLANS - 1, planDrift: true })).toBe(true)
+  })
+
+  it('isUserCorrection 只认明确纠偏措辞，普通补充不算否定', () => {
+    expect(isUserCorrection('不对，应该先跑测试')).toBe(true)
+    expect(isUserCorrection('别这样，改成 npm')).toBe(true)
+    expect(isUserCorrection('顺便把临时文件也删掉')).toBe(false)
+  })
+
+  it('detectPlanTodoDrift 要计划/todo 双方存在且长期无进展', () => {
+    expect(
+      detectPlanTodoDrift(
+        makePlan(),
+        makeTodo([{ content: '查看依赖', status: 'pending' }, { content: '升级依赖', status: 'pending' }]),
+        4
+      )
+    ).toBe(true)
+    expect(
+      detectPlanTodoDrift(
+        makePlan(),
+        makeTodo([{ content: '查看依赖', status: 'pending' }, { content: '升级依赖', status: 'pending' }]),
+        3
+      )
+    ).toBe(false)
+    expect(
+      detectPlanTodoDrift(
+        makePlan(),
+        makeTodo([{ content: '查看依赖', status: 'completed', stepId: '1' }]),
+        4
+      )
+    ).toBe(false)
+    expect(detectPlanTodoDrift(null, makeTodo([{ content: '查看依赖', status: 'pending' }]), 4)).toBe(false)
+  })
+})
+
 describe('completedStepIdsFromTodo', () => {
   it('按标题（忽略空白与大小写）匹配已完成步骤', () => {
     const plan = makePlan()
@@ -135,6 +177,33 @@ describe('局部重规划提示词', () => {
     })
     expect(text).toContain('用户在运行中补充了要求：顺便把临时文件也删掉')
     expect(text).toContain('尚无结构化计划')
+  })
+  it('步数触顶/用户否定/计划偏离各有独立触发原因文案', () => {
+    const base = {
+      userRequest: '继续任务',
+      plan: makePlan(),
+      completedStepIds: new Set<string>(),
+      recentToolResults: [],
+      tools: []
+    }
+    expect(
+      buildLocalReplanUserPrompt({ ...base, trigger: 'step_budget', triggerDetail: '已达步数上限（10/10）' })
+    ).toContain('已达步数上限：已达步数上限（10/10）')
+    expect(
+      buildLocalReplanUserPrompt({ ...base, trigger: 'user_correction', triggerDetail: '不对，改成 npm' })
+    ).toContain('用户明确否定当前做法：不对，改成 npm')
+    expect(
+      buildLocalReplanUserPrompt({ ...base, trigger: 'plan_drift', triggerDetail: 'todo 长期无进展' })
+    ).toContain('计划与 todo 长期偏离：todo 长期无进展')
+
+    expect(
+      renderLocalReplanInjection(makePlan(), {
+        trigger: 'step_budget',
+        completedStepIds: new Set(),
+        invalidatedAssumptions: [],
+        note: ''
+      })
+    ).toContain('触发原因：已达步数上限')
   })
 })
 

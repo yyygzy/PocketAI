@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { useI18n } from '../../i18n'
 import { CopyButton } from '../../components/CopyButton'
 import { AttachmentGrid } from '../../components/AttachmentGrid'
-import { extractFirstHtmlBlock, delegateRoleLabel, type AgentMessage } from './agent-shared'
+import { extractFirstHtmlBlock, delegateRoleLabel, planStepTodoStatus, type AgentMessage } from './agent-shared'
 import { readDelegateRoleForDisplay, parseDelegationResultChildPrefixes, DELEGATE_TOOL_NAME } from '../../../../shared/delegation-rules'
 import { HtmlBlockActions } from './HtmlBlockActions'
 import { FsWriteActions } from './FsWriteActions'
@@ -425,6 +425,7 @@ const AgentMessageCardImpl: React.FC<{
   // 执行计划卡片（P2）：结构化展示目标/步骤；clarification 非空时突出「待确认」区
   if (m.role === 'assistant' && m.plan) {
     const p = m.plan
+    const doneCount = p.steps.filter((s) => planStepTodoStatus(s, m.planTodos) === 'completed').length
     return (
       <div
         className="px-3 py-2 rounded-lg text-sm border border-[var(--color-border)] bg-[var(--color-input-bg)] max-w-[80%]"
@@ -442,8 +443,10 @@ const AgentMessageCardImpl: React.FC<{
               <span className="text-[11px] text-[var(--color-text-muted)] truncate max-w-[260px]">{p.goal}</span>
             )}
           </button>
-          <span className="ml-auto shrink-0 text-[11px] text-[var(--color-text-muted)]">
-            {t('agent.plan.stepCount', { count: p.steps.length })}
+          <span className="ml-auto shrink-0 text-[11px] text-[var(--color-text-muted)]" data-testid="agent-plan-progress">
+            {m.planTodos && m.planTodos.length > 0
+              ? t('agent.plan.progress', { done: doneCount, total: p.steps.length })
+              : t('agent.plan.stepCount', { count: p.steps.length })}
           </span>
         </div>
         {p.clarification && (
@@ -491,16 +494,32 @@ const AgentMessageCardImpl: React.FC<{
             <div>
               <div className="text-[11px] text-[var(--color-text-weak)]">{t('agent.plan.steps')}</div>
               <ol className="list-decimal pl-4 space-y-0.5">
-                {p.steps.map((s) => (
-                  <li key={s.id}>
-                    {s.title}
-                    {s.doneWhen && (
-                      <div className="text-[11px] text-[var(--color-text-weak)]">
-                        {t('agent.replan.doneWhen', { text: s.doneWhen })}
-                      </div>
-                    )}
-                  </li>
-                ))}
+                {p.steps.map((s) => {
+                  const status = planStepTodoStatus(s, m.planTodos)
+                  return (
+                    <li key={s.id} data-plan-step-status={status ?? 'pending'}>
+                      <span className="mr-1 select-none" aria-hidden="true">
+                        {status === 'completed' ? '✓' : status === 'in_progress' ? '▶' : '□'}
+                      </span>
+                      <span className={status === 'completed' ? 'line-through text-[var(--color-text-muted)]' : ''}>{s.title}</span>
+                      {s.doneWhen && (
+                        <div className="text-[11px] text-[var(--color-text-weak)]">
+                          {t('agent.replan.doneWhen', { text: s.doneWhen })}
+                        </div>
+                      )}
+                      {s.deps && s.deps.length > 0 && (
+                        <div className="text-[11px] text-[var(--color-text-weak)]">
+                          {t('agent.plan.deps', { text: s.deps.join('、') })}
+                        </div>
+                      )}
+                      {s.tools && s.tools.length > 0 && (
+                        <div className="text-[11px] text-[var(--color-text-weak)]">
+                          {t('agent.plan.tools', { text: s.tools.join('、') })}
+                        </div>
+                      )}
+                    </li>
+                  )
+                })}
               </ol>
             </div>
           </div>
@@ -515,7 +534,13 @@ const AgentMessageCardImpl: React.FC<{
     const triggerLabel =
       r.trigger === 'tool_failures'
         ? t('agent.replan.trigger.toolFailures')
-        : t('agent.replan.trigger.interjection')
+        : r.trigger === 'step_budget'
+          ? t('agent.replan.trigger.stepBudget')
+          : r.trigger === 'user_correction'
+            ? t('agent.replan.trigger.userCorrection')
+            : r.trigger === 'plan_drift'
+              ? t('agent.replan.trigger.planDrift')
+              : t('agent.replan.trigger.interjection')
     const summary = !r.structured
       ? t('agent.replan.fallback')
       : typeof r.previousRemainingCount === 'number'

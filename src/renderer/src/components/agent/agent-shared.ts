@@ -16,6 +16,8 @@ export interface AgentMessage {
   replan?: AgentReplanNotice
   /** 规划卡片（plan 事件带结构化计划摘要时才有；含 clarification 待确认区） */
   plan?: AgentPlanSummary
+  /** 规划卡片专用：同 request 的最新 todo 清单，用来把步骤状态实时映射到计划卡 */
+  planTodos?: TodoItem[]
   /** 规划/重规划失败轻量提示条（plan_notice 事件） */
   planNotice?: AgentPlanNotice
   stepIndex?: number
@@ -75,6 +77,21 @@ export function delegateRoleLabel(t: (key: string) => string, role: DelegateRole
   if (role === 'researcher') return t('agent.role.researcher')
   if (role === 'writer') return t('agent.role.writer')
   return t('agent.role.reviewer')
+}
+
+/**
+ * 计划步骤 ↔ todo 项映射：优先 stepId，其次归一化标题。
+ * 与 planning.ts 的 todoStatusForStep 同口径（todo_write 会重写标题，单靠 id 会漏）。
+ */
+export function planStepTodoStatus(
+  step: { id: string; title: string },
+  todos: TodoItem[] | undefined
+): TodoItem['status'] | undefined {
+  if (!todos || todos.length === 0) return undefined
+  const byId = todos.find((it) => it.stepId === step.id)
+  if (byId) return byId.status
+  const title = step.title.trim().replace(/\s+/g, '').toLowerCase()
+  return todos.find((it) => it.content.trim().replace(/\s+/g, '').toLowerCase() === title)?.status
 }
 
 /**
