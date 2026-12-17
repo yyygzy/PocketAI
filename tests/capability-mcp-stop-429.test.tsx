@@ -118,6 +118,37 @@ beforeEach(() => {
   ;(Element.prototype as unknown as { scrollTo: () => void }).scrollTo = () => {}
 })
 
+describe('U-04② 内置助手一键复制入口', () => {
+  it('无自定义助手时按钮可点：复制后直接进编辑器，并给出复制成功提示', async () => {
+    const builtin = {
+      id: 'builtin-a',
+      name: 'PROBE-内置',
+      isBuiltin: true,
+      toolPermissions: []
+    } as unknown as AssistantRecord
+    const duplicated = { ...builtin, id: 'a2', name: 'PROBE-内置（副本）', isBuiltin: false } as unknown as AssistantRecord
+    mount({
+      listAssistants: () => [builtin],
+      duplicateAssistant: (id: string) => {
+        expect(id).toBe('builtin-a')
+        return duplicated
+      },
+      listKnowledgeBases: () => [],
+      listAvailableTools: () => []
+    })
+    await openMcpDetail()
+    const btn = screen.getByRole('button', { name: L('cap.copyBuiltin') })
+    expect((btn as HTMLButtonElement).disabled).toBe(false)
+    fireEvent.click(btn)
+    await waitFor(
+      () => expect(bodyText()).toContain(L('cap.assistantCopied').replace('{name}', duplicated.name)),
+      MOUNT_BUDGET
+    )
+    expect(pocketaiCalls().filter((c) => c.fn === 'duplicateAssistant').map((c) => c.args[0])).toEqual(['builtin-a'])
+    expect(await screen.findByDisplayValue(duplicated.name, {}, MOUNT_BUDGET)).toBeTruthy()
+  })
+})
+
 describe('429 能力中心：停止按钮', () => {
   it('运行中才出现停止键；停成功后运行态/工具清单/授权数一起退回「已配置未启动」', async () => {
     let running = true

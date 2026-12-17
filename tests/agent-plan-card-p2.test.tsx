@@ -3,10 +3,12 @@
 // 2) 计划步骤与 todo 关联：todo_write 的 stepId 归一化、快照保留，重规划卡片显示 todo 状态；
 // 3) clarification 待确认卡片：plan 事件带结构化摘要 → 计划卡，「待确认」区默认可见。
 // @vitest-environment jsdom
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { fireEvent } from '@testing-library/react'
 import { mountWithProviders, stubPocketai } from './helpers/renderer'
 import { AgentMessageCard } from '../src/renderer/src/components/agent/AgentMessageCard'
+import type { AgentMessage } from '../src/renderer/src/components/agent/agent-shared'
+import { DELEGATE_TOOL_NAME } from '../src/shared/delegation-rules'
 import { messagesReducer } from '../src/renderer/src/modules/chat/messages-reducer'
 import { normalizeTodos, parseTodoClosureSnapshot } from '../src/main/tools/todo-write'
 import { zh } from '../src/renderer/src/i18n/zh'
@@ -118,6 +120,51 @@ describe('计划卡片实时进度', () => {
     expect(steps[0]!.textContent).toContain('fs.read')
     expect(steps[1]!.getAttribute('data-plan-step-status')).toBe('in_progress')
     expect(steps[1]!.textContent).toContain('依赖：1')
+    r.unmount()
+  })
+})
+
+describe('U-04③ 委派返回卡子会话入口', () => {
+  const delegateText = '【子代理 researcher（独立会话 1234abcd）】调研完成'
+
+  const delegatedCard: AgentMessage = {
+    id: 'delegate-res',
+    role: 'tool',
+    text: delegateText,
+    stepIndex: 2,
+    toolResult: {
+      toolCallId: 'call-1',
+      content: delegateText,
+      isError: false,
+      name: DELEGATE_TOOL_NAME,
+      arguments: ''
+    } as unknown as AgentMessage['toolResult']
+  }
+
+  it('前缀唯一命中时渲染入口并回传解析后的会话 id', () => {
+    stubPocketai({})
+    const onOpen = vi.fn()
+    const r = mountWithProviders(
+      <AgentMessageCard
+        m={delegatedCard}
+        onOpenSubSession={onOpen}
+        resolveSubSessions={(prefixes) => (prefixes.length === 1 ? [{ id: `conv-${prefixes[0]}` }] : [])}
+      />
+    )
+    const btn = r.getByTestId('agent-msg-open-sub-delegate-res-0')
+    expect(btn.textContent).toBe(zh['agent.openSubSession'])
+    expect(btn.getAttribute('title')).toBe('conv-1234abcd')
+    fireEvent.click(btn)
+    expect(onOpen).toHaveBeenCalledWith('conv-1234abcd')
+    r.unmount()
+  })
+
+  it('前缀解析不出唯一子会话时不渲染入口', () => {
+    stubPocketai({})
+    const r = mountWithProviders(
+      <AgentMessageCard m={delegatedCard} onOpenSubSession={vi.fn()} resolveSubSessions={() => []} />
+    )
+    expect(r.queryByTestId('agent-msg-open-sub-delegate-res-0')).toBeNull()
     r.unmount()
   })
 })

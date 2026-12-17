@@ -279,7 +279,9 @@ describe('§410 闸门：truncate 位上的整句说明必须带 title', () => {
     // 纸墨自绘 Select：原生 select 全仓替换（49 处），Select.tsx 触发器当前选项 label 与弹层
     //   每行 opt.label 各挂一颗 min-w-0 truncate（均裁数据值，无 t() 键）⇒ 纯数据 +2 ⇒
     //   总数 109→111、纯数据 88→90，其余三桶不变。
-    ).toBe('111/7/3/4/14/90')
+    // 规划 P2（030c8385）：AgentMessageCard 计划头新增 p.goal 摘要位（数据值，已补 title={p.goal}）
+    //   ⇒ 总数 111→112、纯数据 90→91，其余三桶不变。
+    ).toBe('112/7/3/4/14/91')
   })
 
   it('名单等式：4 颗「整句说明挂在 truncate 且没 title」逐颗认身份，多一颗少一颗都红', () => {
@@ -421,7 +423,8 @@ describe('§410 闸门：truncate 位上的整句说明必须带 title', () => {
     // dc0852e9 移除消息转发/编辑后重发，删掉转发来源摘要与会话选择按钮两颗纯数据位 ⇒ 90→88。
     // 纸墨自绘 Select：触发器当前选项 label、弹层每行 opt.label 各一颗 min-w-0 truncate（裁数据值）
     //   ⇒ 纯数据 88→90。
-    expect(dataSites.length, `纯数据位现数 ${dataSites.length}＝裁的是文件名／标题这类值`).toBe(90)
+    // 规划 P2（030c8385）：计划卡头 p.goal 摘要位（纯数据，已补 title={p.goal}）⇒ 90→91。
+    expect(dataSites.length, `纯数据位现数 ${dataSites.length}＝裁的是文件名／标题这类值`).toBe(91)
     // 混合位里最像"句子被连坐"的一档：字典句 ≥10 字（这些将来要单独判，本枚只列不判）
     const longish = mixedSites.filter((r) => r.maxZh >= 10).map((r) => `${r.file}:${r.line}(${r.maxZh}字)`)
     expect(longish.join(' '), `混合位里字典句 ≥10 字的现数：${longish.join(' ')}`).toBe(

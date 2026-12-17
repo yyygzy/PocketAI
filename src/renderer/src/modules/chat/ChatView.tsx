@@ -1047,6 +1047,19 @@ export const ChatView: React.FC<Props> = ({
     [providers]
   )
 
+  // 只读子会话（B133）：消息区所有「改对话历史/状态」的入口一律不挂——
+  // 消息卡的删除/重跑/回复/星标/置顶/提醒/勾选、分支对比删除、跟进 chip 发消息、存为 runbook。
+  // 各子组件都按 props 是否提供来渲染按钮与右键项，故传 undefined 即整条入口消失（含右键菜单），
+  // 不必在 handler 层逐个补 if(readonly)。导航类（跳转引用/切分支/打开子会话/返回父级）与复制导出保留。
+  const rwToggleSelect = readonly ? undefined : toggleSelect
+  const rwDeleteOne = readonly ? undefined : handleDeleteOne
+  const rwReply = readonly ? undefined : handleReply
+  const rwToggleStar = readonly ? undefined : onToggleStar
+  const rwTogglePin = readonly ? undefined : onTogglePin
+  const rwRegenerate = readonly ? undefined : onRegenerate
+  const rwRemind = readonly ? undefined : onRemind
+  const rwSaveRunbook = readonly ? undefined : onSaveRunAsRunbook
+
   return (
     <div className="flex-1 flex flex-col min-w-0">
       {/* 顶部模型选择栏 */}
@@ -1238,14 +1251,16 @@ export const ChatView: React.FC<Props> = ({
                   <span className="shrink-0">{m.role === 'user' ? t('chat.you') : t('chat.assistant')}:</span>
                   <span className="truncate">{m.content.replace(/\s+/g, ' ').slice(0, 80)}</span>
                 </button>
-                <button
-                  onClick={() => onTogglePin?.(m.id, false)}
-                  title={t('chat.unpin')}
-                  aria-label={t('chat.unpin')}
-                  className="shrink-0 opacity-0 group-hover/pin:opacity-100 text-[var(--color-text-muted)] hover:text-[var(--color-danger)] transition-opacity"
-                >
-                  ✕
-                </button>
+                {!readonly && (
+                  <button
+                    onClick={() => rwTogglePin?.(m.id, false)}
+                    title={t('chat.unpin')}
+                    aria-label={t('chat.unpin')}
+                    className="shrink-0 opacity-0 group-hover/pin:opacity-100 text-[var(--color-text-muted)] hover:text-[var(--color-danger)] transition-opacity"
+                  >
+                    ✕
+                  </button>
+                )}
               </div>
             ))}
             {!pinsExpanded && pinnedList.length > 3 && (
@@ -1260,8 +1275,8 @@ export const ChatView: React.FC<Props> = ({
         </div>
       )}
 
-      {/* 批量操作栏（选中消息时显示） */}
-      {selectedIds.size > 0 && (
+      {/* 批量操作栏（选中消息时显示；只读子会话不出现） */}
+      {!readonly && selectedIds.size > 0 && (
         <div className="shrink-0 flex items-center gap-3 px-4 py-2 border-b border-[var(--color-border)] bg-[var(--color-hover-overlay)]">
           <span className="text-xs text-[var(--color-text-muted)]">
             {t('chatview.selectedCount', { n: selectedIds.size })}
@@ -1439,16 +1454,16 @@ export const ChatView: React.FC<Props> = ({
                         onJumpToReply={onJumpToReply}
                         selected={selectedIds.has(turn.user.id)}
                         highlight={highlightMsgId === turn.user.id}
-                        onToggleSelect={toggleSelect}
-                        onDelete={handleDeleteOne}
-                        onReply={handleReply}
+                        onToggleSelect={rwToggleSelect}
+                        onDelete={rwDeleteOne}
+                        onReply={rwReply}
                         starred={turn.user.starred}
-                        onToggleStar={onToggleStar}
+                        onToggleStar={rwToggleStar}
                         pinned={turn.user.pinned}
-                        onTogglePin={onTogglePin}
+                        onTogglePin={rwTogglePin}
                         fromFallback={false}
                         selectMode={selectedIds.size > 0}
-                        onRemind={onRemind}
+                        onRemind={rwRemind}
                       />
                     )}
                     {agentCards ? (
@@ -1476,8 +1491,8 @@ export const ChatView: React.FC<Props> = ({
                         activeIndex={activeIdx}
                         onActivate={(bi) => activateBranch(turnKey, batchKeyOf(turn.batches[bi]!, bi))}
                         selectedIds={selectedIds}
-                        onToggleSelect={toggleSelect}
-                        onDelete={handleDeleteOne}
+                        onToggleSelect={rwToggleSelect}
+                        onDelete={rwDeleteOne}
                         pricing={pricing}
                         providers={providers}
                       />
@@ -1500,17 +1515,17 @@ export const ChatView: React.FC<Props> = ({
                         onJumpToReply={onJumpToReply}
                         selected={selectedIds.has(msg.id)}
                         highlight={highlightMsgId === msg.id}
-                        onToggleSelect={toggleSelect}
-                        onDelete={handleDeleteOne}
-                        onRegenerate={onRegenerate}
-                        onReply={handleReply}
+                        onToggleSelect={rwToggleSelect}
+                        onDelete={rwDeleteOne}
+                        onRegenerate={rwRegenerate}
+                        onReply={rwReply}
                         starred={msg.starred}
-                        onToggleStar={onToggleStar}
+                        onToggleStar={rwToggleStar}
                         pinned={msg.pinned}
-                        onTogglePin={onTogglePin}
+                        onTogglePin={rwTogglePin}
                         fromFallback={fromFallbackIds?.has(msg.id) ?? false}
                         selectMode={selectedIds.size > 0}
-                        onRemind={onRemind}
+                        onRemind={rwRemind}
                       />
                     ) : activeBatch.length > 1 ? (
                       <ComparisonColumns
@@ -1523,8 +1538,8 @@ export const ChatView: React.FC<Props> = ({
                         }))}
                         messageIds={activeBatch.map((r) => r.id)}
                         selectedIds={selectedIds}
-                        onToggleSelect={toggleSelect}
-                        onDelete={handleDeleteOne}
+                        onToggleSelect={rwToggleSelect}
+                        onDelete={rwDeleteOne}
                       />
                     ) : null}
                     {/* 跟进推荐 chip：finalMessageId 由主进程 generateSuggestions 定位，此处按 turn.items 最后一条 assistant id 匹配 */}
@@ -1532,6 +1547,8 @@ export const ChatView: React.FC<Props> = ({
                       const lastAsst = [...turn.items].reverse().find((m) => m.role === 'assistant')
                       const chipList = lastAsst ? suggestionsByMsgId.get(lastAsst.id) : undefined
                       if (!chipList || chipList.length === 0) return null
+                      // 只读子会话不挂跟进 chip（点了会发新消息，破坏只读语义）
+                      if (readonly) return null
                       // streaming/error/aborted 状态不挂 chip（主进程 generateSuggestions 也跳过了非 done 的 run）
                       if (lastAsst && lastAsst.status !== 'done') return null
                       return (
@@ -1560,8 +1577,8 @@ export const ChatView: React.FC<Props> = ({
                             : undefined
                         }
                         onSaveAsRunbook={
-                          onSaveRunAsRunbook
-                            ? () => onSaveRunAsRunbook(runSummary.requestId)
+                          rwSaveRunbook
+                            ? () => rwSaveRunbook(runSummary.requestId)
                             : undefined
                         }
                       />

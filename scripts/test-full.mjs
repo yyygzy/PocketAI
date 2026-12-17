@@ -32,7 +32,7 @@ const TEST_FILE_RE = /\.(test|spec)\.(ts|tsx)$/
 
 // ── 可调常量（别在流程里散落魔法数） ──────────────────────
 const FULL_MAX_WORKERS = 4 // 全量并发：8 worker 只快约 3.6%，瓶颈是每文件 jsdom 初始化
-const RETRY_POOL = 'threads' // 补跑用 worker_threads，避开 fork 池的启动开销
+const RETRY_POOL = 'vmThreads' // 补跑用 vmThreads，避开 fork 池的启动开销与 runner context 丢失
 const RETRY_MAX_WORKERS = 2 // 补跑并发刻意压低：被吞本来就是并发抢机器导致的
 const RETRY_BATCH_SIZE = 8 // 每批补跑多少个文件，批越小越不容易再次整批被吞
 const RETRY_MAX_ROUNDS = 2 // 同一批最多补跑几轮；仍不出现则判「超时被吞」

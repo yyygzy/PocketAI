@@ -102,7 +102,7 @@
 >
 > 2026-11-30 落地（①②③④ 已实施，⑤ 仍待拍板）：①replayable 徽标可点触发账本回放（busy 置灰，结果复用检查器渲染，四语文案同步改写）；②能力中心授权区内置助手行改可点复制、复制后直接进编辑器 focusMcp；③委派返回卡按 `parseDelegationResultChildPrefixes` 的 8 位前缀唯一命中给入口，ChatModule 经 `listChildConversations` 拉直接子会话（读失败按空处理），侧栏口径不动；④助手级 per-run 授权三态（迁移 v90：`assistants.per_run_tool_grant` 可空列，NULL=跟随全局/false=显式禁/true=显式允许，全局开关是总闸只做收窄），判定收敛在纯函数 `assistantAllowsPerRunGrant`（引擎 run 准入与 policySnapshot/RunbookPanel 勾选 UI 消费同一份），AssistantEditor 工具权限区三态 checkbox，duplicate 与 toolPermissions 同口径复制，save 区分「未传保持」与「显式 null 重置」。测试：`assistant-per-run-grant-real-db.test.ts`（真库迁移/三态往返/未传保持/duplicate）+ 437 徽标测试更新；⑤低配档自动收起（M–L）2026-11-30 拍板「不藏」：维持 `ZeroToolCallNotice`「只提示、不阻断」既有契约，本项否决收口。
 
-- **现状**：dry-run 回放已落地但无 UI 入口、真机未验；`perRunToolGrant` 默认关闭；内置助手不能直接改工具授权，必须先“复制为我的助手”；子会话仍不进侧栏。能力投资已经发生，但用户够不着。
+- **现状（2026-12-17 复核）**：①②③④入口已挂齐并完成四语覆盖；dry-run 真机一轮验收仍待外部条件，子会话不进侧栏的口径不动；⑤已拍板否决，维持 `ZeroToolCallNotice`「只提示、不阻断」。
 - **建议方向**：把 dry-run 挂到回放四态徽标旁；per-run 授权做成助手级显式开关；内置助手在 MCP 授权页给“一键复制为我的助手”；低配档能力检测从“只提示”升级为自动收起不可用工具入口；子会话至少在消息卡片里可展开。
 - **证据**：
   - 内部：`docs/product-plan-2026-11.md:106,158,183`；`src/main/run-tool-scope.ts:18`；`src/shared/types.ts:1909,3509`；`docs/agent-multi-role-plan.md:233,387`；`src/renderer/src/i18n/zh.ts:655,1051,2151`；验收清单 B51。
@@ -110,7 +110,7 @@
   1. 回放徽标旁有可点的 dry-run 入口，真机走完一轮并留验收记录。
   2. per-run 授权开关默认状态、开启后行为、关闭后忽略 scope 均有测试。
   3. 内置助手点 MCP 工具时给出一键复制路径，复制后立即可勾选。
-  4. 低配档自动隐藏工具循环/截图问答/长任务续跑；Linux 给可操作提示而非只说不支持。
+  4. ⑤低配档自动收起入口已拍板否决：维持 `ZeroToolCallNotice`「只提示、不阻断」，不隐藏工具循环/截图问答/长任务续跑入口；Linux 可操作提示另按既有口径跟踪。
 
 ### U-05 发布资产一致性与真机闸门（P0 / M / 已验收 1/2/5 通过，3/4 未验）
 
@@ -124,9 +124,14 @@
 > - `check:update-yml` 对 `dist/` 与 `artifacts/` **双目录通过**（version 1.3.0、sha512/size 一致）。
 > - 批次对齐验收 1 通过、sha512/size 验收 2 通过；macOS 真机授权、混合 DPI 多屏、Windows WPS COM 三路仍未验（验收 3）；HANDOVER 同步更新（验收 4）；OS 强制评估 2026-12-11 已评估维持收口口径（验收 5）。
 > - `artifacts/` 仍无 `SHA256SUMS.txt`（latest.yml 有 sha512 用于增量更新；SHA256SUMS 为外部分发完整性补充，低优先级待评估）。
+> **2026-12-17 入口/四语/测试复核（已改代码与测试，未重出包、未动真机结论）**：
+> - **入口**：核心闸门 `check:update-yml` 早有 npm（`package.json`）+ CI（`.github/workflows/release.yml`）双入口；发布前总检查 `release-check.mjs`（覆盖验收 1/2：产物/清单核对、签发→验签闭环）此前只能手写 `node scripts/release-check.mjs`，无任何 npm 入口——同 U-04「能力够不着」同构。本轮补 `check:release` / `check:release:quick`（后者 `--quick` 跳 tsc+build）两条入口。
+> - **四语**：U-05 是发布/CI 侧闸门，无上屏文案，四语 N/A；应用内更新入口 `upd.*`（currentVersion / available / checkBtn 等）zh/en/ja/ko 早已齐，本次只读复核未改 i18n。
+> - **测试**：`tests/check-update-yml.test.ts` 原有 4 例（全对 / sha512 不符 / size 不符 / 资产缺失），本轮补 4 例（version 不符、顶层 path 不在 `files[]`、双清单任一份坏即红、中文清单 `最新.yml` 按清单核对并 WARN 而 `builder-debug.yml` 不参与）+ 2 条入口回归钉（两条 npm 脚本指向正确），累计 10 例。
+> - **台账纠错**：上条「`artifacts/` 仍无 `SHA256SUMS.txt`」为旧快照——该文件已由 `scripts/collect-installers.cjs` 自动生成，`artifacts/SHA256SUMS.txt` 实际存在（NSIS + Portable 两条 sha256）；SHA-512（latest.yml 增量更新）与 SHA-256（外部分发完整性）两套互补，勿混。真机验收 3（macOS 授权 / 混合 DPI / Windows WPS COM）结论不变，仍是运维项。
 
-- **现状**：Linux 资产已于 2026-12-04 按 HEAD `2f07f35` 重出并对齐；Windows **NSIS 装机版 + Portable** 已于 2026-12-11 按 HEAD `d9863640` 重出并收拢到 `artifacts/`（批次对齐、`check:update-yml` 双目录通过）；WPS 打开 CSV（B260）与带公式 XLSX（B241）均已于 2026-12-04 在 Linux WPS 真机补验（见第十三、十四节）；**macOS 截图授权真机、跨 DPI 多屏、Windows WPS COM 三路仍未闭合**；tag/Release 未发。
-- **建议方向**：Windows/Linux 资产均已对齐各自 HEAD 与 `latest*.yml`；U-01 OS 强制已评估否决（维持收口口径）；剩余真机闸门——macOS 截图授权真机步骤（见第十一节）、混合 DPI 多屏、Windows WPS COM 三路（在 Windows 跑 `scripts/wps-com-probe.ps1 -XlsxPath data\tmp\wps-b241-sample.xlsx -OpenWorkbook`）、tag/Release 状态复核、`artifacts/` 补充 `SHA256SUMS.txt`（低优先级，外部分发完整性）。
+- **现状（2026-12-17 复核）**：Linux 资产已于 2026-12-04 按 HEAD `2f07f35` 重出并对齐；Windows **NSIS 装机版 + Portable** 已于 2026-12-11 按 HEAD `d9863640` 重出并收拢到 `artifacts/`（批次对齐、`check:update-yml` 双目录通过）；`SHA256SUMS.txt` 已由 `collect-installers.cjs` 自动生成并存在；入口/四语/测试本轮复核闭合（`release-check.mjs` 补 npm 入口、`check-update-yml.test.ts` 补至 10 例、四语 N/A 但 `upd.*` 齐）；WPS 打开 CSV（B260）与带公式 XLSX（B241）均已于 2026-12-04 在 Linux WPS 真机补验（见第十三、十四节）；**macOS 截图授权真机、跨 DPI 多屏、Windows WPS COM 三路仍未闭合**；tag/Release 未发。
+- **建议方向**：Windows/Linux 资产均已对齐各自 HEAD 与 `latest*.yml`；U-01 OS 强制已评估否决（维持收口口径）；剩余真机闸门——macOS 截图授权真机步骤（见第十一节）、混合 DPI 多屏、Windows WPS COM 三路（在 Windows 跑 `scripts/wps-com-probe.ps1 -XlsxPath data\tmp\wps-b241-sample.xlsx -OpenWorkbook`）、tag/Release 状态复核；`SHA256SUMS.txt` 已自动生成（验收 2 的 sha512 与之互补，非缺口）。
 - **U-01 转入的 OS 强制评估（2026-11-30，2026-12-11 已评估）**：在多台干净真机（无第三方安全软件 / 有腾讯管家或 360 等各一台）复跑 `scripts/u01-sandbox-probe/win-sandbox-probe.ps1`，回答两问：① `SECURITY_CAPABILITIES` 子进程（文件隔离 + stdio 管道）在无安全软件机器上是否可用；② 接受管理员权限的前提下防火墙 per-domain 规则是否可稳定下发。两问均通过才重新立项 OS 强制实现；任一不通过则维持「策略保存 + 透明留痕」收口口径。**2026-12-11 结论：② 前提不成立（防火墙无 FQDN 出站条件，per-domain 需 WFP 驱动或代理）⇒ 正式否决；① 本机被管家拦截无法验证，且即使可用也只是全通/全断网络语义，不作为产品承诺。详见 U-01 节 2026-12-11 评估条。**
 - **证据**：
   - 内部：`HANDOVER.md:259,326`；`docs/release-notes-1.3.0.md:10,153`；`docs/product-plan-2026-11.md:56,160`；`docs/agent-multi-role-plan.md:3`；`scripts/u01-sandbox-probe/win-sandbox-probe.ps1`（U-01 转入）。
@@ -202,8 +207,8 @@
 > - 验收时段日志 0 WARN / 0 ERROR；测试 server 与测试公钥已全部清理（应用数据恢复原状）。
 > - 剩余：无。U-07 复测 ≤2048 已于 2026-12-02 完成（见 U-07 节真机复测块：真实分词 1853 达标）；验收注记：安装落库记录名取 display_name（验收驱动首版按 manifest.name 匹配而漏检，非产品缺陷）。
 
-- **现状**：已有模板、连接器目录、JSON 导入导出；但 Python 模板仍需“先保存 → 安装依赖 → 再启动”，小白容易卡在 Node/Python 与依赖上。
-- **建议方向**：支持 Anthropic 开源的 `.mcpb`（MCP Bundle）格式：拖入即安装，内置 Node/Python 运行时，敏感配置进系统钥匙串，自动更新；建可信目录，展示发布者、版本、来源、权限、审阅状态和风险等级。
+- **现状（2026-12-17 复核）**：插件包「**选文件 → 解包 → 预览确认 → 安装启动**」链路已落地，含包级验签三态（unsigned/verified/untrusted）、user_config 表单、内置 Node 开关、便携 Node 下载；Python 模板的「先保存 → 安装依赖 → 再启动」痛点由内置 Node（批次②）+ 模板/目录能力部分缓解。渲染层入口仅 MCP 面板「安装插件包」按钮（`McpPanel.tsx` 的 `mcp-mcpb-open` → `McpMcpbModal.handlePick` 调无参 `inspectMcpb()` 弹系统对话框）。**「拖入即安装」未实现**：全仓 `onDrop` 仅 5 处且都属聊天附件/会话 DnD，MCP 面板与 Modal 无 `onDrop`/`dataTransfer`，preload `inspectMcpb()` 也不收路径入参——要补需新增「拖入文件 → 主进程」通道并保持 SEC-6 一次性 pathToken 口径（不让渲染层持绝对路径），属功能开发、待拍板，不在这次入口/四语/测试收口内。四语：`agent.mcpb*` 22 把、`mcpbSig*`、`agent.f.node*`、`builtinNodeToggle/Hint`、`catalogPublisher`、`outbound.*nodePortable` zh/en/ja/ko 逐把齐全，无动态拼 key、无缺口。测试：批次①②③的纯函数/主进程侧有 `mcpb-shared`(21)/`mcpb-install`(15)/`mcpb-signature`(13)/`node-runtime`(20)/`mcp-manager`(107) 钉住；本轮补 `tests/mcpb-modal.test.tsx`(9 例)覆盖此前空白的 Modal 渲染层（信任三态 DOM、user_config 表单 sensitive 不预填、自申报工具标注、平台拒装、选文件→安装→结果页 SEC-6 令牌口径）。
+- **建议方向**：支持 Anthropic 开源的 `.mcpb`（MCP Bundle）格式：**选文件安装**（拖入即安装未实现，见上，待拍板），内置 Node/Python 运行时，敏感配置进系统钥匙串，自动更新；建可信目录，展示发布者、版本、来源、权限、审阅状态和风险等级。
 - **证据**：
   - 内部：`src/shared/mcp-templates.ts:30-183`；`src/renderer/src/modules/agent/mcp/McpTemplatesModal.tsx`；`src/renderer/src/modules/agent/mcp/McpCatalogModal.tsx`；`src/renderer/src/i18n/zh.ts:762-774,859-865`。
   - 外部：Anthropic Desktop Extensions（2025-06-26 发布，2025-09-11 改名 `.mcpb`）；https://www.anthropic.com/research/desktop-extensions

@@ -440,7 +440,7 @@ const AgentMessageCardImpl: React.FC<{
             <span className="text-[10px] text-[var(--color-text-muted)]">{showPlan ? '▼' : '▶'}</span>
             <span className="text-xs font-medium text-[var(--color-text)]">{t('agent.plan.title')}</span>
             {p.goal && (
-              <span className="text-[11px] text-[var(--color-text-muted)] truncate max-w-[260px]">{p.goal}</span>
+              <span className="text-[11px] text-[var(--color-text-muted)] truncate max-w-[260px]" title={p.goal}>{p.goal}</span>
             )}
           </button>
           <span className="ml-auto shrink-0 text-[11px] text-[var(--color-text-muted)]" data-testid="agent-plan-progress">

@@ -184,8 +184,10 @@ describe('U-07 静态开销探针（estimateTokens 代理口径，防回涨闸�
     // 2026-12-11 同上回写：compact 实测 6637（本次 schema 约束 +127），上限抬到 6650。
     // 2026-12-11 三回写（media 移出常驻）：compact 实测 4533，上限收到 4550；schema 从 5164 降到 3197。
     // 2026-12-11 四回写（提示词去重 A）：DEFAULT 缩 148 token ⇒ 裸配 5333、compact 4533，差 800 仍 > 700。
+    // 2026-12-16 回写（规划 P2：todo_write schema 增 stepId 字段与说明，见 030c8385）：
+    // 实测 full 13942 / 裸配 5389 / compact 4589 / 满命中 8951；compact 按同口径抬到 4650，其余上限不动。
     expect(mCompact.total).toBeLessThan(mBare.total - 700)
-    expect(mCompact.total).toBeLessThanOrEqual(4550)
+    expect(mCompact.total).toBeLessThanOrEqual(4650)
     // 剩余差额是常驻面工具 schema（media 移出后新口径 3197）——再往下动要改能力面，须单独决策
     expect(mCompact.schema).toBeGreaterThan(2000)
   })

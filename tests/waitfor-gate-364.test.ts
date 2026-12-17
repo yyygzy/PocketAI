@@ -485,11 +485,13 @@ describe('§364 闸门：waitFor 的门不许等 A、断言却读 B（屏）', (
       // 同批新增 capability-mcp-stop-429（停止按钮三条：成功退场／失败不动状态／迟到事件重读）。
       // v58（删 mcp_servers.enabled）修该文件的授权数竞态：新增 1 颗门（先等「已授权 N 个助手」到货再断言，
       // 否则后面的「停后消失」恒真）；「停后授权数消失」并进「起键就绪」那同一颗门里，不另开第二颗。
+      // U-04②：无自定义助手时的一键复制用例新增 1 颗门——等复制成功提示上屏再断言（门后读同一条 toast）；
+      // 上限 4→5，上限＝现数，不留余量。
       'tests/capability-bind-412.test.tsx': 7,
       // 默认索引地址断言：点「联网加载」后只有一发 fetchSkillIndex，先等那一发真的发出（urls 收到 1 条）
       // 才能断言地址；没有这颗门会在桩调用前读到空数组，默认地址断言变成假红。上限＝现数 1，不留余量。
       'tests/capability-default-registry.test.tsx': 1,
-      'tests/capability-mcp-stop-429.test.tsx': 4,
+      'tests/capability-mcp-stop-429.test.tsx': 5,
       'tests/capability-online-seq-322.test.tsx': 8,
       'tests/capability-row-residue-326.test.tsx': 4,
       'tests/capability-visibility-428.test.tsx': 6,
@@ -566,6 +568,9 @@ describe('§364 闸门：waitFor 的门不许等 A、断言却读 B（屏）', (
       // 上限＝现数，不留余量。
       'tests/mcp-manual-run-469.test.tsx': 8,
       'tests/mcp-manager.test.ts': 1,
+      // U-06：McpMcpbModal 渲染层补测（信任三态/表单/安装流程），四颗门分别等预览页挂上、
+      // 选文件后预览就绪、安装结果页上屏（×2 处），门里均按「存在」读屏；上限＝现数 4，不留余量。
+      'tests/mcpb-modal.test.tsx': 4,
       // P2-1 首页状态：点亮/熄灭那一发落地后读屏，按存在断；仅 1 颗，上限＝现数，不留余量。
       'tests/p2-1-home-status.test.tsx': 1,
       // P2-2 维护任务开关/间隔：四颗门分别等设置读回、保存成功、非法间隔回包、关闭态文案落地，
