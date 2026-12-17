@@ -13,6 +13,7 @@ import { kbDocRepo } from '../db/repositories/kb-doc.repo'
 import { kbVecRepo } from '../db/repositories/kb-vec.repo'
 import { providerRepo } from '../db/repositories/provider.repo'
 import { indexQueue } from './index-queue'
+import { EMBED_SPECIAL_TOKENS, embeddingTokenLimit, estimateTokens } from './chunker'
 import type {
   KbDocument,
   KnowledgeBase,
@@ -23,6 +24,9 @@ import type {
   KbProviderIssue,
   KbProviderRole
 } from '../../shared/types'
+
+/** 超预算分块探测的行数上限：数据健康是交互式面板，不能因为某个超大库把界面卡住 */
+const KB_TRUNCATION_SCAN_ROWS = 5000
 
 // ─── 纯函数：重复文档分组 ────────────────────────────────────────
 
@@ -163,7 +167,7 @@ export function getKbIntegrityReport(): KbIntegrityReport {
     orphanChunks = Number(row.n)
   } catch { /* 探测失败按 0 */ }
 
-  // 3. 缺向量 / 维度不匹配文档（均为「需重建索引」；缺向量仅在 vec 扩展可用时探测）
+  // 3. 缺向量 / 维度不匹配 / 分块超模型上下文（均为「需重建索引」；缺向量仅在 vec 扩展可用时探测）
   const broken = new Map<string, KbBrokenDoc['reason']>()
   try {
     if (dbService.isVecEnabled() && tableExists('kb_vec_map')) {
@@ -176,6 +180,27 @@ export function getKbIntegrityReport(): KbIntegrityReport {
         )
         .all() as Array<{ doc_id: string }>
       for (const r of rows) broken.set(r.doc_id, 'missing-vec')
+    }
+  } catch { /* 探测失败忽略 */ }
+  // 3.1 分块超 embedding 模型 token 上限：本地推理管线固定 truncation，超出的尾部会被**静默截断**，
+  //     而旧数据是按字符口径（默认 800 字）切的 —— 中文 1 字≈1 token，必然超 bge 的 512。
+  //     这里只对「字符数已经超过预算」的块再算一次 token（字符数 ≤ 预算必然不超），避免全库读正文。
+  try {
+    for (const kb of kbRepo.list()) {
+      const limit = embeddingTokenLimit(kb.embeddingProviderId, kb.embeddingModel)
+      if (limit === null) continue
+      const budget = limit - EMBED_SPECIAL_TOKENS
+      const rows = dbService
+        .getHandle()
+        .prepare(
+          `SELECT DISTINCT doc_id, content FROM kb_chunks
+           WHERE kb_id=? AND length(content) > ? LIMIT ${KB_TRUNCATION_SCAN_ROWS}`
+        )
+        .all(kb.id, budget) as Array<{ doc_id: string; content: string }>
+      for (const r of rows) {
+        if (broken.has(r.doc_id)) continue
+        if (estimateTokens(r.content) > budget) broken.set(r.doc_id, 'truncated-embedding')
+      }
     }
   } catch { /* 探测失败忽略 */ }
   try {

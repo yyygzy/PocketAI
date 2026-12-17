@@ -1,13 +1,15 @@
 // 知识库 IPC：库管理 / 文档摄取 / 分块预览 / 检索测试（含免费版数量门控）
+import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { BrowserWindow, dialog } from 'electron'
 import { IPC, KB_ASK_MAX_HISTORY } from '../../../shared/types'
-import type { KnowledgeBase } from '../../../shared/types'
+import type { KbSourceType, KnowledgeBase } from '../../../shared/types'
 import { dbService } from '../../db/database'
 import { kbRepo } from '../../db/repositories/kb.repo'
 import { kbDocRepo } from '../../db/repositories/kb-doc.repo'
 import { kbChunkRepo } from '../../db/repositories/kb-chunk.repo'
 import { kbAskSessionRepo } from '../../db/repositories/kb-ask-session.repo'
+import { kbSourceRepo } from '../../db/repositories/kb-source.repo'
 import { ingestionService } from '../../knowledge/ingestion'
 import { indexQueue } from '../../knowledge/index-queue'
 import { ragService } from '../../knowledge/rag'
@@ -15,8 +17,10 @@ import { kbAskService } from '../../knowledge/ask-service'
 import { getKbAskRetention, setKbAskRetention } from '../../knowledge/ask-retention-config'
 import { checkKbFileUpdates } from '../../knowledge/sync-check'
 import { countDocsNeedingReindex, detectKbConfigChanges } from '../../knowledge/reindex-detection'
-import { scanFolderFiles } from '../../knowledge/folder-scan'
+import { scanFolderFiles, KB_MAX_FILE_BYTES } from '../../knowledge/folder-scan'
 import { planFileIngest } from '../../knowledge/dedupe'
+import { estimateImport } from '../../knowledge/import-estimate'
+import { refreshKbFolderSources } from '../../knowledge/folder-source'
 import { kbEvalFileName, runKbEvalSet, KB_EVAL_MAX_K } from '../../knowledge/kb-eval-runner'
 import { issuePathToken, peekPathToken, dropPathToken } from '../dialog-path-token'
 import { detectSourceType, parseDocumentBytes } from '../../knowledge/parsers'
@@ -34,7 +38,78 @@ import {
 } from '../../../shared/schemas/knowledge'
 import { idSchema } from '../../../shared/schemas/providers'
 import { buildKbAskSessionMarkdown, safeFileName } from '../../../shared/export-markdown'
-import type { KbAskSessionRecord } from '../../../shared/types'
+import type { KbAskSessionRecord, KbDocument } from '../../../shared/types'
+
+const baseName = (p: string): string => p.split(/[\\/]/).pop() || p
+
+/** 文件路径 → 源类型；入口已用 assertFilesIngestable 挡过不支持的类型，这里只把 null 收窄掉 */
+function sourceTypeOf(filePath: string): KbSourceType {
+  const type = detectSourceType(filePath)
+  if (!type) throw new Error(`不支持的文档格式：${baseName(filePath)}`)
+  return type
+}
+
+/**
+ * 单文件入口的拒绝闸：类型不支持（.doc/.ppt/.zip 等）与超过大小上限的文件不建文档行。
+ * 以前这些会照常入队——前者被当 txt 读出乱码还标 ready，后者让解析器把整个文件读进内存。
+ */
+function assertFilesIngestable(unsupported: string[], oversize: string[]): void {
+  if (unsupported.length === 0 && oversize.length === 0) return
+  const names = (paths: string[]): string =>
+    `${paths.slice(0, 3).map(baseName).join('、')}${paths.length > 3 ? ` 等 ${paths.length} 个文件` : ''}`
+  const parts: string[] = []
+  if (unsupported.length > 0) {
+    parts.push(`${names(unsupported)} 格式不支持（支持 PDF/DOCX/XLSX/CSV/HTML/TXT/MD 与图片）`)
+  }
+  if (oversize.length > 0) {
+    parts.push(`${names(oversize)} 超过单文件 ${Math.round(KB_MAX_FILE_BYTES / 1024 / 1024)}MB 上限`)
+  }
+  throw new Error(
+    `${parts.join('；')}，本次导入已取消。请把源文件另存为 PDF 或 DOCX（或压缩体积）后重新导入`
+  )
+}
+
+/**
+ * 添加入口的前置校验：没选 Embedding 模型时入库必失败。
+ * 以前是放行 ⇒ 批量导入逐篇进 error，用户得一篇篇点开才知道是配置问题。
+ */
+function assertKbEmbeddingReady(kbId: string): void {
+  const kb = kbRepo.get(kbId)
+  if (!kb) throw new Error('知识库不存在')
+  if (!kb.embeddingProviderId || !kb.embeddingModel) {
+    throw new Error(
+      '该知识库还没有选择 Embedding 模型：请先在知识库设置里选择模型并保存，再导入文档（否则每篇都会入库失败）'
+    )
+  }
+}
+
+/**
+ * 导入前的预估确认（原生弹窗）。
+ * 放在主进程是因为文件路径不能交给渲染层；确认发生在 insert 之前，
+ * 用户能先看到「N 篇 / 约 M 字 / 预计 K 个分块」再决定，而不是点完才发现要跑几十分钟。
+ */
+async function confirmImportEstimate(
+  win: BrowserWindow | undefined,
+  kbId: string,
+  files: string[],
+  skippedNote: string
+): Promise<boolean> {
+  const kb = kbRepo.get(kbId)
+  const est = estimateImport(files, kb?.chunkSize ?? 800, kb?.chunkOverlap ?? 200)
+  if (est.files === 0) return true
+  const options = {
+    type: 'info' as const,
+    title: '确认导入',
+    message: `将导入 ${est.files} 篇文档`,
+    detail: `约 ${est.chars.toLocaleString()} 字，预计 ${est.chunks.toLocaleString()} 个分块。${skippedNote}`,
+    buttons: ['取消', '开始导入'],
+    defaultId: 1,
+    cancelId: 0,
+    noLink: true
+  }
+  const r = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options)
+  return r.response === 1
+}
 
 export function registerKnowledgeHandlers(): void {
   safeHandle(IPC.KB_LIST, () => kbRepo.list())
@@ -68,6 +143,7 @@ export function registerKnowledgeHandlers(): void {
   safeHandle(IPC.KB_DOC_LIST, (_e, kbId: string) => kbDocRepo.list(kbId), argsSchema(idSchema))
 
   safeHandle(IPC.KB_DOC_ADD_FILE, async (e, kbId: string) => {
+    assertKbEmbeddingReady(kbId)
     const win = BrowserWindow.fromWebContents(e.sender) ?? undefined
     const result = await dialog.showOpenDialog(win!, {
       title: '选择知识库文档',
@@ -84,12 +160,33 @@ export function registerKnowledgeHandlers(): void {
 
     // 重复的拦在这里（同路径 / 同内容指纹），解析与 embedding 一次都不花
     const plan = await planFileIngest(kbId, result.filePaths)
-    const docs = plan.accepted.map((p) => {
-      const sourceType = detectSourceType(p)
-      return kbDocRepo.insert({ kbId, source: p, sourceType, title: p })
-    })
+    // 类型不支持 / 超限的文件在入口就拒掉：此时还没 insert 任何文档行，用户改格式重试即可
+    assertFilesIngestable(
+      plan.accepted.filter((p) => detectSourceType(p) === null),
+      plan.oversize
+    )
+    const skippedNote =
+      plan.skippedSameSource + plan.skippedSameContent > 0
+        ? `另有 ${plan.skippedSameSource} 篇同路径、${plan.skippedSameContent} 篇内容相同的文档会被跳过。`
+        : ''
+    if (!(await confirmImportEstimate(win, kbId, plan.accepted, skippedNote))) {
+      return { docs: [], skippedSameSource: 0, skippedSameContent: 0 }
+    }
+    const docs: KbDocument[] = []
+    const toIndex: KbDocument[] = []
+    for (const p of plan.accepted) {
+      // 并发窗口可能刚插过同一路径：唯一索引兜底，只有新建的那篇才排队
+      const { doc, created } = kbDocRepo.insertOrGet({
+        kbId,
+        source: p,
+        sourceType: sourceTypeOf(p),
+        title: p
+      })
+      docs.push(doc)
+      if (created) toIndex.push(doc)
+    }
     // 后台异步入库（不阻塞 IPC），前端轮询文档状态
-    for (const doc of docs) {
+    for (const doc of toIndex) {
       indexQueue.enqueue({ kbId, docId: doc.id, kind: 'file' })
     }
     return {
@@ -100,6 +197,7 @@ export function registerKnowledgeHandlers(): void {
   }, argsSchema(idSchema))
 
   safeHandle(IPC.KB_DOC_ADD_FOLDER, async (e, kbId: string) => {
+    assertKbEmbeddingReady(kbId)
     const win = BrowserWindow.fromWebContents(e.sender) ?? undefined
     const result = await dialog.showOpenDialog(win!, {
       title: '选择要导入的文件夹',
@@ -116,17 +214,33 @@ export function registerKnowledgeHandlers(): void {
     const scan = scanFolderFiles(result.filePaths[0]!, includeImages)
     // 同一个文件夹被反复导入是最常见的重复来源：先按路径、再按内容指纹拦一道
     const plan = await planFileIngest(kbId, scan.files)
-    const docs = plan.accepted.map((p) => {
-      const sourceType = detectSourceType(p)
-      return kbDocRepo.insert({ kbId, source: p, sourceType, title: p })
-    })
+    const skippedTotal = scan.skippedCount + plan.oversize.length
+    const skippedNote = skippedTotal > 0 ? `另有 ${skippedTotal} 个文件因类型或大小会被跳过。` : ''
+    if (!(await confirmImportEstimate(win, kbId, plan.accepted, skippedNote))) {
+      return { docs: [], skippedCount: 0, truncated: false, skippedSameSource: 0, skippedSameContent: 0 }
+    }
+    const docs: KbDocument[] = []
+    const toIndex: KbDocument[] = []
+    for (const p of plan.accepted) {
+      const { doc, created } = kbDocRepo.insertOrGet({
+        kbId,
+        source: p,
+        sourceType: sourceTypeOf(p),
+        title: p
+      })
+      docs.push(doc)
+      if (created) toIndex.push(doc)
+    }
     // 后台异步入库（不阻塞 IPC），前端轮询文档状态
-    for (const doc of docs) {
+    for (const doc of toIndex) {
       indexQueue.enqueue({ kbId, docId: doc.id, kind: 'file' })
     }
+    // 登记/更新文件夹来源（水位线 = 本次扫描时刻）：之后「刷新文件夹」只处理更新的文件
+    kbSourceRepo.upsert(kbId, result.filePaths[0]!)
     return {
       docs,
-      skippedCount: scan.skippedCount,
+      // 超限文件也计入「跳过」：扫描阶段按扩展名/大小跳过的与入口按大小拒绝的是同一账
+      skippedCount: scan.skippedCount + plan.oversize.length,
       truncated: scan.truncated,
       skippedSameSource: plan.skippedSameSource,
       skippedSameContent: plan.skippedSameContent
@@ -134,18 +248,33 @@ export function registerKnowledgeHandlers(): void {
   }, argsSchema(idSchema))
 
   safeHandle(IPC.KB_DOC_ADD_URL, async (_e, kbId: string, url: string, title?: string) => {
+    assertKbEmbeddingReady(kbId)
     // 同一网址重复添加：不再建第二份、不再抓第二遍，把已有那篇回给前端并如实标注
     const dup = kbDocRepo.findBySource(kbId, url)
     if (dup) return { doc: dup, duplicated: true }
-    const doc = kbDocRepo.insert({ kbId, source: url, sourceType: 'url', title: title || url })
-    indexQueue.enqueue({ kbId, docId: doc.id, kind: 'url' })
-    return { doc, duplicated: false }
+    const { doc, created } = kbDocRepo.insertOrGet({
+      kbId,
+      source: url,
+      sourceType: 'url',
+      title: title || url
+    })
+    // 并发窗口刚插过同一网址时不会新建，也就不该再抓一遍
+    if (created) indexQueue.enqueue({ kbId, docId: doc.id, kind: 'url' })
+    return { doc, duplicated: !created }
   }, kbDocAddUrlArgsSchema)
 
   safeHandle(
     IPC.KB_DOC_ADD_TEXT,
     async (_e, kbId: string, text: string, title: string) => {
-      const doc = kbDocRepo.insert({ kbId, source: title, sourceType: 'txt', title })
+      assertKbEmbeddingReady(kbId)
+      // source 不能取标题：同库两篇同名文本是两条独立内容（标题相同 ≠ 内容相同），
+      // 而 (kb_id, source) 有唯一索引 ⇒ 用一次性标记当来源，标题仍走 title 列展示
+      const doc = kbDocRepo.insert({
+        kbId,
+        source: `text_${randomUUID()}`,
+        sourceType: 'txt',
+        title
+      })
       indexQueue.enqueue({ kbId, docId: doc.id, kind: 'text', payload: { text, title } })
       return doc
     },
@@ -163,6 +292,16 @@ export function registerKnowledgeHandlers(): void {
     indexQueue.enqueue({ kbId, docId, kind: 'reindex' })
     return kbDocRepo.get(docId)
   }, argsSchema(idSchema, idSchema))
+
+  /** 重新抓取网页文档：带上次的 etag/last-modified 走条件请求，304 时只刷新抓取时间 */
+  safeHandle(IPC.KB_DOC_REFRESH_URL, (_e, docId: string) => {
+    const doc = kbDocRepo.get(docId)
+    if (!doc) throw new Error('文档不存在')
+    if (doc.sourceType !== 'url') throw new Error('只有网页文档支持刷新')
+    kbDocRepo.setStatus(docId, 'pending')
+    indexQueue.enqueue({ kbId: doc.kbId, docId, kind: 'url' })
+    return kbDocRepo.get(docId)
+  }, argsSchema(idSchema))
 
   // ---------- 文档重命名 / txt 文档原文编辑 ----------
   safeHandle(IPC.KB_DOC_GET_TEXT, (_e, docId: string) => {
@@ -360,6 +499,32 @@ export function registerKnowledgeHandlers(): void {
 
   // ---------- 增量同步：检测 file 文档源文件变更 ----------
   safeHandle(IPC.KB_SYNC_CHECK, (_e, kbId: string) => checkKbFileUpdates(kbId), argsSchema(idSchema))
+
+  // ---------- 导入进度：队列快照 + 单篇阶段进度（界面轮询） ----------
+  // 队列进度落 app_config，进程重启后仍能读到上一轮的失败数；单篇进度只在内存里。
+  // 动态导入：两个模块都不该为了这条只读通道被静态拉进主进程的启动链。
+  safeHandle(IPC.KB_INGEST_STATUS, async () => {
+    const [{ readIndexProgress }, { listDocIngestProgress }] = await Promise.all([
+      import('../../knowledge/index-queue'),
+      import('../../knowledge/ingestion')
+    ])
+    return { queue: await readIndexProgress(), docs: listDocIngestProgress() }
+  })
+
+  // ---------- 文件夹来源：列出 / 增量刷新 / 移除（v97） ----------
+  safeHandle(IPC.KB_SOURCE_LIST, (_e, kbId: string) => kbSourceRepo.listByKb(kbId), argsSchema(idSchema))
+  safeHandle(
+    IPC.KB_SOURCE_REFRESH,
+    async (_e, kbId: string, sourceId: string) => {
+      const [result] = await refreshKbFolderSources(kbId, sourceId)
+      return result
+    },
+    argsSchema(idSchema, idSchema)
+  )
+  safeHandle(IPC.KB_SOURCE_REMOVE, (_e, sourceId: string) => {
+    kbSourceRepo.remove(sourceId)
+    return { ok: true }
+  }, argsSchema(idSchema))
 
   // ---------- 评测集：选卷子 + 逐条跑真检索打分 ----------
   // 只把「用户刚在对话框里选中的路径」换成主进程签发的一次性令牌交给渲染层（SEC-6 同一套路子）：

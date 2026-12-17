@@ -85,4 +85,22 @@ describe('knowledge 文档编辑/重命名 IPC schemas', () => {
       expect((r as { data: { minScore: number } }).data.minScore).toBe(0)
     })
   })
+
+  // OCR 视觉模型：schema 漏声明时 zod 会把这两个字段剥掉，前端选了也存不进库
+  describe('kbSaveSchema.ocrProviderId / ocrModel', () => {
+    it('两个字段都保留下来（不被 strip）', () => {
+      const r = kbSaveSchema.safeParse({ name: 'kb', ocrProviderId: 'p1', ocrModel: 'qwen-vl-max' })
+      expect(r.success).toBe(true)
+      if (r.success) {
+        expect(r.data.ocrProviderId).toBe('p1')
+        expect(r.data.ocrModel).toBe('qwen-vl-max')
+      }
+    })
+
+    it('null（清空 OCR 配置）通过；超长 id / 模型名被拒', () => {
+      expect(kbSaveSchema.safeParse({ name: 'kb', ocrProviderId: null, ocrModel: null }).success).toBe(true)
+      expect(kbSaveSchema.safeParse({ name: 'kb', ocrProviderId: 'x'.repeat(65) }).success).toBe(false)
+      expect(kbSaveSchema.safeParse({ name: 'kb', ocrModel: 'x'.repeat(201) }).success).toBe(false)
+    })
+  })
 })

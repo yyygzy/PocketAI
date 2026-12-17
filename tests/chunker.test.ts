@@ -6,7 +6,14 @@
 //
 // 策略：纯函数无外部依赖，直接 import 断言。chunkSize=10 / half=5 便于构造边界命中场景。
 import { describe, it, expect } from 'vitest'
-import { findLast, chunkText } from '../src/main/knowledge/chunker'
+import {
+  findLast,
+  chunkText,
+  enforceTokenBudget,
+  estimateTokens,
+  embeddingTokenLimit,
+  EMBED_SPECIAL_TOKENS
+} from '../src/main/knowledge/chunker'
 
 // ---------- findLast 纯函数 ----------
 
@@ -114,5 +121,58 @@ describe('chunkText 分块', () => {
     expect(r).toHaveLength(1)
     // \r\n→\n, \u00a0→空格, \n{3,}→\n\n, 首尾 trim
     expect(r[0]?.content).toBe('a\nb c\n\nd')
+  })
+})
+
+// ---------- embedding token 预算（块内容不得被推理管线静默截断） ----------
+
+describe('estimateTokens — token 估算', () => {
+  it('中文 1 字≈1 token；拉丁/数字 2 字符≈1 token；空串 0', () => {
+    expect(estimateTokens('中文字符')).toBe(4)
+    expect(estimateTokens('abcdefgh')).toBe(4)
+    expect(estimateTokens('')).toBe(0)
+    // 空白本身不计 token，但会截断拉丁串（'a b' 是两个单字词 ⇒ 2）
+    expect(estimateTokens('a b')).toBe(2)
+  })
+
+  it('估算值不超过字符数（enforceTokenBudget 的不变量依据）', () => {
+    for (const s of ['中文 mixed 123', '。，、！', 'Hello, world!', '数字123与字母abc']) {
+      expect(estimateTokens(s)).toBeLessThanOrEqual(s.length)
+    }
+  })
+})
+
+describe('embeddingTokenLimit — 模型 token 上限', () => {
+  it('内置 bge-small-zh 取 512；远端 provider 不设本地上限', () => {
+    expect(embeddingTokenLimit('builtin', 'Xenova/bge-small-zh-v1.5')).toBe(512)
+    expect(embeddingTokenLimit('p1', 'text-embedding-3-small')).toBeNull()
+    expect(embeddingTokenLimit(null, null)).toBeNull()
+    expect(EMBED_SPECIAL_TOKENS).toBe(2)
+  })
+})
+
+describe('enforceTokenBudget — 超预算分块兜底切开', () => {
+  it('800 字中文块（默认 chunkSize）切成预算内的多块，内容不丢、序号连续', () => {
+    const text = '字'.repeat(800)
+    const chunks = chunkText(text, { chunkSize: 800, chunkOverlap: 0 })
+    expect(chunks).toHaveLength(1)
+    // 512 上限 - 2 个特殊 token = 510
+    const out = enforceTokenBudget(chunks, 512 - EMBED_SPECIAL_TOKENS)
+    expect(out.length).toBe(2)
+    for (const c of out) expect(estimateTokens(c.content)).toBeLessThanOrEqual(510)
+    expect(out.map((c) => c.sequence)).toEqual([0, 1])
+    expect(out.map((c) => c.content).join('')).toBe(text)
+  })
+
+  it('未超预算的块原样保留（英文块不会无故变碎）', () => {
+    const chunks = chunkText('a'.repeat(400), { chunkSize: 400, chunkOverlap: 0 })
+    expect(enforceTokenBudget(chunks, 510)).toEqual(chunks)
+  })
+
+  it('优先在句号处断开，而不是硬切在字中间', () => {
+    const sentence = `${'甲'.repeat(60)}。`
+    const chunks = [{ content: sentence.repeat(10), sequence: 0 }]
+    const out = enforceTokenBudget(chunks, 100)
+    for (const c of out.slice(0, -1)) expect(c.content.endsWith('。')).toBe(true)
   })
 })

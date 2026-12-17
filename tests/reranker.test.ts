@@ -10,7 +10,7 @@ vi.mock('../src/main/providers/manager', () => ({
   providerManager: { getAdapter: () => H.adapter }
 }))
 
-import { parseRerankScores, rerankChunks } from '../src/main/knowledge/reranker'
+import { parseRerankScores, rerankChunks, sampleChunkForRerank, RERANK_MAX_CHUNK_CHARS } from '../src/main/knowledge/reranker'
 import type { RetrievedChunk } from '../src/shared/types'
 
 describe('parseRerankScores', () => {
@@ -113,6 +113,49 @@ describe('rerankChunks 的降级回调', () => {
     const reasons: string[] = []
     await rerankChunks('q', [chunks[0]!], 'p1', 'm1', (r) => reasons.push(r))
     expect(reasons).toEqual([])
+  })
+})
+
+// 块长默认 800，只取前 400 字会让「答案在块尾」的片段在重排眼里变成不相关（正确片段反被压下去）。
+// 取样改为头部 480 + 尾部 320，并把实际送入长度回报给检索诊断。
+describe('sampleChunkForRerank / onSent', () => {
+  const chunks: RetrievedChunk[] = [
+    { chunkId: 'a', docId: 'd1', kbId: 'k1', seq: 0, docTitle: 'T1', content: '甲', score: 0.1 },
+    { chunkId: 'b', docId: 'd2', kbId: 'k1', seq: 1, docTitle: 'T2', content: '乙', score: 0.2 }
+  ]
+  const tail = '【答案在这里】'
+
+  it('短块原样返回（不额外加省略号）', () => {
+    expect(sampleChunkForRerank('短内容')).toBe('短内容')
+  })
+
+  it('长块保留头部与尾部，只丢中段', () => {
+    const content = `头部关键字${'填'.repeat(800)}${tail}`
+    const sampled = sampleChunkForRerank(content)
+    expect(sampled.length).toBeLessThanOrEqual(RERANK_MAX_CHUNK_CHARS + 3)
+    expect(sampled.startsWith('头部关键字')).toBe(true)
+    expect(sampled.endsWith(tail)).toBe(true)
+    expect(sampled).toContain('…')
+  })
+
+  it('真正送给模型的候选文本里包含块尾（不再是只看前半段）', async () => {
+    let prompt = ''
+    H.adapter = {
+      streamChat: async (...args: unknown[]) => {
+        prompt = JSON.stringify(args)
+        return { content: '[{"id":1,"score":0.9},{"id":2,"score":0.1}]' }
+      }
+    }
+    const content = `头部${'填'.repeat(800)}${tail}`
+    await rerankChunks('q', [{ ...chunks[0]!, content }, chunks[1]!], 'p1', 'm1')
+    expect(prompt).toContain(tail)
+  })
+
+  it('rerankChunks 回报实际送入的单块字符预算（进诊断）', async () => {
+    H.adapter = { streamChat: async () => ({ content: '[{"id":1,"score":0.9},{"id":2,"score":0.1}]' }) }
+    const sent: number[] = []
+    await rerankChunks('q', chunks, 'p1', 'm1', undefined, (info) => sent.push(info.chunkChars))
+    expect(sent).toEqual([RERANK_MAX_CHUNK_CHARS])
   })
 })
 

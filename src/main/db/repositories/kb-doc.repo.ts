@@ -20,6 +20,9 @@ interface KbDocRow {
   enabled: number
   created_at: number
   updated_at?: number | null
+  source_etag?: string | null
+  source_last_modified?: string | null
+  fetched_at?: number | null
 }
 
 export function rowToRecord(row: KbDocRow): KbDocument {
@@ -35,7 +38,10 @@ export function rowToRecord(row: KbDocRow): KbDocument {
     contentHash: row.content_hash,
     enabled: row.enabled === 1,
     createdAt: row.created_at,
-    updatedAt: row.updated_at
+    updatedAt: row.updated_at,
+    sourceEtag: row.source_etag ?? null,
+    sourceLastModified: row.source_last_modified ?? null,
+    fetchedAt: row.fetched_at ?? null
   }
 }
 
@@ -80,22 +86,35 @@ export const kbDocRepo = {
     sourceType: KbSourceType
     title?: string
   }): KbDocument {
+    return this.insertOrGet(input).doc
+  },
+
+  /**
+   * 同 `insert`，但回报是否是**新建**的那一行。并发（两个窗口同时导入同一文件）与重复导入
+   * 都靠 v96 唯一索引收口——不然后果是两份文档、两遍解析与 embedding，检索里还会出现
+   * 两条一模一样的注入片段。冲突时回读已有那篇（`created=false`），调用方据此跳过重复入库。
+   * `msg_` 前缀是「一条消息的附件」共用来源标记，索引是部分索引，不受此冲突约束。
+   */
+  insertOrGet(input: {
+    kbId: string
+    source: string
+    sourceType: KbSourceType
+    title?: string
+  }): { doc: KbDocument; created: boolean } {
     const id = randomUUID()
-    dbService
+    const encoded = serializeSharedPath(input.source) ?? input.source
+    const info = dbService
       .getHandle()
       .prepare(
         `INSERT INTO kb_documents (id, kb_id, source, source_type, title, chunk_count, status, error, created_at)
-         VALUES (?, ?, ?, ?, ?, 0, 'pending', NULL, ?)`
+         VALUES (?, ?, ?, ?, ?, 0, 'pending', NULL, ?)
+         ON CONFLICT(kb_id, source) WHERE substr(source,1,4) <> 'msg_' DO NOTHING`
       )
-      .run(
-        id,
-        input.kbId,
-        serializeSharedPath(input.source) ?? input.source,
-        input.sourceType,
-        input.title ?? input.source,
-        Date.now()
-      )
-    return mustGet(() => this.get(id), '知识库文档')
+      .run(id, input.kbId, encoded, input.sourceType, input.title ?? input.source, Date.now())
+    if (info.changes > 0) {
+      return { doc: mustGet(() => this.get(id), '知识库文档'), created: true }
+    }
+    return { doc: mustGet(() => this.findBySource(input.kbId, input.source), '知识库文档'), created: false }
   },
 
   /**
@@ -169,6 +188,19 @@ export const kbDocRepo = {
       .run(hash, id)
   },
 
+  /** URL 文档的条件抓取元数据（etag / last-modified / 抓取时间）：304 时只刷新时间去重 */
+  setSourceMeta(
+    id: string,
+    meta: { etag: string | null; lastModified: string | null; fetchedAt: number }
+  ): void {
+    dbService
+      .getHandle()
+      .prepare(
+        'UPDATE kb_documents SET source_etag=?, source_last_modified=?, fetched_at=? WHERE id=?'
+      )
+      .run(meta.etag, meta.lastModified, meta.fetchedAt, id)
+  },
+
   /**
    * 文本类文档原文（v42 起；手工录入/消息附件）。
    * 单独查询而非挂在 rowToRecord：list 全量携带大文本会拖垮库文档列表。
@@ -209,8 +241,13 @@ export const kbDocRepo = {
 
   delete(id: string): void {
     // 收口清理：kb_vec_map/vec 表无 FK，若只删文档行，分块虽级联删除但 vectors.db 会残留孤儿向量
-    kbChunkRepo.deleteByDoc(id)
-    dbService.getHandle().prepare('DELETE FROM kb_documents WHERE id=?').run(id)
+    // 两步写必须在同一事务里：中途失败只回滚一半会留下「文档还在、分块/向量已没」或反向的孤儿
+    const db = dbService.getHandle()
+    const tx = db.transaction(() => {
+      kbChunkRepo.deleteByDoc(id)
+      cachedPrepare(db, 'DELETE FROM kb_documents WHERE id=?').run(id)
+    })
+    tx()
   },
 
   deleteByKb(kbId: string): void {

@@ -120,7 +120,9 @@ describe('§332 G1 切库族：带"某一库"的挂载点各带 key={kb.id}', ()
 
 // ---------- G2／G3：两屏的防重入早退必须排在 await 之前 ----------
 const GUARDED: Array<{ file: string; comp: string; fn: string; cond: string; reset: string; label: string }> = [
-  { file: KB_FILE, comp: 'KbForm', fn: 'handleSave', cond: 'saving', reset: 'setSaving', label: 'KbForm 保存那颗键' },
+  // E-1 之后保存路径拆成两层：`handleSave` 只做必填校验，真正的写入＋锁在 `persist`
+  //（一键建库与手动保存共用这条路径）。守卫要钉的仍是「写入那一层」的早退与复位。
+  { file: KB_FILE, comp: 'KbForm', fn: 'persist', cond: 'saving', reset: 'setSaving', label: 'KbForm 保存那颗键' },
   { file: KB_FILE, comp: 'RetrievalTest', fn: 'handleSearch', cond: '!query.trim() || loading', reset: 'setLoading', label: 'RetrievalTest 搜索那颗键' }
 ]
 
@@ -183,7 +185,8 @@ describe('§332 G2／G3 防重入：早退守卫排在首个 await 之前，复�
     expect(form && test, '两个组件取不到').toBeTruthy()
     if (form) {
       const attrs = jsxAttrs(sf, form)
-      expect(attrs.filter((a) => a === 'disabled=saving').length, 'KbForm 那颗保存键').toBe(1)
+      // E-1：「一键建库」与「保存」共用同一把 saving 锁（同一个键的两种入口，都必须在飞时禁用）
+      expect(attrs.filter((a) => a === 'disabled=saving').length, 'KbForm 那颗保存键').toBe(2)
     }
     if (test) {
       const attrs = jsxAttrs(sf, test)

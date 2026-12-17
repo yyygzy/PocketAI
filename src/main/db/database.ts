@@ -2191,6 +2191,108 @@ const MIGRATIONS: Migration[] = [
       if (cols.some((c) => c.name === 'resource')) return
       db.exec('ALTER TABLE mcp_oauth_credentials ADD COLUMN resource TEXT;')
     }
+  },
+  {
+    // v96：kb_documents 加 (kb_id, source) 唯一索引，堵住「两个窗口同时导入同一个文件 ⇒ 两份文档、
+    // 两遍解析与 embedding」。
+    // - 迁移前先去重存量：同库同来源只留最早插入的一篇，其余连同分块与向量索引一并删掉；
+    // - msg_<messageId> 是「一条消息的附件」的共用来源标记（同一条消息的多个附件各占一行），
+    //   所以索引写成**部分索引**把该前缀排除在外，附件入库的既有形状不变；
+    // - 因为是部分索引，kb-doc.repo 的 UPSERT 冲突目标也带同一个 WHERE。
+    version: 96,
+    name: 'kb_docs_unique_source',
+    up: (db) => {
+      const notMsg = `substr(source,1,4) <> 'msg_'`
+      const dupDocIds = (
+        db
+          .prepare(
+            `SELECT id FROM kb_documents
+             WHERE source IS NOT NULL AND ${notMsg}
+               AND rowid NOT IN (
+                 SELECT MIN(rowid) FROM kb_documents
+                 WHERE source IS NOT NULL AND ${notMsg}
+                 GROUP BY kb_id, source
+               )`
+          )
+          .all() as Array<{ id: string }>
+      ).map((r) => r.id)
+
+      const hasVecMap = !!db
+        .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='kb_vec_map'")
+        .get()
+
+      // 分批处理：doc id 要拼进 IN (...)，别撞 SQLite 的绑定参数上限
+      for (let i = 0; i < dupDocIds.length; i += 400) {
+        const batch = dupDocIds.slice(i, i + 400)
+        const ph = batch.map(() => '?').join(',')
+        if (hasVecMap) {
+          const rows = db
+            .prepare(
+              `SELECT m.chunk_id, m.vec_rowid, m.dim FROM kb_vec_map m
+               JOIN kb_chunks c ON c.id = m.chunk_id
+               WHERE c.doc_id IN (${ph})`
+            )
+            .all(...batch) as Array<{ chunk_id: string; vec_rowid: number; dim: number }>
+          const byDim = new Map<number, Array<{ chunkId: string; rowid: number }>>()
+          for (const r of rows) {
+            if (!Number.isInteger(r.dim) || r.dim <= 0) continue
+            const list = byDim.get(r.dim) ?? []
+            list.push({ chunkId: r.chunk_id, rowid: r.vec_rowid })
+            byDim.set(r.dim, list)
+          }
+          for (const [dim, list] of byDim) {
+            // vec0 虚表按维度分表，只能逐行删；先删向量行再删映射
+            const delVec = db.prepare(`DELETE FROM kb_vec_${dim} WHERE rowid=?`)
+            const delMap = db.prepare('DELETE FROM kb_vec_map WHERE chunk_id=?')
+            for (const item of list) {
+              delVec.run(item.rowid)
+              delMap.run(item.chunkId)
+            }
+          }
+        }
+        db.prepare(`DELETE FROM kb_chunks WHERE doc_id IN (${ph})`).run(...batch)
+        db.prepare(`DELETE FROM kb_documents WHERE id IN (${ph})`).run(...batch)
+      }
+
+      db.exec(
+        `CREATE UNIQUE INDEX IF NOT EXISTS idx_kb_docs_kb_source
+           ON kb_documents(kb_id, source) WHERE ${notMsg}`
+      )
+    }
+  },
+  {
+    // v97：文件夹来源实体 + URL 条件抓取元数据。
+    // - kb_sources：记录「这个库导入过哪个文件夹、上次扫描到什么时候」，增量刷新只处理
+    //   mtime 晚于 last_scanned_at 的文件；老库没有这张表 ⇒ 迁移后为空，既有导入行为不变
+    //   （下次导入同一文件夹才会补上来源行）。
+    // - kb_documents.source_etag / source_last_modified / fetched_at：URL 文档按
+    //   If-None-Match / If-Modified-Since 条件抓取，304 时只更新抓取时间不重建索引。
+    //   老行三列为 NULL ⇒ 首次刷新走无条件请求，与升级前一致。
+    // 幂等：表用 IF NOT EXISTS，列先查 PRAGMA（SQLite 的 ADD COLUMN 没有 IF NOT EXISTS）。
+    version: 97,
+    name: 'kb_sources_and_fetch_meta',
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS kb_sources (
+          id TEXT PRIMARY KEY,
+          kb_id TEXT NOT NULL,
+          path TEXT,
+          kind TEXT NOT NULL DEFAULT 'folder',
+          last_scanned_at INTEGER,
+          created_at INTEGER NOT NULL,
+          UNIQUE (kb_id, path),
+          FOREIGN KEY (kb_id) REFERENCES knowledge_bases(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_kb_sources_kb ON kb_sources(kb_id);
+      `)
+      const cols = db.prepare('PRAGMA table_info(kb_documents)').all() as Array<{ name: string }>
+      const has = (name: string): boolean => cols.some((c) => c.name === name)
+      if (!has('source_etag')) db.exec('ALTER TABLE kb_documents ADD COLUMN source_etag TEXT;')
+      if (!has('source_last_modified')) {
+        db.exec('ALTER TABLE kb_documents ADD COLUMN source_last_modified TEXT;')
+      }
+      if (!has('fetched_at')) db.exec('ALTER TABLE kb_documents ADD COLUMN fetched_at INTEGER;')
+    }
   }
 ]
 

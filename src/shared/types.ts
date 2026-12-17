@@ -528,8 +528,11 @@ export interface KbBrokenDoc {
   kbId: string
   kbName: string
   title: string
-  /** missing-vec = 有 embedding 无向量索引（vec 库丢了）；dim-mismatch = 向量维度与知识库配置不一致（换模型未重建） */
-  reason: 'missing-vec' | 'dim-mismatch'
+  /**
+   * missing-vec = 有 embedding 无向量索引（vec 库丢了）；dim-mismatch = 向量维度与知识库配置不一致（换模型未重建）；
+   * truncated-embedding = 分块超出 embedding 模型 token 上限，尾部已被静默截断（旧分块参数，需重建）
+   */
+  reason: 'missing-vec' | 'dim-mismatch' | 'truncated-embedding'
 }
 
 /** KB 数据健康：重复文档组（同库同内容 hash） */
@@ -947,6 +950,56 @@ export interface KbDocument {
   createdAt: number
   /** §394：最后一次状态变更时间；旧数据（迁移前）或新建时可能缺，健康检查回退到 createdAt */
   updatedAt?: number | null
+  /** URL 文档的条件抓取元数据（v97 起）：用于 If-None-Match / If-Modified-Since */
+  sourceEtag?: string | null
+  sourceLastModified?: string | null
+  /** URL 文档最后一次成功抓取的时间（v97 起） */
+  fetchedAt?: number | null
+}
+
+/** 知识库的文件夹来源（v97 起）：记录路径与上次扫描时间，供增量刷新 */
+export interface KbSource {
+  id: string
+  kbId: string
+  path: string
+  kind: 'folder'
+  lastScannedAt: number | null
+  createdAt: number
+}
+
+/** 单篇文档的入库阶段进度（渲染层展示「解析中 / 分块中 / 向量化 x/y」） */
+export interface KbIngestDocProgress {
+  docId: string
+  phase: 'parse' | 'chunk' | 'embed'
+  done: number
+  total: number
+}
+
+/** KB_INGEST_STATUS：索引队列快照 + 各文档阶段进度 */
+export interface KbIngestStatus {
+  queue: {
+    pending: number
+    active: number
+    succeeded: number
+    failed: number
+    retries: number
+    updatedAt: number
+  }
+  docs: KbIngestDocProgress[]
+}
+
+/** 单个文件夹来源的增量刷新回执 */
+export interface KbSourceRefreshResult {
+  sourceId: string
+  path: string
+  /** 本次扫描到的可导入文件数 */
+  scanned: number
+  /** mtime 晚于上次扫描、需要重新入库的文件数 */
+  changed: number
+  /** 实际新增进队列的文档数 */
+  added: number
+  skippedSameSource: number
+  skippedSameContent: number
 }
 
 export interface KbChunk {
@@ -968,8 +1021,8 @@ export interface RetrievedChunk {
   docTitle: string
   content: string
   score: number
-  /** 命中来源路：向量检索 / BM25 全文检索（诊断模式才填充） */
-  sources?: Array<'vector' | 'bm25'>
+  /** 命中来源路：向量检索 / BM25 全文检索（诊断模式才填充；-variant 表示由 Multi-Query 变体命中） */
+  sources?: Array<'vector' | 'vector-variant' | 'bm25' | 'bm25-variant'>
   /**
    * 与本次检索所用查询向量的余弦相似度（-1~1）。
    * 只在「检索测试面板（诊断）」或「该库设了相似度阈值」时才算——主链路无阈值时不算，
@@ -1000,6 +1053,8 @@ export interface RetrievalDiagnostics {
   vectorHits: number
   bm25Hits: number
   rerankUsed: boolean
+  /** 重排时实际送入模型的单块字符预算（头部+尾部取样；块长默认 800，只截头部会看不到块尾答案） */
+  rerankChunkChars?: number
   candidateCount: number
   /** 相似度阈值（每库 min_score）滤掉了多少条；0 = 没滤过（未配置或无查询向量可比） */
   filteredByThreshold: number
@@ -3390,6 +3445,8 @@ export const BUILTIN_EMBED_PROVIDER_ID = 'builtin'
 /** 内置模型固定 model 名（与 scripts/fetch-embedding-model.mjs 下载目录一致） */
 export const BUILTIN_EMBED_MODEL = 'Xenova/bge-small-zh-v1.5'
 export const BUILTIN_EMBED_DIM = 512
+/** 内置模型 max_position_embeddings：超出部分的 token 会被静默截断（切分须按它控预算） */
+export const BUILTIN_EMBED_MAX_TOKENS = 512
 /** bge 中文系列检索场景的查询指令前缀（仅加在查询侧，文档侧不加） */
 export const BUILTIN_QUERY_PREFIX = '为这个句子生成表示以用于检索相关文章：'
 
@@ -3630,6 +3687,14 @@ export const IPC = {
   /** 按令牌指到的卷子逐条跑真检索，返回 recall@k / MRR / 漏召回与失效清单 */
   KB_EVAL_RUN: 'kb:eval-run',
   KB_DOC_SET_ENABLED: 'kb-doc:set-enabled',
+  /** 索引队列 + 单篇入库阶段进度快照（导入期间界面展示「排队/进行中/失败」与 x/y） */
+  KB_INGEST_STATUS: 'kb:ingest-status',
+  /** 重新按条件请求抓取 URL 文档（内容未变化时只更新抓取时间，不重建索引） */
+  KB_DOC_REFRESH_URL: 'kb-doc:refresh-url',
+  /** 文件夹来源（v97）：列出 / 增量刷新 / 移除 */
+  KB_SOURCE_LIST: 'kb-source:list',
+  KB_SOURCE_REFRESH: 'kb-source:refresh',
+  KB_SOURCE_REMOVE: 'kb-source:remove',
 
   KB_CHUNK_LIST: 'kb-chunk:list',
   KB_RETRIEVE: 'kb:retrieve',

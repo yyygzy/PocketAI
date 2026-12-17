@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto'
 import { dbService } from '../database'
 import { cachedPrepare } from '../statement-cache'
 import { mustGet } from '../must-get'
+import { kbChunkRepo } from './kb-chunk.repo'
+import { kbAskSessionRepo } from './kb-ask-session.repo'
 import type { KnowledgeBase } from '../../../shared/types'
 
 interface KbRow {
@@ -171,7 +173,20 @@ export const kbRepo = {
     ).run(dim, id)
   },
 
-  delete(id: string): void {
-    cachedPrepare(dbService.getHandle(), 'DELETE FROM knowledge_bases WHERE id=?').run(id)
+  /**
+   * 删库并清理全部从属数据：分块 + 向量索引 + 问答留痕，**同一个事务**。
+   * 三张表原本是三次独立写，中途失败就留下「库已删、分块与向量还在」的孤儿
+   * （kb_chunks / kb_vec_map 无 FK 级联，只能靠这条路径清干净）。
+   * documents 由 knowledge_bases 的 ON DELETE CASCADE 级联。
+   */
+  deleteCascade(kbId: string): void {
+    const db = dbService.getHandle()
+    // 先清分块：kbVecRepo.deleteByKb 要靠 kb_chunks 里现存的行定位 vec0 rowid
+    const tx = db.transaction(() => {
+      kbChunkRepo.deleteByKb(kbId)
+      kbAskSessionRepo.deleteByKb(kbId)
+      cachedPrepare(db, 'DELETE FROM knowledge_bases WHERE id=?').run(kbId)
+    })
+    tx()
   }
 }

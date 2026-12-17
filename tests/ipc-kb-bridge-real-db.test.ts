@@ -88,6 +88,8 @@ vi.mock('electron', () => ({
   dialog: {
     showOpenDialog: async () => ({ canceled: false, filePaths: [...H.dialogPaths] }),
     showSaveDialog: async () => ({ canceled: true, filePath: '' }),
+    // v97 起导入前有预估确认：默认点「开始导入」
+    showMessageBox: async () => ({ response: 1 }),
     showErrorBox: () => {}
   },
   BrowserWindow: class {

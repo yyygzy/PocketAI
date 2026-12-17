@@ -1,7 +1,16 @@
 // preload IPC bridge：知识库
 import { ipcRenderer } from 'electron'
 import type { KbEvalRunResult } from '../../shared/kb-eval'
-import type { KbSaveResult, KnowledgeBase, KbDocument, KbChunk, RetrievalResult } from '../../shared/types'
+import type {
+  KbSaveResult,
+  KnowledgeBase,
+  KbDocument,
+  KbChunk,
+  KbIngestStatus,
+  KbSource,
+  KbSourceRefreshResult,
+  RetrievalResult
+} from '../../shared/types'
 
 export function createKnowledgeApi(IPC: typeof import('../../shared/types').IPC) {
   return {
@@ -58,6 +67,19 @@ export function createKnowledgeApi(IPC: typeof import('../../shared/types').IPC)
       unchanged: number
       issues: { docId: string; title: string; source: string; kind: 'changed' | 'missing' }[]
     }> => ipcRenderer.invoke(IPC.KB_SYNC_CHECK, kbId),
+    /** 导入进度快照：队列（排队/进行中/失败）+ 单篇阶段（解析/分块/向量化 x/y） */
+    getKbIngestStatus: (): Promise<KbIngestStatus> => ipcRenderer.invoke(IPC.KB_INGEST_STATUS),
+    /** 重新按条件请求抓取网页文档（内容未变化时只更新抓取时间） */
+    refreshKbUrl: (docId: string): Promise<KbDocument> =>
+      ipcRenderer.invoke(IPC.KB_DOC_REFRESH_URL, docId),
+    /** 文件夹来源（v97）：路径 + 上次扫描时间 */
+    listKbSources: (kbId: string): Promise<KbSource[]> =>
+      ipcRenderer.invoke(IPC.KB_SOURCE_LIST, kbId),
+    /** 增量刷新一个文件夹来源：只处理上次扫描后更新过的文件 */
+    refreshKbSource: (kbId: string, sourceId: string): Promise<KbSourceRefreshResult> =>
+      ipcRenderer.invoke(IPC.KB_SOURCE_REFRESH, kbId, sourceId),
+    removeKbSource: (sourceId: string): Promise<{ ok: boolean }> =>
+      ipcRenderer.invoke(IPC.KB_SOURCE_REMOVE, sourceId),
     setKbDocEnabled: (kbId: string, docId: string, enabled: boolean): Promise<{ ok: boolean }> =>
       ipcRenderer.invoke(IPC.KB_DOC_SET_ENABLED, kbId, docId, enabled),
     /** 选一份评测集 JSON；返回主进程签发的路径令牌（SEC-6），渲染层拿不到绝对路径 */

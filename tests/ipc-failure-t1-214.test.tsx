@@ -198,7 +198,8 @@ describe('② 形状闸门：16 个点逐个核对「判失败」排在「写 st
     ['../src/renderer/src/modules/chat/useAgentToolConfigs.ts', 'setWebSearchConfig(patch)', 'setWsConfigState(next)', /toast\.error/],
     ['../src/renderer/src/modules/chat/useAgentToolConfigs.ts', 'setCalendarConfig(patch)', 'setCalConfigState(next)', /toast\.error/],
     ['../src/renderer/src/modules/files/FilesModule.tsx', 'listFiles(dir)', 'setEntries(list)', /showNotice/],
-    ['../src/renderer/src/modules/knowledge/KnowledgeModule.tsx', 'saveKnowledgeBase({', 'onSaved(saved)', /setError/],
+    // E-1：保存载荷改为先由表单收集成 `payload`（一键建库与手动保存共用同一个 persist），锚点跟着换
+    ['../src/renderer/src/modules/knowledge/KnowledgeModule.tsx', 'saveKnowledgeBase(payload)', 'onSaved(saved)', /setError/],
     ['../src/renderer/src/modules/knowledge/KnowledgeModule.tsx', 'listKbDocuments(kb.id).catch', 'setDocs(list)', /stopPolling/],
     ['../src/renderer/src/modules/knowledge/KnowledgeModule.tsx', 'getKbDocText(doc.id)', 'setText(r.text)', /setError/],
     ['../src/renderer/src/modules/chat/ConversationList.tsx', 'searchMessages(search.trim(), null, dateRange, 0)', 'setResults(r)', /toast\.error/],

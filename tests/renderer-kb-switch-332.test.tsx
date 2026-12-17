@@ -13,7 +13,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { HookProviders, stubPocketai, pocketaiCalls } from './helpers/renderer'
-import { KbDetail } from '../src/renderer/src/modules/knowledge/KnowledgeModule'
+import { KbDetail, KbForm } from '../src/renderer/src/modules/knowledge/KnowledgeModule'
 import { zh } from '../src/renderer/src/i18n/zh'
 import type { KnowledgeBase } from '../src/shared/types'
 
@@ -165,5 +165,45 @@ describe('332④ 检索测试的 Enter 路由：在飞与输入法确认都不�
     fireEvent.change(searchBox(), { target: { value: '甲查询' } })
     fireEvent.keyDown(searchBox(), { key: 'Enter', isComposing: true })
     expect(pocketaiCalls().some((c) => c.fn === 'retrieveKbDebug'), '合成中的 Enter 不算一次提交').toBe(false)
+  })
+})
+
+// E-1：新手建库不该先做技术选择题——一键建库 + 高级设置默认收起 + 两步引导
+describe('E-1 一键建库与新手引导', () => {
+  it('一键建库：不选服务商、不填参数，发的是内置离线模型 + 推荐参数', async () => {
+    render(
+      <HookProviders>
+        <KbForm defaultName="知识库 1" onSaved={() => {}} onCancel={() => {}} />
+      </HookProviders>
+    )
+    await waitFor(() => expect(screen.getByTestId('kb-quick-create')).toBeTruthy())
+    // 高级设置默认收起：那十几个参数不该是第一步
+    expect((document.querySelector('details') as HTMLDetailsElement).open, '高级设置必须默认收起').toBe(false)
+    expect((nameBox() as HTMLInputElement).value, '库名已预填，不用手输').toBe('知识库 1')
+
+    fireEvent.click(screen.getByTestId('kb-quick-create'))
+    await waitFor(() => expect(inFlight.save?.length).toBe(1))
+    const payload = pocketaiCalls().find((c) => c.fn === 'saveKnowledgeBase')!.args[0] as Record<string, unknown>
+    expect(payload).toMatchObject({
+      embeddingProviderId: 'builtin',
+      embeddingModel: 'Xenova/bge-small-zh-v1.5',
+      chunkSize: 800,
+      chunkOverlap: 200,
+      topK: 20,
+      topN: 5,
+      minScore: 0,
+      rerankProviderId: null,
+      hydeProviderId: null,
+      multiQueryProviderId: null,
+      ocrProviderId: null
+    })
+    expect(payload.name).toBe('知识库 1')
+  })
+
+  it('空库 ⇒ 引导「先添加文件」；点「知道了」后不再出现', async () => {
+    mountDetail('kbGuideAdd')
+    await waitFor(() => expect(screen.getByTestId('kb-guide-add')).toBeTruthy())
+    fireEvent.click(screen.getByText(L('kb.guideGotIt')))
+    await waitFor(() => expect(screen.queryByTestId('kb-guide-add')).toBeNull())
   })
 })

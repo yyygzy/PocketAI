@@ -129,8 +129,11 @@ describe('detectSourceType — 来源类型探测', () => {
     expect(detectSourceType('a.json')).toBe('txt')
     expect(detectSourceType('a.log')).toBe('txt')
   })
-  it('未知扩展名 → 兜底 txt（不抛异常）', () => {
-    expect(detectSourceType('a.unknownext')).toBe('txt')
+  it('未知扩展名 → null（不支持，不抛异常、也不兜底成 txt）', () => {
+    expect(detectSourceType('a.unknownext')).toBeNull()
+    expect(detectSourceType('a.doc')).toBeNull()
+    expect(detectSourceType('a.ppt')).toBeNull()
+    expect(detectSourceType('a.zip')).toBeNull()
     expect(detectSourceType('noext')).toBe('txt')
   })
 })

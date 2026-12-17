@@ -8,8 +8,27 @@ import { generateStructured, describeStructuredError } from '../agent/structured
 import type { StructuredOutputError } from '../agent/structured-output'
 import type { RetrievedChunk } from '../../shared/types'
 
-/** 单个候选片段送给 LLM 的最大字符数（控制 prompt 体积） */
-const MAX_CHUNK_CHARS = 400
+/**
+ * 单块送入重排的字符预算：默认块长 800，答案常在块尾——只取前 400 会让模型看不到答案，
+ * 于是「尾部含答案」的片段被打成不相关，重排反而把正确片段压下去。
+ * head + tail 取样，中段省略。
+ */
+const RERANK_HEAD_CHARS = 480
+const RERANK_TAIL_CHARS = 320
+/** 实际送入重排的单块最大字符数（导出供诊断与单测使用） */
+export const RERANK_MAX_CHUNK_CHARS = RERANK_HEAD_CHARS + RERANK_TAIL_CHARS
+
+/** 头部 + 尾部取样（60/40）：块长超预算时只丢中段，不丢块尾 */
+export function sampleChunkForRerank(content: string): string {
+  if (content.length <= RERANK_MAX_CHUNK_CHARS) return content
+  return `${content.slice(0, RERANK_HEAD_CHARS)}\n…\n${content.slice(-RERANK_TAIL_CHARS)}`
+}
+
+/** 本次重排实际送给模型的单块字符预算（记进检索诊断，面板上能回答「重排到底看到多少字」） */
+export interface RerankSampleInfo {
+  chunkChars: number
+  candidates: number
+}
 
 const RERANK_SYSTEM_PROMPT = `你是文档检索相关性评估器。给定用户查询和若干候选文档片段，评估每个片段与查询的相关程度。
 严格只输出一个 JSON 数组，格式：[{"id":1,"score":0.95},{"id":2,"score":0.3},...]
@@ -114,7 +133,8 @@ export async function rerankChunks(
   chunks: RetrievedChunk[],
   providerId: string,
   model: string,
-  onDegrade?: (reason: string) => void
+  onDegrade?: (reason: string) => void,
+  onSent?: (info: RerankSampleInfo) => void
 ): Promise<RetrievedChunk[]> {
   // 只有一条候选时无需重排，这不算降级
   if (chunks.length <= 1) return chunks
@@ -126,8 +146,9 @@ export async function rerankChunks(
   }
 
   const candidatesText = chunks
-    .map((c, i) => `[${i + 1}] ${c.content.slice(0, MAX_CHUNK_CHARS)}`)
+    .map((c, i) => `[${i + 1}] ${sampleChunkForRerank(c.content)}`)
     .join('\n\n')
+  onSent?.({ chunkChars: RERANK_MAX_CHUNK_CHARS, candidates: chunks.length })
 
   const userPrompt = `查询：${query}\n\n候选片段：\n${candidatesText}\n\n请输出相关性评分 JSON。`
 

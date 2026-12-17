@@ -5,6 +5,7 @@ import { kbChunkRepo, cosineSimilarity } from '../db/repositories/kb-chunk.repo'
 import { kbDocRepo } from '../db/repositories/kb-doc.repo'
 import { embedQuery } from './embedding'
 import { rerankChunks } from './reranker'
+import type { RerankSampleInfo } from './reranker'
 import { generateHypotheticalDoc } from './hyde'
 import { generateMultiQueries } from './multi-query'
 import { mmrSelect } from './mmr'
@@ -31,8 +32,8 @@ const DEFAULT_TOP_N = 5
 /** RRF 融合参数：rank 越高权重越低，k 控制衰减 */
 const RRF_K = 60
 
-/** 检索来源路标识 */
-export type RetrievalSource = 'vector' | 'bm25'
+/** 检索来源路标识：-variant 表示由 Multi-Query 生成的查询变体命中 */
+export type RetrievalSource = 'vector' | 'vector-variant' | 'bm25' | 'bm25-variant'
 
 /**
  * Reciprocal Rank Fusion：将多路检索结果的排名融合为单一分数
@@ -85,7 +86,8 @@ async function rerankPerKbConfig(
   query: string,
   candidates: RetrievedChunk[],
   groups: Map<string, { providerId: string; model: string; kbIds: string[] }>,
-  onDegrade: (kbIds: string, reason: string) => void
+  onDegrade: (kbIds: string, reason: string) => void,
+  onSent?: (info: RerankSampleInfo) => void
 ): Promise<RetrievedChunk[]> {
   if (groups.size === 0) return candidates
   const covered = new Set([...groups.values()].flatMap((g) => g.kbIds))
@@ -98,8 +100,13 @@ async function rerankPerKbConfig(
     // 把原始融合分按重排后的位置降序授予，既保留重排顺序，又让跨组比较仍在同一尺度。
     // 因此不要改成按 chunkId 回填——那会抹掉重排结果（本函数上一版注释也写明了这一点）。
     const rankScores = inGroup.map((c) => c.score)
-    const reordered = await rerankChunks(query, inGroup, g.providerId, g.model, (reason) =>
-      onDegrade(g.kbIds.join('+'), reason)
+    const reordered = await rerankChunks(
+      query,
+      inGroup,
+      g.providerId,
+      g.model,
+      (reason) => onDegrade(g.kbIds.join('+'), reason),
+      onSent
     )
     out.push(...reordered.map((c, i) => ({ ...c, score: rankScores[i] ?? c.score })))
   }
@@ -284,26 +291,43 @@ class RAGService {
      *  复用各库向量路第一次成功的结果，不为过滤再打一次 embedding API；
      *  HyDE 开着时它是假设文档的向量——阈值含义始终是「与该库本次检索实际用的向量有多像」。 */
     const refVecs = new Map<string, Float32Array>()
+    /**
+     * 本次检索内的查询向量缓存，键 = provider|model|文本。
+     * 跨库检索时同一段查询文本会按「库 × 变体」重复出现（多库共用一个 embedding 服务是常态），
+     * 每命中一次就打一发按 token 计费的远程调用 ⇒ 同一文本只算一次。
+     */
+    const queryVecCache = new Map<string, Promise<Float32Array>>()
     for (const { kb, embedText, queryVariants } of jobs) {
       const kbId = kb.id
       const topK = topKOf(kb)
 
-      // 收集全部查询的双路检索结果（原 query + 变体），统一 RRF 融合
-      const vectorResults: RetrievedChunk[] = []
-      const bm25Results: RetrievedChunk[] = []
+      // 每个查询变体、每一路都是**独立的 ranked list**：
+      // 以前把各变体的结果 push 进同一个数组再算 RRF 名次，变体 2 的第 1 名会被排到
+      // 变体 1 的第 20 名之后，同一 chunk 被多变体命中时还会在同一路里被重复计名次。
+      const lists: RetrievedChunk[][] = []
+      const tags: RetrievalSource[] = []
+      let vectorHits = 0
+      let bm25Hits = 0
 
-      for (const { q, useHyde } of queryVariants) {
+      for (let vi = 0; vi < queryVariants.length; vi++) {
+        const { q, useHyde } = queryVariants[vi]!
+        const isVariant = vi > 0
+
         // 1. 向量检索（原 query 在 HyDE 开启时用假设文档 embedding）
         if (kb.embeddingProviderId && kb.embeddingModel) {
           const tVec = performance.now()
           try {
-            const qVec = await embedQuery(
-              kb.embeddingProviderId,
-              kb.embeddingModel,
-              useHyde ? embedText : q
+            const queryText = useHyde ? embedText : q
+            const qVec = await cacheOnce(
+              queryVecCache,
+              `${kb.embeddingProviderId}|${kb.embeddingModel}|${queryText}`,
+              () => embedQuery(kb.embeddingProviderId!, kb.embeddingModel!, queryText)
             )
             if (!refVecs.has(kbId)) refVecs.set(kbId, qVec)
-            vectorResults.push(...kbChunkRepo.knnSearch(qVec, [kbId], topK))
+            const hits = kbChunkRepo.knnSearch(qVec, [kbId], topK)
+            vectorHits += hits.length
+            lists.push(hits)
+            tags.push(isVariant ? 'vector-variant' : 'vector')
           } catch (e) {
             // 向量化失败不阻断，仅跳过该查询的向量检索 —— 但「少了向量这一路」必须留痕
             degrade(
@@ -316,7 +340,10 @@ class RAGService {
         // 2. BM25 全文检索
         const tFts = performance.now()
         try {
-          bm25Results.push(...kbChunkRepo.bm25Search(q, [kbId], topK))
+          const hits = kbChunkRepo.bm25Search(q, [kbId], topK)
+          bm25Hits += hits.length
+          lists.push(hits)
+          tags.push(isVariant ? 'bm25-variant' : 'bm25')
         } catch (e) {
           // FTS 检索失败不阻断（SEC-18 那次「BM25 恒 0 命中」就是被这种静默埋住的）
           degrade(
@@ -327,12 +354,12 @@ class RAGService {
       }
 
       if (diag) {
-        diag.vectorHits += vectorResults.length
-        diag.bm25Hits += bm25Results.length
+        diag.vectorHits += vectorHits
+        diag.bm25Hits += bm25Hits
       }
 
-      // RRF 融合两路结果（带来源标记）
-      const fused = rrfFuse([vectorResults, bm25Results], ['vector', 'bm25'])
+      // RRF 融合：每路一个 ranked list，带来源标记（向量变体与 BM25 可区分）
+      const fused = rrfFuse(lists, tags)
       all.push(...fused)
     }
 
@@ -347,9 +374,17 @@ class RAGService {
       diag.rerankUsed = rerankGroups.size > 0
     }
     const tRerank = performance.now()
-    const reranked = await rerankPerKbConfig(query, candidates, rerankGroups, (kbIds, reason) =>
-      // 重排没跑成 ⇒ 该组顺序仍是 RRF 的，注入质量悄悄掉一档，必须留痕
-      degrade({ stage: 'rerank', kbId: kbIds, reason }, performance.now() - tRerank)
+    const reranked = await rerankPerKbConfig(
+      query,
+      candidates,
+      rerankGroups,
+      (kbIds, reason) =>
+        // 重排没跑成 ⇒ 该组顺序仍是 RRF 的，注入质量悄悄掉一档，必须留痕
+        degrade({ stage: 'rerank', kbId: kbIds, reason }, performance.now() - tRerank),
+      // 实际送进重排的单块字符预算：面板上要能回答「重排到底看到多少字」，而不是只有一句「已重排」
+      (info) => {
+        if (diag) diag.rerankChunkChars = info.chunkChars
+      }
     )
     const rerankMs = performance.now() - tRerank
 

@@ -39,6 +39,8 @@ vi.mock('electron', () => ({
   dialog: {
     showOpenDialog: async () => ({ canceled: false, filePaths: [...H.dialogPaths] }),
     showSaveDialog: async () => ({ canceled: true, filePath: '' }),
+    // v97 起导入前有预估确认：默认点「开始导入」
+    showMessageBox: async () => ({ response: 1 }),
     showErrorBox: () => {}
   },
   BrowserWindow: class {
@@ -81,6 +83,7 @@ import { dbService } from '../src/main/db/database'
 import { kbRepo } from '../src/main/db/repositories/kb.repo'
 import { kbDocRepo } from '../src/main/db/repositories/kb-doc.repo'
 import { planFileIngest } from '../src/main/knowledge/dedupe'
+import { KB_MAX_FILE_BYTES } from '../src/main/knowledge/folder-scan'
 import { hashFile } from '../src/main/knowledge/sync-check'
 import { registerKnowledgeHandlers } from '../src/main/ipc/handlers/knowledge'
 import { IPC } from '../src/shared/types'
@@ -139,7 +142,7 @@ describe('planFileIngest：路径与内容两道闸', () => {
     const f = writeFile('a1.md', '甲内容')
     seedDoc('kbA', f, await hashFile(f))
     const plan = await planFileIngest('kbA', [f])
-    expect(plan).toEqual({ accepted: [], skippedSameSource: 1, skippedSameContent: 0 })
+    expect(plan).toEqual({ accepted: [], skippedSameSource: 1, skippedSameContent: 0, oversize: [] })
   })
 
   it('路径不同但字节完全一样 ⇒ 按内容指纹拦住（文件被改名/复制成两份的常见形状）', async () => {
@@ -150,7 +153,7 @@ describe('planFileIngest：路径与内容两道闸', () => {
     seedDoc('kbA', f, await hashFile(f))
     const copy = writeFile('a2-副本.md', '乙内容')
     const plan2 = await planFileIngest('kbA', [copy])
-    expect(plan2).toEqual({ accepted: [], skippedSameSource: 0, skippedSameContent: 1 })
+    expect(plan2).toEqual({ accepted: [], skippedSameSource: 0, skippedSameContent: 1, oversize: [] })
   })
 
   it('内容真的不同 ⇒ 照常放行（闸门不许把新资料也挡了）', async () => {
@@ -194,18 +197,39 @@ describe('planFileIngest：路径与内容两道闸', () => {
     expect(plan.accepted).toEqual([same])
     expect(plan.skippedSameContent).toBe(0)
   })
+
+  it('超过单文件上限 ⇒ 入口就拒（不进 accepted，也不去算指纹）', async () => {
+    const big = path.join(P.files, 'big.txt')
+    fs.writeFileSync(big, '')
+    // 稀疏文件把 size 抬到上限之上，不真的写 50MB 盘
+    fs.truncateSync(big, KB_MAX_FILE_BYTES + 1)
+    const plan = await planFileIngest('kbA', [big])
+    expect(plan.accepted).toEqual([])
+    expect(plan.oversize).toEqual([big])
+  })
+
+  it('同库同来源只留一行（v96 唯一索引）：第二篇回读已有那篇，不再跑一遍 embedding', async () => {
+    const f = writeFile('concurrent.md', '并发导入同一文件')
+    const before = kbDocRepo.list('kbA').length
+    const first = kbDocRepo.insertOrGet({ kbId: 'kbA', source: f, sourceType: 'md', title: f })
+    const second = kbDocRepo.insertOrGet({ kbId: 'kbA', source: f, sourceType: 'md', title: f })
+    expect(first.created).toBe(true)
+    expect(second.created).toBe(false)
+    expect(second.doc.id).toBe(first.doc.id)
+    expect(kbDocRepo.list('kbA')).toHaveLength(before + 1)
+  })
 })
 
 describe('kbDocRepo.findBySource（URL 重复添加靠它回给前端）', () => {
-  it('命中返回库里那篇，未命中返回 null；同来源多行时取最早的一篇', () => {
+  it('命中返回库里那篇，未命中返回 null；同来源第二次插入不会多出一行', () => {
     const url = 'https://example.com/a'
     expect(kbDocRepo.findBySource('kbA', url)).toBeNull()
     const first = seedDoc('kbA', url, null)
     expect(kbDocRepo.findBySource('kbA', url)?.id).toBe(first)
-    // 脏数据（历史上没拦时留下的两行）也稳定回最早那篇，而不是随机一条
+    // v96 唯一索引之后「同来源两行」已不可能发生：第二次插入只是回读已有那篇
     const second = seedDoc('kbA', url, null)
     expect(kbDocRepo.findBySource('kbA', url)?.id).toBe(first)
-    expect(second).not.toBe(first)
+    expect(second).toBe(first)
     // 别的库不算命中
     expect(kbDocRepo.findBySource('kbB', url)).toBeNull()
   })

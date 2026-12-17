@@ -59,6 +59,17 @@ export function stubPocketai(impls: Record<string, Impl> = {}): void {
   // P0-4b：设置页挂载即读的第二份判定表（和 listDelegateCapabilities 一样是 mount 固定副作用）。
   // 默认空表：挂 ProviderSettings 的旧用例主体不是工具判定，不该因为多一读就全红；
   // 专门判这条读的用例必须自己覆盖这个键（覆盖后才验证得到失败面）。
+  // 知识库详情挂载即读文件夹来源（v97）；没有来源的库是常态，默认空清单，
+  // 专门断言来源面板的用例自己覆盖这个键。
+  if (!state.impls.has('listKbSources')) state.impls.set('listKbSources', () => [])
+  // 导入进度是「busy 期间」的被动轮询（重建/导入用例会触发）；默认空快照，
+  // 专门断言进度条的用例自己覆盖这个键。
+  if (!state.impls.has('getKbIngestStatus')) {
+    state.impls.set('getKbIngestStatus', () => ({
+      queue: { pending: 0, active: 0, succeeded: 0, failed: 0, retries: 0, updatedAt: 0 },
+      docs: []
+    }))
+  }
   if (!state.impls.has('listToolCapabilities')) state.impls.set('listToolCapabilities', () => [])
   // PERF-04：首屏满页后滚到顶会触发「加载更早」；默认空一页避免挂载用例因漏 mock 炸掉，
   // 专门断言分页的用例自行覆盖该键。

@@ -53,6 +53,9 @@ const knowledgeBaseFull = z.object({
   hydeModel: z.string().max(KB_MAX_MODEL_CHARS).nullable(),
   multiQueryProviderId: z.string().max(KB_MAX_ID_CHARS).nullable(),
   multiQueryModel: z.string().max(KB_MAX_MODEL_CHARS).nullable(),
+  /** OCR 视觉模型：图片文档入库依赖它；漏声明会被 zod 剥掉 ⇒ 前端选了也存不进库 */
+  ocrProviderId: z.string().max(KB_MAX_ID_CHARS).nullable(),
+  ocrModel: z.string().max(KB_MAX_MODEL_CHARS).nullable(),
   documentCount: z.number().int().nonnegative(),
   chunkCount: z.number().int().nonnegative(),
   createdAt: z.number().int().nonnegative()

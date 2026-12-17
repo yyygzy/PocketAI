@@ -21,6 +21,7 @@ import { appConfigRepo } from '../db/repositories/app-config.repo'
 import { kbDocRepo } from '../db/repositories/kb-doc.repo'
 import { kbRepo } from '../db/repositories/kb.repo'
 import { checkKbFileUpdates } from '../knowledge/sync-check'
+import { refreshAllFolderSources } from '../knowledge/folder-source'
 import { recordPerf } from '../steward/perf-probe'
 import { createLogger } from '../logger'
 import { errMsg } from '../error'
@@ -171,6 +172,19 @@ const tasks: TaskDef[] = [
       recordPerf('kb.sourceSync', Date.now() - started, `${kbs.length}kb/${result.checked}docs`)
       if (result.scans.length > 0) {
         log.info(`源文件检测：${result.scans.length} 个库有变更（共 ${result.checked} 篇），等待用户处理`)
+      }
+
+      // 文件夹来源（v97）：同一轮 tick 里顺手做增量刷新——只处理 mtime 晚于上次扫描的文件，
+      // 不必另开定时器，也不会与上面的「只检测不重建」互相干扰（这里只入队，重建仍在后台队列）。
+      try {
+        const folder = await refreshAllFolderSources()
+        if (folder.added > 0 || folder.failed > 0) {
+          log.info(
+            `文件夹来源增量：${folder.sources} 个来源，新增 ${folder.added} 篇，失败 ${folder.failed} 个`
+          )
+        }
+      } catch (e) {
+        log.warn(`文件夹来源增量刷新失败：${errMsg(e)}`)
       }
     }
   }

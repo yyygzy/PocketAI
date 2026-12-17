@@ -1,6 +1,8 @@
 // 文本分块：按字符大小 + 重叠切分，尽量在段落/句子边界断开
 // v1 用字符估算（中文 1 字≈1 token，英文 4 字符≈1 token，综合够用）
 // 后续可换 tiktoken 精确分词
+import { BUILTIN_EMBED_MAX_TOKENS, BUILTIN_EMBED_PROVIDER_ID } from '../../shared/types'
+
 export interface ChunkResult {
   content: string
   sequence: number
@@ -234,4 +236,116 @@ export function chunkMarkdown(
   }
 
   return chunks
+}
+
+// ---------- Embedding token 预算 ----------
+
+/** 特殊 token（[CLS]/[SEP]）预留：预算要从模型上限里先扣掉这两个 */
+export const EMBED_SPECIAL_TOKENS = 2
+
+/** CJK 汉字/假名/谚文与全角标点：一个字基本就是一个 token */
+function isCjkCode(code: number): boolean {
+  return (
+    (code >= 0x3040 && code <= 0x30ff) ||
+    (code >= 0x3400 && code <= 0x4dbf) ||
+    (code >= 0x4e00 && code <= 0x9fff) ||
+    (code >= 0xac00 && code <= 0xd7af) ||
+    (code >= 0xf900 && code <= 0xfaff) ||
+    (code >= 0xff00 && code <= 0xffef)
+  )
+}
+
+function isLatinWordCode(code: number): boolean {
+  return (
+    (code >= 0x30 && code <= 0x39) ||
+    (code >= 0x41 && code <= 0x5a) ||
+    (code >= 0x61 && code <= 0x7a) ||
+    (code >= 0xc0 && code <= 0x24f)
+  )
+}
+
+/**
+ * 估算文本消耗的 token 数（不含 [CLS]/[SEP]）。
+ * 口径刻意**偏保守**：CJK 1 字≈1 token、拉丁/数字 2 字符≈1 token、其余符号 1 个≈1 token，
+ * 只为「别超模型上限被截断」服务，不追求与具体分词器逐 token 对齐。
+ * 由构造可知 estimateTokens(text) ≤ text.length。
+ */
+export function estimateTokens(text: string): number {
+  let tokens = 0
+  let latin = 0
+  const flushLatin = (): void => {
+    if (latin > 0) {
+      tokens += Math.ceil(latin / 2)
+      latin = 0
+    }
+  }
+  for (const ch of text) {
+    const code = ch.codePointAt(0) ?? 0
+    if (isCjkCode(code)) {
+      flushLatin()
+      tokens += 1
+    } else if (isLatinWordCode(code)) {
+      latin += 1
+    } else if (ch === ' ' || ch === '\n' || ch === '\r' || ch === '\t') {
+      // 空白多被并入相邻词，不单独计 token
+      flushLatin()
+    } else {
+      flushLatin()
+      tokens += 1
+    }
+  }
+  flushLatin()
+  return tokens
+}
+
+/** 按「至多 maxChars 个字符」切片，并在后半段优先找段落/句子/空白边界断开 */
+function splitToCharBudget(content: string, maxChars: number): string[] {
+  const parts: string[] = []
+  let pos = 0
+  while (pos < content.length) {
+    const end = Math.min(pos + maxChars, content.length)
+    if (end >= content.length) {
+      const tail = content.slice(pos).trim()
+      if (tail) parts.push(tail)
+      break
+    }
+    const slice = content.slice(pos, end)
+    const half = Math.floor(slice.length * 0.5)
+    let breakAt = findLast(slice, '\n\n', half)
+    if (breakAt < 0) breakAt = findLast(slice, '。', half)
+    if (breakAt < 0) breakAt = findLast(slice, '. ', half)
+    if (breakAt < 0) breakAt = findLast(slice, '\n', half)
+    if (breakAt < 0) breakAt = findLast(slice, ' ', half)
+    if (breakAt < 0) breakAt = slice.length
+    const piece = slice.slice(0, breakAt).trim()
+    if (piece) parts.push(piece)
+    pos += Math.max(breakAt, 1)
+  }
+  return parts
+}
+
+/**
+ * 把超 token 预算的分块继续切开，保证每一块 estimateTokens ≤ maxTokens。
+ *
+ * 为什么必须有这一步：本地推理管线固定 `truncation: true`，超预算的尾部会被**静默截掉**，
+ * 而 chunkSize 是字符口径（默认 800），中文下 1 字≈1 token，远超 bge-small-zh 的 512。
+ * 不变量：estimateTokens ≤ 字符数 ⇒ 按「至多 maxTokens 个字符」切片即可保证不超预算；
+ * 只有真正超预算的块才被切，英文块不会因此无故变碎。
+ */
+export function enforceTokenBudget(chunks: ChunkResult[], maxTokens: number): ChunkResult[] {
+  if (!Number.isFinite(maxTokens) || maxTokens <= 0) return chunks
+  const out: ChunkResult[] = []
+  for (const c of chunks) {
+    const pieces = estimateTokens(c.content) <= maxTokens ? [c.content] : splitToCharBudget(c.content, maxTokens)
+    for (const content of pieces) out.push({ content, sequence: out.length })
+  }
+  return out
+}
+
+/**
+ * 该 embedding 模型可吃的输入 token 上限；未知模型返回 null（不在本地设限，交给服务端）。
+ * 内置 bge-small-zh-v1.5 是本地推理，max_position_embeddings=512，超出的部分直接丢。
+ */
+export function embeddingTokenLimit(providerId: string | null, _model: string | null): number | null {
+  return providerId === BUILTIN_EMBED_PROVIDER_ID ? BUILTIN_EMBED_MAX_TOKENS : null
 }

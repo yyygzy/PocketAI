@@ -57,6 +57,38 @@ export async function reportIndexProgressToAppConfig(progress: IndexProgress): P
   appConfigRepo.set(INDEX_PROGRESS_KEY, JSON.stringify(progress))
 }
 
+/**
+ * 读队列进度：优先 app_config 里那份（进程重启后仍能读到上一轮的失败数），
+ * 读不到/坏 JSON 时回退到进程内快照。只读，不触发任何队列动作。
+ */
+export async function readIndexProgress(): Promise<IndexProgress> {
+  try {
+    const { appConfigRepo } = await import('../db/repositories/app-config.repo')
+    const raw = appConfigRepo.get(INDEX_PROGRESS_KEY)
+    if (raw) {
+      const p = JSON.parse(raw) as Partial<IndexProgress>
+      if (
+        typeof p.pending === 'number' &&
+        typeof p.active === 'number' &&
+        typeof p.succeeded === 'number' &&
+        typeof p.failed === 'number'
+      ) {
+        return {
+          pending: p.pending,
+          active: p.active,
+          succeeded: p.succeeded,
+          failed: p.failed,
+          retries: typeof p.retries === 'number' ? p.retries : 0,
+          updatedAt: typeof p.updatedAt === 'number' ? p.updatedAt : Date.now()
+        }
+      }
+    }
+  } catch {
+    // 库没开/配置读不出来：退回进程内快照，别让界面因一次读失败而消失
+  }
+  return indexQueue.getProgress()
+}
+
 interface QueueEntry {
   task: IndexTask
   attempts: number

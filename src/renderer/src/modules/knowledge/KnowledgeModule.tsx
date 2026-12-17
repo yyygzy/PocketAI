@@ -5,8 +5,10 @@ import type {
   KnowledgeBase,
   KbDocument,
   KbChunk,
+  KbIngestStatus,
   KbReindexNotice,
   KbSaveResult,
+  KbSource,
   RetrievedChunk,
   RetrievalDiagnostics,
   ProviderRecord
@@ -27,6 +29,9 @@ import { errText } from '../../utils/error'
 import { useConfirm } from '../../components/ConfirmDialog'
 import { LoadFailNotice } from '../../components/LoadFailNotice'
 import { Select } from '../../components/Select'
+
+/** 时间展示（抓取/扫描时间）：跟随系统区域设置，不额外引入日期库 */
+const fmtTime = (ms: number): string => new Date(ms).toLocaleString()
 
 export const KnowledgeModule: React.FC = () => {
   const { t } = useI18n()
@@ -198,6 +203,7 @@ export const KnowledgeModule: React.FC = () => {
           />
         ) : mode === 'create' ? (
           <KbForm
+            defaultName={t('kb.defaultName', { n: kbs.length + 1 })}
             onSaved={(kb) => {
               setMode('detail')
               setSelectedId(kb.id)
@@ -230,28 +236,41 @@ export const KnowledgeModule: React.FC = () => {
 }
 
 // ---------- 知识库创建/编辑表单 ----------
-const KbForm: React.FC<{
+/** 一键建库与表单默认值同源：别让「快速创建」和「手动新建」建出两套配置 */
+const KB_RECOMMENDED = { chunkSize: 800, chunkOverlap: 200, topK: 20, topN: 5, minScore: 0 } as const
+
+/** 保存载荷：一键建库与手动保存共用同一条写入路径（含 needReindex / 换模型确认的处理） */
+type KbPayload = Partial<KnowledgeBase> & { name: string }
+
+// 导出仅为了能在用例里真挂载「新建库」那一屏（一键建库／高级设置折叠是组件内部行为，
+// 只从 KbDetail 进不去新建态：那里的 KbForm 永远带 kb）
+export const KbForm: React.FC<{
   kb?: KnowledgeBase
+  /** 新建时的默认库名（一键建库与表单预填都用它） */
+  defaultName?: string
   onSaved: (kb: KbSaveResult) => void
   /** 配置变更导致旧索引失配时上抛提示，由详情页统一展示；不传则退回旧 toast */
   onNeedReindex?: (notice: KbReindexNotice) => void
   /** 换模型确认后立即重建全部文档的回调（详情页才有权访问文档列表） */
   onImmediateReindex?: () => Promise<void> | void
   onCancel: () => void
-}> = ({ kb, onSaved, onNeedReindex, onImmediateReindex, onCancel }) => {
+}> = ({ kb, defaultName, onSaved, onNeedReindex, onImmediateReindex, onCancel }) => {
   const { t } = useI18n()
   const toast = useToast()
   const { confirm, dialog } = useConfirm()
   const [providers, setProviders] = useState<ProviderRecord[]>([])
-  const [name, setName] = useState(kb?.name ?? '')
+  const [name, setName] = useState(kb?.name ?? defaultName ?? '')
   const [description, setDescription] = useState(kb?.description ?? '')
-  const [providerId, setProviderId] = useState(kb?.embeddingProviderId ?? '')
-  const [model, setModel] = useState(kb?.embeddingModel ?? '')
-  const [chunkSize, setChunkSize] = useState(kb?.chunkSize ?? 800)
-  const [chunkOverlap, setChunkOverlap] = useState(kb?.chunkOverlap ?? 200)
-  const [topK, setTopK] = useState(kb?.topK ?? 20)
-  const [topN, setTopN] = useState(kb?.topN ?? 5)
-  const [minScore, setMinScore] = useState(kb?.minScore ?? 0)
+  // 新建时预选内置离线模型：第一步不该是一道「选服务商/选模型」的技术选择题
+  const [providerId, setProviderId] = useState(
+    kb?.embeddingProviderId ?? (kb ? '' : BUILTIN_EMBED_PROVIDER_ID)
+  )
+  const [model, setModel] = useState(kb?.embeddingModel ?? (kb ? '' : BUILTIN_EMBED_MODEL))
+  const [chunkSize, setChunkSize] = useState(kb?.chunkSize ?? KB_RECOMMENDED.chunkSize)
+  const [chunkOverlap, setChunkOverlap] = useState(kb?.chunkOverlap ?? KB_RECOMMENDED.chunkOverlap)
+  const [topK, setTopK] = useState(kb?.topK ?? KB_RECOMMENDED.topK)
+  const [topN, setTopN] = useState(kb?.topN ?? KB_RECOMMENDED.topN)
+  const [minScore, setMinScore] = useState(kb?.minScore ?? KB_RECOMMENDED.minScore)
   const [rerankProviderId, setRerankProviderId] = useState(kb?.rerankProviderId ?? '')
   const [rerankModel, setRerankModel] = useState(kb?.rerankModel ?? '')
   const [hydeProviderId, setHydeProviderId] = useState(kb?.hydeProviderId ?? '')
@@ -288,38 +307,33 @@ const KbForm: React.FC<{
   const selectedMultiQueryProvider = providers.find((p) => p.id === multiQueryProviderId)
   const selectedOcrProvider = providers.find((p) => p.id === ocrProviderId)
 
-  const handleSave = async () => {
-    if (!name.trim()) {
-      setError(t('kb.nameRequired'))
-      return
-    }
-    if (!providerId || !model.trim()) {
-      setError(t('kb.embRequired'))
-      return
-    }
+  /** 表单当前值 → 保存载荷 */
+  const collect = (): KbPayload => ({
+    id: kb?.id,
+    name,
+    description,
+    embeddingProviderId: providerId,
+    embeddingModel: model,
+    chunkSize,
+    chunkOverlap,
+    topK,
+    topN,
+    minScore,
+    rerankProviderId: rerankProviderId || null,
+    rerankModel: rerankModel || null,
+    hydeProviderId: hydeProviderId || null,
+    hydeModel: hydeModel || null,
+    multiQueryProviderId: multiQueryProviderId || null,
+    multiQueryModel: multiQueryModel || null,
+    ocrProviderId: ocrProviderId || null,
+    ocrModel: ocrModel || null
+  })
+
+  const persist = async (payload: KbPayload) => {
     if (saving) return
     setSaving(true)
     try {
-      const saved = await window.pocketai.saveKnowledgeBase({
-        id: kb?.id,
-        name,
-        description,
-        embeddingProviderId: providerId,
-        embeddingModel: model,
-        chunkSize,
-        chunkOverlap,
-        topK,
-        topN,
-        minScore,
-        rerankProviderId: rerankProviderId || null,
-        rerankModel: rerankModel || null,
-        hydeProviderId: hydeProviderId || null,
-        hydeModel: hydeModel || null,
-        multiQueryProviderId: multiQueryProviderId || null,
-        multiQueryModel: multiQueryModel || null,
-        ocrProviderId: ocrProviderId || null,
-        ocrModel: ocrModel || null
-      })
+      const saved = await window.pocketai.saveKnowledgeBase(payload)
       // safeHandle 的失败是 resolve 的 {ok:false}：不判就 onSaved(失败对象) ⇒ 表单照常关、
       // 调用方拿 kb.id(undefined) 切详情视图（§214）
       if (hasIpcFailed(saved)) {
@@ -355,9 +369,62 @@ const KbForm: React.FC<{
     }
   }
 
+  const handleSave = async () => {
+    if (!name.trim()) {
+      setError(t('kb.nameRequired'))
+      return
+    }
+    if (!providerId || !model.trim()) {
+      setError(t('kb.embRequired'))
+      return
+    }
+    await persist(collect())
+  }
+
+  /**
+   * 一键建库：默认库名 + 内置离线模型 + 推荐参数，一个键直接建好（文本向量化在本机完成，不需要任何 key）。
+   * 建完后父级切到详情页，由那里的新手引导把「添加文件」指出来。
+   */
+  const handleQuickCreate = async () => {
+    const payload: KbPayload = {
+      name: name.trim() || defaultName || t('kb.defaultName', { n: 1 }),
+      embeddingProviderId: BUILTIN_EMBED_PROVIDER_ID,
+      embeddingModel: BUILTIN_EMBED_MODEL,
+      ...KB_RECOMMENDED,
+      rerankProviderId: null,
+      rerankModel: null,
+      hydeProviderId: null,
+      hydeModel: null,
+      multiQueryProviderId: null,
+      multiQueryModel: null,
+      ocrProviderId: null,
+      ocrModel: null
+    }
+    // 同步回表单：万一用户在详情页点「设置」，看到的就是刚建出来的那份配置
+    setName(payload.name)
+    setProviderId(BUILTIN_EMBED_PROVIDER_ID)
+    setModel(BUILTIN_EMBED_MODEL)
+    await persist(payload)
+  }
+
   return (
     <div className="max-w-xl space-y-4">
       <h3 className="text-sm font-semibold">{kb ? t('kb.edit') : t('kb.create')}</h3>
+
+      {/* 一键建库：不选服务商、不填参数，一个键拿到一个能直接用的库 */}
+      {!kb && (
+        <div className="rounded-lg border border-[var(--color-text-weak)] bg-[var(--color-surface-hover)] p-3 space-y-2">
+          <p className="text-xs text-[var(--color-text-muted)]">{t('kb.quickCreateHint')}</p>
+          <button
+            data-testid="kb-quick-create"
+            onClick={() => void handleQuickCreate()}
+            disabled={saving}
+            className="btn-primary text-xs disabled:opacity-50"
+          >
+            {t('kb.quickCreate')}
+          </button>
+        </div>
+      )}
 
       <Field label={t('kb.name')}>
         <input
@@ -420,6 +487,14 @@ const KbForm: React.FC<{
           />
         )}
       </Field>
+
+      {/* 高级设置：十余个参数全部收在这里且默认收起——新手建库不该先做技术选择题。
+          用原生 <details> 而不是自管 state：不引入折叠状态，组件重挂载也不会丢「展开」以外的行为。 */}
+      <details className="rounded-lg border border-[var(--color-border)] px-3 py-2">
+        <summary className="cursor-pointer text-xs font-semibold">{t('kb.advanced')}</summary>
+        <p className="mt-2 text-[11px] text-[var(--color-text-muted)]">{t('kb.advancedHint')}</p>
+        <div className="mt-3 space-y-3">
+        <p className="text-[11px] text-[var(--color-text-muted)]">{t('kb.advOptionalHint')}</p>
 
       {/* 重排序（可选）：用 LLM 对检索候选重排，提升精度 */}
       <div className="rounded-lg border border-[var(--color-border)] p-3 space-y-3">
@@ -593,6 +668,7 @@ const KbForm: React.FC<{
             value={chunkSize}
             onChange={(e) => setChunkSize(Number(e.target.value))}
           />
+          <p className="text-[11px] text-[var(--color-text-muted)]">{t('kb.advHintChunk')}</p>
         </Field>
         <Field label={t('kb.chunkOverlap')}>
           <input
@@ -601,6 +677,7 @@ const KbForm: React.FC<{
             value={chunkOverlap}
             onChange={(e) => setChunkOverlap(Number(e.target.value))}
           />
+          <p className="text-[11px] text-[var(--color-text-muted)]">{t('kb.advHintOverlap')}</p>
         </Field>
         <Field label={t('kb.topK')}>
           <input
@@ -609,6 +686,7 @@ const KbForm: React.FC<{
             value={topK}
             onChange={(e) => setTopK(Number(e.target.value))}
           />
+          <p className="text-[11px] text-[var(--color-text-muted)]">{t('kb.advHintTopK')}</p>
         </Field>
         <Field label={t('kb.topN')}>
           <input
@@ -617,6 +695,7 @@ const KbForm: React.FC<{
             value={topN}
             onChange={(e) => setTopN(Number(e.target.value))}
           />
+          <p className="text-[11px] text-[var(--color-text-muted)]">{t('kb.advHintTopN')}</p>
         </Field>
         <Field label={t('kb.minScore')}>
           <input
@@ -628,11 +707,14 @@ const KbForm: React.FC<{
             value={minScore}
             onChange={(e) => setMinScore(Number(e.target.value))}
           />
+          <p className="text-[11px] text-[var(--color-text-muted)]">{t('kb.advHintMinScore')}</p>
         </Field>
       </div>
 
       {/* 阈值的绝对值随 embedding 模型而变：0.3 在 A 模型上算相关，在 B 模型上可能全是噪声 */}
       <p className="text-xs text-[var(--color-text-muted)]">{t('kb.minScoreHint')}</p>
+        </div>
+      </details>
 
       {kb?.embeddingDim !== undefined && kb?.embeddingDim !== null && (
         <p className="text-xs text-[var(--color-text-muted)]">
@@ -688,6 +770,22 @@ export const KbDetail: React.FC<{
   const toast = useToast()
   const { confirm, dialog } = useConfirm()
   const [docs, setDocs] = useState<KbDocument[]>([])
+  // 没配 Embedding 模型时入库必失败：入口直接禁用，别让用户白跑一遍批量导入再逐篇看 error
+  const embeddingReady = Boolean(kb.embeddingProviderId && kb.embeddingModel)
+  // E-1 新手引导：建库后指「添加文件」，首篇文档 ready 后再指「检索测试」。
+  // 走完／关掉就记进 localStorage（渲染层偏好，不进 IPC/DB 契约）——只有一次，不给老用户刷常驻横幅。
+  const guideKey = `kb.onboard.v1.${kb.id}`
+  const [guideDone, setGuideDone] = useState<{ add?: boolean; test?: boolean }>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(`kb.onboard.v1.${kb.id}`) || '{}') as {
+        add?: boolean
+        test?: boolean
+      }
+    } catch {
+      return {}
+    }
+  })
+  const retrievalRef = useRef<HTMLDivElement>(null)
   // 文档列表窗口化：仅当文档够多 + 容器高度可测时启用（jsdom 高度 0 ⇒ 全量渲染，测试不受影响）。
   // 用文档 id 作稳定 key；动态测量兜住 error 文案换行导致的行高浮动。
   const useWindowing = docs.length >= 80 && viewportHeight > 0
@@ -716,6 +814,10 @@ export const KbDetail: React.FC<{
   const [syncIssues, setSyncIssues] = useState<
     Array<{ docId: string; title?: string; source?: string; kind: 'changed' | 'missing' }>
   >([])
+  /** 导入进度（队列 + 单篇阶段）：只在 busy 期间轮询，导入结束自动消失 */
+  const [ingestStatus, setIngestStatus] = useState<KbIngestStatus | null>(null)
+  /** 文件夹来源（v97）：路径 + 上次扫描时间，供「刷新文件夹」做增量 */
+  const [sources, setSources] = useState<KbSource[]>([])
   const pollingRef = useRef<ReturnType<typeof setInterval> | null>(null)
   // §311：`kb` 是 prop、`KbDetail` 在 :175 渲染时不带 key ⇒ 切库是**同一个实例**，docs/readErr 跨库存活。
   // 这里要挡的不是"旧 state"（那是另一族，见台账 §311 记的候选），而是**旧那一发的迟到响应**：
@@ -763,6 +865,49 @@ export const KbDetail: React.FC<{
     return () => stopPolling()
   }, [loadDocs])
 
+  /** 文件夹来源列表：只影响「刷新文件夹」一块的展示，读失败不打断文档列表（留日志） */
+  const loadSources = useCallback(() => window.pocketai.listKbSources(kb.id)
+    .then((v) => {
+      if (kbIdRef.current !== kb.id) return
+      if (hasIpcFailed(v)) return
+      setSources(v)
+    })
+    .catch((e: unknown) => {
+      if (kbIdRef.current !== kb.id) return
+      logIpcError('kb.listSources', e)
+    }), [kb.id])
+  useEffect(() => {
+    void loadSources()
+  }, [loadSources])
+
+  // 导入进度条：只在导入/重建期间轮询（busy 由 startPolling 在全部 ready 后清掉）。
+  // 1.5s 比文档列表的 2s 更快一档：分块/向量化阶段变化快，太慢会看着像卡住。
+  useEffect(() => {
+    if (!busy) {
+      setIngestStatus(null)
+      return
+    }
+    let alive = true
+    const tick = async () => {
+      let s: KbIngestStatus | null = null
+      try {
+        s = await window.pocketai.getKbIngestStatus()
+      } catch (e) {
+        // 进度条是辅助展示：读失败就这一拍不画，别让后台轮询把界面弄崩
+        logIpcError('kb.ingestStatus', e)
+        return
+      }
+      if (!alive || !s || hasIpcFailed(s)) return
+      setIngestStatus(s)
+    }
+    void tick()
+    const id = setInterval(() => void tick(), 1500)
+    return () => {
+      alive = false
+      clearInterval(id)
+    }
+  }, [busy, kb.id])
+
   // 来源跳转消费：目标文档加载到后打开分块预览（含问答 tab 时先切回文档 tab）；
   // 文档不存在（已删除/不属于本库）则悬空不消费，无副作用
   useEffect(() => {
@@ -782,6 +927,7 @@ export const KbDetail: React.FC<{
 
   const refresh = async () => {
     await loadDocs()
+    await loadSources()
     onChanged()
   }
 
@@ -921,6 +1067,56 @@ export const KbDetail: React.FC<{
     } finally {
       setBusy(false)
     }
+  }
+
+  /** 网页文档刷新：主进程按 etag/last-modified 条件抓取，内容没变时不重建索引 */
+  const handleRefreshUrl = async (docId: string) => {
+    setBusy(true)
+    try {
+      const r = await window.pocketai.refreshKbUrl(docId)
+      if (hasIpcFailed(r)) {
+        toast.error(ipcFailText(r, t('common.unknownError')))
+        setBusy(false)
+        return
+      }
+      toast.info(t('kb.refreshUrlQueued'))
+      await refresh()
+      startPolling()
+    } catch (e) {
+      toast.error(errText(e))
+      setBusy(false)
+    }
+  }
+
+  /** 增量刷新一个文件夹来源：只处理上次扫描后改动过的文件 */
+  const handleRefreshSource = async (sourceId: string) => {
+    setBusy(true)
+    try {
+      const r = await window.pocketai.refreshKbSource(kb.id, sourceId)
+      if (hasIpcFailed(r)) {
+        toast.error(ipcFailText(r, t('common.unknownError')))
+        setBusy(false)
+        return
+      }
+      toast.info(t('kb.sourceRefreshDone', { n: r.added, m: r.changed }))
+      await refresh()
+      if (r.added > 0) startPolling()
+      else setBusy(false)
+    } catch (e) {
+      toast.error(errText(e))
+      setBusy(false)
+    }
+  }
+
+  const handleRemoveSource = async (sourceId: string) => {
+    if (!(await confirm({ message: t('kb.sourceRemoveConfirm'), danger: true }))) return
+    const r = await window.pocketai.removeKbSource(sourceId)
+    if (hasIpcFailed(r)) {
+      toast.error(ipcFailText(r, t('common.unknownError')))
+      return
+    }
+    toast.success(t('kb.sourceRemoved'))
+    await refresh()
   }
 
   /** 批量重建（「重试全部失败」也走它）：复用数据健康那条批量入队通道，一次 IPC 而不是逐篇排队 */
@@ -1084,6 +1280,36 @@ export const KbDetail: React.FC<{
     }
   }
 
+  // 切库时把引导标记换成这本库自己的（KbDetail 不带 key，同一实例跨库复用）
+  useEffect(() => {
+    try {
+      setGuideDone(
+        JSON.parse(localStorage.getItem(`kb.onboard.v1.${kb.id}`) || '{}') as {
+          add?: boolean
+          test?: boolean
+        }
+      )
+    } catch {
+      setGuideDone({})
+    }
+  }, [kb.id])
+
+  const markGuideDone = (step: 'add' | 'test'): void => {
+    const next = { ...guideDone, [step]: true }
+    setGuideDone(next)
+    try {
+      localStorage.setItem(guideKey, JSON.stringify(next))
+    } catch {
+      // 隐私模式写不进去：下次还会提示一次，不影响功能
+    }
+  }
+
+  // 第一步看「库里一条都没有」，第二步看「已经有 ready 的分块」——
+  // 用户自己把文件加进来时，第一步也就自然消失了，不需要额外埋点。
+  const readyDocs = docs.filter((d) => d.status === 'ready').length
+  const guide: 'add' | 'test' | null =
+    docs.length === 0 && !guideDone.add ? 'add' : readyDocs > 0 && !guideDone.test ? 'test' : null
+
   if (editing) {
     // §332：`key` 与紧邻的 KbEvalPanel／KbAskPanel 同一个理由——KbDetail 不带 key，切库是同一个实例，
     // 而 KbForm 的二十来个字段只在 mount 时取初值、`handleSave` 传的却是**当前**那份 `kb?.id`：
@@ -1130,6 +1356,9 @@ export const KbDetail: React.FC<{
               {t('kb.fromAttachment')}
             </span>
           )}
+          {d.sourceType === 'url' && d.fetchedAt ? (
+            <span className="ml-1.5">· {t('kb.fetchedAt', { t: fmtTime(d.fetchedAt) })}</span>
+          ) : null}
           {d.error && <span className="text-[var(--color-danger)]"> · {d.error}</span>}
         </div>
       </div>
@@ -1144,6 +1373,16 @@ export const KbDetail: React.FC<{
       <button onClick={() => setRenameDoc(d)} disabled={busy} className="btn-ghost text-[11px] disabled:opacity-50" title={t('kb.rename')}>
         {t('kb.rename')}
       </button>
+      {d.sourceType === 'url' && (
+        <button
+          onClick={() => handleRefreshUrl(d.id)}
+          disabled={busy}
+          className="btn-ghost text-[11px] disabled:opacity-50"
+          title={t('kb.refreshUrlHint')}
+        >
+          {t('kb.refreshUrl')}
+        </button>
+      )}
       <button onClick={() => handleReindex(d.id)} disabled={busy} className="btn-ghost text-[11px] disabled:opacity-50">
         {t('kb.reindex')}
       </button>
@@ -1230,6 +1469,44 @@ export const KbDetail: React.FC<{
         </div>
       )}
 
+      {/* 导入进度：队列（排队/进行中/失败）+ 每篇当前阶段，由 KB_INGEST_STATUS 轮询而来 */}
+      {busy &&
+        ingestStatus &&
+        (ingestStatus.queue.pending + ingestStatus.queue.active > 0 ||
+          ingestStatus.docs.length > 0) && (
+          <div
+            role="status"
+            data-testid="kb-ingest-progress"
+            className="rounded-lg border border-[var(--color-border)] bg-[var(--color-sidebar)] px-3 py-2 text-xs"
+          >
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span>
+                {t('kb.ingestQueue', {
+                  p: ingestStatus.queue.pending,
+                  a: ingestStatus.queue.active,
+                  f: ingestStatus.queue.failed
+                })}
+              </span>
+              {ingestStatus.docs.map((prog) => {
+                const meta = docs.find((d) => d.id === prog.docId)
+                const label = meta?.title || meta?.source || ''
+                const phase =
+                  prog.phase === 'embed'
+                    ? t('kb.ingestPhaseEmbed', { done: prog.done, total: prog.total })
+                    : prog.phase === 'chunk'
+                      ? t('kb.ingestPhaseChunk')
+                      : t('kb.ingestPhaseParse')
+                return (
+                  <span key={prog.docId} className="max-w-[18rem] truncate" title={label || undefined}>
+                    {label ? `${label} · ` : ''}
+                    {phase}
+                  </span>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
       {/* 视图切换：文档管理 / 问答（hidden 保挂载，问答对话不丢） */}
       <div className="flex gap-1">
         <button onClick={() => setAskMode(false)} className={askMode ? 'chip' : 'chip chip-accent'}>
@@ -1242,20 +1519,81 @@ export const KbDetail: React.FC<{
 
       {/* 文档管理 + 检索测试（文档 tab） */}
       <div hidden={askMode}>
+      {/* E-1 新手引导：只出现一次的两步式提示（建库 → 加文件 → 看命中） */}
+      {guide === 'add' && (
+        <div
+          data-testid="kb-guide-add"
+          className="mb-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-sidebar)] px-3 py-2 text-xs"
+        >
+          <div className="font-semibold">{t('kb.guideAddTitle')}</div>
+          <p className="mt-0.5 text-[var(--color-text-muted)]">{t('kb.guideAddBody')}</p>
+          <button
+            className="mt-1 underline text-[var(--color-text-muted)]"
+            onClick={() => markGuideDone('add')}
+          >
+            {t('kb.guideGotIt')}
+          </button>
+        </div>
+      )}
+      {guide === 'test' && (
+        <div
+          data-testid="kb-guide-test"
+          className="mb-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-sidebar)] px-3 py-2 text-xs"
+        >
+          <div className="font-semibold">{t('kb.guideTestTitle')}</div>
+          <p className="mt-0.5 text-[var(--color-text-muted)]">{t('kb.guideTestBody')}</p>
+          <div className="mt-1 flex items-center gap-3">
+            <button
+              data-testid="kb-guide-try"
+              className="underline"
+              onClick={() => {
+                markGuideDone('test')
+                // jsdom 没有 scrollIntoView：可有可无的滚动不能把界面弄崩
+                retrievalRef.current?.scrollIntoView?.({ block: 'start' })
+              }}
+            >
+              {t('kb.guideTrySearch')}
+            </button>
+            <button className="underline text-[var(--color-text-muted)]" onClick={() => markGuideDone('test')}>
+              {t('kb.guideGotIt')}
+            </button>
+          </div>
+        </div>
+      )}
       <div>
         <div className="flex items-center justify-between mb-2">
           <h4 className="text-sm font-semibold">{t('kb.documents')}</h4>
           <div className="flex gap-1.5">
-            <button onClick={handleAddFiles} disabled={busy} className="btn-primary text-xs disabled:opacity-50">
+            <button
+              onClick={handleAddFiles}
+              disabled={busy || !embeddingReady}
+              title={embeddingReady ? undefined : t('kb.embeddingRequiredHint')}
+              className="btn-primary text-xs disabled:opacity-50"
+            >
               {t('kb.upload')}
             </button>
-            <button onClick={handleAddFolder} disabled={busy} className="btn-ghost text-xs disabled:opacity-50">
+            <button
+              onClick={handleAddFolder}
+              disabled={busy || !embeddingReady}
+              title={embeddingReady ? undefined : t('kb.embeddingRequiredHint')}
+              className="btn-ghost text-xs disabled:opacity-50"
+            >
               {t('kb.importFolder')}
             </button>
-            <button onClick={() => setAddSource('url')} disabled={busy} className="btn-ghost text-xs disabled:opacity-50">
+            <button
+              onClick={() => setAddSource('url')}
+              disabled={busy || !embeddingReady}
+              title={embeddingReady ? undefined : t('kb.embeddingRequiredHint')}
+              className="btn-ghost text-xs disabled:opacity-50"
+            >
               {t('kb.addUrl')}
             </button>
-            <button onClick={() => setAddSource('text')} disabled={busy} className="btn-ghost text-xs disabled:opacity-50">
+            <button
+              onClick={() => setAddSource('text')}
+              disabled={busy || !embeddingReady}
+              title={embeddingReady ? undefined : t('kb.embeddingRequiredHint')}
+              className="btn-ghost text-xs disabled:opacity-50"
+            >
               {t('kb.addText')}
             </button>
             <button onClick={handleSyncCheck} disabled={busy} className="btn-ghost text-xs disabled:opacity-50">
@@ -1263,6 +1601,50 @@ export const KbDetail: React.FC<{
             </button>
           </div>
         </div>
+
+        {!embeddingReady && (
+          <p
+            data-testid="kb-embedding-missing"
+            className="mb-2 rounded-lg border border-[var(--color-warning)] bg-[var(--color-warning-bg)] px-3 py-2 text-xs text-[var(--color-warning)]"
+          >
+            {t('kb.embeddingRequiredHint')}
+          </p>
+        )}
+
+        {sources.length > 0 && (
+          <div data-testid="kb-sources" className="mb-2 space-y-1">
+            {sources.map((s) => (
+              <div
+                key={s.id}
+                className="flex items-center gap-2 text-[11px] text-[var(--color-text-muted)]"
+              >
+                <span className="flex-1 min-w-0 truncate" title={s.path}>
+                  {s.path}
+                </span>
+                <span className="shrink-0">
+                  {s.lastScannedAt
+                    ? t('kb.lastScannedAt', { t: fmtTime(s.lastScannedAt) })
+                    : t('kb.neverScanned')}
+                </span>
+                <button
+                  data-testid="kb-source-refresh"
+                  onClick={() => void handleRefreshSource(s.id)}
+                  disabled={busy}
+                  className="btn-ghost text-[11px] shrink-0 disabled:opacity-50"
+                >
+                  {t('kb.refreshFolder')}
+                </button>
+                <button
+                  onClick={() => void handleRemoveSource(s.id)}
+                  disabled={busy}
+                  className="btn-ghost text-[11px] text-[var(--color-danger)] shrink-0 disabled:opacity-50"
+                >
+                  {t('common.delete')}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
 
         <div className="mb-2">
           <DocBatchBar
@@ -1333,7 +1715,9 @@ export const KbDetail: React.FC<{
       {/* 检索测试 */}
       {/* §332：同下面两颗 key——改前切库不重挂载，query／results／诊断徽标全是 RetrievalTest 自己的 state
           ⇒ 库 A 点「搜索」→ 左栏点库 B：标题与 topN 已是 B 的，屏上还摆着 A 的命中（B 其实一条都没测） */}
-      <RetrievalTest key={kb.id} kbId={kb.id} topN={kb.topN} />
+      <div ref={retrievalRef}>
+        <RetrievalTest key={kb.id} kbId={kb.id} topN={kb.topN} />
+      </div>
       {/* 检索评测集：同一套检索，换一份卷子看指标。
           §328：key 与下面的 KbAskPanel 同一个理由——KbDetail 不带 key，切库是同一个实例，
           卷子/分数/`busy` 会跨库存活（库 A 的 recall@k 画在库 B 屏上，跑一半切库更是把 A 的结果落到 B） */}
@@ -1516,7 +1900,11 @@ export const RetrievalTest: React.FC<{ kbId: string; topN: number }> = ({ kbId, 
             <span className="px-1.5 py-0.5 rounded bg-[var(--color-text-weak)]/15 text-[var(--color-text-weak)]">HyDE</span>
           )}
           {diag.rerankUsed && (
-            <span className="px-1.5 py-0.5 rounded bg-[var(--color-text-weak)]/15 text-[var(--color-text-weak)]">Rerank</span>
+            <span className="px-1.5 py-0.5 rounded bg-[var(--color-text-weak)]/15 text-[var(--color-text-weak)]">
+              {diag.rerankChunkChars
+                ? t('kb.diagRerankChars', { n: diag.rerankChunkChars })
+                : 'Rerank'}
+            </span>
           )}
           {diag.queryVariants.length > 1 && (
             <span
@@ -1572,11 +1960,11 @@ export const RetrievalTest: React.FC<{ kbId: string; topN: number }> = ({ kbId, 
                   #{i + 1} {c.docTitle}
                 </span>
                 <span className="flex items-center gap-1 shrink-0">
-                  {/* 来源路徽标 */}
-                  {c.sources?.includes('vector') && (
+                  {/* 来源路徽标（vector-variant / bm25-variant 是 Multi-Query 变体命中，同属两路） */}
+                  {c.sources?.some((s) => s.startsWith('vector')) && (
                     <span className="px-1 py-px rounded text-[9px] bg-[var(--color-text-weak)]/15 text-[var(--color-text-weak)]">{t('kb.srcVector')}</span>
                   )}
-                  {c.sources?.includes('bm25') && (
+                  {c.sources?.some((s) => s.startsWith('bm25')) && (
                     <span className="px-1 py-px rounded text-[9px] bg-[var(--color-warning-bg)] text-[var(--color-warning)]">{t('kb.srcBm25')}</span>
                   )}
                   {/* 与本次检索所用查询向量的余弦相似度（阈值就是按它判的；算不出来的片段不显示，别给个假数） */}

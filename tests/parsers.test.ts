@@ -5,7 +5,7 @@
 //
 // 策略：纯函数，直接导入测试。
 import { describe, it, expect } from 'vitest'
-import { detectSourceType } from '../src/main/knowledge/parsers'
+import { decodeTextWithNotice, detectSourceType, isProbablyBinary } from '../src/main/knowledge/parsers'
 
 describe('detectSourceType — 源类型推断', () => {
   it('http:// URL → url', () => {
@@ -72,11 +72,51 @@ describe('detectSourceType — 源类型推断', () => {
     expect(detectSourceType('/data/anim.gif')).toBe('image')
   })
 
-  it('未知扩展名 → txt（兜底）', () => {
-    expect(detectSourceType('/data/unknown.xyz')).toBe('txt')
+  it('未知扩展名 → null（不支持，不再兜底成 txt）', () => {
+    expect(detectSourceType('/data/unknown.xyz')).toBeNull()
+    expect(detectSourceType('/data/legacy.doc')).toBeNull()
+    expect(detectSourceType('/data/slides.ppt')).toBeNull()
+    expect(detectSourceType('/data/archive.zip')).toBeNull()
   })
 
-  it('无扩展名 → txt', () => {
+  it('无扩展名 → txt（README 这类文件仍按文本处理，可解码性由解析阶段兜住）', () => {
     expect(detectSourceType('/data/notes')).toBe('txt')
+  })
+})
+
+describe('isProbablyBinary — 可解码性检测', () => {
+  it('正常 UTF-8 文本（含中文/Emoji）→ false', () => {
+    expect(isProbablyBinary(Buffer.from('这是一段正常的中文文本，abc 123\n', 'utf8'))).toBe(false)
+    expect(isProbablyBinary(Buffer.from('', 'utf8'))).toBe(false)
+  })
+
+  it('含 NUL 字节（旧版 Office / 压缩包）→ true', () => {
+    const doc = Buffer.concat([Buffer.from('PK\u0003\u0004', 'latin1'), Buffer.alloc(64)])
+    expect(isProbablyBinary(doc)).toBe(true)
+  })
+
+  it('非法 UTF-8 序列大量出现（GBK 等非 UTF-8 编码）→ true', () => {
+    expect(isProbablyBinary(Buffer.alloc(200, 0xff))).toBe(true)
+  })
+})
+
+describe('decodeTextWithNotice — 非 UTF-8 文本的兜底解码', () => {
+  it('合法 UTF-8 → 原样返回，不带提示', () => {
+    const r = decodeTextWithNotice(Buffer.from('这是一段正常的中文文本', 'utf8'))
+    expect(r.text).toBe('这是一段正常的中文文本')
+    expect(r.notice).toBeUndefined()
+  })
+
+  it('GB18030/GBK 字节 → 回落解码并带提示（按 UTF-8 硬读会是整篇 U+FFFD）', () => {
+    // 「中文测试」的 GBK 编码：D6D0 CEC4 B2E2 CAD4
+    const gb = Buffer.from([0xd6, 0xd0, 0xce, 0xc4, 0xb2, 0xe2, 0xca, 0xd4])
+    const r = decodeTextWithNotice(gb)
+    expect(r.text).toBe('中文测试')
+    expect(r.notice).toContain('GB18030')
+  })
+
+  it('二进制（GB18030 也解不出）→ 保持 UTF-8 原样，不谎报「按 GB18030 解码」', () => {
+    const r = decodeTextWithNotice(Buffer.alloc(200, 0xff))
+    expect(r.notice).toBeUndefined()
   })
 })
