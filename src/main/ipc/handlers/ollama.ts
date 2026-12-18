@@ -16,27 +16,27 @@ import { broadcast } from '../broadcast'
 import { safeHandle, argsSchema, z } from '../safe-handle'
 
 /**
+ * 判断一个 baseUrl 是不是本地 Ollama（127.0.0.1 / localhost / [::1]，端口 11434）。
+ * 导出以便单测： WHATWG URL 对 IPv6 回环的 hostname 带方括号（'[::1]'），
+ * 与 manager.ts 的识别口径保持一致，否则去重时漏掉已有的 IPv6 记录、重复建 provider。
+ */
+export function isLocalOllamaUrl(baseUrl: string): boolean {
+  try {
+    const u = new URL(baseUrl)
+    const host = u.hostname.toLowerCase().replace(/^\[/, '').replace(/\]$/, '')
+    return (host === '127.0.0.1' || host === 'localhost' || host === '::1') && u.port === '11434'
+  } catch {
+    return false
+  }
+}
+
+/**
  * 拉取模型成功后，确保存在指向本地 11434 的 Ollama provider 并包含该模型。
  * 用户已手动配置过（含 LM Studio 等其他本地端口）时不动其记录，只补缺失的 ollama 条目。
  */
 function ensureOllamaProvider(model: string): string {
   const localBaseUrl = 'http://127.0.0.1:11434/v1'
   // U-12 用 URL 解析精确匹配端口和 host，避免 includes('11434') 子串命中非标准端口
-  const isLocalOllamaUrl = (baseUrl: string): boolean => {
-    try {
-      const u = new URL(baseUrl)
-      // §2026-12-10: 接受 127.0.0.1 / localhost / [::1] 三种写法作为本地 Ollama。
-      // 代码内部一律写死 127.0.0.1（IPv4 only —— 因为我们启动 Ollama 时用 OLLAMA_HOST=127.0.0.1:11434），
-      // 但数据库里可能有用户以前手动填的 localhost，去重与识别时不能不认它。
-      return (
-        u.hostname === '127.0.0.1' ||
-        u.hostname === 'localhost' ||
-        u.hostname === '::1'
-      ) && u.port === '11434'
-    } catch {
-      return false
-    }
-  }
   const existing = providerRepo.list().find((p) => p.type === 'ollama' && isLocalOllamaUrl(p.baseUrl))
   if (existing) {
     if (!existing.models.includes(model)) {

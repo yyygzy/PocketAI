@@ -232,6 +232,14 @@ describe('assertGatewaySocketUrl — 回调地址校验', () => {
     )
   })
 
+  it('缺省模式：ws 回环放行含 IPv6 [::1]（WHATWG hostname 带方括号）', () => {
+    // hostname 是 '[::1]'，修复前漏判导致误拒「协议不被允许」
+    expect(assertGatewaySocketUrl('ws://[::1]:3000/ws', '本地')).toBe('ws://[::1]:3000/ws')
+    expect(assertGatewaySocketUrl('ws://localhost:3000/ws', '本地')).toBe('ws://localhost:3000/ws')
+    // 非回环的 ws 仍必须拒绝
+    expect(() => assertGatewaySocketUrl('ws://attacker.example/ws', '本地')).toThrow('协议')
+  })
+
   it('严格模式：仅 wss + 官方域名后缀（根域/子域均命中）', () => {
     expect(
       assertGatewaySocketUrl('wss://open.feishu.cn/ws', '飞书', ['feishu.cn', 'larksuite.com'])

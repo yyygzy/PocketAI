@@ -173,7 +173,10 @@ export function assertGatewaySocketUrl(
     }
     return u.toString()
   }
-  const loopback = u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '::1'
+  // WHATWG URL 对 IPv6 回环的 hostname 带方括号（'[::1]'），先剥掉再判，
+  // 与上面严格分支的规范化口径一致，避免缺省模式误拒 ws://[::1]:port 本地联调
+  const host = u.hostname.toLowerCase().replace(/^\[/, '').replace(/\]$/, '')
+  const loopback = host === 'localhost' || host === '127.0.0.1' || host === '::1'
   if (u.protocol !== 'wss:' && !(u.protocol === 'ws:' && loopback)) {
     throw new Error(`${label} 网关地址协议不被允许：${u.protocol}`)
   }
