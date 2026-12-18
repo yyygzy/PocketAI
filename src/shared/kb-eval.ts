@@ -80,9 +80,62 @@ export interface RankedHit {
   seq: number
 }
 
+/** 一次最多列出的问题条数：手写卷子错得多时先修前几条，别让错误刷屏 */
+const MAX_REPORTED_ISSUES = 8
+
+/** 路径转成点分写法（cases.0.expected）：与既有报错格式保持一致 */
+function formatIssuePath(path: readonly PropertyKey[]): string {
+  if (path.length === 0) return '（顶层）'
+  return path.map((seg) => String(seg)).join('.')
+}
+
+function describeInput(v: unknown): string {
+  if (v === undefined) return 'undefined'
+  if (v === null) return 'null'
+  if (Array.isArray(v)) return 'array'
+  return typeof v
+}
+
+/** 按路径从原始 JSON 里取当前值（zod v4 的 issue.input 在部分校验里拿不到值） */
+function valueAt(raw: unknown, path: readonly PropertyKey[]): unknown {
+  let cur: unknown = raw
+  for (const seg of path) {
+    if (cur === null || typeof cur !== 'object') return undefined
+    cur = (cur as Record<PropertyKey, unknown>)[seg]
+  }
+  return cur
+}
+
+/** 把 zod 的英文默认提示换成人能照着改的中文提示（zod v4 的 issue 形状） */
+function issueMessage(issue: z.ZodIssue, raw: unknown): string {
+  const current = valueAt(raw, issue.path)
+  switch (issue.code) {
+    case 'invalid_type':
+      if (current === undefined) return '缺少必填字段'
+      return `类型不对：应为 ${issue.expected}，实际是 ${describeInput(current)}`
+    case 'invalid_value':
+      return `值必须是 ${issue.values.map((v) => JSON.stringify(v)).join(' 或 ')}（当前是 ${JSON.stringify(current)}）`
+    case 'too_small':
+      if (issue.origin === 'string') return '不能为空'
+      if (issue.origin === 'array') return `至少要有 ${issue.minimum} 条`
+      return `不能小于 ${issue.minimum}`
+    case 'too_big':
+      if (issue.origin === 'string') return `长度不能超过 ${issue.maximum} 个字符`
+      if (issue.origin === 'array') return `最多 ${issue.maximum} 条`
+      return `不能大于 ${issue.maximum}`
+    case 'unrecognized_keys':
+      return `存在未知字段：${issue.keys.join(', ')}（检查字段名是否拼错，或多写了字段）`
+    case 'custom':
+      return issue.message
+    default:
+      return issue.message
+  }
+}
+
 /**
  * 反序列化：坏 JSON、版本不符、字段越界都抛带路径的中文错误。
  * 故意不"宽容处理"（比如补默认值）——一份残缺的卷子算出来的分毫无意义，必须当场拒绝。
+ * 一次列出多处问题（首行保留单条格式，后续每行以「· 」开头），方便对着改一遍。
  */
 export function parseKbEvalSet(text: string): KbEvalSet {
   let raw: unknown
@@ -93,9 +146,14 @@ export function parseKbEvalSet(text: string): KbEvalSet {
   }
   const parsed = kbEvalSetSchema.safeParse(raw)
   if (!parsed.success) {
-    const first = parsed.error.issues[0]
-    const where = first?.path?.length ? first.path.join('.') : '（顶层）'
-    throw new Error(`评测集格式不符：${where} — ${first?.message ?? '字段校验失败'}`)
+    const issues = parsed.error.issues
+    const lines = issues
+      .slice(0, MAX_REPORTED_ISSUES)
+      .map((it) => `${formatIssuePath(it.path)} — ${issueMessage(it, raw)}`)
+    const head = `评测集格式不符（共 ${issues.length} 处）：${lines[0]}`
+    const rest = lines.slice(1).map((l) => `\n· ${l}`)
+    const more = issues.length > MAX_REPORTED_ISSUES ? `\n· 其余 ${issues.length - MAX_REPORTED_ISSUES} 处未列出` : ''
+    throw new Error(`${head}${rest.join('')}${more}`)
   }
   return parsed.data
 }

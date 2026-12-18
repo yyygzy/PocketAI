@@ -181,7 +181,9 @@ export const KbEvalPanel: React.FC<{ kbId: string }> = ({ kbId }) => {
 
       <p className="text-[11px] text-[var(--color-text-muted)]">{t('kb.evalHint')}</p>
       {file && <p className="text-[11px]">{file.fileName}</p>}
-      {error && <p className="text-[11px] text-[var(--color-danger)]">{error}</p>}
+      {error && (
+        <p className="whitespace-pre-line text-[11px] text-[var(--color-danger)]">{error}</p>
+      )}
       {exportMsg && <p className="text-[11px] text-[var(--color-text-muted)]">{exportMsg}</p>}
 
       {m && (
