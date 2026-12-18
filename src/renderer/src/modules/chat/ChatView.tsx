@@ -581,7 +581,11 @@ export const ChatView: React.FC<Props> = ({
    * 批量星标：选中中存在任一条未收藏 → 全部收藏；全部已收藏 → 全部取消。
    * 完成后清空选择。
    */
-  const selectedList = messages.filter((m) => selectedIds.has(m.id))
+  // 流式每帧都会重渲染，选中为空时短路、非空时缓存，避免每帧全量遍历消息
+  const selectedList = useMemo(
+    () => (selectedIds.size === 0 ? [] : messages.filter((m) => selectedIds.has(m.id))),
+    [messages, selectedIds]
+  )
   const allSelectedStarred = selectedList.length > 0 && selectedList.every((m) => m.starred)
   const handleBatchStar = useCallback(() => {
     if (selectedIds.size === 0) return
@@ -641,12 +645,13 @@ export const ChatView: React.FC<Props> = ({
       parentId: null,
       createdAt: Date.now()
     }))
-    const copy = turns.map((t) => ({ ...t, batches: [...t.batches] }))
+    // 只替换末轮，其余轮次复用引用，避免流式每帧把所有轮次和 batches 数组都复制一遍
+    const copy = turns.slice()
     const last = copy[copy.length - 1]
     if (last && last.user && last.replies.length === 0) {
-      last.batches = [virtualReplies]
+      copy[copy.length - 1] = { ...last, batches: [virtualReplies] }
     } else if (last) {
-      last.batches = [...last.batches, virtualReplies]
+      copy[copy.length - 1] = { ...last, batches: [...last.batches, virtualReplies] }
     } else {
       copy.push({ user: null, replies: virtualReplies, batches: [virtualReplies], items: virtualReplies, tools: [] })
     }
