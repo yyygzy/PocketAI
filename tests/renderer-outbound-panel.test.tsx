@@ -7,7 +7,7 @@
 //  - 配置型当前地址来自 IPC（不是写死文案），读取失败单独显示
 //  - v1 只读：没有按钮/跳转
 import { describe, it, expect } from 'vitest'
-import { fireEvent, screen } from '@testing-library/react'
+import { act, fireEvent, screen } from '@testing-library/react'
 import { mountWithProviders, pocketaiCalls, stubPocketai } from './helpers/renderer'
 import { OutboundPanel } from '../src/renderer/src/modules/settings/OutboundPanel'
 import { zh } from '../src/renderer/src/i18n/zh'
@@ -143,5 +143,45 @@ describe('OutboundPanel', () => {
 
     expect(await screen.findByText(/主进程不可用/)).toBeTruthy()
     expect(screen.queryByText(zh['outbound.col.category'])).toBeNull()
+  })
+})
+
+// 挂载初读与「用户编辑并保存」并发：初读回包若晚于保存回包到达，
+// 它带的是保存前的老策略；整份写回草稿会把刚落库的 enabled/hosts 抹掉。
+describe('OutboundPanel 挂载初读的迟到回包不覆盖已保存草稿', () => {
+  it('保存先完成、初读后回包时草稿仍保留刚保存的值', async () => {
+    let resolvePolicy!: (v: unknown) => void
+    const pendingPolicy = new Promise<unknown>((r) => {
+      resolvePolicy = r
+    })
+    stubPocketai({
+      getOutboundEntries: () => entries,
+      getOutboundPolicy: () => pendingPolicy,
+      setOutboundPolicy: (p: unknown) => p
+    })
+    mountWithProviders(<OutboundPanel />)
+
+    // 清单到货后面板才能交互；此刻初读策略仍挂起，草稿是默认关闭/空表
+    await screen.findByText(zh['outbound.entry.modelProviders'])
+    fireEvent.click(screen.getByTestId('outbound-policy-enabled'))
+    fireEvent.change(screen.getByTestId('outbound-policy-hosts'), {
+      target: { value: 'saved.example.com' }
+    })
+    fireEvent.click(screen.getByTestId('outbound-policy-save'))
+
+    // 保存回包先落地
+    expect(await screen.findByTestId('outbound-policy-saved')).toBeTruthy()
+    expect((screen.getByTestId('outbound-policy-hosts') as HTMLTextAreaElement).value).toBe('saved.example.com')
+    expect((screen.getByTestId('outbound-policy-enabled') as HTMLInputElement).checked).toBe(true)
+
+    // 初读此时才回包，带的是老策略（关闭/空表）——不许把刚保存的草稿盖回去
+    await act(async () => {
+      resolvePolicy({ enabled: false, allowedHosts: [] })
+      await Promise.resolve()
+    })
+
+    expect((screen.getByTestId('outbound-policy-hosts') as HTMLTextAreaElement).value).toBe('saved.example.com')
+    expect((screen.getByTestId('outbound-policy-enabled') as HTMLInputElement).checked).toBe(true)
+    expect(screen.getByTestId('outbound-policy-saved')).toBeTruthy()
   })
 })

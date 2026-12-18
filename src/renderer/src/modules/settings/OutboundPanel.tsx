@@ -2,7 +2,7 @@
 //
 // 清单来自主进程 net/outbound-registry.ts（覆盖测试盯住调用点）；策略由
 // net/outbound-policy.ts 落在 app_config，默认关闭，开启后经 safeFetch 的所有请求 fail-closed。
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { useI18n } from '../../i18n'
 import { LoadFailNotice } from '../../components/LoadFailNotice'
 import { hasIpcFailed, ipcFailText, logIpcError } from '../../utils/ipc'
@@ -28,9 +28,13 @@ export const OutboundPanel: React.FC = () => {
   const [policyErr, setPolicyErr] = useState('')
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
+  // 挂载初读没有序号：它若在用户点保存之后才回包，会把刚落库的策略整份盖回旧草稿。
+  // 用保存次数当序号——初读回包时若序号已变，说明本次读取已过期，丢弃即可。
+  const saveSeqRef = useRef(0)
 
   useEffect(() => {
     let alive = true
+    const seqAtMount = saveSeqRef.current
     window.pocketai
       .getOutboundEntries()
       .then((r) => {
@@ -57,6 +61,8 @@ export const OutboundPanel: React.FC = () => {
           setPolicyErr(ipcFailText(r, t('common.unknownError')))
           return
         }
+        // 初读回包迟到：保存已发生（或正在飞），这份是点击保存之前的老策略，不许盖回草稿。
+        if (saveSeqRef.current !== seqAtMount) return
         setPolicy(r)
         setDraft({ enabled: r.enabled, hosts: r.allowedHosts.join('\n') })
       })
@@ -71,6 +77,8 @@ export const OutboundPanel: React.FC = () => {
   }, [t])
 
   const savePolicy = async (): Promise<void> => {
+    // 每次保存都让仍在飞的挂载初读作废（seq 变更），避免旧回包晚于保存回包写回草稿。
+    saveSeqRef.current += 1
     setSaving(true)
     setPolicyErr('')
     setSaved(false)
