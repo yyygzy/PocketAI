@@ -182,4 +182,39 @@ describe('§325① 定时计划：面板回弹必须跟着最新那发的回执'
     await sched.settle(0)
     expect(box().checked).toBe(true)
   })
+
+  it('上传后那发 get 在飞时改开关 ⇒ 迟到的旧 get 不许把勾选态回弹', async () => {
+    // get#0 挂载时返回旧值；get#1 由上传成功后的 loadSchedule 发出（挂起）
+    const gets = makeQueue<typeof SCHED>()
+    const sched = makeQueue<typeof SCHED>()
+    const upload = makeQueue<{ ok: boolean; filename?: string }>()
+    mountBackup({
+      getBackupSchedule: gets.impl,
+      setBackupSchedule: sched.impl,
+      uploadWebDAVBackup: upload.impl
+    })
+    await waitFor(() => expect(bodyText()).toContain(FILE.name))
+    gets.answer(0, SCHED) // 初始 get：关闭态，开关出现
+    await gets.settle(0)
+    expect(box().checked).toBe(false)
+
+    // 上传成功 → doUpload 尾部发 get#1（同时 refreshList 一发列表）
+    clickButton(L('bk.uploadBtn'))
+    await waitFor(() => expect(upload.count()).toBe(1))
+    upload.answer(0, { ok: true, filename: 'b.zip' })
+    await upload.settle(0)
+    await waitFor(() => expect(gets.count()).toBe(2)) // 上传后那发 get 已发出，仍挂起
+
+    // 用户在这发 get 在飞时改开关：写回 enabled:true
+    fireEvent.click(box())
+    await waitFor(() => expect(sched.count()).toBe(1))
+    sched.answer(0, { ...SCHED, enabled: true })
+    await sched.settle(0)
+    expect(box().checked).toBe(true)
+
+    // get#1 迟到，带回上传前的旧值 enabled:false —— 不许覆盖刚保存的新态
+    gets.answer(1, { ...SCHED, enabled: false })
+    await gets.settle(1)
+    expect(box().checked, '迟到的旧 get 不许把面板回弹成勾选前').toBe(true)
+  })
 })

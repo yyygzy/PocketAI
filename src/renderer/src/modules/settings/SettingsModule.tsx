@@ -1362,13 +1362,16 @@ export const BackupPanel: React.FC<{ enc: EncryptionStatus | null }> = ({ enc })
   // §251：三处 getBackupSchedule（进面板、上传后、保存后）共用同一条接管——失败时那一块整块消失，
   // 用户会以为"没有定时备份这回事"，所以把原因落在备份计划区上方
   const [schedErr, setSchedErr] = useState<string | null>(null)
-  /** §325：保存定时计划那发的代次——连点两颗开关时，先回的那条不许把面板回弹成旧一次的结果 */
+  /** §325：定时计划读/写共用一条代次——迟到的一发（读或写）都不许把面板回弹成旧结果 */
   const schedSeqRef = useRef(0)
   const loadSchedule = useCallback(
-    () =>
-      window.pocketai
+    () => {
+      const seq = ++schedSeqRef.current
+      return window.pocketai
         .getBackupSchedule()
         .then((v) => {
+          // 手动"重新读取"后紧跟着改了开关 ⇒ 这发旧读迟到，不许盖掉新写的结果
+          if (seq !== schedSeqRef.current) return
           if (hasIpcFailed(v)) {
             setSchedErr(ipcFailText(v, t('common.unknownError')))
             return
@@ -1377,9 +1380,11 @@ export const BackupPanel: React.FC<{ enc: EncryptionStatus | null }> = ({ enc })
           setSchedule(v)
         })
         .catch((e: unknown) => {
+          if (seq !== schedSeqRef.current) return
           setSchedErr(errText(e, t('common.unknownError')))
           logIpcError('settings.getBackupSchedule', e)
-        }),
+        })
+    },
     [t]
   )
 
