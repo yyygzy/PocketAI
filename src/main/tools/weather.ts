@@ -145,11 +145,22 @@ export async function geocode(location: string, deadline: number, signal?: Abort
   const candidates = buildGeocodeCandidates(location)
   let lastError: Error | undefined
   for (const candidate of candidates) {
+    // 已被中止：不再发起（后续）候选请求，否则会白发 N-1 个注定被中止的请求。
+    // 用带 AbortError 名字的错误，让引擎的中止收尾（isAbortError / signal.aborted）能正确识别。
+    // 已被中止：不再发起（后续）候选请求，否则会白发 N-1 个注定被中止的请求。
+    // 用带 AbortError 名字的错误，让引擎的中止收尾（isAbortError / signal.aborted）能正确识别。
+    if (signal?.aborted) {
+      const e = new Error('天气查询已中止')
+      e.name = 'AbortError'
+      throw e
+    }
     try {
       const hit = await geocodeOnce(candidate, deadline, signal)
       return hit
     } catch (e: unknown) {
       lastError = e instanceof Error ? e : new Error(String(e))
+      // 用户中止时立即抛出，不再试下一个候选；网络超时等其余失败才继续换候选重试
+      if (signal?.aborted) throw lastError
       // 继续试下一个候选
     }
   }

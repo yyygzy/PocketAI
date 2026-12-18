@@ -238,3 +238,43 @@ describe('weatherTool.execute 正常流程', () => {
     expect(out.current.weather).toBe('雷阵雨') // WMO 95
   })
 })
+
+// ── 中止后不再重试候选 ───────────────────────────────────
+
+describe('weatherTool.execute 中止', () => {
+  it('geocode 首个候选进行中被中止 → 不再发后续候选请求，抛 AbortError', async () => {
+    const ctrl = new AbortController()
+    // 「郑州市」会展开成多个候选（郑州市 / 郑州 / Zhengzhou）；首个请求时中止
+    let callCount = 0
+    mockSafeFetch.mockImplementation(async () => {
+      callCount++
+      ctrl.abort()
+      const e = new Error('aborted')
+      e.name = 'AbortError'
+      throw e
+    })
+
+    const err = await weatherTool
+      .execute({ location: '郑州市' }, { signal: ctrl.signal })
+      .then(() => null)
+      .catch((e: Error) => e)
+
+    // 中止后不再尝试后续候选（改前会继续发至少第二个候选）
+    expect(callCount).toBe(1)
+    expect(err).not.toBeNull()
+    expect(err!.name).toBe('AbortError')
+  })
+
+  it('进入 geocode 前已中止 → 一个请求都不发', async () => {
+    const ctrl = new AbortController()
+    ctrl.abort()
+    mockSafeFetch.mockImplementation(async () => {
+      throw new Error('不应发出请求')
+    })
+
+    await expect(
+      weatherTool.execute({ location: '郑州市' }, { signal: ctrl.signal })
+    ).rejects.toThrow('天气查询已中止')
+    expect(mockSafeFetch).not.toHaveBeenCalled()
+  })
+})
