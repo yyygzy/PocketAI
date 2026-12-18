@@ -337,7 +337,9 @@ describe('§361 轴二：调用点与字典占位符对账（源码级）', () =
     //  413/729/736/741/744 五发；均为闭合枚举展开，四语 parity 已钉。
     //  2026-12-11 对账 113→114（+1）：McpPanel.tsx:956 的 t(展开 ? 'agent.mcpToolDefHide' : 'agent.mcpToolDefShow')
     //  两分支都是字面 key、四语字典均已登记；分类器按首参非字面量计入动态桶，登记即可，不改产品码。
-    expect(CORPUS.dynamicKey.length, `现数 ${CORPUS.dynamicKey.length}：\n${CORPUS.dynamicKey.map(rel).join('\n')}`).toBe(114)
+    //  2026-12-18 对账 114→115（+1）：KbEvalPanel.tsx 预检列表 t(kind === 'missing' ? ... : kind === 'disabled' ? ... : ...)
+    //  三分支都是字面 key（kb.evalPreflightMissing/Disabled/Empty）、无占位符、四语 parity 已钉，登记即可。
+    expect(CORPUS.dynamicKey.length, `现数 ${CORPUS.dynamicKey.length}：\n${CORPUS.dynamicKey.map(rel).join('\n')}`).toBe(115)
   })
 
   it('漏杀对照：改前三颗形状各自放回源码文本，分类器一一报出（不是空转）', () => {

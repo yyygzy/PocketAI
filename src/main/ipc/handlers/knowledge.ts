@@ -21,7 +21,7 @@ import { scanFolderFiles, KB_MAX_FILE_BYTES } from '../../knowledge/folder-scan'
 import { planFileIngest } from '../../knowledge/dedupe'
 import { estimateImport } from '../../knowledge/import-estimate'
 import { refreshKbFolderSources } from '../../knowledge/folder-source'
-import { kbEvalFileName, runKbEvalSet, KB_EVAL_MAX_K } from '../../knowledge/kb-eval-runner'
+import { kbEvalFileName, runKbEvalSet, checkKbEvalSet, KB_EVAL_MAX_K } from '../../knowledge/kb-eval-runner'
 import { issuePathToken, peekPathToken, dropPathToken } from '../dialog-path-token'
 import { detectSourceType, parseDocumentBytes } from '../../knowledge/parsers'
 import { assertCanCreateKb } from '../../license/license'
@@ -542,6 +542,17 @@ export function registerKnowledgeHandlers(): void {
     if (r.canceled || !r.filePaths[0]) return null
     return { token: issuePathToken(r.filePaths[0]!, 'kb.eval'), fileName: kbEvalFileName(r.filePaths[0]!) }
   })
+
+  safeHandle(
+    IPC.KB_EVAL_CHECK,
+    (_e, kbId: string, token: string) => {
+      const filePath = peekPathToken(token, 'kb.eval')
+      if (!filePath) throw new Error('评测集的选择已过期，请重新选择文件')
+      // 只 peek 不 drop：预检完还要用同一枚令牌点运行
+      return checkKbEvalSet({ kbId, filePath })
+    },
+    argsSchema(idSchema, z.string().min(1).max(64))
+  )
 
   safeHandle(
     IPC.KB_EVAL_RUN,

@@ -446,3 +446,64 @@ export function toEvalMetrics(s: EvalSummary): KbEvalMetrics {
     missingSourceCount: s.missingSources.length
   }
 }
+
+// ---------- 运行前预检：选完卷子就能看到哪些目标必然漏，而不是跑完一圈才发现 ----------
+
+export type KbEvalPreflightIssueKind = 'missing' | 'disabled' | 'empty'
+
+export interface KbEvalPreflightIssue {
+  caseId: string
+  docId: string
+  /** missing=文档不存在；disabled=文档已停用；empty=文档没有分块（尚未建索引） */
+  kind: KbEvalPreflightIssueKind
+  /** 文档存在且已停用时给出标题，方便对照 */
+  title?: string
+}
+
+export interface KbEvalPreflight {
+  name: string
+  caseCount: number
+  /** 期望目标总数（每个 case 的 expected 累加） */
+  targetCount: number
+  /** 所有必然漏召回的目标（不存在 / 停用 / 无分块），按卷子原序 */
+  issues: KbEvalPreflightIssue[]
+  /** 注意别叫 ok：IPC 失败信封是 {ok:false,error}，hasIpcFailed 会把它误当失败 */
+  passed: boolean
+}
+
+export interface KbEvalPreflightDoc {
+  id: string
+  title?: string
+  source?: string
+  enabled: boolean
+  chunkCount?: number
+}
+
+/**
+ * 对照库内文档预检卷子的期望目标：不存在、已停用、没有分块的都列出来。
+ * 只报告不拦运行——坏卷子仍可跑，但预检把问题提前摆到运行按钮旁边。
+ */
+export function preflightKbEvalSet(set: KbEvalSet, docs: KbEvalPreflightDoc[]): KbEvalPreflight {
+  const byId = new Map(docs.map((d) => [d.id, d]))
+  const issues: KbEvalPreflightIssue[] = []
+  let targetCount = 0
+  for (const c of set.cases) {
+    for (const t of c.expected) {
+      targetCount += 1
+      const d = byId.get(t.docId)
+      if (!d) {
+        issues.push({ caseId: c.id, docId: t.docId, kind: 'missing' })
+        continue
+      }
+      const title = d.title || d.source || undefined
+      if (!d.enabled) {
+        issues.push({ caseId: c.id, docId: t.docId, kind: 'disabled', ...(title ? { title } : {}) })
+        continue
+      }
+      if (typeof d.chunkCount === 'number' && d.chunkCount <= 0) {
+        issues.push({ caseId: c.id, docId: t.docId, kind: 'empty', ...(title ? { title } : {}) })
+      }
+    }
+  }
+  return { name: set.name, caseCount: set.cases.length, targetCount, issues, passed: issues.length === 0 }
+}

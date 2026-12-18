@@ -3686,6 +3686,8 @@ export const IPC = {
   KB_SYNC_CHECK: 'kb:sync-check',
   /** 选一份评测集 JSON（返回 SEC-6 的对话框路径令牌 + 文件名，渲染层拿不到绝对路径） */
   KB_EVAL_PICK: 'kb:eval-pick',
+  /** 运行前预检：读卷子并对照库内文档，列出不存在/停用/无分块的期望目标（不消耗令牌、不跑检索） */
+  KB_EVAL_CHECK: 'kb:eval-check',
   /** 按令牌指到的卷子逐条跑真检索，返回 recall@k / MRR / 漏召回与失效清单 */
   KB_EVAL_RUN: 'kb:eval-run',
   KB_DOC_SET_ENABLED: 'kb-doc:set-enabled',

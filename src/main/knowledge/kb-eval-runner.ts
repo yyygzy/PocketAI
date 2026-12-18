@@ -16,8 +16,10 @@ import { recordPerf, logPerfDebug } from '../steward/perf-probe'
 import {
   findStaleTargets,
   parseKbEvalSet,
+  preflightKbEvalSet,
   summarizeEval,
   toEvalMetrics,
+  type KbEvalPreflight,
   type KbEvalRunResult,
   type KbEvalSet,
   type RankedHit
@@ -68,6 +70,17 @@ export function loadKbEvalSet(filePath: string, kbId: string): KbEvalSet {
     throw new Error(`这份卷子是为库「${set.kbId}」出的，当前选的是「${kbId}」——一份评测集只绑一个库`)
   }
   return set
+}
+
+/**
+ * 运行前预检：读卷子（同样严格解析、校验绑库）+ 对照库内文档，列出必然漏召回的目标。
+ * 不消耗令牌、不跑检索，选完文件即可调用；问题只报告不拦运行。
+ */
+export function checkKbEvalSet(input: { kbId: string; filePath: string }): KbEvalPreflight {
+  const kb = kbRepo.get(input.kbId)
+  if (!kb) throw new Error('知识库不存在')
+  const set = loadKbEvalSet(input.filePath, kb.id)
+  return preflightKbEvalSet(set, kbDocRepo.list(kb.id))
 }
 
 /**

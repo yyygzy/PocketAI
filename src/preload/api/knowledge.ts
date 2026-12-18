@@ -1,6 +1,6 @@
 // preload IPC bridge：知识库
 import { ipcRenderer } from 'electron'
-import type { KbEvalRunResult } from '../../shared/kb-eval'
+import type { KbEvalPreflight, KbEvalRunResult } from '../../shared/kb-eval'
 import type {
   KbSaveResult,
   KnowledgeBase,
@@ -85,6 +85,9 @@ export function createKnowledgeApi(IPC: typeof import('../../shared/types').IPC)
     /** 选一份评测集 JSON；返回主进程签发的路径令牌（SEC-6），渲染层拿不到绝对路径 */
     pickKbEvalSet: (): Promise<{ token: string; fileName: string } | null> =>
       ipcRenderer.invoke(IPC.KB_EVAL_PICK),
+    /** 运行前预检：对照库内文档列出不存在/停用/无分块的期望目标（不消耗令牌） */
+    checkKbEvalSet: (kbId: string, token: string): Promise<KbEvalPreflight> =>
+      ipcRenderer.invoke(IPC.KB_EVAL_CHECK, kbId, token),
     /** 按卷子逐条跑真检索打分；k 不传 = 用该库自己的 topN */
     runKbEval: (kbId: string, token: string, k?: number): Promise<KbEvalRunResult> =>
       ipcRenderer.invoke(IPC.KB_EVAL_RUN, kbId, token, k),

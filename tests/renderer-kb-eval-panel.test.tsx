@@ -60,13 +60,16 @@ const result = (over: Partial<KbEvalRunResult> = {}): KbEvalRunResult => ({
 
 const runKbEval = vi.fn()
 const pickKbEvalSet = vi.fn()
+const checkKbEvalSet = vi.fn()
 const listKbDocuments = vi.fn()
 
 beforeEach(() => {
   runKbEval.mockReset()
   pickKbEvalSet.mockReset()
+  checkKbEvalSet.mockReset()
   listKbDocuments.mockReset()
-  stubPocketai({ runKbEval, pickKbEvalSet, listKbDocuments })
+  checkKbEvalSet.mockResolvedValue({ name: '卷子', caseCount: 1, targetCount: 1, issues: [], passed: true })
+  stubPocketai({ runKbEval, pickKbEvalSet, checkKbEvalSet, listKbDocuments })
 })
 
 const mount = (): void => {
@@ -171,6 +174,40 @@ describe('评测集面板', () => {
     expect(screen.getAllByText(`${zh['kb.evalRowCp']} 0.000`)).toHaveLength(1)
     // c3 整条没回来 ⇒ 名次是破折号；中位名次这里有值（1.5），所以全场只有一处破折号
     expect(screen.getAllByText('—')).toHaveLength(1)
+  })
+
+  it('运行前预检：选完卷子就列出不存在/停用/无分块的目标，且不拦运行', async () => {
+    pickKbEvalSet.mockResolvedValue({ token: 'tk', fileName: 'set.json' })
+    checkKbEvalSet.mockResolvedValue({
+      name: '卷子',
+      caseCount: 3,
+      targetCount: 3,
+      passed: false,
+      issues: [
+        { caseId: 'c1', docId: 'ghost', kind: 'missing' },
+        { caseId: 'c2', docId: 'd2', kind: 'disabled', title: '已停用文档' },
+        { caseId: 'c3', docId: 'd3', kind: 'empty', title: '空文档' }
+      ]
+    })
+    runKbEval.mockResolvedValue(result())
+    mount()
+    fireEvent.click(screen.getByText(zh['kb.evalPick']))
+    await waitFor(() => expect(screen.getByText('set.json')).toBeTruthy())
+    expect(checkKbEvalSet).toHaveBeenCalledWith('kbE', 'tk')
+    expect(screen.getByText(zh['kb.evalPreflightWarn'].replace('{n}', '3'))).toBeTruthy()
+    expect(screen.getByText(new RegExp('c1 → ghost：.*文档不存在'))).toBeTruthy()
+    expect(screen.getByText(new RegExp('c2 → d2（已停用文档）：.*文档已停用'))).toBeTruthy()
+    expect(screen.getByText(new RegExp('c3 → d3（空文档）：.*没有分块'))).toBeTruthy()
+    // 预检只报告不拦运行：运行按钮仍可点
+    expect((screen.getByText(zh['kb.evalRun']) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('预检通过时给一行简短提示，不出现警告列表', async () => {
+    pickKbEvalSet.mockResolvedValue({ token: 'tk', fileName: 'set.json' })
+    mount()
+    fireEvent.click(screen.getByText(zh['kb.evalPick']))
+    await waitFor(() => expect(screen.getByText(zh['kb.evalPreflightOk'].replace('{n}', '1'))).toBeTruthy())
+    expect(screen.queryByText(/预检发现/)).toBeNull()
   })
 
   it('运行失败 ⇒ 面板内出现中文错误并清掉上一份结果（不留一份过期的分数在屏上）', async () => {

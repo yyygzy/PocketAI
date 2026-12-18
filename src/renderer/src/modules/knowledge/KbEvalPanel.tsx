@@ -8,7 +8,7 @@ import React, { useState } from 'react'
 import { useI18n } from '../../i18n'
 import { hasIpcFailed, ipcFailText } from '../../utils/ipc'
 import { errText } from '../../utils/error'
-import type { KbEvalRunResult } from '../../../../shared/kb-eval'
+import type { KbEvalPreflight, KbEvalRunResult } from '../../../../shared/kb-eval'
 import {
   formatKbEvalExportJson,
   formatKbEvalExportCsv,
@@ -29,6 +29,7 @@ const pct = (v: number): string => `${(v * 100).toFixed(1)}%`
 export const KbEvalPanel: React.FC<{ kbId: string }> = ({ kbId }) => {
   const { t } = useI18n()
   const [file, setFile] = useState<{ token: string; fileName: string } | null>(null)
+  const [preflight, setPreflight] = useState<KbEvalPreflight | null>(null)
   const [kText, setKText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -93,7 +94,16 @@ export const KbEvalPanel: React.FC<{ kbId: string }> = ({ kbId }) => {
         setError(ipcFailText(r, t('common.unknownError')))
         return
       }
+      // 选完立即预检（不消耗令牌）：把必然漏召回的目标提前摆到运行按钮旁
+      const pf = await window.pocketai.checkKbEvalSet(kbId, r.token)
+      if (hasIpcFailed(pf)) {
+        setError(ipcFailText(pf, t('common.unknownError')))
+        setFile(r)
+        setPreflight(null)
+        return
+      }
       setFile(r)
+      setPreflight(pf)
       setError('')
     } catch (e) {
       setError(errText(e))
@@ -181,6 +191,32 @@ export const KbEvalPanel: React.FC<{ kbId: string }> = ({ kbId }) => {
 
       <p className="text-[11px] text-[var(--color-text-muted)]">{t('kb.evalHint')}</p>
       {file && <p className="text-[11px]">{file.fileName}</p>}
+      {preflight && preflight.issues.length === 0 && (
+        <p className="text-[11px] text-[var(--color-text-muted)]">
+          {t('kb.evalPreflightOk', { n: preflight.caseCount })}
+        </p>
+      )}
+      {preflight && preflight.issues.length > 0 && (
+        <div className="text-[11px] text-[var(--color-warning)] space-y-0.5">
+          <p>{t('kb.evalPreflightWarn', { n: preflight.issues.length })}</p>
+          <ul className="list-disc pl-4 space-y-0.5">
+            {preflight.issues.slice(0, 8).map((it, i) => (
+              <li key={`${it.caseId}-${it.docId}-${i}`}>
+                {it.caseId} → {it.docId}
+                {it.title ? `（${it.title}）` : ''}：
+                {t(
+                  it.kind === 'missing'
+                    ? 'kb.evalPreflightMissing'
+                    : it.kind === 'disabled'
+                      ? 'kb.evalPreflightDisabled'
+                      : 'kb.evalPreflightEmpty'
+                )}
+              </li>
+            ))}
+            {preflight.issues.length > 8 && <li>… +{preflight.issues.length - 8}</li>}
+          </ul>
+        </div>
+      )}
       {error && (
         <p className="whitespace-pre-line text-[11px] text-[var(--color-danger)]">{error}</p>
       )}
