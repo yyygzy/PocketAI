@@ -5,7 +5,7 @@
 // 桩 7 个 IPC 通道就能挂起来。测的重点是三条只有真点才有意义的行为：
 // 越界夹取、空输入不写库、写库失败要连全局阈值一起回滚。
 import { describe, it, expect, beforeEach } from 'vitest'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { mountWithProviders, stubPocketai, pocketaiCalls } from './helpers/renderer'
 import { AppearancePanel } from '../src/renderer/src/modules/settings/SettingsModule'
 import { CODE_COLLAPSE_THRESHOLD } from '../src/renderer/src/utils/code-block'
@@ -112,6 +112,37 @@ describe('外观面板 — 代码块折叠阈值', () => {
     // 回滚回到「面板加载到的持久化值」，且输入框与全局阈值不能一个新一一个旧
     expect(input().value).toBe('7')
     expect(codeCollapseLines()).toBe(7)
+  })
+})
+
+describe('外观面板 — 窗口行为挂载读的迟到回包', () => {
+  it('用户在挂载读在飞时切了开关，迟到的旧回包不得把开关拨回去', async () => {
+    let resolveBehavior!: (v: unknown) => void
+    const behavior = new Promise<unknown>((resolve) => { resolveBehavior = resolve })
+    stubPocketai({
+      getUiPrefs: () => ({ ok: true, data: { opacity: 1, chatFontSize: 'medium', codeCollapseLines: 5 } }),
+      setUiPrefs: (patch: Record<string, unknown>) => ({ ok: true, data: { opacity: 1, chatFontSize: 'medium', codeCollapseLines: 5, ...patch } }),
+      getWindowBehavior: () => behavior, // 故意挂住：让用户在回包前先切开关
+      getReplyNotifyEnabled: () => true,
+      setLaunchAtLogin: (v: boolean) => ({ launchAtLogin: v }),
+      setCloseToTray: (v: boolean) => ({ closeToTray: v }),
+      setReplyNotifyEnabled: (v: boolean) => v,
+      getPostEditValidation: () => ({ ok: true, data: { enabled: false } }),
+      getPerRunToolGrant: () => ({ ok: true, data: { enabled: false } }),
+      setPerRunToolGrant: (v: boolean) => ({ ok: true, data: { enabled: v } })
+    })
+    mountWithProviders(<AppearancePanel />)
+    const box = await screen.findByLabelText('开机自动启动') as HTMLInputElement
+    expect(box.checked).toBe(false)
+    // 挂载读仍在飞时用户主动打开开关（乐观置 true，写库回包也回 true）
+    fireEvent.click(box)
+    expect(box.checked).toBe(true)
+    // 此时挂载读才回包，带回旧值 false
+    await act(async () => {
+      resolveBehavior({ launchAtLogin: false, closeToTray: false })
+    })
+    // 被用户改过的字段不许被迟到回包拨回；未改的字段（closeToTray）照常应用
+    expect(box.checked).toBe(true)
   })
 })
 

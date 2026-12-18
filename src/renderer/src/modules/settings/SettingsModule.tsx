@@ -2855,6 +2855,8 @@ export const AppearancePanel: React.FC = () => {
   // 窗口行为：开机自启 / 关窗最小化到托盘
   const [launchAtLogin, setLaunchAtLogin] = useState(false)
   const [closeToTray, setCloseToTray] = useState(false)
+  // 挂载读在飞期间用户可能已主动切过开关：迟到回包只跳过被改过的字段，未改的字段照常应用
+  const behaviorTouchedRef = useRef({ launchAtLogin: false, closeToTray: false })
   // 聊天字号三档；回复完成系统通知开关
   const [chatFontSize, setChatFontSize] = useState<ChatFontSize>('medium')
   // 长代码块折叠阈值（行；0 = 永不折叠）。input 用字符串，允许中途清空/半截数字
@@ -2897,8 +2899,8 @@ export const AppearancePanel: React.FC = () => {
         setBehaviorErr(ipcFailText(r, t('common.unknownError')))
         return
       }
-      setLaunchAtLogin(r.launchAtLogin)
-      setCloseToTray(r.closeToTray)
+      if (!behaviorTouchedRef.current.launchAtLogin) setLaunchAtLogin(r.launchAtLogin)
+      if (!behaviorTouchedRef.current.closeToTray) setCloseToTray(r.closeToTray)
     }).catch((e) => {
       setBehaviorErr(errText(e, t('common.unknownError')))
       logIpcError('settings.getWindowBehavior', e)
@@ -2946,6 +2948,7 @@ export const AppearancePanel: React.FC = () => {
   }, [])
 
   const toggleLaunchAtLogin = async (next: boolean) => {
+    behaviorTouchedRef.current.launchAtLogin = true
     setLaunchAtLogin(next)
     try {
       const r = await window.pocketai.setLaunchAtLogin(next)
@@ -2963,6 +2966,7 @@ export const AppearancePanel: React.FC = () => {
   }
 
   const toggleCloseToTray = async (next: boolean) => {
+    behaviorTouchedRef.current.closeToTray = true
     setCloseToTray(next)
     try {
       const r = await window.pocketai.setCloseToTray(next)
