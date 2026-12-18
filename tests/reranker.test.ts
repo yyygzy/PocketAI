@@ -16,7 +16,8 @@ import {
   sampleChunkForRerank,
   RERANK_MAX_CANDIDATES,
   RERANK_MAX_CHUNK_CHARS,
-  RERANK_TOTAL_CHARS
+  RERANK_TOTAL_CHARS,
+  RERANK_TIMEOUT_MS
 } from '../src/main/knowledge/reranker'
 import type { RetrievedChunk } from '../src/shared/types'
 
@@ -105,6 +106,28 @@ describe('rerankChunks 的降级回调', () => {
     const out = await rerankChunks('q', chunks, 'p1', 'm1', (r) => reasons.push(r))
     expect(out.map((c) => c.chunkId)).toEqual(['a', 'b'])
     expect(reasons[0]).toContain('429 too many requests')
+  })
+
+  it('调用超时 ⇒ 中止底层请求、报「重排超时」，顺序原样退回', async () => {
+    vi.useFakeTimers()
+    try {
+      let seenSignal: AbortSignal | undefined
+      H.adapter = {
+        streamChat: (...args: unknown[]) => {
+          seenSignal = (args[1] as { signal?: AbortSignal }).signal
+          return new Promise(() => {}) // 永不返回，模拟本地模型卡住
+        }
+      }
+      const reasons: string[] = []
+      const p = rerankChunks('q', chunks, 'p1', 'm1', (r) => reasons.push(r))
+      await vi.advanceTimersByTimeAsync(RERANK_TIMEOUT_MS)
+      const out = await p
+      expect(out.map((c) => c.chunkId)).toEqual(['a', 'b'])
+      expect(reasons).toEqual([`重排超时（${RERANK_TIMEOUT_MS}ms）`])
+      expect(seenSignal?.aborted).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('反向对照：正常打分既不改回调顺序也不报降级', async () => {

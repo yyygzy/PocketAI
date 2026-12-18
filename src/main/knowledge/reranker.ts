@@ -7,6 +7,7 @@ import { errMsg } from '../error'
 import { generateStructured, describeStructuredError } from '../agent/structured-output'
 import type { StructuredOutputError } from '../agent/structured-output'
 import type { RetrievedChunk } from '../../shared/types'
+import { withLlmTimeout, RetrievalTimeoutError } from './llm-timeout'
 
 /**
  * 单块送入重排的字符预算：默认块长 800，答案常在块尾——只取前 400 会让模型看不到答案，
@@ -28,6 +29,11 @@ export const RERANK_MAX_CANDIDATES = 8
  * 8 个候选时每块约 300 字，仍按头尾取样保留块尾答案。
  */
 export const RERANK_TOTAL_CHARS = 2400
+/**
+ * 单次重排的总超时（含结构化校验失败后的修复轮）：真机 qwen2.5:3b 实测约 30s，
+ * 45s 留余量；超时即中止请求并按降级回调留痕，原序退回。
+ */
+export const RERANK_TIMEOUT_MS = 45_000
 
 /** 头部 + 尾部取样（60/40）：块长超预算时只丢中段，不丢块尾 */
 export function sampleChunkForRerank(
@@ -177,29 +183,31 @@ export async function rerankChunks(
 
   try {
     let lastRaw = ''
-    const result = await generateStructured({
-      schema: buildRerankSchema(toRerank.length),
-      // 评分数组可能很长；兼容解析的回退需要完整原文，不能只看 500 字
-      maxRawChars: 2000,
-      generate: async (repair) => {
-        const messages: AdapterChatMessage[] = [
-          { role: 'system', content: RERANK_SYSTEM_PROMPT },
-          { role: 'user', content: userPrompt }
-        ]
-        if (repair) {
-          // 空响应不占一条空的 assistant 消息（部分服务商不接受空 content）
-          if (repair.raw) messages.push({ role: 'assistant', content: repair.raw })
-          messages.push({ role: 'user', content: buildRerankRepairPrompt(repair) })
+    const result = await withLlmTimeout('重排', RERANK_TIMEOUT_MS, (signal) =>
+      generateStructured({
+        schema: buildRerankSchema(toRerank.length),
+        // 评分数组可能很长；兼容解析的回退需要完整原文，不能只看 500 字
+        maxRawChars: 2000,
+        generate: async (repair) => {
+          const messages: AdapterChatMessage[] = [
+            { role: 'system', content: RERANK_SYSTEM_PROMPT },
+            { role: 'user', content: userPrompt }
+          ]
+          if (repair) {
+            // 空响应不占一条空的 assistant 消息（部分服务商不接受空 content）
+            if (repair.raw) messages.push({ role: 'assistant', content: repair.raw })
+            messages.push({ role: 'user', content: buildRerankRepairPrompt(repair) })
+          }
+          const response = await adapter.streamChat(
+            messages,
+            { model, temperature: 0, maxTokens: 512, signal },
+            { onDelta: () => {} }
+          )
+          lastRaw = response.content ?? ''
+          return lastRaw
         }
-        const response = await adapter.streamChat(
-          messages,
-          { model, temperature: 0, maxTokens: 512 },
-          { onDelta: () => {} }
-        )
-        lastRaw = response.content ?? ''
-        return lastRaw
-      }
-    })
+      })
+    )
 
     if (result.ok) {
       const scores = new Array<number>(toRerank.length).fill(0)
@@ -222,7 +230,10 @@ export async function rerankChunks(
     )
     return chunks
   } catch (e) {
-    onDegrade?.(`重排调用失败：${errMsg(e, '未知错误')}`)
+    // 超时原因单独说清楚（「重排超时（45000ms）」），与普通调用失败区分开
+    onDegrade?.(
+      e instanceof RetrievalTimeoutError ? errMsg(e) : `重排调用失败：${errMsg(e, '未知错误')}`
+    )
     return chunks
   }
 }

@@ -3,6 +3,13 @@
 // 覆盖同义词/相关术语/上下位概念，提升单一措辞查询的召回质量。
 // 失败时返回 null，由调用方降级为仅用原 query 检索。
 import { providerManager } from '../providers/manager'
+import { withLlmTimeout } from './llm-timeout'
+
+/**
+ * Multi-Query 单次调用超时：真机 qwen2.5:3b 实测约 12.9s，20s 留足余量；
+ * 超时后返回 null，本轮只用原查询检索（降级留痕）。
+ */
+export const MULTI_QUERY_TIMEOUT_MS = 20_000
 
 const CACHE_TTL_MS = 5 * 60 * 1000 // 5 分钟
 const CACHE_MAX_ENTRIES = 200
@@ -75,13 +82,15 @@ export async function generateMultiQueries(
 
   let result: string[] | null
   try {
-    const r = await adapter.streamChat(
-      [
-        { role: 'system', content: MULTI_QUERY_SYSTEM_PROMPT },
-        { role: 'user', content: query }
-      ],
-      { model, temperature: 0.7, maxTokens: 240 },
-      { onDelta: () => {} }
+    const r = await withLlmTimeout('Multi-Query 生成', MULTI_QUERY_TIMEOUT_MS, (signal) =>
+      adapter.streamChat(
+        [
+          { role: 'system', content: MULTI_QUERY_SYSTEM_PROMPT },
+          { role: 'user', content: query }
+        ],
+        { model, temperature: 0.7, maxTokens: 240, signal },
+        { onDelta: () => {} }
+      )
     )
     const parsed = parseMultiQueries(r.content)
     result = parsed.length > 0 ? parsed : null

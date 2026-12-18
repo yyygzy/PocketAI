@@ -294,7 +294,7 @@ class RAGService {
         if (hydeDoc === null) {
           // 该库配了却没拿到假设文档：向量路退回原查询，这是降级不是正常态
           degrade(
-            { stage: 'hyde', kbId: kb.id, reason: '配了 HyDE 却没拿到假设文档（模型调用失败或输出为空），向量路退回用原查询做 embedding' },
+            { stage: 'hyde', kbId: kb.id, reason: '配了 HyDE 却没拿到假设文档（模型调用失败、超时或输出为空），向量路退回用原查询做 embedding' },
             hydeSpent
           )
         }
@@ -316,7 +316,7 @@ class RAGService {
         }
         if (variants.length === 0) {
           degrade(
-            { stage: 'multiQuery', kbId: kb.id, reason: '配了 Multi-Query 却没拿到任何变体（调用失败或解析为空），本轮只用原查询' },
+            { stage: 'multiQuery', kbId: kb.id, reason: '配了 Multi-Query 却没拿到任何变体（调用失败、超时或解析为空），本轮只用原查询' },
             mqSpent
           )
         }

@@ -8,7 +8,11 @@
 //
 // 策略：vi.mock providers/manager，adapter.streamChat 用可控实现
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { generateHypotheticalDoc, clearHydeCache } from '../src/main/knowledge/hyde'
+import {
+  generateHypotheticalDoc,
+  clearHydeCache,
+  HYDE_TIMEOUT_MS
+} from '../src/main/knowledge/hyde'
 
 const mocks = vi.hoisted(() => ({
   adapter: null as
@@ -54,7 +58,7 @@ describe('generateHypotheticalDoc 假设文档生成', () => {
         { role: 'system', content: expect.stringContaining('知识库内容生成助手') },
         { role: 'user', content: '什么是 HyDE' }
       ],
-      { model: 'm1', temperature: 0.7, maxTokens: 300 },
+      { model: 'm1', temperature: 0.7, maxTokens: 300, signal: expect.objectContaining({ aborted: false }) },
       { onDelta: expect.any(Function) }
     )
   })
@@ -74,5 +78,24 @@ describe('generateHypotheticalDoc 假设文档生成', () => {
       throw new Error('网络炸了')
     })
     await expect(generateHypotheticalDoc('q', 'p', 'm')).resolves.toBeNull()
+  })
+
+  it('调用超时：中止底层请求并返回 null（走降级）', async () => {
+    vi.useFakeTimers()
+    try {
+      let seenSignal: AbortSignal | undefined
+      mocks.adapter!.streamChat = vi.fn(
+        (_messages: unknown, params: { signal?: AbortSignal }) => {
+          seenSignal = params.signal
+          return new Promise(() => {}) // 永不返回，模拟本地模型卡住
+        }
+      )
+      const p = generateHypotheticalDoc('q', 'p', 'm')
+      await vi.advanceTimersByTimeAsync(HYDE_TIMEOUT_MS)
+      await expect(p).resolves.toBeNull()
+      expect(seenSignal?.aborted).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

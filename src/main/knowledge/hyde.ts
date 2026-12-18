@@ -2,6 +2,13 @@
 // 用该文档的 embedding 做向量检索，提升短查询/模糊查询的召回质量。
 // 失败时返回 null，由调用方降级用原 query 检索。
 import { providerManager } from '../providers/manager'
+import { withLlmTimeout } from './llm-timeout'
+
+/**
+ * HyDE 单次调用超时：真机 qwen2.5:3b 实测约 8.6s，20s 留足余量；
+ * 超时后返回 null，向量路退回用原查询检索（降级留痕）。
+ */
+export const HYDE_TIMEOUT_MS = 20_000
 
 const CACHE_TTL_MS = 5 * 60 * 1000 // 5 分钟
 const CACHE_MAX_ENTRIES = 200
@@ -44,13 +51,15 @@ export async function generateHypotheticalDoc(
 
   let result: string | null
   try {
-    const r = await adapter.streamChat(
-      [
-        { role: 'system', content: HYDE_SYSTEM_PROMPT },
-        { role: 'user', content: query }
-      ],
-      { model, temperature: 0.7, maxTokens: 300 },
-      { onDelta: () => {} }
+    const r = await withLlmTimeout('HyDE 生成', HYDE_TIMEOUT_MS, (signal) =>
+      adapter.streamChat(
+        [
+          { role: 'system', content: HYDE_SYSTEM_PROMPT },
+          { role: 'user', content: query }
+        ],
+        { model, temperature: 0.7, maxTokens: 300, signal },
+        { onDelta: () => {} }
+      )
     )
     const text = r.content.trim()
     result = text.length > 0 ? text : null
