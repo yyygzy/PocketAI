@@ -16,6 +16,7 @@ import type { BuiltinTool } from './builtin'
 import type { ApprovalPreviewField } from '../../shared/types'
 import { buildFileDiff, diffToText } from '../../shared/fs-diff'
 import { errMsg } from '../error'
+import { readFileHead } from '../fs-head'
 import { OFFLOAD_PREFIX, defaultOffloadRoot, resolveOffloadPath } from '../agent/tool-output-offload'
 import { resolveSharedPath, serializeSharedPath } from '../portable-paths'
 
@@ -202,11 +203,12 @@ const fsReadTool: BuiltinTool = {
     } catch {
       throw new Error(`文件不存在: ${rel}`)
     }
-    const fullBuf = await fs.promises.readFile(abs)
-    const probe = fullBuf.subarray(0, Math.min(BINARY_PROBE_BYTES, size))
-    if (probe.includes(0)) throw new Error('疑似二进制文件，不支持按文本读取')
+    // 只读头部最多 256KB：大日志/CSV 不该先整文件进内存再截断
     const len = Math.min(size, READ_LIMIT_BYTES)
-    const text = fullBuf.subarray(0, len).toString('utf-8')
+    const head = await readFileHead(abs, len)
+    const probe = head.subarray(0, Math.min(BINARY_PROBE_BYTES, head.length))
+    if (probe.includes(0)) throw new Error('疑似二进制文件，不支持按文本读取')
+    const text = head.toString('utf-8')
     const truncated = size > len
     return JSON.stringify({ path: rel, size, truncated, content: text })
   }

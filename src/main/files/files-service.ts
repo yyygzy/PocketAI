@@ -7,6 +7,7 @@ import { DATA_DIR } from '../portable'
 import { assertWithinWorkspaceByRealpath } from '../tools/fs-tools'
 import type { FileEntry, FileReadResult, FileOpResult } from '../../shared/types'
 import { errMsg } from '../error'
+import { readFileHead } from '../fs-head'
 import {
   safeRelPath,
   safeRelDir,
@@ -117,10 +118,9 @@ async function read(relPath: string): Promise<FileReadResult> {
     if (BINARY_EXTS.has(ext)) {
       return { ok: true, kind: 'binary', content: null, size: st.size, truncated: false }
     }
-    // 文本预读：先看头部是否含 NUL（二进制嗅探）
+    // 文本预读：只读头部最多 256KB（别把整个大文件先读进内存），再看开头是否含 NUL（二进制嗅探）
     const sniffLen = Math.min(st.size, TEXT_READ_LIMIT)
-    const sniffBuf = await fs.promises.readFile(abs, { encoding: null as unknown as BufferEncoding, flag: 'r' } as never)
-    const buf = sniffBuf.subarray(0, sniffLen)
+    const buf = await readFileHead(abs, sniffLen)
     if (buf.subarray(0, Math.min(1024, buf.length)).includes(0)) {
       return { ok: true, kind: 'binary', content: null, size: st.size, truncated: false }
     }
