@@ -21,7 +21,9 @@ const net = vi.hoisted(() => ({
   default: 'absent' as 'exists' | 'absent' | 'unknown',
   uploads: [] as string[],
   existsCalls: 0,
-  throwOnExists: false
+  throwOnExists: false,
+  inFlight: 0,
+  maxInFlight: 0
 }))
 
 vi.mock('../src/main/portable', () => ({ DB_PATH: P.db, ATTACHMENTS_DIR: P.att }))
@@ -57,7 +59,13 @@ vi.mock('../src/main/backup/webdav-client', () => ({
     if (net.throwOnExists) throw new Error('探测层自己抛了')
     return net.states.get(rel) ?? net.default
   },
-  uploadRemoteBuffer: async (_c: unknown, _d: Buffer, rel: string) => { net.uploads.push(rel) },
+  uploadRemoteBuffer: async (_c: unknown, _d: Buffer, rel: string) => {
+    net.inFlight += 1
+    net.maxInFlight = Math.max(net.maxInFlight, net.inFlight)
+    await new Promise((r) => setTimeout(r, 5))
+    net.uploads.push(rel)
+    net.inFlight -= 1
+  },
   downloadRemoteFile: async () => Buffer.alloc(0)
 }))
 
@@ -92,6 +100,8 @@ beforeEach(() => {
   net.uploads.length = 0
   net.existsCalls = 0
   net.throwOnExists = false
+  net.inFlight = 0
+  net.maxInFlight = 0
 })
 
 describe('remoteExists 三态：探测没跑成＝单独一档', () => {
@@ -138,5 +148,25 @@ describe('remoteExists 三态：探测没跑成＝单独一档', () => {
     expect(net.uploads.filter((u) => u.startsWith('blobs/'))).toHaveLength(3)
     expect(r.filename.startsWith('pocketai-inc-')).toBe(true)
     expect(net.uploads).toContain(r.filename)
+  })
+
+  it('同内容附件只探测/上传一次（去重），索引仍逐条记录', async () => {
+    const copy = `${P.att}/a1-copy.bin`
+    writeFileSync(copy, A1)
+    try {
+      const r = await createWebDAVIncrementalBackup(CFG)
+      expect(r.attachmentsTotal).toBe(3)
+      // db + a1 + a2；a1-copy 复用同一片，不再探测也不再上传
+      expect(r.blobsUploaded).toBe(3)
+      expect(net.existsCalls).toBe(3)
+      expect(net.uploads.filter((u) => u.startsWith('blobs/'))).toHaveLength(3)
+    } finally {
+      rmSync(copy, { force: true })
+    }
+  })
+
+  it('多个附件有限并发上传（不再逐个串行等网络）', async () => {
+    await createWebDAVIncrementalBackup(CFG)
+    expect(net.maxInFlight).toBeGreaterThanOrEqual(2)
   })
 })

@@ -14,7 +14,9 @@
 import { createCipheriv, createDecipheriv, randomBytes, createHash } from 'node:crypto'
 import { withBackupRuntime } from './backup-runtime'
 import { sha256Hex } from '../fs/hash'
+import { sha256File } from '../hash-file'
 import { readFileSync, writeFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, statSync, readdirSync, rmSync, unlinkSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { writeFileAtomicSync } from '../files/atomic-write'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -494,11 +496,51 @@ async function doCreateWebDAVIncrementalBackup(
   }
   const dbSha = sha256Hex(dbBuf)
 
-  // 2. 读取全部附件并计算 sha256
-  const atts = collectAttachmentFiles().map((a) => {
-    const data = readFileSync(a.file)
-    return { name: a.name, data, sha256: sha256Hex(data), size: data.length }
-  })
+  // 2. 附件按需处理：先流式算 sha256 探测远端，远端确认已有就跳过、不读整块进内存；
+  //    多个附件有限并发（4 路），避免把全部附件同时读进内存，也避免逐个串行等网络
+  const files = collectAttachmentFiles()
+  const blobBySha = new Map<string, Promise<string>>()
+  const handleAttachment = async (a: { file: string; name: string }): Promise<IncrementalAttachment> => {
+    const sha256 = (await sha256File(a.file)).toString('hex')
+    const size = statSync(a.file).size
+    let blobPromise = blobBySha.get(sha256)
+    if (!blobPromise) {
+      blobPromise = (async () => {
+        const rel = blobRelName('att', sha256, encrypted, keyFp)
+        const state = await remoteExists(creds, rel)
+        if (state === 'exists') {
+          blobsSkipped += 1
+          return rel
+        }
+        // §381：'unknown' 那一档仍然重传（内容寻址＋overwrite，重传是安全的），但它不许记进 blobsSkipped——
+        // 那是「我们没问出来」，不是「远端没有」；界面据此说一句「N 个分片没能确认」。
+        if (state === 'unknown') blobsProbeUnknown += 1
+        // 只有确认要传时才整块读入内存
+        const data = await readFile(a.file)
+        const payload = encrypted ? encryptBackup(data).blob : data
+        await uploadRemoteBuffer(creds, payload, rel)
+        bytesUploaded += payload.length
+        blobsUploaded += 1
+        return rel
+      })()
+      blobBySha.set(sha256, blobPromise)
+    }
+    return { name: a.name, sha256, size, blob: await blobPromise }
+  }
+  const mapLimit = async <T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> => {
+    const out = new Array<R>(items.length)
+    let next = 0
+    const worker = async (): Promise<void> => {
+      for (;;) {
+        const i = next++
+        if (i >= items.length) return
+        out[i] = await fn(items[i]!)
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
+    return out
+  }
+  const atts = files
 
   let bytesUploaded = 0
   let blobsUploaded = 0
@@ -526,12 +568,8 @@ async function doCreateWebDAVIncrementalBackup(
   // 3. DB blob（内容几乎每次都变，一般会新传）
   const dbBlob = await uploadBlob(dbSha, 'db', dbBuf)
 
-  // 4. 附件 blob（相同 sha256 直接命中远端，去重）
-  const indexAtts: IncrementalAttachment[] = []
-  for (const a of atts) {
-    const blob = await uploadBlob(a.sha256, 'att', a.data)
-    indexAtts.push({ name: a.name, sha256: a.sha256, size: a.size, blob })
-  }
+  // 4. 附件 blob（相同 sha256 直接命中远端/本次已传的 blob，去重；顺序与索引保持一致）
+  const indexAtts = await mapLimit(atts, 4, handleAttachment)
 
   // 5. 组装并上传增量索引
   const index: IncrementalIndex = {
