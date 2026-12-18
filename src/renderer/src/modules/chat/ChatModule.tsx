@@ -943,6 +943,9 @@ export const ChatModule: React.FC = () => {
     return () => {
       window.removeEventListener('beforeunload', flush)
       window.removeEventListener('pagehide', flush)
+      // 组件卸载（切走页面）同样要落库：cleanup 里只摘监听器会让防抖窗口内的最后一次击键丢失。
+      // invoke 不 await；flush 内部已判 draftTimerRef 与空串，重复触发不会误写。
+      flush()
     }
   }, [])
 
