@@ -52,18 +52,14 @@ export const NotesModule: React.FC = () => {
   const { notice, show: showNotice } = useTransientNotice<{ ok: boolean; text: string }>(4000)
   const { confirm, dialog } = useConfirm()
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  /** 防抖里还没落盘的那一发（切笔记/卸载时要立即补发，不能只 clearTimeout 丢字） */
+  const pendingSaveRef = useRef<{ noteId: string; draft: NoteDraft } | null>(null)
+  /** 当前激活笔记 id 的同步镜像：切走后迟到的保存回包不该把时间戳写到新笔记头上 */
+  const activeIdRef = useRef<string | null>(null)
+  activeIdRef.current = activeId
+  const mountedRef = useRef(true)
 
   const active = useMemo(() => notes.find((n) => n.id === activeId) ?? null, [notes, activeId])
-
-  // 组件卸载时清掉未触发的自动保存定时器，避免对已卸载组件 setState
-  useEffect(() => {
-    return () => {
-      if (saveTimerRef.current) {
-        clearTimeout(saveTimerRef.current)
-        saveTimerRef.current = null
-      }
-    }
-  }, [])
 
   const flash = useCallback((ok: boolean, text: string) => showNotice({ ok, text }), [showNotice])
 
@@ -122,17 +118,15 @@ export const NotesModule: React.FC = () => {
     return () => clearTimeout(timer)
   }, [keyword, load])
 
-  // 切换激活笔记时，把该笔记内容载入草稿（取消未保存的定时器）
+  // 切换激活笔记时，把该笔记内容载入草稿（先把上一条还在防抖里的编辑落盘）
   //
   // §332：依赖是**这一条笔记的 id**，不是 `active` 那个对象。改前依赖 `active`＝笔记对象一换就重置草稿，
   // 而自动保存写回（`setNotes(prev => prev.map(...))`）恰好会让它换 ⇒ 保存往返期间用户敲进去的那几个字
   // 被服务端回来的旧副本无条件吞掉，下一次自动保存再把吞后的内容落库（"正在保存"一闪，字就没了）。
   // 时间戳与列表由那一发自己写（不需要这个 effect 兜），切笔记时才重建草稿。
   useEffect(() => {
-    if (saveTimerRef.current) {
-      clearTimeout(saveTimerRef.current)
-      saveTimerRef.current = null
-    }
+    // 防抖窗口内切笔记：先把 pending 的那一发补发掉（用 pending 里记的旧 noteId），别只 clearTimeout
+    flushPendingSaveRef.current?.()
     if (active) {
       setDraft({
         title: active.title,
@@ -148,46 +142,83 @@ export const NotesModule: React.FC = () => {
     // 只在"换了一条笔记"时重建草稿：故依赖 activeId，而不是派生出来的那个对象
   }, [activeId])
 
-  const scheduleSave = useCallback(
-    (next: NoteDraft) => {
-      if (!activeId) return
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
-      saveTimerRef.current = setTimeout(async () => {
-        setSaving(true)
-        try {
-          const updated = await withIpcTimeout(
-            window.pocketai.updateNote(activeId, {
-              title: next.title,
-              content: next.content,
-              tags: next.tags,
-              pinned: next.pinned
-            })
-          )
-          // §332：自动保存那一发有三张到货——成功记录／`null`（笔记不在了）／safeHandle 折出的 `{ok:false}`。
-          // 改前只有 `if (updated)` 一个真值判断：失败对象是真值 ⇒ 走成功支，屏上「上次保存」被写成
-          // `fmtTime(undefined)`＝**NaN-NaN-NaN NaN:NaN**，而列表里那条还是旧内容（用户以为存上了）。
-          // 触发最经常的一张：正文超 100_000 字符（`schemas/notes.ts` 的 NOTE_MAX_CONTENT_CHARS）被 zod 整条拒，
-          // 而这一屏的 textarea 没有任何限长文案。失败就说不建成的原因，时间戳与列表都不动。
-          if (isIpcFail(updated)) {
-            flash(false, noteFailText(updated, 'notes.saveFail'))
-            return
-          }
-          if (!updated) {
-            // §332：第三种到货——这条笔记在别处被删了（`note.repo.ts:90`）。改前 `if (updated)` 静默跳过
-            // ＝"看着还在编辑，其实每 500ms 白写一发、一个字都落不了库"，屏上连一句都没有
-            flash(false, t('notes.gone'))
-            return
-          }
-          setLastSavedAt(updated.updatedAt)
-          setNotes((prev) => prev.map((n) => (n.id === updated.id ? updated : n)))
-        } catch (e) {
-          flash(false, noteErrorText(e, 'notes.saveFail'))
-        } finally {
-          setSaving(false)
+  /** 真正发一发 updateNote（定时到点、切笔记/卸载补发都走这里） */
+  const doSave = useCallback(
+    async (noteId: string, next: NoteDraft) => {
+      if (mountedRef.current) setSaving(true)
+      try {
+        const updated = await withIpcTimeout(
+          window.pocketai.updateNote(noteId, {
+            title: next.title,
+            content: next.content,
+            tags: next.tags,
+            pinned: next.pinned
+          })
+        )
+        if (!mountedRef.current) return
+        // §332：自动保存那一发有三张到货——成功记录／`null`（笔记不在了）／safeHandle 折出的 `{ok:false}`。
+        // 改前只有 `if (updated)` 一个真值判断：失败对象是真值 ⇒ 走成功支，屏上「上次保存」被写成
+        // `fmtTime(undefined)`＝**NaN-NaN-NaN NaN:NaN**，而列表里那条还是旧内容（用户以为存上了）。
+        // 触发最经常的一张：正文超 100_000 字符（`schemas/notes.ts` 的 NOTE_MAX_CONTENT_CHARS）被 zod 整条拒，
+        // 而这一屏的 textarea 没有任何限长文案。失败就说不建成的原因，时间戳与列表都不动。
+        if (isIpcFail(updated)) {
+          flash(false, noteFailText(updated, 'notes.saveFail'))
+          return
         }
+        if (!updated) {
+          // §332：第三种到货——这条笔记在别处被删了（`note.repo.ts:90`）。改前 `if (updated)` 静默跳过
+          // ＝"看着还在编辑，其实每 500ms 白写一发、一个字都落不了库"，屏上连一句都没有
+          flash(false, t('notes.gone'))
+          return
+        }
+        // 已经切到别的笔记了：只更新列表里的那条，别把时间戳写到新笔记头上
+        if (activeIdRef.current === noteId) setLastSavedAt(updated.updatedAt)
+        setNotes((prev) => prev.map((n) => (n.id === updated.id ? updated : n)))
+      } catch (e) {
+        if (mountedRef.current) flash(false, noteErrorText(e, 'notes.saveFail'))
+      } finally {
+        if (mountedRef.current) setSaving(false)
+      }
+    },
+    [flash, noteErrorText, noteFailText, t]
+  )
+
+  const flushPendingSave = useCallback(() => {
+    const p = pendingSaveRef.current
+    if (!p) return
+    pendingSaveRef.current = null
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current)
+      saveTimerRef.current = null
+    }
+    void doSave(p.noteId, p.draft)
+  }, [doSave])
+
+  // 供 effect 调用（避免把 flushPendingSave 放进 [activeId] 依赖导致每次保存都重跑草稿重建）
+  const flushPendingSaveRef = useRef(flushPendingSave)
+  flushPendingSaveRef.current = flushPendingSave
+
+  // 卸载（切走模块）前把还在防抖里的编辑立即补发；组件已卸载，回包不再改屏
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      flushPendingSaveRef.current()
+    }
+  }, [])
+
+  const scheduleSave = useCallback(
+    (noteId: string, next: NoteDraft) => {
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
+      pendingSaveRef.current = { noteId, draft: next }
+      saveTimerRef.current = setTimeout(() => {
+        saveTimerRef.current = null
+        const p = pendingSaveRef.current
+        pendingSaveRef.current = null
+        if (p) void doSave(p.noteId, p.draft)
       }, AUTO_SAVE_DELAY)
     },
-    [activeId, errText, flash, noteFailText, t]
+    [doSave]
   )
 
   const handleNew = async () => {
@@ -224,6 +255,12 @@ export const NotesModule: React.FC = () => {
         return
       }
       setNotes((prev) => prev.filter((n) => n.id !== active.id))
+      // 已删除的笔记不必再补发防抖里的编辑（否则 updateNote 返回 null，白闪一句「笔记已不存在」）
+      pendingSaveRef.current = null
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current)
+        saveTimerRef.current = null
+      }
       setActiveId(null)
     } catch (e) {
       flash(false, noteErrorText(e, 'notes.deleteFail'))
@@ -268,7 +305,7 @@ export const NotesModule: React.FC = () => {
   const onDraftChange = (patch: Partial<NoteDraft>) => {
     const next = { ...draft, ...patch }
     setDraft(next)
-    scheduleSave(next)
+    if (activeId) scheduleSave(activeId, next)
   }
 
   const fmtTime = (ms: number) => {
