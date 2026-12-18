@@ -613,6 +613,9 @@ describe('§364 闸门：waitFor 的门不许等 A、断言却读 B（屏）', (
       // 知识库导入进度与文件夹来源（589391dc）：新增快速新建/引导添加两条用例，4 颗门等按钮出现/消失，
       // 均为存在型读屏 ⇒ 上限 5→9，上限＝现数，不留余量。
       'tests/renderer-kb-switch-332.test.tsx': 9,
+      // 本地模型选择保护：三例共 6 颗门，等下拉选项到货、确认弹窗出现/消失、选中结果落到触发器上，
+      // 均为存在型读屏 ⇒ 上限＝现数 6，不留余量。
+      'tests/renderer-kb-local-llm-guard.test.tsx': 6,
       'tests/renderer-late-response-owner-311.test.tsx': 14,
       'tests/renderer-local-judgement-panel.test.tsx': 13,
       'tests/renderer-mcp-import-templates-mount.test.tsx': 2,

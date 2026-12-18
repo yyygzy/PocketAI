@@ -311,6 +311,23 @@ export const KbForm: React.FC<{
   const selectedMultiQueryProvider = providers.find((p) => p.id === multiQueryProviderId)
   const selectedOcrProvider = providers.find((p) => p.id === ocrProviderId)
 
+  /**
+   * 选中本地模型跑三项检索增强前先确认：本地小模型会明显拖慢每次检索（真机 3B CPU 重排单次约 30s），
+   * 且重排质量可能反而下降。取消则保持原选择，避免误选一次就长期拖慢检索。
+   */
+  const guardLocalProvider = async (nextId: string, apply: () => void): Promise<void> => {
+    const p = providers.find((x) => x.id === nextId)
+    if (!isLocalProvider(p)) {
+      apply()
+      return
+    }
+    const ok = await confirm({
+      message: t('kb.localLlmConfirm', { name: p!.name }),
+      danger: true
+    })
+    if (ok) apply()
+  }
+
   /** 表单当前值 → 保存载荷 */
   const collect = (): KbPayload => ({
     id: kb?.id,
@@ -511,8 +528,10 @@ export const KbForm: React.FC<{
             className="input"
             value={rerankProviderId}
             onChange={(v) => {
-              setRerankProviderId(v)
-              setRerankModel('')
+              void guardLocalProvider(v, () => {
+                setRerankProviderId(v)
+                setRerankModel('')
+              })
             }}
             options={[
               { value: '', label: t('kb.rerankDisabled') },
@@ -555,8 +574,10 @@ export const KbForm: React.FC<{
             className="input"
             value={hydeProviderId}
             onChange={(v) => {
-              setHydeProviderId(v)
-              setHydeModel('')
+              void guardLocalProvider(v, () => {
+                setHydeProviderId(v)
+                setHydeModel('')
+              })
             }}
             options={[
               { value: '', label: t('kb.hydeDisabled') },
@@ -599,8 +620,10 @@ export const KbForm: React.FC<{
             className="input"
             value={multiQueryProviderId}
             onChange={(v) => {
-              setMultiQueryProviderId(v)
-              setMultiQueryModel('')
+              void guardLocalProvider(v, () => {
+                setMultiQueryProviderId(v)
+                setMultiQueryModel('')
+              })
             }}
             options={[
               { value: '', label: t('kb.multiQueryDisabled') },

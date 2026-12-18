@@ -2077,6 +2077,7 @@ export const zh = {
   'kb.topN': '注入 Top-N',
   'kb.rerankHint': '可选：配置后用 LLM 对检索结果重排序，提升精度（会增加一次 LLM 调用）',
   'kb.localLlmHint': '本地模型（如 Ollama 3B）执行 HyDE / Multi-Query / 重排会显著增加检索延迟，且默认 4k 上下文下重排效果可能下降；建议保持关闭，仅对响应快的远程模型开启。',
+  'kb.localLlmConfirm': '「{name}」是本地模型：执行 HyDE / Multi-Query / 重排会显著增加检索延迟（真机实测 3B CPU 单次重排约 30 秒），且重排质量可能反而下降。仍要启用吗？',
   'kb.rerankProvider': '重排序 Provider',
   'kb.rerankModel': '重排序模型',
   'kb.rerankDisabled': '不启用（仅 RRF 融合）',

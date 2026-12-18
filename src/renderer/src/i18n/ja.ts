@@ -2023,6 +2023,7 @@ export const ja = {
   'kb.topN': '注入 Top-N',
   'kb.rerankHint': '任意：LLM で検索結果を再ランク付けし、精度を向上させます（LLM 呼び出しが 1 回増えます）',
   'kb.localLlmHint': 'ローカルモデル（Ollama 3B など）で HyDE / Multi-Query / 再ランクを実行すると検索が大幅に遅くなり、既定の 4k コンテキストでは再ランク品質が低下する場合があります。高速なリモートモデルでのみ有効にしてください。',
+  'kb.localLlmConfirm': '「{name}」はローカルモデルです。HyDE / Multi-Query / 再ランクを実行すると検索が大幅に遅くなり（3B CPU の再ランクは 1 回約 30 秒）、再ランク品質が低下する場合があります。それでも有効にしますか？',
   'kb.rerankProvider': '再ランク Provider',
   'kb.rerankModel': '再ランクモデル',
   'kb.rerankDisabled': '無効（RRF のみ）',
