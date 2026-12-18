@@ -158,6 +158,8 @@ export const DataHealthPanel: React.FC = () => {
         try {
           const kbIds = [...new Set(targets.map((t) => t.kbId))]
           const lists = await Promise.all(kbIds.map((id) => window.pocketai.listKbDocuments(id)))
+          // 卸载后 token 已变：这一发在飞期间组件已卸载，回包落地后不许再 load()/setState/toast。
+          if (token !== reindexToken.current) return
           const failed = lists.find((l) => hasIpcFailed(l))
           if (failed) {
             load()
