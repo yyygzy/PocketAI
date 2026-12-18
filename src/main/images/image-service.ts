@@ -199,6 +199,10 @@ export async function runImageGenerate(payload: ImageGeneratePayload): Promise<I
     }
 
     // ---------- 落盘 + 写历史（DB 写失败时回滚已写文件，不留孤儿） ----------
+    // generateImages / safeFetch 是 await：用户可能在回包到达前点了「停止」。
+    // signal 只传给了 await，abort 不会让已 resolve 的 promise 抛错——这里必须复查，
+    // 否则中止后仍落盘并写历史。
+    if (signal.aborted) return { ok: false, aborted: true, error: '已停止' }
     const saved = saveImage(buf, ext)
     let record: ImageRecord
     try {
