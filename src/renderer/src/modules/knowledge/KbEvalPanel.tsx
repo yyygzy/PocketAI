@@ -14,6 +14,11 @@ import {
   formatKbEvalExportCsv,
   kbEvalExportFileName
 } from '../../../../shared/kb-eval-export'
+import {
+  buildKbEvalTemplate,
+  kbEvalTemplateFileName,
+  stringifyKbEvalTemplate
+} from '../../../../shared/kb-eval-template'
 
 /** k 输入框的钳位区间，与主进程 schema 同值 */
 const K_MIN = 1
@@ -53,6 +58,28 @@ export const KbEvalPanel: React.FC<{ kbId: string }> = ({ kbId }) => {
     } catch (e) {
       setExportMsg('')
       setError(errText(e))
+    }
+  }
+
+  /** 从库里已启用文档抽一份草稿卷子并落盘，用户改好 query 后即可走「选评测集」导入 */
+  const makeTemplate = async (): Promise<void> => {
+    setBusy(true)
+    setError('')
+    try {
+      const docs = await window.pocketai.listKbDocuments(kbId)
+      if (hasIpcFailed(docs)) {
+        setError(ipcFailText(docs, t('common.unknownError')))
+        return
+      }
+      const set = buildKbEvalTemplate(kbId, t('kb.evalTemplateSetName'), docs)
+      const fileName = kbEvalTemplateFileName(kbId)
+      downloadText(fileName, stringifyKbEvalTemplate(set), 'application/json')
+      setExportMsg(t('kb.evalTemplateDone', { file: fileName, n: set.cases.length }))
+    } catch (e) {
+      setExportMsg('')
+      setError(errText(e))
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -118,6 +145,13 @@ export const KbEvalPanel: React.FC<{ kbId: string }> = ({ kbId }) => {
             disabled={busy}
             onChange={(e) => setKText(e.target.value.replace(/[^0-9]/g, ''))}
           />
+          <button
+            onClick={() => void makeTemplate()}
+            disabled={busy}
+            className="btn-ghost text-xs disabled:opacity-50"
+          >
+            {t('kb.evalTemplate')}
+          </button>
           <button onClick={() => void pick()} disabled={busy} className="btn-ghost text-xs disabled:opacity-50">
             {t('kb.evalPick')}
           </button>

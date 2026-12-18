@@ -60,11 +60,13 @@ const result = (over: Partial<KbEvalRunResult> = {}): KbEvalRunResult => ({
 
 const runKbEval = vi.fn()
 const pickKbEvalSet = vi.fn()
+const listKbDocuments = vi.fn()
 
 beforeEach(() => {
   runKbEval.mockReset()
   pickKbEvalSet.mockReset()
-  stubPocketai({ runKbEval, pickKbEvalSet })
+  listKbDocuments.mockReset()
+  stubPocketai({ runKbEval, pickKbEvalSet, listKbDocuments })
 })
 
 const mount = (): void => {
@@ -239,6 +241,57 @@ describe('评测集面板', () => {
       URL.createObjectURL = origCreate
       URL.revokeObjectURL = origRevoke
       clickSpy.mockRestore()
+    }
+  })
+
+  it('生成卷子模板：只抽已启用有分块的文档，落盘 JSON 并提示题数', async () => {
+    const origCreate = URL.createObjectURL
+    const origRevoke = URL.revokeObjectURL
+    const createSpy = vi.fn(() => 'blob:test')
+    URL.createObjectURL = createSpy
+    URL.revokeObjectURL = vi.fn()
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    try {
+      listKbDocuments.mockResolvedValue([
+        { id: 'd1', kbId: 'kbE', title: '退款主文', enabled: true, chunkCount: 3 },
+        { id: 'd2', kbId: 'kbE', title: '已停用', enabled: false, chunkCount: 2 },
+        { id: 'd3', kbId: 'kbE', title: '空文档', enabled: true, chunkCount: 0 }
+      ])
+      mount()
+      await act(async () => {
+        fireEvent.click(screen.getByText(zh['kb.evalTemplate']))
+        await new Promise((r) => setTimeout(r, 0))
+      })
+      expect(listKbDocuments).toHaveBeenCalledWith('kbE')
+      expect(createSpy).toHaveBeenCalledTimes(1)
+      const blob = (createSpy.mock.calls[0] as unknown[])[0] as Blob
+      expect(blob.type).toContain('application/json')
+      expect(clickSpy).toHaveBeenCalled()
+      expect(screen.getByText(/已生成模板 kb-eval-template-kbE-\d{8}-\d{6}\.json（1 题/)).toBeTruthy()
+    } finally {
+      URL.createObjectURL = origCreate
+      URL.revokeObjectURL = origRevoke
+      clickSpy.mockRestore()
+    }
+  })
+
+  it('库里没有可用文档时生成模板报错，不产生下载', async () => {
+    const createSpy = vi.fn(() => 'blob:test')
+    const origCreate = URL.createObjectURL
+    URL.createObjectURL = createSpy
+    try {
+      listKbDocuments.mockResolvedValue([
+        { id: 'd2', kbId: 'kbE', title: '已停用', enabled: false, chunkCount: 2 }
+      ])
+      mount()
+      await act(async () => {
+        fireEvent.click(screen.getByText(zh['kb.evalTemplate']))
+        await new Promise((r) => setTimeout(r, 0))
+      })
+      expect(screen.getByText(/没有可用文档/)).toBeTruthy()
+      expect(createSpy).not.toHaveBeenCalled()
+    } finally {
+      URL.createObjectURL = origCreate
     }
   })
 })
