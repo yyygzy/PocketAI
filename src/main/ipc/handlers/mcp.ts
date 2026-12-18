@@ -268,18 +268,18 @@ export function registerMcpHandlers(): void {
       } catch (e) {
         warning = `配置已删除，但虚拟环境目录清理失败：${errMsg(e)}`
       }
+      // U-13：先清 OAuth（service.clear 会广播状态并 best-effort revoke 远端），
+      // 本地清库失败就保留连接器记录并返回失败，让用户能重试，绝不报成功还留 token。
+      try {
+        const oauth = await getOAuthService()
+        await oauth.clear(id)
+      } catch (e) {
+        invalidateToolSurface()
+        return { ok: false as const, error: `OAuth 凭据清除失败，连接器记录已保留以便重试：${errMsg(e)}` }
+      }
       mcpServerRepo.delete(id)
       // PERF-10：Server 删除后其工具必须从工具面消失（forget 的状态事件也会作废，这里显式兜底）
       invalidateToolSurface()
-      // v78：删除连接器时一并清除 OAuth 行，避免 token 遗留；等待中的授权也取消
-      try {
-        const oauth = await getOAuthService()
-        oauth.cancelAuth(id)
-        const { mcpOauthRepo } = await import('../../db/repositories/mcp-oauth.repo')
-        mcpOauthRepo.deleteForServer(id)
-      } catch (e) {
-        warning = warning ?? `清除 OAuth 凭据失败：${errMsg(e)}`
-      }
       return { ok: true as const, warning }
     }),
   argsSchema(idSchema))

@@ -23,12 +23,15 @@ const H = vi.hoisted(() => ({
   /** forget 被调用的那一刻锁在不在手上——挪到 withServerOp 外面就变了 */
   opAtForget: 'unset' as string | null | 'unset',
   forgetImpl: (async () => {}) as () => Promise<void>,
+  /** U-13：模拟 OAuth 本地清库/revoke 失败 */
+  oauthClearError: null as Error | null,
   reset() {
     this.calls = []
     this.records = []
     this.opHeld = null
     this.opAtForget = 'unset'
     this.forgetImpl = async () => {}
+    this.oauthClearError = null
   }
 }))
 
@@ -154,6 +157,21 @@ vi.mock('../src/main/ipc/broadcast', () => ({
   broadcast: () => {}
 }))
 
+// U-13：删除连接器必须走 service.clear（广播 + revoke + 清库），
+// 不能只调 repo.deleteForServer。这里把那条跨界调用记进 H.calls。
+vi.mock('../src/main/mcp/oauth/service', () => ({
+  mcpOauthService: {
+    setOnStatus: () => {},
+    cancelAuth: (id: string) => {
+      H.calls.push(`oauth.cancelAuth:${id}`)
+    },
+    clear: async (id: string) => {
+      H.calls.push(`oauth.clear:${id}`)
+      if (H.oauthClearError) throw H.oauthClearError
+    }
+  }
+}))
+
 // 工具注册表只要那两个纯函数；真模块会拖进整条内置工具链
 vi.mock('../src/main/tools/registry', () => ({
   stringifyMcpResult: (r: unknown) => JSON.stringify(r),
@@ -198,7 +216,13 @@ describe('§314 删除 MCP Server 的接线', () => {
   it('删除那一发走 forget（不是 stop），并且把库里那条一起删掉', async () => {
     const r = await invoke<{ ok: boolean }>(IPC.MCP_SERVER_DELETE, ID)
     expect(r.ok).toBe(true)
-    expect(H.calls).toEqual([`forget:${ID}`, `removeServerEnv:${ID}`, `repo.delete:${ID}`])
+    expect(H.calls).toEqual([
+      `forget:${ID}`,
+      `removeServerEnv:${ID}`,
+      `oauth.clear:${ID}`,
+      `repo.delete:${ID}`
+    ])
+    expect(H.calls, '撤销授权必须在删库之前，否则本地失败还能靠重试补救').not.toContain(`oauth.cancelAuth:${ID}`)
     expect(H.records, '库里的记录要跟着消失').toEqual([])
   })
 
@@ -216,6 +240,15 @@ describe('§314 删除 MCP Server 的接线', () => {
     expect(r.error).toContain('shutdown 卡住')
     expect(H.calls, '停不干净就不该往下删环境、删记录').toEqual([`forget:${ID}`])
     expect(H.records.map((x) => x.id)).toEqual([ID])
+  })
+
+  it('OAuth 凭据清除失败 ⇒ 整发回 {ok:false}，连接器记录保留以便重试', async () => {
+    H.oauthClearError = new Error('oauth 库锁死')
+    const r = await invoke<{ ok: boolean; error?: string }>(IPC.MCP_SERVER_DELETE, ID)
+    expect(r.ok).toBe(false)
+    expect(r.error).toContain('oauth 库锁死')
+    expect(H.calls).toEqual([`forget:${ID}`, `removeServerEnv:${ID}`, `oauth.clear:${ID}`])
+    expect(H.records.map((x) => x.id), '本地 token 没清掉就不能报删除成功').toEqual([ID])
   })
 
   it('装依赖那一发仍然只 stop：记录还在，运行时 entry 不该被摘走（防把 forget 铺到所有停机点）', async () => {
