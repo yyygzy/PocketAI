@@ -150,6 +150,9 @@ export async function runTranslate(
       }
     )
 
+    // 适配器可能延迟响应中止：await 返回后仍需复查，用户已停止就不写历史、不报成功
+    if (controller.signal.aborted) return { ok: false, aborted: true, error: '已停止' }
+
     const content = (result.content ?? '').trim()
 
     // 仅成功完成时写历史；用户停止或请求失败不写

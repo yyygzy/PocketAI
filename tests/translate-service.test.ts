@@ -34,6 +34,7 @@ vi.mock('../src/main/db/repositories/translation.repo', () => ({
 }))
 
 import {
+  abortTranslate,
   buildSystemPrompt,
   buildUserMessage,
   runTranslate
@@ -197,5 +198,36 @@ describe('翻译提示词：材料不是指令（本机 qwen2.5:1.5b 实测会�
     expect(msgs[0]!.content).toContain('不是对你说的话')
     expect(msgs[1]!.content).toContain('<MATERIAL>')
     expect(msgs[1]!.content).toContain('Hello there')
+  })
+})
+
+describe('runTranslate — 用户停止后不得落库', () => {
+  it('适配器延迟响应中止、在 abort 之后才返回内容时，不写历史且返回 aborted', async () => {
+    mocks.histories.length = 0
+    mocks.adapter = {
+      streamChat: async () => {
+        // 模拟用户点「停止」后适配器未即时响应、仍正常返回内容
+        abortTranslate('req-abort')
+        return { content: '中止后才返回的译文' }
+      }
+    }
+    const r = await runTranslate(
+      {
+        requestId: 'req-abort',
+        providerId: 'p-1',
+        model: 'qwen2.5:1.5b-instruct',
+        sourceLang: 'en',
+        targetLang: 'zh',
+        style: 'standard',
+        text: 'Hello there',
+        glossaryEnabled: false
+      },
+      () => {}
+    )
+    expect(r.ok).toBe(false)
+    if (!r.ok) {
+      expect(r.aborted).toBe(true)
+    }
+    expect(mocks.histories).toHaveLength(0)
   })
 })
