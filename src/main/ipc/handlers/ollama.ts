@@ -84,6 +84,9 @@ export function registerOllamaHandlers(): void {
     await ollamaRuntime.pullModel(name, (e) => broadcast(IPC.OLLAMA_PULL_EVENT, e))
     // 拉取成功：确保存在指向本地 11434 的 ollama provider，并把新模型加入模型列表
     const providerId = ensureOllamaProvider(name)
+    // 重拉同一个 tag 会拉到新权重，能力（tools/vision/context）可能已变；ensureOllamaProvider
+    // 只在模型首次加入列表时失效，重拉这条路径必须显式失效，否则刷新的还是 TTL 内的旧快照。
+    invalidateModelCapabilities(providerId, name)
     void refreshModelCapabilities(providerId, name)
     return { ok: true }
   }, argsSchema(z.string().min(1)))
