@@ -97,13 +97,18 @@ export async function mergePdf(input: PdfMergeInput): Promise<PdfMergeResult | P
       ? path.isAbsolute(input.output) ? input.output : path.resolve(input.output)
       : path.join(path.dirname(validated[0]!), '_merged.pdf')
 
-    // 用超时守护（pdf-lib 大文件 CPU 密集）
-    const timeout = new Promise<never>((_, rej) =>
-      setTimeout(() => rej(new Error(`PDF 合并超时 (${MAX_TIMEOUT_MS}ms)`)), MAX_TIMEOUT_MS)
-    )
+    // 用超时守护（pdf-lib 大文件 CPU 密集）；无论成功还是失败都要清掉定时器，
+    // 否则合完还会挂一个 60s 的 timer 占着事件循环（超时那次则由 finally 兜底）。
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<never>((_, rej) => {
+      timer = setTimeout(() => rej(new Error(`PDF 合并超时 (${MAX_TIMEOUT_MS}ms)`)), MAX_TIMEOUT_MS)
+    })
 
-    const merged = await Promise.race([doMerge(validated, output), timeout])
-    return merged
+    try {
+      return await Promise.race([doMerge(validated, output), timeout])
+    } finally {
+      if (timer !== undefined) clearTimeout(timer)
+    }
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) }
   }

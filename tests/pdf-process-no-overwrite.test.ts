@@ -1,6 +1,6 @@
 // 体检第三批 E5 回归：PDF 合并/拆分绝不能把输入或既有文件静默覆盖。
 // @vitest-environment node
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -59,5 +59,22 @@ describe('pdf-process 独占写入（体检第三批 E5）', () => {
     expect(fs.existsSync(r.outputs[0]!.file)).toBe(true)
     expect(fs.readFileSync(occupied).toString()).toBe('occupied')
     expect(fs.readFileSync(src)).toEqual(before)
+  }, 10_000)
+
+  it('合并成功后不留 60s 的超时定时器', async () => {
+    const dir = tempDir()
+    const a = path.join(dir, 'a.pdf')
+    fs.writeFileSync(a, await makePdf('a'))
+    // 只伪造 setTimeout/clearTimeout，避免影响 fs 的异步 IO
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      expect(vi.getTimerCount()).toBe(0)
+      const r = await mergePdf({ inputs: [a] })
+      expect(r.ok).toBe(true)
+      // 改前这里会是 1：Promise.race 赢了但 60s 的 timer 还挂在事件循环里
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
   }, 10_000)
 })
