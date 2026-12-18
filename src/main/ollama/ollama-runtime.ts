@@ -10,7 +10,8 @@
 import { spawn, execFile, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { createHash, timingSafeEqual } from 'node:crypto'
+import { timingSafeEqual } from 'node:crypto'
+import { sha256File } from '../hash-file'
 import unzipper from 'unzipper'
 import { RUNTIME_DIR, DATA_DIR } from '../portable'
 import { errMsg } from '../error'
@@ -469,8 +470,8 @@ export async function stopSystemOllama(): Promise<{ ok: boolean; error?: string 
 
 // ---------- 下载与解压 ----------
 
-function verifyHash(filePath: string, spec: AssetSpec): void {
-  const actual = createHash('sha256').update(fs.readFileSync(filePath)).digest()
+async function verifyHash(filePath: string, spec: AssetSpec): Promise<void> {
+  const actual = await sha256File(filePath)
   const expected = Buffer.from(spec.sha256, 'hex')
   if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
     throw new Error(
@@ -597,7 +598,7 @@ async function install(onEvent?: (e: OllamaInstallEvent) => void): Promise<Ollam
 
   // 钉版校验
   onEvent?.({ stage: 'verify', percent: 95 })
-  verifyHash(tmpArchive, spec)
+  await verifyHash(tmpArchive, spec)
 
   // 解压
   onEvent?.({ stage: 'extract', percent: 96 })

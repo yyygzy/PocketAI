@@ -165,25 +165,25 @@ describe('verifyArchiveHash SHA256 钉版校验', () => {
     if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile)
   })
 
-  it('哈希匹配：不抛错', () => {
+  it('哈希匹配：不抛错', async () => {
     const content = Buffer.from('hello python')
     fs.writeFileSync(tmpFile, content)
     const hash = createHash('sha256').update(content).digest('hex')
-    expect(() => verifyArchiveHash(tmpFile, hash)).not.toThrow()
+    await expect(verifyArchiveHash(tmpFile, hash)).resolves.toBeUndefined()
   })
 
-  it('哈希不匹配：抛「校验和不匹配」', () => {
+  it('哈希不匹配：抛「校验和不匹配」', async () => {
     fs.writeFileSync(tmpFile, Buffer.from('tampered'))
     const wrongHash = '0'.repeat(64)
-    expect(() => verifyArchiveHash(tmpFile, wrongHash)).toThrow('校验和不匹配')
+    await expect(verifyArchiveHash(tmpFile, wrongHash)).rejects.toThrow('校验和不匹配')
   })
 
-  it('平台缺失钉版哈希：抛「缺少钉版 SHA256」', () => {
+  it('平台缺失钉版哈希：抛「缺少钉版 SHA256」', async () => {
     fs.writeFileSync(tmpFile, Buffer.from('x'))
     const orig = process.platform
     try {
       Object.defineProperty(process, 'platform', { value: 'mythical', configurable: true })
-      expect(() => verifyArchiveHash(tmpFile)).toThrow('缺少钉版 SHA256')
+      await expect(verifyArchiveHash(tmpFile)).rejects.toThrow('缺少钉版 SHA256')
     } finally {
       Object.defineProperty(process, 'platform', { value: orig, configurable: true })
     }

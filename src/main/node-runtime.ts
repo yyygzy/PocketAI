@@ -12,7 +12,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import * as unzipper from 'unzipper'
-import { createHash, timingSafeEqual } from 'node:crypto'
+import { timingSafeEqual } from 'node:crypto'
+import { sha256File } from './hash-file'
 import { spawn } from 'node:child_process'
 import { RUNTIME_DIR } from './portable'
 import { safeFetch } from './net/safe-fetch'
@@ -91,12 +92,12 @@ export function portableNodeBinDir(): string | null {
  * 校验下载包 SHA256 是否与官方钉版一致（解压前最后一道关）。
  * expectedOverride 仅用于测试注入；prod 调用不传，自动按 platformKey 取 NODE_PINNED_SHA256。
  */
-export function verifyNodeArchiveHash(filePath: string, expectedOverride?: string): void {
+export async function verifyNodeArchiveHash(filePath: string, expectedOverride?: string): Promise<void> {
   const expected = expectedOverride ?? NODE_PINNED_SHA256[platformKey()]
   if (!expected) {
     throw new Error(`当前平台缺少 Node 钉版 SHA256：${platformKey()}`)
   }
-  const actual = createHash('sha256').update(fs.readFileSync(filePath)).digest()
+  const actual = await sha256File(filePath)
   const expectedBuf = Buffer.from(expected, 'hex')
   if (actual.length !== expectedBuf.length || !timingSafeEqual(actual, expectedBuf)) {
     throw new Error(
@@ -244,7 +245,7 @@ export async function downloadPortableNode(
     try {
       onProgress?.(0, 'download')
       await downloadToFile(url, tmpArchive)
-      verifyNodeArchiveHash(tmpArchive)
+      await verifyNodeArchiveHash(tmpArchive)
       lastErr = null
       break
     } catch (e) {

@@ -12,7 +12,8 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
-import { createHash, timingSafeEqual } from 'node:crypto'
+import { timingSafeEqual } from 'node:crypto'
+import { sha256File } from './hash-file'
 import { RUNTIME_DIR } from './portable'
 import { safeFetch } from './net/safe-fetch'
 import { ensureLocalPortablePython } from './mcp/portable-python-fallback'
@@ -119,13 +120,13 @@ function portableDownloadUrl(): string | null {
  * 校验下载包 SHA256 是否与官方钉版一致（解压前最后一道关）。
  * expectedOverride 仅用于测试注入；prod 调用不传，自动按 platformKey 取 PINNED_SHA256。
  */
-export function verifyArchiveHash(filePath: string, expectedOverride?: string): void {
+export async function verifyArchiveHash(filePath: string, expectedOverride?: string): Promise<void> {
   const expected = expectedOverride ?? PINNED_SHA256[platformKey()]
   if (!expected) {
     // PINNED_SHA256 与 PLATFORM_TRIPLES 必须同步覆盖；走到这里是开发期配置错误
     throw new Error(`当前平台缺少钉版 SHA256：${platformKey()}`)
   }
-  const actual = createHash('sha256').update(fs.readFileSync(filePath)).digest()
+  const actual = await sha256File(filePath)
   const expectedBuf = Buffer.from(expected, 'hex')
   if (actual.length !== expectedBuf.length || !timingSafeEqual(actual, expectedBuf)) {
     throw new Error(
@@ -481,7 +482,7 @@ async function doDownloadPortablePython(onProgress?: PortableDownloadProgress): 
       onProgress?.(0, 'download')
       // safeFetch 整体缓冲，下载阶段无字节级进度
       await downloadToFile(url, tmpGz)
-      verifyArchiveHash(tmpGz)
+      await verifyArchiveHash(tmpGz)
       lastErr = null
       break
     } catch (e) {

@@ -144,22 +144,22 @@ describe('verifyNodeArchiveHash 钉版校验', { retry: 1 }, () => {
     if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile)
   })
 
-  it('哈希匹配 → 通过（expectedOverride 注入）', () => {
+  it('哈希匹配 → 通过（expectedOverride 注入）', async () => {
     const data = Buffer.from('portable node archive')
     fs.writeFileSync(tmpFile, data)
     const hash = createHash('sha256').update(data).digest('hex')
-    expect(() => verifyNodeArchiveHash(tmpFile, hash)).not.toThrow()
+    await expect(verifyNodeArchiveHash(tmpFile, hash)).resolves.toBeUndefined()
   })
 
-  it('哈希不匹配 → 抛错（可能损坏或被篡改）', () => {
+  it('哈希不匹配 → 抛错（可能损坏或被篡改）', async () => {
     fs.writeFileSync(tmpFile, 'tampered')
     const expect_ = 'a'.repeat(64)
-    expect(() => verifyNodeArchiveHash(tmpFile, expect_)).toThrow(/校验和不匹配/)
+    await expect(verifyNodeArchiveHash(tmpFile, expect_)).rejects.toThrow(/校验和不匹配/)
   })
 
-  it('平台缺钉版 → 抛配置错误（expectedOverride 也救不了 prod 表缺口）', () => {
-    withPlatform('sunos', 'x64', () => {
-      expect(() => verifyNodeArchiveHash(tmpFile)).toThrow(/缺少 Node 钉版 SHA256/)
+  it('平台缺钉版 → 抛配置错误（expectedOverride 也救不了 prod 表缺口）', async () => {
+    await withPlatform('sunos', 'x64', async () => {
+      await expect(verifyNodeArchiveHash(tmpFile)).rejects.toThrow(/缺少 Node 钉版 SHA256/)
     })
   })
 })
