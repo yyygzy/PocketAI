@@ -24,6 +24,9 @@ export const FilesModule: React.FC = () => {
   const [preview, setPreview] = useState<{ entry: FileEntry; result: FileReadResult } | null>(null)
   const [mkdirOpen, setMkdirOpen] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  // 上传进度：防重复触发用 ref（state 更新是异步的，连点两下 file input 会绕过），展示用 state
+  const uploadingRef = useRef(false)
+  const [uploading, setUploading] = useState<{ name: string; index: number; total: number; pct: number } | null>(null)
 
   const load = useCallback(async (dir: string) => {
     setLoading(true)
@@ -68,34 +71,40 @@ export const FilesModule: React.FC = () => {
 
   // ---------- 操作 ----------
   const handleUpload = async (files: FileList | null) => {
-    if (!files || files.length === 0) return
+    if (!files || files.length === 0 || uploadingRef.current) return
+    uploadingRef.current = true
+    const list = Array.from(files)
     let failCount = 0
-    for (const f of Array.from(files)) {
-      if (f.size > 100 * 1024 * 1024) {
-        failCount++
-        continue
+    try {
+      for (let i = 0; i < list.length; i++) {
+        const f = list[i]!
+        if (f.size > 100 * 1024 * 1024) {
+          failCount++
+          continue
+        }
+        setUploading({ name: f.name, index: i + 1, total: list.length, pct: 0 })
+        try {
+          // 用 FileReader 原生转 base64，不再在主线程逐块拼 binary 字符串（大文件内存约放大 3 倍且卡顿）
+          const b64 = await fileToBase64(f, (pct) => {
+            setUploading((prev) => (prev ? { ...prev, pct } : prev))
+          })
+          const res = await window.pocketai.uploadFile(relDir, f.name, b64)
+          if (!res.ok) failCount++
+        } catch (e) {
+          logIpcError('files.uploadFile', e)
+          failCount++
+        }
       }
-      const buf = await f.arrayBuffer()
-      let binary = ''
-      const bytes = new Uint8Array(buf)
-      const chunk = 0x8000
-      for (let i = 0; i < bytes.length; i += chunk) {
-        binary += String.fromCharCode(...bytes.subarray(i, i + chunk))
-      }
-      try {
-        const res = await window.pocketai.uploadFile(relDir, f.name, btoa(binary))
-        if (!res.ok) failCount++
-      } catch (e) {
-        logIpcError('files.uploadFile', e)
-        failCount++
-      }
+      flash(
+        failCount === 0,
+        failCount === 0 ? t('fm.uploadDone') : t('fm.uploadPartial', { count: failCount })
+      )
+      load(relDir)
+    } finally {
+      uploadingRef.current = false
+      setUploading(null)
+      if (fileInputRef.current) fileInputRef.current.value = ''
     }
-    flash(
-      failCount === 0,
-      failCount === 0 ? t('fm.uploadDone') : t('fm.uploadPartial', { count: failCount })
-    )
-    load(relDir)
-    if (fileInputRef.current) fileInputRef.current.value = ''
   }
 
   // Electron 未实现 window.prompt，新建文件夹改用应用内弹窗 MkdirDialog
@@ -186,7 +195,11 @@ export const FilesModule: React.FC = () => {
     <div className="flex flex-col h-full gap-3">
       {/* 工具栏 */}
       <div className="flex items-center gap-2 flex-wrap">
-        <button className="btn-primary text-xs" onClick={() => fileInputRef.current?.click()}>
+        <button
+          className="btn-primary text-xs disabled:opacity-50"
+          disabled={!!uploading}
+          onClick={() => fileInputRef.current?.click()}
+        >
           ⬆ {t('fm.upload')}
         </button>
         <button className="btn-ghost text-xs" onClick={handleMkdir}>
@@ -198,6 +211,16 @@ export const FilesModule: React.FC = () => {
         <button className="btn-ghost text-xs" onClick={async () => { try { const r = await window.pocketai.openFileLocation(relDir || '.'); if (hasIpcFailed(r)) reportOpenFailure(r) } catch (err) { flash(false, errText(err, t('fm.opFailed'))) } }}>
           📤 {t('fm.openDataDir')}
         </button>
+        {uploading && (
+          <span className="text-xs px-2 py-1 rounded bg-[var(--color-hover-overlay)] text-[var(--color-text-muted)]">
+            {t('fm.uploading', {
+              name: uploading.name,
+              index: uploading.index,
+              total: uploading.total,
+              pct: Math.round(uploading.pct * 100)
+            })}
+          </span>
+        )}
         {notice && (
           <span
             className={`text-xs px-2 py-1 rounded ${
@@ -403,6 +426,27 @@ export const FilesModule: React.FC = () => {
     </div>
   )
 }
+
+// ---------- 上传：FileReader 原生 base64 ----------
+/** 读文件为 base64（去掉 dataURL 前缀）；大文件不经过 JS 字符串逐块拼接，进度走 FileReader 原生事件 */
+const fileToBase64 = (f: File, onProgress?: (pct: number) => void): Promise<string> =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onerror = () => reject(reader.error ?? new Error('read failed'))
+    reader.onprogress = (ev) => {
+      if (ev.lengthComputable && ev.total > 0) onProgress?.(ev.loaded / ev.total)
+    }
+    reader.onload = () => {
+      const s = typeof reader.result === 'string' ? reader.result : ''
+      const comma = s.indexOf(',')
+      if (comma < 0) {
+        reject(new Error('base64 encode failed'))
+        return
+      }
+      resolve(s.slice(comma + 1))
+    }
+    reader.readAsDataURL(f)
+  })
 
 // ---------- 新建文件夹弹窗 ----------
 const MkdirDialog: React.FC<{

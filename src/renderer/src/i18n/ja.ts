@@ -158,6 +158,7 @@ export const ja = {
   'fm.saveAs': '名前を付けて保存',
   'fm.uploadDone': 'アップロード完了',
   'fm.uploadPartial': 'アップロード完了、{count} 個のファイルが失敗',
+  'fm.uploading': 'アップロード中 {name}（{index}/{total}） {pct}%',
   'fm.mkdirPrompt': 'フォルダ名を入力：',
   'fm.mkdirDone': 'フォルダを作成しました',
   'fm.deleteConfirm': 'ファイル「{name}」を削除しますか？',

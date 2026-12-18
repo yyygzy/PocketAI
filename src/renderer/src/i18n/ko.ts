@@ -158,6 +158,7 @@ export const ko = {
   'fm.saveAs': '다른 이름으로 저장',
   'fm.uploadDone': '업로드 완료',
   'fm.uploadPartial': '업로드 완료, {count}개 파일 실패',
+  'fm.uploading': '업로드 중 {name}（{index}/{total}） {pct}%',
   'fm.mkdirPrompt': '폴더 이름 입력:',
   'fm.mkdirDone': '폴더가 생성됨',
   'fm.deleteConfirm': '파일 "{name}"을(를) 삭제할까요?',

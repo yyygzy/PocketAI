@@ -167,6 +167,7 @@ export const zh = {
   'fm.saveAs': '另存为',
   'fm.uploadDone': '上传完成',
   'fm.uploadPartial': '上传完成，{count} 个文件失败',
+  'fm.uploading': '正在上传 {name}（{index}/{total}） {pct}%',
   'fm.mkdirPrompt': '输入文件夹名称：',
   'fm.mkdirDone': '文件夹已创建',
   'fm.deleteConfirm': '删除文件「{name}」？',

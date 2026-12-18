@@ -167,6 +167,7 @@ export const en = {
   'fm.saveAs': 'Save As',
   'fm.uploadDone': 'Upload complete',
   'fm.uploadPartial': 'Upload finished, {count} file(s) failed',
+  'fm.uploading': 'Uploading {name} ({index}/{total}) {pct}%',
   'fm.mkdirPrompt': 'Enter folder name:',
   'fm.mkdirDone': 'Folder created',
   'fm.deleteConfirm': 'Delete file "{name}"?',

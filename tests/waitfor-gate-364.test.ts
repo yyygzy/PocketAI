@@ -595,6 +595,7 @@ describe('§364 闸门：waitFor 的门不许等 A、断言却读 B（屏）', (
       'tests/renderer-detached-lock-overlay.test.tsx': 5,
       'tests/renderer-encryption-panel.test.tsx': 1,
       'tests/renderer-file-open-332.test.tsx': 25,
+      'tests/renderer-files-upload.test.tsx': 2,
       'tests/renderer-first-run-wizard.test.tsx': 14,
       'tests/renderer-hint-title-410.test.tsx': 2,
       // A7 各屏四语挂载（3064fc0）：6 颗门等动态字典 import 与各屏落地后按存在读屏；
