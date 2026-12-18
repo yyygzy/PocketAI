@@ -9,6 +9,11 @@ import { useI18n } from '../../i18n'
 import { hasIpcFailed, ipcFailText } from '../../utils/ipc'
 import { errText } from '../../utils/error'
 import type { KbEvalRunResult } from '../../../../shared/kb-eval'
+import {
+  formatKbEvalExportJson,
+  formatKbEvalExportCsv,
+  kbEvalExportFileName
+} from '../../../../shared/kb-eval-export'
 
 /** k 输入框的钳位区间，与主进程 schema 同值 */
 const K_MIN = 1
@@ -23,6 +28,33 @@ export const KbEvalPanel: React.FC<{ kbId: string }> = ({ kbId }) => {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [result, setResult] = useState<KbEvalRunResult | null>(null)
+  const [exportMsg, setExportMsg] = useState('')
+
+  /** 渲染层直接落盘：Blob 下载（与导出图片同一路子），结果只存在组件 state，刷新即丢 */
+  const downloadText = (fileName: string, content: string, mime: string): void => {
+    const blob = new Blob([content], { type: `${mime};charset=utf-8` })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = fileName
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+
+  const exportResult = (format: 'json' | 'csv'): void => {
+    if (!result) return
+    try {
+      const content = format === 'json' ? formatKbEvalExportJson(result) : formatKbEvalExportCsv(result)
+      const fileName = kbEvalExportFileName(result, format)
+      downloadText(fileName, content, format === 'json' ? 'application/json' : 'text/csv')
+      setExportMsg(t('kb.evalExported', { file: fileName }))
+    } catch (e) {
+      setExportMsg('')
+      setError(errText(e))
+    }
+  }
 
   const pick = async () => {
     setBusy(true)
@@ -96,12 +128,27 @@ export const KbEvalPanel: React.FC<{ kbId: string }> = ({ kbId }) => {
           >
             {t('kb.evalRun')}
           </button>
+          <button
+            onClick={() => exportResult('json')}
+            disabled={busy || !result}
+            className="btn-ghost text-xs disabled:opacity-50"
+          >
+            {t('kb.evalExportJson')}
+          </button>
+          <button
+            onClick={() => exportResult('csv')}
+            disabled={busy || !result}
+            className="btn-ghost text-xs disabled:opacity-50"
+          >
+            {t('kb.evalExportCsv')}
+          </button>
         </div>
       </div>
 
       <p className="text-[11px] text-[var(--color-text-muted)]">{t('kb.evalHint')}</p>
       {file && <p className="text-[11px]">{file.fileName}</p>}
       {error && <p className="text-[11px] text-[var(--color-danger)]">{error}</p>}
+      {exportMsg && <p className="text-[11px] text-[var(--color-text-muted)]">{exportMsg}</p>}
 
       {m && (
         <div className="space-y-2">

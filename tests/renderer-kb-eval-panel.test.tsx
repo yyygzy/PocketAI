@@ -199,6 +199,43 @@ describe('评测集面板', () => {
     expect(screen.queryByText('set.json')).toBeNull()
     expect(screen.queryByText(/读不到评测集/)).toBeNull()
   })
+
+  it('结果导出 JSON/CSV：运行前按钮禁用，运行后点击生成下载并提示文件名', async () => {
+    const origCreate = URL.createObjectURL
+    const origRevoke = URL.revokeObjectURL
+    const createSpy = vi.fn(() => 'blob:test')
+    URL.createObjectURL = createSpy
+    URL.revokeObjectURL = vi.fn()
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    try {
+      pickKbEvalSet.mockResolvedValue({ token: 'tk', fileName: 'set.json' })
+      runKbEval.mockResolvedValue(result())
+      mount()
+      expect((screen.getByText(zh['kb.evalExportJson']) as HTMLButtonElement).disabled).toBe(true)
+      expect((screen.getByText(zh['kb.evalExportCsv']) as HTMLButtonElement).disabled).toBe(true)
+      fireEvent.click(screen.getByText(zh['kb.evalPick']))
+      await waitFor(() => expect(screen.getByText('set.json')).toBeTruthy())
+      fireEvent.click(screen.getByText(zh['kb.evalRun']))
+      await waitFor(() => expect(screen.getByText('50.0%')).toBeTruthy())
+
+      fireEvent.click(screen.getByText(zh['kb.evalExportJson']))
+      expect(createSpy).toHaveBeenCalledTimes(1)
+      const jsonBlob = (createSpy.mock.calls[0] as unknown[])[0] as Blob
+      expect(jsonBlob.type).toContain('application/json')
+      expect(clickSpy).toHaveBeenCalled()
+      expect(screen.getByText(/已导出 kb-eval-kbE-\d{8}-\d{6}\.json/)).toBeTruthy()
+
+      fireEvent.click(screen.getByText(zh['kb.evalExportCsv']))
+      expect(createSpy).toHaveBeenCalledTimes(2)
+      const csvBlob = (createSpy.mock.calls[1] as unknown[])[0] as Blob
+      expect(csvBlob.type).toContain('text/csv')
+      expect(screen.getByText(/已导出 kb-eval-kbE-\d{8}-\d{6}\.csv/)).toBeTruthy()
+    } finally {
+      URL.createObjectURL = origCreate
+      URL.revokeObjectURL = origRevoke
+      clickSpy.mockRestore()
+    }
+  })
 })
 
 // ---------- V4-Iter-328：这块屏的读数不属于"上一个库" ----------

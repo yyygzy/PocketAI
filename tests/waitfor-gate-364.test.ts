@@ -605,7 +605,7 @@ describe('§364 闸门：waitFor 的门不许等 A、断言却读 B（屏）', (
       'tests/renderer-kb-ask-title-331.test.tsx': 8,
       'tests/renderer-kb-detail-batch.test.tsx': 42,
       'tests/renderer-kb-doc-actions-331.test.tsx': 12,
-      'tests/renderer-kb-eval-panel.test.tsx': 20,
+      'tests/renderer-kb-eval-panel.test.tsx': 22,
       'tests/renderer-kb-jump-focus-282.test.tsx': 8,
       'tests/renderer-kb-retrieval-panel.test.tsx': 1,
       // 知识库重建提示回归：8 颗门都等提示/进度落到屏上再断言；上限＝现数 8。
