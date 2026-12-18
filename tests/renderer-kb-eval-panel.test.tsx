@@ -162,6 +162,11 @@ describe('评测集面板', () => {
     expect(screen.getByText(zh['kb.evalMissing'] + '：dz')).toBeTruthy()
     // 两题的查询相同 ⇒ 实际返回列表一样，两处都在（不是只渲染第一条）
     expect(screen.getAllByText(zh['kb.evalReturned'] + '：退款主文(0)')).toHaveLength(2)
+    // 逐题也要能看到 nDCG 与上下文精度（不能只在总分里给均值）
+    expect(screen.getAllByText(`${zh['kb.evalRowNdcg']} 1.000`)).toHaveLength(1)
+    expect(screen.getAllByText(`${zh['kb.evalRowNdcg']} 0.000`)).toHaveLength(1)
+    expect(screen.getAllByText(`${zh['kb.evalRowCp']} 1.000`)).toHaveLength(1)
+    expect(screen.getAllByText(`${zh['kb.evalRowCp']} 0.000`)).toHaveLength(1)
     // c3 整条没回来 ⇒ 名次是破折号；中位名次这里有值（1.5），所以全场只有一处破折号
     expect(screen.getAllByText('—')).toHaveLength(1)
   })

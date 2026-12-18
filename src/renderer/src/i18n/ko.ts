@@ -2335,6 +2335,8 @@ export const ko = {
   'kb.evalExportJson': 'JSON 내보내기',
   'kb.evalExportCsv': 'CSV 내보내기',
   'kb.evalExported': '{file} 내보내기 완료',
+  'kb.evalRowNdcg': 'nDCG',
+  'kb.evalRowCp': 'CP',
   'kb.evalK': '주입 상위 k건',
   'kb.evalRecall': 'recall@{k}',
   'kb.evalSourceCoverage': '출처 커버리지@{k}',

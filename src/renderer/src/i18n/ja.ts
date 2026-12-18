@@ -2335,6 +2335,8 @@ export const ja = {
   'kb.evalExportJson': 'JSON をエクスポート',
   'kb.evalExportCsv': 'CSV をエクスポート',
   'kb.evalExported': '{file} をエクスポートしました',
+  'kb.evalRowNdcg': 'nDCG',
+  'kb.evalRowCp': 'CP',
   'kb.evalK': '注入する先頭 k 件',
   'kb.evalRecall': 'recall@{k}',
   'kb.evalSourceCoverage': 'ソースカバレッジ@{k}',

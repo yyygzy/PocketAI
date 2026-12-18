@@ -2398,6 +2398,8 @@ export const en = {
   'kb.evalExportJson': 'Export JSON',
   'kb.evalExportCsv': 'Export CSV',
   'kb.evalExported': 'Exported {file}',
+  'kb.evalRowNdcg': 'nDCG',
+  'kb.evalRowCp': 'CP',
   'kb.evalK': 'Inject top k',
   'kb.evalRecall': 'recall@{k}',
   'kb.evalSourceCoverage': 'source coverage@{k}',

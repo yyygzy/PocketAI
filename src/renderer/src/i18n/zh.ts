@@ -2394,6 +2394,8 @@ export const zh = {
   'kb.evalExportJson': '导出 JSON',
   'kb.evalExportCsv': '导出 CSV',
   'kb.evalExported': '已导出 {file}',
+  'kb.evalRowNdcg': 'nDCG',
+  'kb.evalRowCp': 'CP',
   'kb.evalK': '注入前 k 条',
   'kb.evalRecall': 'recall@{k}',
   'kb.evalSourceCoverage': '来源覆盖@{k}',

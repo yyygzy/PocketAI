@@ -224,6 +224,15 @@ export const KbEvalPanel: React.FC<{ kbId: string }> = ({ kbId }) => {
                 <span className="font-medium">{r.caseId}</span>
                 <span className="ml-1.5">{pct(r.recallAtK)}</span>
                 <span className="ml-1.5 text-[var(--color-text-muted)]">
+                  {t('kb.evalRowNdcg')} {r.ndcgAtK.toFixed(3)}
+                </span>
+                <span
+                  className="ml-1.5 text-[var(--color-text-muted)]"
+                  title={t('kb.evalContextPrecision', { k: m.k })}
+                >
+                  {t('kb.evalRowCp')} {r.contextPrecisionAtK.toFixed(3)}
+                </span>
+                <span className="ml-1.5 text-[var(--color-text-muted)]">
                   {r.firstRank === null ? '—' : `#${r.firstRank}`}
                 </span>
                 <span className="ml-1.5 text-[var(--color-text-muted)]">
