@@ -1018,10 +1018,13 @@ export function planHistoryWindow(opts: {
     const tokens = estimateGroupTokens(g)
     // 第一组无条件带上：那是用户这一轮的问题，预算再紧也不能把问题本身裁掉
     if (kept.length > 0 && historyTokens + tokens > budget) break
-    kept.unshift(g)
+    // 从最近往前收集，末尾追加即可；unshift 每次搬移整个数组是 O(n²)
+    kept.push(g)
     historyTokens += tokens
     records += g.length
   }
+  // 循环是按「最近 → 更早」收集的，反转回时间正序后再组装窗口
+  kept.reverse()
   const windowed = kept.flat()
   return {
     windowed,
