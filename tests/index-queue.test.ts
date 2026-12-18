@@ -14,7 +14,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 const mocks = vi.hoisted(() => ({
   ingestText: vi.fn(),
   ingestDocument: vi.fn(),
-  markDocumentFailure: vi.fn()
+  markDocumentFailure: vi.fn(),
+  /** 与 ingestion.ts 同一全局 Symbol：标记「返回的文档其实是入库失败」 */
+  KB_INGEST_FAILED: Symbol.for('pocketai.kb.ingestFailed')
 }))
 
 vi.mock('../src/main/knowledge/ingestion', () => ({
@@ -41,6 +43,14 @@ async function drain(q: IndexQueue): Promise<void> {
 }
 
 const flush = (): Promise<void> => new Promise<void>((r) => setImmediate(r))
+
+/** 带退避重试的排空：等真实 setTimeout 推进 */
+async function drainWithDelay(q: IndexQueue): Promise<void> {
+  for (let i = 0; i < 100 && !q.isIdle(); i++) {
+    await new Promise<void>((r) => setTimeout(r, 5))
+  }
+  expect(q.isIdle()).toBe(true)
+}
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -168,6 +178,66 @@ describe('IndexQueue — 失败不阻断', () => {
     q.enqueue({ kbId: 'kb', docId: 'd-good', kind: 'file' })
     await drain(q)
     expect(mocks.ingestDocument).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('IndexQueue — ingestion 返回失败文档（内部吞异常契约）', () => {
+  it('ingestDocument 返回 status=error 的文档 ⇒ 记失败而非成功，并调用 markDocumentFailure', async () => {
+    const q = new IndexQueue()
+    mocks.ingestDocument.mockResolvedValueOnce({ status: 'error', error: '向量化超时' })
+    q.enqueue({ kbId: 'kb', docId: 'd-fail', kind: 'file' })
+    await drain(q)
+    expect(mocks.markDocumentFailure).toHaveBeenCalledWith(
+      'd-fail',
+      expect.objectContaining({ message: '向量化超时' })
+    )
+    expect(q.getProgress().failed).toBe(1)
+    expect(q.getProgress().succeeded).toBe(0)
+  })
+
+  it('重建失败但旧索引保留（status=ready + 失败标记）同样算失败', async () => {
+    const q = new IndexQueue()
+    mocks.ingestDocument.mockResolvedValueOnce({
+      status: 'ready',
+      error: '重建失败，旧索引已保留：模型不可用',
+      [mocks.KB_INGEST_FAILED]: true
+    })
+    q.enqueue({ kbId: 'kb', docId: 'd-re', kind: 'reindex' })
+    await drain(q)
+    expect(mocks.markDocumentFailure).toHaveBeenCalledWith(
+      'd-re',
+      expect.objectContaining({ message: expect.stringContaining('旧索引已保留') })
+    )
+    expect(q.getProgress().failed).toBe(1)
+    expect(q.getProgress().succeeded).toBe(0)
+  })
+
+  it('失败文档会走重试：第二次成功则只记成功、不标记最终失败', async () => {
+    const q = new IndexQueue({ maxAttempts: 2, retryBaseDelayMs: 1, retryMaxDelayMs: 5 })
+    mocks.ingestDocument
+      .mockResolvedValueOnce({ status: 'error', error: '临时失败' })
+      .mockResolvedValueOnce(undefined)
+    q.enqueue({ kbId: 'kb', docId: 'd-retry', kind: 'file' })
+    await drainWithDelay(q)
+    expect(mocks.ingestDocument).toHaveBeenCalledTimes(2)
+    expect(mocks.markDocumentFailure).not.toHaveBeenCalled()
+    expect(q.getProgress().retries).toBe(1)
+    expect(q.getProgress().succeeded).toBe(1)
+    expect(q.getProgress().failed).toBe(0)
+  })
+
+  it('重试耗尽后只标记一次失败', async () => {
+    const q = new IndexQueue({ maxAttempts: 2, retryBaseDelayMs: 1, retryMaxDelayMs: 5 })
+    mocks.ingestDocument.mockResolvedValue({ status: 'error', error: '一直失败' })
+    const done: string[] = []
+    q.onTaskDone((t) => done.push(t.docId))
+    q.enqueue({ kbId: 'kb', docId: 'd-bad', kind: 'file' })
+    await drainWithDelay(q)
+    expect(mocks.ingestDocument).toHaveBeenCalledTimes(2)
+    expect(mocks.markDocumentFailure).toHaveBeenCalledTimes(1)
+    expect(done).toEqual(['d-bad'])
+    expect(q.getProgress().failed).toBe(1)
+    expect(q.getProgress().succeeded).toBe(0)
   })
 })
 

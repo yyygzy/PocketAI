@@ -610,7 +610,9 @@ describe('§364 闸门：waitFor 的门不许等 A、断言却读 B（屏）', (
       'tests/renderer-kb-retrieval-panel.test.tsx': 1,
       // 知识库重建提示回归：8 颗门都等提示/进度落到屏上再断言；上限＝现数 8。
       'tests/renderer-kb-reindex-notice.test.tsx': 8,
-      'tests/renderer-kb-switch-332.test.tsx': 5,
+      // 知识库导入进度与文件夹来源（589391dc）：新增快速新建/引导添加两条用例，4 颗门等按钮出现/消失，
+      // 均为存在型读屏 ⇒ 上限 5→9，上限＝现数，不留余量。
+      'tests/renderer-kb-switch-332.test.tsx': 9,
       'tests/renderer-late-response-owner-311.test.tsx': 14,
       'tests/renderer-local-judgement-panel.test.tsx': 13,
       'tests/renderer-mcp-import-templates-mount.test.tsx': 2,

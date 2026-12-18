@@ -151,7 +151,8 @@ describe('每库的 HyDE 配置按库生效', () => {
     }
     await ragService.retrieve(['kbA', 'kbB', 'kbC'], '问题')
     expect(H.hydeCalls).toEqual(['p1|m1'])
-    expect(H.embedTexts).toEqual(['共享假设文档', '共享假设文档', '共享假设文档'])
+    // 三个库的 HyDE 文本相同 ⇒ 查询向量走 queryVecCache（同 provider|model|text 只算一次）
+    expect(H.embedTexts).toEqual(['共享假设文档'])
   })
 
   it('两个库各配一套 HyDE ⇒ 两个库都真的跑，不是「第一个赢」', async () => {

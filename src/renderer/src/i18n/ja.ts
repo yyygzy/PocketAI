@@ -2304,7 +2304,7 @@ export const ja = {
   'kb.lastScannedAt': '最終スキャン：{t}',
   'kb.neverScanned': '未スキャン',
   'kb.refreshFolder': 'フォルダーを更新',
-  'kb.sourceRefreshDone': '更新完了：{n} 件を追加（{m} 件のファイルに変更）',
+  'kb.sourceRefreshDone': '更新完了：{a} 件を追加、{u} 件を再構築（{m} 件のファイルに変更）',
   'kb.sourceRemoveConfirm': 'このフォルダーソースを削除しますか？取り込み済みの文書は削除されません。',
   'kb.sourceRemoved': 'フォルダーソースを削除しました',
   'kb.refreshUrl': 'ページを更新',

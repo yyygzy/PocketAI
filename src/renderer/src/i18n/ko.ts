@@ -2304,7 +2304,7 @@ export const ko = {
   'kb.lastScannedAt': '마지막 스캔: {t}',
   'kb.neverScanned': '스캔 전',
   'kb.refreshFolder': '폴더 새로고침',
-  'kb.sourceRefreshDone': '새로고침 완료: {n}개 추가({m}개 파일 변경)',
+  'kb.sourceRefreshDone': '새로고침 완료: 새 문서 {a}개, 재구축 {u}개({m}개 파일 변경)',
   'kb.sourceRemoveConfirm': '이 폴더 소스를 제거할까요? 이미 가져온 문서는 삭제되지 않습니다.',
   'kb.sourceRemoved': '폴더 소스를 제거했습니다',
   'kb.refreshUrl': '페이지 새로고침',

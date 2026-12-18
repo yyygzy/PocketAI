@@ -1098,9 +1098,9 @@ export const KbDetail: React.FC<{
         setBusy(false)
         return
       }
-      toast.info(t('kb.sourceRefreshDone', { n: r.added, m: r.changed }))
+      toast.info(t('kb.sourceRefreshDone', { a: r.added, u: r.updated, m: r.changed }))
       await refresh()
-      if (r.added > 0) startPolling()
+      if (r.added + r.updated > 0) startPolling()
       else setBusy(false)
     } catch (e) {
       toast.error(errText(e))

@@ -2367,7 +2367,7 @@ export const en = {
   'kb.lastScannedAt': 'Last scanned: {t}',
   'kb.neverScanned': 'Not scanned yet',
   'kb.refreshFolder': 'Refresh folder',
-  'kb.sourceRefreshDone': 'Refresh complete: {n} new document(s) ({m} file(s) changed)',
+  'kb.sourceRefreshDone': 'Refresh complete: {a} new document(s), {u} reindexed ({m} file(s) changed)',
   'kb.sourceRemoveConfirm': 'Remove this folder source? Documents already imported will be kept.',
   'kb.sourceRemoved': 'Folder source removed',
   'kb.refreshUrl': 'Refresh page',

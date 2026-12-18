@@ -281,7 +281,10 @@ describe('§410 闸门：truncate 位上的整句说明必须带 title', () => {
     //   总数 109→111、纯数据 88→90，其余三桶不变。
     // 规划 P2（030c8385）：AgentMessageCard 计划头新增 p.goal 摘要位（数据值，已补 title={p.goal}）
     //   ⇒ 总数 111→112、纯数据 90→91，其余三桶不变。
-    ).toBe('112/7/3/4/14/91')
+    // 知识库导入进度与文件夹来源（589391dc）：KnowledgeModule 新增 2 颗纯数据 truncate 位——
+    //   导入进度条的文档标题（title={label || undefined}）与文件夹来源路径（title={s.path}），
+    //   均自带 title 且裁的是数据值 ⇒ 总数 112→114、纯数据 91→93，其余三桶不变。
+    ).toBe('114/7/3/4/14/93')
   })
 
   it('名单等式：4 颗「整句说明挂在 truncate 且没 title」逐颗认身份，多一颗少一颗都红', () => {
@@ -424,7 +427,8 @@ describe('§410 闸门：truncate 位上的整句说明必须带 title', () => {
     // 纸墨自绘 Select：触发器当前选项 label、弹层每行 opt.label 各一颗 min-w-0 truncate（裁数据值）
     //   ⇒ 纯数据 88→90。
     // 规划 P2（030c8385）：计划卡头 p.goal 摘要位（纯数据，已补 title={p.goal}）⇒ 90→91。
-    expect(dataSites.length, `纯数据位现数 ${dataSites.length}＝裁的是文件名／标题这类值`).toBe(91)
+    // 知识库导入进度与文件夹来源（589391dc）：导入进度条标题位与来源路径位（均自带 title）⇒ 91→93。
+    expect(dataSites.length, `纯数据位现数 ${dataSites.length}＝裁的是文件名／标题这类值`).toBe(93)
     // 混合位里最像"句子被连坐"的一档：字典句 ≥10 字（这些将来要单独判，本枚只列不判）
     const longish = mixedSites.filter((r) => r.maxZh >= 10).map((r) => `${r.file}:${r.line}(${r.maxZh}字)`)
     expect(longish.join(' '), `混合位里字典句 ≥10 字的现数：${longish.join(' ')}`).toBe(

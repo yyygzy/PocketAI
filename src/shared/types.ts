@@ -992,12 +992,14 @@ export interface KbIngestStatus {
 export interface KbSourceRefreshResult {
   sourceId: string
   path: string
-  /** 本次扫描到的可导入文件数 */
+  /** 本次扫描到的可导入文件数（应用水位线过滤前） */
   scanned: number
-  /** mtime 晚于上次扫描、需要重新入库的文件数 */
+  /** mtime 晚于上次扫描、需要重新检查的文件数 */
   changed: number
   /** 实际新增进队列的文档数 */
   added: number
+  /** 已有文档内容有变化、实际重新入队重建的文档数 */
+  updated: number
   skippedSameSource: number
   skippedSameContent: number
 }

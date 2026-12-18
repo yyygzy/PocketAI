@@ -127,3 +127,39 @@ describe('scanFolderFiles — 递归扫描', () => {
     expect(noImg.skippedCount).toBe(2) // 两张图片跳过
   })
 })
+
+describe('scanFolderFiles — 增量选项（sinceMs / maxFiles）', () => {
+  it('sinceMs 只返回 mtime 严格晚于水位线的文件，matchedCount 仍统计全部命中', () => {
+    const dir = mkdtemp()
+    const oldFile = path.join(dir, 'old.md')
+    const freshFile = path.join(dir, 'fresh.md')
+    fs.writeFileSync(oldFile, 'old')
+    fs.writeFileSync(freshFile, 'new')
+    const t0 = new Date(1_700_000_000_000)
+    const t1 = new Date(1_700_000_100_000)
+    fs.utimesSync(oldFile, t0, t0)
+    fs.utimesSync(freshFile, t1, t1)
+
+    // 水位线 = t0：mtime 等于水位线的文件不算变更
+    const r = scanFolderFiles(dir, true, { sinceMs: t0.getTime() })
+    expect(r.files.map((f) => path.basename(f))).toEqual(['fresh.md'])
+    expect(r.matchedCount).toBe(2)
+    expect(r.truncated).toBe(false)
+    expect(r.skippedCount).toBe(0)
+  })
+
+  it('maxFiles 覆盖默认上限，按 mtime 升序截断并标 truncated', () => {
+    const dir = mkdtemp()
+    for (let i = 0; i < 5; i++) {
+      const p = path.join(dir, `f${i}.md`)
+      fs.writeFileSync(p, String(i))
+      const t = new Date(1_700_000_000_000 + i * 1000)
+      fs.utimesSync(p, t, t)
+    }
+    const r = scanFolderFiles(dir, true, { maxFiles: 2 })
+    // 最旧的优先返回，保证增量分页能按时间顺序推进
+    expect(r.files.map((f) => path.basename(f))).toEqual(['f0.md', 'f1.md'])
+    expect(r.truncated).toBe(true)
+    expect(r.matchedCount).toBe(5)
+  })
+})

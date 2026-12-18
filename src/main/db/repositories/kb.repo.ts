@@ -77,6 +77,11 @@ export function rowToRecord(row: KbRow, counts?: KbCountRow): KnowledgeBase {
   }
 }
 
+/** 局部更新取值：undefined = 没传（沿用旧值）；null = 显式清空 */
+function pick<T>(next: T | null | undefined, prev: T | null): T | null {
+  return next === undefined ? prev : next
+}
+
 export const kbRepo = {
   list(): KnowledgeBase[] {
     // PERF-07：N 行 × 2 条 COUNT 子查询 → 2 条 GROUP BY 聚合 + 1 条主查询，查询次数 O(1)
@@ -120,14 +125,15 @@ export const kbRepo = {
         input.topN ?? existing.topN,
         // 0 是合法值（=不过滤），?? 只在 undefined/null 时回退到旧值，不会被当成"没填"
         input.minScore ?? existing.minScore,
-        input.rerankProviderId ?? existing.rerankProviderId,
-        input.rerankModel ?? existing.rerankModel,
-        input.hydeProviderId ?? existing.hydeProviderId,
-        input.hydeModel ?? existing.hydeModel,
-        input.multiQueryProviderId ?? existing.multiQueryProviderId,
-        input.multiQueryModel ?? existing.multiQueryModel,
-        input.ocrProviderId ?? existing.ocrProviderId,
-        input.ocrModel ?? existing.ocrModel,
+        // 可选的增强模型：界面取消选择会显式传 null（=清空），只有 undefined 才沿用旧值
+        pick(input.rerankProviderId, existing.rerankProviderId),
+        pick(input.rerankModel, existing.rerankModel),
+        pick(input.hydeProviderId, existing.hydeProviderId),
+        pick(input.hydeModel, existing.hydeModel),
+        pick(input.multiQueryProviderId, existing.multiQueryProviderId),
+        pick(input.multiQueryModel, existing.multiQueryModel),
+        pick(input.ocrProviderId, existing.ocrProviderId),
+        pick(input.ocrModel, existing.ocrModel),
         id
       )
     } else {

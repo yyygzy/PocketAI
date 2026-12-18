@@ -211,6 +211,8 @@ export function registerKnowledgeHandlers(): void {
     // 图片仅在 KB 配置了 OCR 视觉模型时收，否则扫描阶段直接跳过
     const kb = kbRepo.get(kbId)
     const includeImages = !!(kb?.ocrProviderId && kb?.ocrModel)
+    // 水位线 = 扫描开始时刻（扫描/导入期间又被改的文件 mtime 晚于它，下次刷新能补上）
+    const scanStartedAt = Date.now()
     const scan = scanFolderFiles(result.filePaths[0]!, includeImages)
     // 同一个文件夹被反复导入是最常见的重复来源：先按路径、再按内容指纹拦一道
     const plan = await planFileIngest(kbId, scan.files)
@@ -235,8 +237,9 @@ export function registerKnowledgeHandlers(): void {
     for (const doc of toIndex) {
       indexQueue.enqueue({ kbId, docId: doc.id, kind: 'file' })
     }
-    // 登记/更新文件夹来源（水位线 = 本次扫描时刻）：之后「刷新文件夹」只处理更新的文件
-    kbSourceRepo.upsert(kbId, result.filePaths[0]!)
+    // 登记/更新文件夹来源：未截断时水位线 = 本次扫描开始时刻，之后「刷新文件夹」只处理更新的文件；
+    // 因 500 上限截断时先记 0，让下次刷新把排在后面的文件补扫进来（已导入的会被指纹/在途状态跳过）
+    kbSourceRepo.upsert(kbId, result.filePaths[0]!, scan.truncated ? 0 : scanStartedAt)
     return {
       docs,
       // 超限文件也计入「跳过」：扫描阶段按扩展名/大小跳过的与入口按大小拒绝的是同一账

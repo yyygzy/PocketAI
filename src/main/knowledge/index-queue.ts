@@ -11,6 +11,9 @@ import { runInSlotKind } from '../providers/local-slot'
 
 const log = createLogger('index-queue')
 
+/** 与 ingestion.ts 共用的失败标记 Symbol（全局注册表取同一个 key，避免 mock 缺导出） */
+const KB_INGEST_FAILED = Symbol.for('pocketai.kb.ingestFailed')
+
 /** app_config 里的进度键（UI 可据此展示"排队/执行中/成功/失败"） */
 export const INDEX_PROGRESS_KEY = 'kb.index_queue.progress'
 
@@ -265,19 +268,27 @@ export class IndexQueue {
     try {
       // 后台作用域一路透传到 provider 出口（V4-Iter-141）：索引的批量向量化/OCR 都算后台任务，
       // 由 local-slot 在前台在场时排队让路。不在这里问 isIdle——让路是槽位的职责。
-      await runInSlotKind('background', async () => {
+      const doc = await runInSlotKind('background', async () => {
         if (task.kind === 'text') {
-          await ingestionService.ingestText(
+          return ingestionService.ingestText(
             task.kbId,
             task.docId,
             task.payload?.text ?? '',
             task.payload?.title ?? ''
           )
-        } else {
-          // file / url / reindex 统一走 ingestDocument
-          await ingestionService.ingestDocument(task.kbId, task.docId)
         }
+        // file / url / reindex 统一走 ingestDocument
+        return ingestionService.ingestDocument(task.kbId, task.docId)
       })
+      // ingestion 内部把解析/向量化/存储异常吞掉，改为返回带失败标记的文档（旧索引保留时
+      // status 仍是 ready）。这里必须还原成抛错，否则失败会被记成成功、也不会触发重试。
+      if (
+        doc &&
+        ((doc as unknown as Record<symbol, unknown>)[KB_INGEST_FAILED] === true ||
+          (doc as { status?: string }).status === 'error')
+      ) {
+        throw new Error((doc as { error?: string | null }).error || '文档入库失败')
+      }
       this.finish(entry, null)
     } catch (e) {
       if (entry.attempts < this.maxAttempts && !this.stopping) {

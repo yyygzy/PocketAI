@@ -2363,7 +2363,7 @@ export const zh = {
   'kb.lastScannedAt': '上次扫描：{t}',
   'kb.neverScanned': '尚未扫描',
   'kb.refreshFolder': '刷新文件夹',
-  'kb.sourceRefreshDone': '刷新完成：新增 {n} 篇（{m} 个文件有更新）',
+  'kb.sourceRefreshDone': '刷新完成：新增 {a} 篇、重建 {u} 篇（{m} 个文件有更新）',
   'kb.sourceRemoveConfirm': '移除该文件夹来源？已导入的文档不会被删除。',
   'kb.sourceRemoved': '已移除文件夹来源',
   'kb.refreshUrl': '刷新网页',

@@ -178,9 +178,9 @@ const tasks: TaskDef[] = [
       // 不必另开定时器，也不会与上面的「只检测不重建」互相干扰（这里只入队，重建仍在后台队列）。
       try {
         const folder = await refreshAllFolderSources()
-        if (folder.added > 0 || folder.failed > 0) {
+        if (folder.added > 0 || folder.updated > 0 || folder.failed > 0) {
           log.info(
-            `文件夹来源增量：${folder.sources} 个来源，新增 ${folder.added} 篇，失败 ${folder.failed} 个`
+            `文件夹来源增量：${folder.sources} 个来源，新增 ${folder.added} 篇，重建 ${folder.updated} 篇，失败 ${folder.failed} 个`
           )
         }
       } catch (e) {

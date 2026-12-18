@@ -22,28 +22,43 @@ export const KB_MAX_FILES_PER_IMPORT = 500
 /** 显式排除的目录名（隐藏项已按 . 前缀统一排除，此处补充常见大目录） */
 const IGNORED_DIRS = new Set(['node_modules', '__pycache__', 'target', 'dist', 'out'])
 
+export interface FolderScanOptions {
+  /** 只收 mtimeMs 严格大于该值的文件（增量刷新的水位线）；不传 = 不限 */
+  sinceMs?: number
+  /** 最多返回多少个文件，默认 KB_MAX_FILES_PER_IMPORT；传 Infinity 表示不设上限（由调用方自己分批） */
+  maxFiles?: number
+}
+
 export interface FolderScanResult {
-  /** 命中的可导入文件绝对路径 */
+  /** 命中的可导入文件绝对路径（按 mtime 升序、路径升序排列，便于增量分页） */
   files: string[]
-  /** 因扩展名/大小/上限被跳过的文件数（仅统计文件，不含目录） */
+  /** 因扩展名/大小被跳过的文件数（仅统计文件，不含目录） */
   skippedCount: number
-  /** files 达到上限被截断时为 true */
+  /** 满足 sinceMs 过滤的文件数超过 maxFiles 被截断时为 true */
   truncated: boolean
+  /** 扫描到的可导入文件总数（应用 sinceMs 过滤前，不受 maxFiles 影响） */
+  matchedCount: number
 }
 
 /**
  * 递归扫描目录下可导入的文档（同步 fs，目录遍历开销远小于后续入库）。
  * @param includeImages 是否收图片文件（KB 已配置 OCR 视觉模型时为 true；
  *                      false 时图片计入 skippedCount，避免批量入库全部报错）
+ * @param options sinceMs 先按 mtime 过滤再截断（避免大量未变更文件占满上限把新文件挤掉）；
+ *                结果按 mtime 升序 + 路径升序排列，截断时优先返回更早的文件
  * 目录不存在/不可读时抛错由调用方处理；空目录返回空结果。
  */
-export function scanFolderFiles(dir: string, includeImages: boolean): FolderScanResult {
-  const files: string[] = []
+export function scanFolderFiles(
+  dir: string,
+  includeImages: boolean,
+  options: FolderScanOptions = {}
+): FolderScanResult {
+  const sinceMs = options.sinceMs
+  const maxFiles = Math.max(1, Math.floor(options.maxFiles ?? KB_MAX_FILES_PER_IMPORT))
+  const matched: Array<{ full: string; mtimeMs: number }> = []
   let skippedCount = 0
-  let truncated = false
 
   const walk = (current: string, isTop: boolean): void => {
-    if (truncated) return
     let entries: fs.Dirent[]
     try {
       entries = fs.readdirSync(current, { withFileTypes: true })
@@ -54,7 +69,6 @@ export function scanFolderFiles(dir: string, includeImages: boolean): FolderScan
       return
     }
     for (const entry of entries) {
-      if (truncated) return
       if (entry.isSymbolicLink()) continue // 防符号链接循环
       const name = entry.name
       if (name.startsWith('.')) continue // 隐藏文件/目录
@@ -76,22 +90,30 @@ export function scanFolderFiles(dir: string, includeImages: boolean): FolderScan
         continue
       }
       try {
-        if (fs.statSync(full).size > KB_MAX_FILE_BYTES) {
+        const stat = fs.statSync(full)
+        if (stat.size > KB_MAX_FILE_BYTES) {
           skippedCount++
           continue
         }
+        matched.push({ full, mtimeMs: stat.mtimeMs })
       } catch {
         skippedCount++
         continue
       }
-      if (files.length >= KB_MAX_FILES_PER_IMPORT) {
-        truncated = true
-        return
-      }
-      files.push(full)
     }
   }
 
   walk(dir, true)
-  return { files, skippedCount, truncated }
+  const candidates =
+    sinceMs === undefined ? matched : matched.filter((f) => f.mtimeMs > sinceMs)
+  candidates.sort(
+    (a, b) => a.mtimeMs - b.mtimeMs || (a.full < b.full ? -1 : a.full > b.full ? 1 : 0)
+  )
+  const truncated = candidates.length > maxFiles
+  return {
+    files: candidates.slice(0, maxFiles).map((f) => f.full),
+    skippedCount,
+    truncated,
+    matchedCount: matched.length
+  }
 }

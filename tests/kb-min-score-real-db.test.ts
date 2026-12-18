@@ -109,6 +109,58 @@ describe('migration v47 与 kbRepo 的 min_score 往返', () => {
   })
 })
 
+describe('可选增强模型字段：显式 null 可清空，undefined 沿用旧值', () => {
+  it('rerank/HyDE/多查询/OCR 的 provider/model 都能被 null 清掉，且不影响其他字段', () => {
+    kbRepo.save({
+      id: 'kbG',
+      name: 'kbG',
+      embeddingProviderId: 'p1',
+      embeddingModel: 'm1',
+      rerankProviderId: 'r1',
+      rerankModel: 'rm1',
+      hydeProviderId: 'h1',
+      hydeModel: 'hm1',
+      multiQueryProviderId: 'q1',
+      multiQueryModel: 'qm1',
+      ocrProviderId: 'o1',
+      ocrModel: 'om1'
+    })
+    // 局部更新不带这些字段（undefined）⇒ 全部保留
+    kbRepo.save({ id: 'kbG', name: 'kbG 改名' })
+    const kept = kbRepo.get('kbG')!
+    expect(kept.rerankProviderId).toBe('r1')
+    expect(kept.hydeModel).toBe('hm1')
+    expect(kept.multiQueryProviderId).toBe('q1')
+    expect(kept.ocrModel).toBe('om1')
+
+    // 界面取消选择会显式传 null ⇒ 必须真的清空（之前 ?? 会回退成旧值）
+    kbRepo.save({
+      id: 'kbG',
+      name: 'kbG 改名',
+      rerankProviderId: null,
+      rerankModel: null,
+      hydeProviderId: null,
+      hydeModel: null,
+      multiQueryProviderId: null,
+      multiQueryModel: null,
+      ocrProviderId: null,
+      ocrModel: null
+    })
+    const cleared = kbRepo.get('kbG')!
+    expect(cleared.rerankProviderId).toBeNull()
+    expect(cleared.rerankModel).toBeNull()
+    expect(cleared.hydeProviderId).toBeNull()
+    expect(cleared.hydeModel).toBeNull()
+    expect(cleared.multiQueryProviderId).toBeNull()
+    expect(cleared.multiQueryModel).toBeNull()
+    expect(cleared.ocrProviderId).toBeNull()
+    expect(cleared.ocrModel).toBeNull()
+    // 清空增强模型不影响 embedding 等主字段
+    expect(cleared.embeddingProviderId).toBe('p1')
+    expect(cleared.embeddingModel).toBe('m1')
+  })
+})
+
 describe('检索时按「每库自己的阈值」过滤', () => {
   it('阈值 0.5：与查询向量同向的留下、正交的滤掉，诊断报出滤掉几条', async () => {
     const { result, diagnostics } = await ragService.retrieveWithDiagnostics(['kbA'], '退款政策')

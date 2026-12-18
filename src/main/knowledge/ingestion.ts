@@ -50,6 +50,19 @@ function clearDocProgress(docId: string): void {
 }
 
 /**
+ * 「本次返回的文档其实是入库失败」的标记（全局 Symbol，索引队列用同一个 key 读取）。
+ * ingestDocument/ingestText 沿用「失败不抛错、写 error 说明后返回文档」的契约，
+ * 但队列必须知道失败才能重试与计数——不能把失败当成成功。
+ */
+const KB_INGEST_FAILED = Symbol.for('pocketai.kb.ingestFailed')
+
+/** 给失败返回的文档打标记后原样返回 */
+function returnFailedDoc(doc: KbDocument): KbDocument {
+  ;(doc as unknown as Record<symbol, boolean>)[KB_INGEST_FAILED] = true
+  return doc
+}
+
+/**
  * 单文档分块数上限：超过它意味着这篇文档的 embedding 成本与检索质量都不划算，
  * 与其闷头跑几十分钟，不如当场说清楚「拆文档 / 调大分块」。
  */
@@ -100,7 +113,7 @@ export class IngestionService {
           docId,
           new Error('该文本录入于旧版本，原文未保存，无法重建，请删除后重新添加')
         )
-        return mustGet(() => kbDocRepo.get(docId), '知识库文档')
+        return returnFailedDoc(mustGet(() => kbDocRepo.get(docId), '知识库文档'))
       }
     }
 
@@ -163,6 +176,7 @@ export class IngestionService {
       else logPerfDebug('kb.ingest', totalMs, detail)
     } catch (err) {
       markDocumentFailure(docId, err)
+      return returnFailedDoc(mustGet(() => kbDocRepo.get(docId), '知识库文档'))
     }
 
     return mustGet(() => kbDocRepo.get(docId), '知识库文档')
@@ -189,6 +203,7 @@ export class IngestionService {
       else logPerfDebug('kb.ingestText', totalMs, detail)
     } catch (err) {
       markDocumentFailure(docId, err)
+      return returnFailedDoc(mustGet(() => kbDocRepo.get(docId), '知识库文档'))
     }
     return mustGet(() => kbDocRepo.get(docId), '知识库文档')
   }
