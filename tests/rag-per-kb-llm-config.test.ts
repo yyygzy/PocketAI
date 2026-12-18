@@ -18,7 +18,9 @@ const H = vi.hoisted(() => ({
   embedTexts: [] as string[],
   bm25Calls: [] as Array<{ q: string; kbId: string }>,
   rerankCalls: [] as Array<{ key: string; chunkIds: string[] }>,
-  rerankFails: false
+  rerankFails: false,
+  /** 非空时 HyDE / Multi-Query 桩会挂起，用来验证并发启动 */
+  gate: null as Promise<void> | null
 }))
 
 vi.mock('../src/main/db/repositories/kb.repo', () => ({
@@ -55,6 +57,7 @@ vi.mock('../src/main/knowledge/hyde', () => ({
   generateHypotheticalDoc: async (_q: string, providerId: string, model: string) => {
     const key = `${providerId}|${model}`
     H.hydeCalls.push(key)
+    if (H.gate) await H.gate
     return H.hydeResults[key] ?? null
   }
 }))
@@ -63,6 +66,7 @@ vi.mock('../src/main/knowledge/multi-query', () => ({
   generateMultiQueries: async (_q: string, providerId: string, model: string) => {
     const key = `${providerId}|${model}`
     H.mqCalls.push(key)
+    if (H.gate) await H.gate
     return H.mqResults[key] ?? null
   },
   MAX_MULTI_QUERIES: 4
@@ -128,6 +132,7 @@ beforeEach(() => {
   H.bm25Calls = []
   H.rerankCalls = []
   H.rerankFails = false
+  H.gate = null
 })
 
 describe('每库的 HyDE 配置按库生效', () => {
@@ -269,5 +274,42 @@ describe('每库的重排配置按库生效', () => {
     const { diagnostics } = await ragService.retrieveWithDiagnostics(['kbA', 'kbB'], '问题')
     expect(diagnostics.degradations.map((d) => `${d.stage}:${d.kbId ?? '-'}`)).toEqual(['rerank:kbA+kbB'])
     expect(diagnostics.degradations[0]?.reason).toContain('解析不出任何非零分')
+  })
+})
+
+describe('LLM 检索增强并发启动', () => {
+  it('任一 LLM 调用返回前，所有库的 HyDE 与 Multi-Query 已全部发出（串行会让本地模型延迟叠加）', async () => {
+    H.kbs = {
+      kbA: kb('kbA', {
+        hydeProviderId: 'p1',
+        hydeModel: 'm1',
+        multiQueryProviderId: 'q1',
+        multiQueryModel: 'm1'
+      }),
+      kbB: kb('kbB', {
+        hydeProviderId: 'p2',
+        hydeModel: 'm2',
+        multiQueryProviderId: 'q2',
+        multiQueryModel: 'm2'
+      })
+    }
+    H.hydeResults['p1|m1'] = '甲'
+    H.hydeResults['p2|m2'] = '乙'
+    H.mqResults['q1|m1'] = ['变体一']
+    H.mqResults['q2|m2'] = ['变体二']
+    let release!: () => void
+    H.gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const pending = ragService.retrieve(['kbA', 'kbB'], '问题')
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(H.hydeCalls).toEqual(['p1|m1', 'p2|m2'])
+      expect(H.mqCalls).toEqual(['q1|m1', 'q2|m2'])
+    } finally {
+      release()
+      H.gate = null
+      await pending
+    }
   })
 })

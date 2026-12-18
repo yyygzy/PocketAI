@@ -153,6 +153,10 @@ export interface CaseResult {
   /** 第一个命中的名次（1 起）；整条没命中为 null */
   firstRank: number | null
   recallAtK: number
+  /** 二值相关性下的 nDCG@k：相关命中是否排在前面（每个期望目标最多消耗一条命中） */
+  ndcgAtK: number
+  /** 上下文精度@k（RAGAS 口径）：前 k 中相关命中处的 Precision@i 均值 */
+  contextPrecisionAtK: number
   /** 期望里的分块级目标在该文档没有分块进入前 k 时算漏；文档级目标只看 docId */
   missing: KbEvalTarget[]
 }
@@ -165,6 +169,62 @@ function hitIndex(hits: RankedHit[], t: KbEvalTarget, k: number): number | null 
     if (h.docId === t.docId && (t.seq === undefined || h.seq === t.seq)) return i + 1
   }
   return null
+}
+
+/**
+ * 前 k 条命中的二值相关性序列（1 = 相关）。
+ * 口径：每个期望目标**最多消耗一次**——第一条匹配到它的命中记相关，之后同一文档的其它分块记不相关。
+ * 否则文档级目标会被同一文档的多个分块重复计分，DCG 可能超过 IDCG（nDCG > 1）。
+ */
+function relevanceVector(expected: KbEvalTarget[], hits: RankedHit[], k: number): number[] {
+  const limit = Math.min(k, hits.length)
+  const consumed = new Array<boolean>(expected.length).fill(false)
+  const rel: number[] = []
+  for (let i = 0; i < limit; i++) {
+    const h = hits[i]!
+    let relevant = 0
+    for (let j = 0; j < expected.length; j++) {
+      if (consumed[j]) continue
+      const t = expected[j]!
+      if (h.docId === t.docId && (t.seq === undefined || h.seq === t.seq)) {
+        consumed[j] = true
+        relevant = 1
+        break
+      }
+    }
+    rel.push(relevant)
+  }
+  return rel
+}
+
+/** nDCG@k：DCG=Σ rel_i/log2(i+1)，IDCG 取理想排序（相关项全在顶部）的前 min(expected, k) 条 */
+function ndcgAtK(expected: KbEvalTarget[], hits: RankedHit[], k: number): number {
+  const rel = relevanceVector(expected, hits, k)
+  let dcg = 0
+  for (let i = 0; i < rel.length; i++) {
+    if (rel[i]) dcg += 1 / Math.log2(i + 2)
+  }
+  const idealCount = Math.min(expected.length, k)
+  let idcg = 0
+  for (let i = 0; i < idealCount; i++) idcg += 1 / Math.log2(i + 2)
+  return idcg > 0 ? dcg / idcg : 0
+}
+
+/**
+ * 上下文精度@k（RAGAS）：只在前 k 中的相关命中处计 Precision@i = 截至第 i 名的累计相关数 / i，
+ * 再对相关命中数求平均；没有相关命中时为 0（不是 NaN）。
+ */
+function contextPrecisionAtK(expected: KbEvalTarget[], hits: RankedHit[], k: number): number {
+  const rel = relevanceVector(expected, hits, k)
+  let relevant = 0
+  let sum = 0
+  for (let i = 0; i < rel.length; i++) {
+    if (rel[i]) {
+      relevant += 1
+      sum += relevant / (i + 1)
+    }
+  }
+  return relevant === 0 ? 0 : sum / relevant
 }
 
 /**
@@ -181,6 +241,8 @@ export function evaluateCase(kbCase: KbEvalCase, hits: RankedHit[], k: number): 
     matched,
     firstRank,
     recallAtK: matched / kbCase.expected.length,
+    ndcgAtK: ndcgAtK(kbCase.expected, hits, k),
+    contextPrecisionAtK: contextPrecisionAtK(kbCase.expected, hits, k),
     missing: kbCase.expected.filter((_, i) => ranks[i] === null)
   }
 }
@@ -192,6 +254,10 @@ export interface EvalSummary {
   missedCases: number
   /** 平均 recall@k */
   recallAtK: number
+  /** 平均 nDCG@k（二值相关性）：相关命中是否排在前面 */
+  ndcgAtK: number
+  /** 平均上下文精度@k（RAGAS 口径）：前 k 条里相关内容的纯度 */
+  contextPrecisionAtK: number
   /** 平均倒数排名（MRR）：命中排在第几名的综合刻度 */
   mrr: number
   /** 有命中的用例里第一名的中位名次；全漏则为 null */
@@ -225,6 +291,10 @@ export function summarizeEval(set: KbEvalSet, run: Record<string, RankedHit[]>, 
     cases: perCase.length,
     missedCases: perCase.filter((r) => r.matched === 0).length,
     recallAtK: perCase.length ? perCase.reduce((sum, r) => sum + r.recallAtK, 0) / perCase.length : 0,
+    ndcgAtK: perCase.length ? perCase.reduce((sum, r) => sum + r.ndcgAtK, 0) / perCase.length : 0,
+    contextPrecisionAtK: perCase.length
+      ? perCase.reduce((sum, r) => sum + r.contextPrecisionAtK, 0) / perCase.length
+      : 0,
     mrr: perCase.length ? perCase.reduce((sum, r) => sum + (r.firstRank === null ? 0 : 1 / r.firstRank), 0) / perCase.length : 0,
     medianRank: median(ranks),
     // micro 聚合：直接复用 evaluateCase 的 matched/expected，不重判、不重排
@@ -259,6 +329,10 @@ export interface KbEvalRow {
   matched: number
   firstRank: number | null
   recallAtK: number
+  ndcgAtK: number
+  contextPrecisionAtK: number
+  /** 该题单次检索耗时（毫秒）：开启本地 LLM 增强时能直接看出延迟量级 */
+  latencyMs: number
   /** 没进前 k 名的期望目标 */
   missing: KbEvalTarget[]
   returned: KbEvalReturned[]
@@ -269,6 +343,10 @@ export interface KbEvalMetrics {
   cases: number
   missedCases: number
   recallAtK: number
+  /** 平均 nDCG@k（二值相关性） */
+  ndcgAtK: number
+  /** 平均上下文精度@k（RAGAS 口径） */
+  contextPrecisionAtK: number
   mrr: number
   medianRank: number | null
   /** 来源覆盖率@k（micro） */
@@ -302,6 +380,8 @@ export function toEvalMetrics(s: EvalSummary): KbEvalMetrics {
     cases: s.cases,
     missedCases: s.missedCases,
     recallAtK: s.recallAtK,
+    ndcgAtK: s.ndcgAtK,
+    contextPrecisionAtK: s.contextPrecisionAtK,
     mrr: s.mrr,
     medianRank: s.medianRank,
     sourceCoverageAtK: s.sourceCoverageAtK,

@@ -54,7 +54,7 @@ describe('generateHypotheticalDoc 假设文档生成', () => {
         { role: 'system', content: expect.stringContaining('知识库内容生成助手') },
         { role: 'user', content: '什么是 HyDE' }
       ],
-      { model: 'm1', temperature: 0.7, maxTokens: 400 },
+      { model: 'm1', temperature: 0.7, maxTokens: 300 },
       { onDelta: expect.any(Function) }
     )
   })

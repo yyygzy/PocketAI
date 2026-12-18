@@ -18,7 +18,8 @@ const result = (over: Partial<KbEvalRunResult> = {}): KbEvalRunResult => ({
   kbId: 'kbE',
   fileName: 'set.json',
   metrics: {
-    k: 2, cases: 4, missedCases: 2, recallAtK: 0.5, mrr: 0.3333333, medianRank: 1.5,
+    k: 2, cases: 4, missedCases: 2, recallAtK: 0.5, ndcgAtK: 0.6666667, contextPrecisionAtK: 0.75,
+    mrr: 0.3333333, medianRank: 1.5,
     sourceCoverageAtK: 0.75, missingSourceCount: 1
   },
   rows: [
@@ -29,6 +30,9 @@ const result = (over: Partial<KbEvalRunResult> = {}): KbEvalRunResult => ({
       matched: 1,
       firstRank: 1,
       recallAtK: 1,
+      ndcgAtK: 1,
+      contextPrecisionAtK: 1,
+      latencyMs: 3,
       missing: [],
       returned: [{ docId: 'dx', seq: 0, title: '退款主文' }]
     },
@@ -39,6 +43,9 @@ const result = (over: Partial<KbEvalRunResult> = {}): KbEvalRunResult => ({
       matched: 0,
       firstRank: null,
       recallAtK: 0,
+      ndcgAtK: 0,
+      contextPrecisionAtK: 0,
+      latencyMs: 2,
       missing: [{ docId: 'dz' }],
       returned: [{ docId: 'dx', seq: 0, title: '退款主文' }]
     }
@@ -117,6 +124,10 @@ describe('评测集面板', () => {
     expect(screen.getByText(zh['kb.evalRecall'].replace('{k}', '2'))).toBeTruthy()
     expect(screen.getByText(zh['kb.evalSourceCoverage'].replace('{k}', '2'))).toBeTruthy()
     expect(screen.getByText('75.0%')).toBeTruthy()
+    expect(screen.getByText(zh['kb.evalNdcg'].replace('{k}', '2'))).toBeTruthy()
+    expect(screen.getByText('0.667')).toBeTruthy()
+    expect(screen.getByText(zh['kb.evalContextPrecision'].replace('{k}', '2'))).toBeTruthy()
+    expect(screen.getByText('0.750')).toBeTruthy()
     expect(screen.getByText(zh['kb.evalMissingSources'].replace('{n}', '1'))).toBeTruthy()
     expect(screen.getByText('c3 → dz')).toBeTruthy()
     expect(screen.getByText('0.333')).toBeTruthy()

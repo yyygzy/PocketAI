@@ -10,7 +10,14 @@ vi.mock('../src/main/providers/manager', () => ({
   providerManager: { getAdapter: () => H.adapter }
 }))
 
-import { parseRerankScores, rerankChunks, sampleChunkForRerank, RERANK_MAX_CHUNK_CHARS } from '../src/main/knowledge/reranker'
+import {
+  parseRerankScores,
+  rerankChunks,
+  sampleChunkForRerank,
+  RERANK_MAX_CANDIDATES,
+  RERANK_MAX_CHUNK_CHARS,
+  RERANK_TOTAL_CHARS
+} from '../src/main/knowledge/reranker'
 import type { RetrievedChunk } from '../src/shared/types'
 
 describe('parseRerankScores', () => {
@@ -156,6 +163,62 @@ describe('sampleChunkForRerank / onSent', () => {
     const sent: number[] = []
     await rerankChunks('q', chunks, 'p1', 'm1', undefined, (info) => sent.push(info.chunkChars))
     expect(sent).toEqual([RERANK_MAX_CHUNK_CHARS])
+  })
+
+  it('自定义预算：头尾比例仍保留，长度不超预算', () => {
+    const content = `头${'填'.repeat(500)}${tail}`
+    const sampled = sampleChunkForRerank(content, 100)
+    expect(sampled.length).toBeLessThanOrEqual(103)
+    expect(sampled.startsWith('头')).toBe(true)
+    expect(sampled.endsWith(tail)).toBe(true)
+  })
+
+  it('候选超过上限：只送前 8 条，单块预算按候选数收紧，剩余候选保持原序接在后面', async () => {
+    const many: RetrievedChunk[] = Array.from({ length: 10 }, (_, i) => ({
+      chunkId: `c${i}`,
+      docId: `d${i}`,
+      kbId: 'k1',
+      seq: i,
+      docTitle: 'T',
+      content: `正文${i}${'填'.repeat(300)}`,
+      score: 1 - i * 0.01
+    }))
+    let prompt = ''
+    H.adapter = {
+      streamChat: async (...args: unknown[]) => {
+        prompt = JSON.stringify(args)
+        return {
+          content: JSON.stringify(
+            Array.from({ length: RERANK_MAX_CANDIDATES }, (_, i) => ({
+              id: i + 1,
+              score: i === 0 ? 0.1 : 0.9
+            }))
+          )
+        }
+      }
+    }
+    const sent: Array<{ chunkChars: number; candidates: number }> = []
+    const out = await rerankChunks('q', many, 'p1', 'm1', undefined, (info) => sent.push(info))
+    expect(sent).toEqual([
+      {
+        chunkChars: Math.floor(RERANK_TOTAL_CHARS / RERANK_MAX_CANDIDATES),
+        candidates: RERANK_MAX_CANDIDATES
+      }
+    ])
+    expect(prompt).not.toContain('正文8')
+    expect(prompt).not.toContain('正文9')
+    expect(out.map((c) => c.chunkId)).toEqual([
+      'c1',
+      'c2',
+      'c3',
+      'c4',
+      'c5',
+      'c6',
+      'c7',
+      'c0',
+      'c8',
+      'c9'
+    ])
   })
 })
 

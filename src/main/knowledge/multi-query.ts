@@ -80,7 +80,7 @@ export async function generateMultiQueries(
         { role: 'system', content: MULTI_QUERY_SYSTEM_PROMPT },
         { role: 'user', content: query }
       ],
-      { model, temperature: 0.7, maxTokens: 400 },
+      { model, temperature: 0.7, maxTokens: 240 },
       { onDelta: () => {} }
     )
     const parsed = parseMultiQueries(r.content)

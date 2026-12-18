@@ -113,6 +113,12 @@ export const KbEvalPanel: React.FC<{ kbId: string }> = ({ kbId }) => {
               {t('kb.evalSourceCoverage', { k: m.k })} <strong>{pct(m.sourceCoverageAtK)}</strong>
             </span>
             <span>
+              {t('kb.evalNdcg', { k: m.k })} <strong>{m.ndcgAtK.toFixed(3)}</strong>
+            </span>
+            <span>
+              {t('kb.evalContextPrecision', { k: m.k })} <strong>{m.contextPrecisionAtK.toFixed(3)}</strong>
+            </span>
+            <span>
               {t('kb.evalMrr')} <strong>{m.mrr.toFixed(3)}</strong>
             </span>
             <span>
@@ -172,6 +178,9 @@ export const KbEvalPanel: React.FC<{ kbId: string }> = ({ kbId }) => {
                 <span className="ml-1.5">{pct(r.recallAtK)}</span>
                 <span className="ml-1.5 text-[var(--color-text-muted)]">
                   {r.firstRank === null ? '—' : `#${r.firstRank}`}
+                </span>
+                <span className="ml-1.5 text-[var(--color-text-muted)]">
+                  {r.latencyMs >= 1000 ? `${(r.latencyMs / 1000).toFixed(1)}s` : `${r.latencyMs}ms`}
                 </span>
                 <div className="truncate text-[var(--color-text-muted)]" title={r.query}>{r.query}</div>
                 {r.missing.length > 0 && (

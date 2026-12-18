@@ -49,7 +49,7 @@ export async function generateHypotheticalDoc(
         { role: 'system', content: HYDE_SYSTEM_PROMPT },
         { role: 'user', content: query }
       ],
-      { model, temperature: 0.7, maxTokens: 400 },
+      { model, temperature: 0.7, maxTokens: 300 },
       { onDelta: () => {} }
     )
     const text = r.content.trim()

@@ -213,12 +213,7 @@ class RAGService {
       noteRetrievalDegradation(d, ms)
     }
 
-    /**
-     * HyDE / Multi-Query 同样是**每库自己的**配置，按库解析、按 (provider, model) 去重执行：
-     * 同一套配置本次检索只调一次 LLM（多库共用配置不多花一次调用），没配的库也不会被别的库带着跑。
-     * 以前取的是「第一个配了的库」的配置服务全部库 ⇒ 排在后面的库形同没配，而没开 HyDE 的库
-     * 会被拿假设文档做 embedding、没开 Multi-Query 的库会被塞进额外变体——与 V4-Iter-122 的 topK 同一类。
-     */
+    /** 本次检索内同 key 只跑一次（用于查询 embedding 去重） */
     const cacheOnce = <T>(cache: Map<string, Promise<T>>, key: string, run: () => Promise<T>): Promise<T> => {
       let p = cache.get(key)
       if (!p) {
@@ -227,8 +222,51 @@ class RAGService {
       }
       return p
     }
-    const hydeDocs = new Map<string, Promise<string | null>>()
-    const variantLists = new Map<string, Promise<string[] | null>>()
+    /**
+     * HyDE / Multi-Query 同样是**每库自己的**配置，按 (provider, model) 去重、并发启动：
+     * 同一套配置本次检索只调一次 LLM，没配的库不会被别的库带着跑；
+     * 两类改写互不依赖，并行等待避免本地小模型延迟叠加。
+     */
+    /** 并发启动的 LLM 任务：spent() 在任务结束时写入自身耗时，用于按配置去重计时 */
+    type TimedTask<T> = { promise: Promise<T>; spent: () => number }
+    const timedOnce = <T>(
+      cache: Map<string, TimedTask<T>>,
+      key: string,
+      run: () => Promise<T>
+    ): TimedTask<T> => {
+      let task = cache.get(key)
+      if (!task) {
+        const started = performance.now()
+        let done = 0
+        const promise = run().finally(() => {
+          done = performance.now() - started
+        })
+        // 并发启动后，某个任务可能先失败而后才被 await：先挂一个空 catch 避免 unhandledRejection，
+        // 原 promise 仍保持 reject 语义，调用方 await 时照常抛出。
+        void promise.catch(() => {})
+        task = { promise, spent: () => done }
+        cache.set(key, task)
+      }
+      return task
+    }
+    const hydeTasks = new Map<string, TimedTask<string | null>>()
+    const mqTasks = new Map<string, TimedTask<string[] | null>>()
+    // 先把所有库的 HyDE / Multi-Query 并发启动，再逐库 await：
+    // 这两类改写互不依赖，串行等待会让本地小模型的延迟直接叠加（真机实测三阶段约 75s/题）。
+    for (const kb of kbs) {
+      const hydeProviderId = kb.hydeProviderId
+      const hydeModel = kb.hydeModel
+      if (hydeProviderId && hydeModel) {
+        timedOnce(hydeTasks, `${hydeProviderId}|${hydeModel}`, () =>
+          generateHypotheticalDoc(query, hydeProviderId, hydeModel))
+      }
+      const mqProviderId = kb.multiQueryProviderId
+      const mqModel = kb.multiQueryModel
+      if (mqProviderId && mqModel) {
+        timedOnce(mqTasks, `${mqProviderId}|${mqModel}`, () =>
+          generateMultiQueries(query, mqProviderId, mqModel))
+      }
+    }
     /** 每库一份查询计划：向量路用 embedText（该库的 HyDE 文档或原查询），BM25 只用 q */
     const jobs: Array<{
       kb: (typeof kbs)[number]
@@ -237,39 +275,51 @@ class RAGService {
     }> = []
 
     let anyHyde = false
+    const seenHyde = new Set<string>()
+    const seenMq = new Set<string>()
     for (const kb of kbs) {
       const hydeProviderId = kb.hydeProviderId
       const hydeModel = kb.hydeModel
-      const tHyde = performance.now()
-      const hydeDoc = hydeProviderId && hydeModel
-        ? await cacheOnce(hydeDocs, `${hydeProviderId}|${hydeModel}`, () =>
-            generateHypotheticalDoc(query, hydeProviderId, hydeModel))
-        : null
-      const hydeSpent = performance.now() - tHyde
-      hydeMs += hydeSpent
-      if (hydeProviderId && hydeModel && hydeDoc === null) {
-        // 该库配了却没拿到假设文档：向量路退回原查询，这是降级不是正常态
-        degrade(
-          { stage: 'hyde', kbId: kb.id, reason: '配了 HyDE 却没拿到假设文档（模型调用失败或输出为空），向量路退回用原查询做 embedding' },
-          hydeSpent
-        )
+      let hydeDoc: string | null = null
+      let hydeSpent = 0
+      if (hydeProviderId && hydeModel) {
+        const key = `${hydeProviderId}|${hydeModel}`
+        const task = hydeTasks.get(key)!
+        hydeDoc = await task.promise
+        hydeSpent = task.spent()
+        if (!seenHyde.has(key)) {
+          seenHyde.add(key)
+          hydeMs += hydeSpent
+        }
+        if (hydeDoc === null) {
+          // 该库配了却没拿到假设文档：向量路退回原查询，这是降级不是正常态
+          degrade(
+            { stage: 'hyde', kbId: kb.id, reason: '配了 HyDE 却没拿到假设文档（模型调用失败或输出为空），向量路退回用原查询做 embedding' },
+            hydeSpent
+          )
+        }
       }
       if (hydeDoc) anyHyde = true
 
       const mqProviderId = kb.multiQueryProviderId
       const mqModel = kb.multiQueryModel
-      const tMq = performance.now()
-      const variants = mqProviderId && mqModel
-        ? (await cacheOnce(variantLists, `${mqProviderId}|${mqModel}`, () =>
-            generateMultiQueries(query, mqProviderId, mqModel))) ?? []
-        : []
-      const mqSpent = performance.now() - tMq
-      multiQueryMs += mqSpent
-      if (mqProviderId && mqModel && variants.length === 0) {
-        degrade(
-          { stage: 'multiQuery', kbId: kb.id, reason: '配了 Multi-Query 却没拿到任何变体（调用失败或解析为空），本轮只用原查询' },
-          mqSpent
-        )
+      let variants: string[] = []
+      let mqSpent = 0
+      if (mqProviderId && mqModel) {
+        const key = `${mqProviderId}|${mqModel}`
+        const task = mqTasks.get(key)!
+        variants = (await task.promise) ?? []
+        mqSpent = task.spent()
+        if (!seenMq.has(key)) {
+          seenMq.add(key)
+          multiQueryMs += mqSpent
+        }
+        if (variants.length === 0) {
+          degrade(
+            { stage: 'multiQuery', kbId: kb.id, reason: '配了 Multi-Query 却没拿到任何变体（调用失败或解析为空），本轮只用原查询' },
+            mqSpent
+          )
+        }
       }
 
       // 原 query 在前：向量路可用该库自己的 HyDE 文本，变体只用自身

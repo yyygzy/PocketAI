@@ -142,6 +142,12 @@ describe('逐条跑真检索并算指标', () => {
       { caseId: 'c4', docId: 'ghost-doc' }
     ])
     expect(r.metrics.missingSourceCount).toBe(2)
+    // 排序质量：c1 命中在第 1 名 ⇒ nDCG=1、CP=1；c2 命中在第 3 名 ⇒ nDCG=1/log2(4)=0.5、CP=1/3；另两题 0
+    expect(Number(r.metrics.ndcgAtK.toFixed(4))).toBe(0.375)
+    expect(Number(r.metrics.contextPrecisionAtK.toFixed(4))).toBe(0.3333)
+    expect(r.rows[0]!.ndcgAtK).toBe(1)
+    expect(r.rows[1]!.ndcgAtK).toBeCloseTo(0.5, 10)
+    expect(r.rows[1]!.contextPrecisionAtK).toBeCloseTo(1 / 3, 10)
     expect(r.name).toBe('退款政策评测')
     expect(r.fileName).toBe('set.json')
   })
@@ -155,6 +161,9 @@ describe('逐条跑真检索并算指标', () => {
     expect(r.metrics.missingSourceCount).toBe(3)
     expect(r.metrics.missedCases).toBe(3)
     expect(r.metrics.medianRank).toBe(1)
+    // k=1 只有 c1 命中第 1 名：两项排序指标都是 1/4
+    expect(Number(r.metrics.ndcgAtK.toFixed(4))).toBe(0.25)
+    expect(Number(r.metrics.contextPrecisionAtK.toFixed(4))).toBe(0.25)
   })
 
   it('每行都带「实际返回了什么」的真 docId/seq/标题，用户能照着改下一版卷子', async () => {
@@ -163,6 +172,11 @@ describe('逐条跑真检索并算指标', () => {
     expect(r.rows[0]!.returned.map((x) => [x.title, x.seq])).toEqual([['退款主文', 0], ['运费说明', 0]])
     expect(r.rows[0]!.returned[1]!.docId).toBe(DOC_Y)
     expect(r.rows[1]!.recallAtK).toBe(1) // Y 就在第 2 名
+    // Y 排在第 2 名：nDCG=1/log2(3)，CP=1/2；macro = (1 + 1/log2(3))/4 与 (1+0.5)/4
+    expect(r.rows[1]!.ndcgAtK).toBeCloseTo(1 / Math.log2(3), 10)
+    expect(r.rows[1]!.contextPrecisionAtK).toBeCloseTo(0.5, 10)
+    expect(r.metrics.ndcgAtK).toBeCloseTo((1 + 1 / Math.log2(3)) / 4, 10)
+    expect(r.metrics.contextPrecisionAtK).toBeCloseTo(0.375, 10)
     expect(r.rows[2]!.missing).toEqual([{ docId: DOC_Z }])
   })
 

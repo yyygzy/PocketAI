@@ -99,10 +99,13 @@ export async function runKbEvalSet(input: RunKbEvalInput): Promise<KbEvalRunResu
 
   const queryOf = new Map(set.cases.map((c) => [c.id, c.query]))
   const hitsOf: Record<string, RankedHit[]> = {}
+  const latencyOf: Record<string, number> = {}
   const returnedOf: Record<string, KbEvalRunResult['rows'][number]['returned']> = {}
   const t0 = performance.now()
   for (const c of set.cases) {
+    const tCase = performance.now()
     const r = await ragService.retrieve([kb.id], c.query, { topN: k })
+    latencyOf[c.id] = Math.round(performance.now() - tCase)
     hitsOf[c.id] = r.chunks.map((x) => ({ docId: x.docId, seq: x.seq }))
     returnedOf[c.id] = r.chunks.slice(0, MAX_RETURNED_PER_ROW).map((x) => ({
       docId: x.docId,
@@ -114,6 +117,7 @@ export async function runKbEvalSet(input: RunKbEvalInput): Promise<KbEvalRunResu
   const elapsedMs = Math.round(performance.now() - t0)
   const detail =
     `cases=${set.cases.length} k=${k} recall=${summary.recallAtK.toFixed(3)} ` +
+    `ndcg=${summary.ndcgAtK.toFixed(3)} cp=${summary.contextPrecisionAtK.toFixed(3)} ` +
     `mrr=${summary.mrr.toFixed(3)} missed=${summary.missedCases} stale=${stale.length}`
   if (elapsedMs >= SLOW_EVAL_MS) recordPerf('kb.eval', elapsedMs, detail)
   else logPerfDebug('kb.eval', elapsedMs, detail)
@@ -132,6 +136,9 @@ export async function runKbEvalSet(input: RunKbEvalInput): Promise<KbEvalRunResu
       matched: p.matched,
       firstRank: p.firstRank,
       recallAtK: p.recallAtK,
+      ndcgAtK: p.ndcgAtK,
+      contextPrecisionAtK: p.contextPrecisionAtK,
+      latencyMs: latencyOf[p.caseId] ?? 0,
       missing: p.missing,
       returned: returnedOf[p.caseId] ?? []
     })),

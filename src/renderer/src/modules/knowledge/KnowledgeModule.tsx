@@ -33,6 +33,10 @@ import { Select } from '../../components/Select'
 /** 时间展示（抓取/扫描时间）：跟随系统区域设置，不额外引入日期库 */
 const fmtTime = (ms: number): string => new Date(ms).toLocaleString()
 
+/** 本地模型（Ollama / 本机 OpenAI 兼容端点）跑检索改写或重排会明显拖慢检索 */
+const isLocalProvider = (p: ProviderRecord | undefined): boolean =>
+  !!p && (p.type === 'ollama' || /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(p.baseUrl))
+
 export const KnowledgeModule: React.FC = () => {
   const { t } = useI18n()
   const [kbs, setKbs] = useState<KnowledgeBase[]>([])
@@ -499,6 +503,9 @@ export const KbForm: React.FC<{
       {/* 重排序（可选）：用 LLM 对检索候选重排，提升精度 */}
       <div className="rounded-lg border border-[var(--color-border)] p-3 space-y-3">
         <div className="text-xs text-[var(--color-text-muted)]">{t('kb.rerankHint')}</div>
+        {isLocalProvider(selectedRerankProvider) && (
+          <p className="text-[11px] text-[var(--color-warning)]">{t('kb.localLlmHint')}</p>
+        )}
         <Field label={t('kb.rerankProvider')}>
           <Select
             className="input"
@@ -540,6 +547,9 @@ export const KbForm: React.FC<{
       {/* HyDE 查询重写（可选）：用 LLM 生成假设文档做向量检索 */}
       <div className="rounded-lg border border-[var(--color-border)] p-3 space-y-3">
         <div className="text-xs text-[var(--color-text-muted)]">{t('kb.hydeHint')}</div>
+        {isLocalProvider(selectedHydeProvider) && (
+          <p className="text-[11px] text-[var(--color-warning)]">{t('kb.localLlmHint')}</p>
+        )}
         <Field label={t('kb.hydeProvider')}>
           <Select
             className="input"
@@ -581,6 +591,9 @@ export const KbForm: React.FC<{
       {/* Multi-Query 多查询扩展（可选）：LLM 把问题改写成多个视角查询分别检索后融合 */}
       <div className="rounded-lg border border-[var(--color-border)] p-3 space-y-3">
         <div className="text-xs text-[var(--color-text-muted)]">{t('kb.multiQueryHint')}</div>
+        {isLocalProvider(selectedMultiQueryProvider) && (
+          <p className="text-[11px] text-[var(--color-warning)]">{t('kb.localLlmHint')}</p>
+        )}
         <Field label={t('kb.multiQueryProvider')}>
           <Select
             className="input"

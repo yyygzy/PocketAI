@@ -17,11 +17,28 @@ const RERANK_HEAD_CHARS = 480
 const RERANK_TAIL_CHARS = 320
 /** 实际送入重排的单块最大字符数（导出供诊断与单测使用） */
 export const RERANK_MAX_CHUNK_CHARS = RERANK_HEAD_CHARS + RERANK_TAIL_CHARS
+/**
+ * 单次重排最多送进模型的候选数：超出的候选不送模型，保持 RRF 顺序接在重排结果之后。
+ * 本地 Ollama 默认上下文只有 4096 token，20 个候选 × 800 字（约 1.6 万字符）必然被截断，
+ * 而模型仍被要求给所有候选打分，容易编造未看到候选的评分。
+ */
+export const RERANK_MAX_CANDIDATES = 8
+/**
+ * 单次重排所有候选正文的总字符预算：给系统提示、查询与 JSON 输出留出空间。
+ * 8 个候选时每块约 300 字，仍按头尾取样保留块尾答案。
+ */
+export const RERANK_TOTAL_CHARS = 2400
 
 /** 头部 + 尾部取样（60/40）：块长超预算时只丢中段，不丢块尾 */
-export function sampleChunkForRerank(content: string): string {
-  if (content.length <= RERANK_MAX_CHUNK_CHARS) return content
-  return `${content.slice(0, RERANK_HEAD_CHARS)}\n…\n${content.slice(-RERANK_TAIL_CHARS)}`
+export function sampleChunkForRerank(
+  content: string,
+  maxChars: number = RERANK_MAX_CHUNK_CHARS
+): string {
+  const budget = Math.max(2, Math.floor(maxChars))
+  if (content.length <= budget) return content
+  const head = Math.ceil(budget * 0.6)
+  const tail = budget - head
+  return `${content.slice(0, head)}\n…\n${content.slice(-tail)}`
 }
 
 /** 本次重排实际送给模型的单块字符预算（记进检索诊断，面板上能回答「重排到底看到多少字」） */
@@ -145,17 +162,23 @@ export async function rerankChunks(
     return chunks
   }
 
-  const candidatesText = chunks
-    .map((c, i) => `[${i + 1}] ${sampleChunkForRerank(c.content)}`)
+  const toRerank = chunks.slice(0, RERANK_MAX_CANDIDATES)
+  const untouched = chunks.slice(RERANK_MAX_CANDIDATES)
+  const chunkChars = Math.min(
+    RERANK_MAX_CHUNK_CHARS,
+    Math.floor(RERANK_TOTAL_CHARS / toRerank.length)
+  )
+  const candidatesText = toRerank
+    .map((c, i) => `[${i + 1}] ${sampleChunkForRerank(c.content, chunkChars)}`)
     .join('\n\n')
-  onSent?.({ chunkChars: RERANK_MAX_CHUNK_CHARS, candidates: chunks.length })
+  onSent?.({ chunkChars, candidates: toRerank.length })
 
   const userPrompt = `查询：${query}\n\n候选片段：\n${candidatesText}\n\n请输出相关性评分 JSON。`
 
   try {
     let lastRaw = ''
     const result = await generateStructured({
-      schema: buildRerankSchema(chunks.length),
+      schema: buildRerankSchema(toRerank.length),
       // 评分数组可能很长；兼容解析的回退需要完整原文，不能只看 500 字
       maxRawChars: 2000,
       generate: async (repair) => {
@@ -170,7 +193,7 @@ export async function rerankChunks(
         }
         const response = await adapter.streamChat(
           messages,
-          { model, temperature: 0, maxTokens: 1024 },
+          { model, temperature: 0, maxTokens: 512 },
           { onDelta: () => {} }
         )
         lastRaw = response.content ?? ''
@@ -179,19 +202,19 @@ export async function rerankChunks(
     })
 
     if (result.ok) {
-      const scores = new Array<number>(chunks.length).fill(0)
+      const scores = new Array<number>(toRerank.length).fill(0)
       for (const item of result.data) scores[item.id - 1] = item.score
-      return sortByScores(chunks, scores)
+      return [...sortByScores(toRerank, scores), ...untouched]
     }
 
     // 契约校验失败：先退回旧的兼容解析（保留「部分 id 缺失填 0 / 越界忽略 / 字符串 id」
     // 等行为），只有兼容解析也拿不到非零分时才真正放弃重排。
-    const fallbackScores = parseRerankScores(lastRaw, chunks.length)
+    const fallbackScores = parseRerankScores(lastRaw, toRerank.length)
     if (fallbackScores) {
       onDegrade?.(
         `模型输出不符合严格评分契约，已按兼容解析降级（${describeStructuredError(result.error)}）`
       )
-      return sortByScores(chunks, fallbackScores)
+      return [...sortByScores(toRerank, fallbackScores), ...untouched]
     }
 
     onDegrade?.(

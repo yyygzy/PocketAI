@@ -133,6 +133,57 @@ describe('evaluateCase — 单条判分', () => {
   })
 })
 
+describe('nDCG@k 与上下文精度@k — 排序质量与上下文纯度', () => {
+  const one: KbEvalCase = { id: 'q1', query: 'x', expected: [{ docId: 'dA' }] }
+
+  it('唯一目标排在第 2 名：nDCG=1/log2(3)，上下文精度=1/2', () => {
+    const r = evaluateCase(one, hits(['dX', 0], ['dA', 0]), 5)
+    expect(r.ndcgAtK).toBeCloseTo(1 / Math.log2(3), 10)
+    expect(r.contextPrecisionAtK).toBeCloseTo(0.5, 10)
+  })
+
+  it('同一文档的多个分块不重复计分：文档级目标 nDCG 恒 ≤ 1', () => {
+    const r = evaluateCase(one, hits(['dA', 0], ['dA', 1], ['dA', 2]), 5)
+    expect(r.ndcgAtK).toBe(1)
+    expect(r.contextPrecisionAtK).toBe(1)
+  })
+
+  it('多目标：顺序影响 nDCG/上下文精度，手算一致', () => {
+    const multi: KbEvalCase = { id: 'q3', query: 'x', expected: [{ docId: 'dA' }, { docId: 'dB' }] }
+    const r = evaluateCase(multi, hits(['dB', 0], ['dX', 0], ['dA', 0]), 5)
+    // rel=[1,0,1]：DCG=1+1/log2(4)=1.5，IDCG=1+1/log2(3)；CP=(1/1 + 2/3)/2
+    expect(r.ndcgAtK).toBeCloseTo(1.5 / (1 + 1 / Math.log2(3)), 10)
+    expect(r.contextPrecisionAtK).toBeCloseTo((1 + 2 / 3) / 2, 10)
+  })
+
+  it('k 截断：第 k 名之后的相关命中不计入，无相关命中时两项都是 0（不是 NaN）', () => {
+    const cut = evaluateCase(one, hits(['dX', 0], ['dX', 1], ['dA', 0]), 2)
+    expect(cut.ndcgAtK).toBe(0)
+    expect(cut.contextPrecisionAtK).toBe(0)
+    const miss = evaluateCase(one, hits(['dX', 0]), 5)
+    expect(miss.ndcgAtK).toBe(0)
+    expect(miss.contextPrecisionAtK).toBe(0)
+  })
+
+  it('分块级目标只看 docId+seq：同文档别的分块不算相关', () => {
+    const chunk: KbEvalCase = { id: 'q2', query: 'x', expected: [{ docId: 'dB', seq: 2 }] }
+    const r = evaluateCase(chunk, hits(['dB', 0], ['dB', 1], ['dB', 2]), 5)
+    expect(r.ndcgAtK).toBeCloseTo(1 / Math.log2(4), 10)
+    expect(r.contextPrecisionAtK).toBeCloseTo(1 / 3, 10)
+  })
+
+  it('汇总逐题平均；空卷面为 0', () => {
+    const sum = summarizeEval(set(), { q1: hits(['dA', 0]), q2: hits(['dB', 2]) }, 5)
+    // q1：1 目标第 1 名 ⇒ 1；q2：2 目标中 1 个在第 1 名 ⇒ nDCG=1/(1+1/log2(3))，CP=1
+    const q2Ndcg = 1 / (1 + 1 / Math.log2(3))
+    expect(sum.ndcgAtK).toBeCloseTo((1 + q2Ndcg) / 2, 10)
+    expect(sum.contextPrecisionAtK).toBeCloseTo(1, 10)
+    const empty = summarizeEval({ ...set(), cases: [] }, {}, 5)
+    expect(empty.ndcgAtK).toBe(0)
+    expect(empty.contextPrecisionAtK).toBe(0)
+  })
+})
+
 describe('summarizeEval — 整份卷子', () => {
   it('recall@k / missedCases / mrr / medianRank 逐个对得上', () => {
     const s = set()
@@ -228,6 +279,8 @@ describe('toEvalMetrics — 顶栏指标摘取', () => {
     expect(m.sourceCoverageAtK).toBeCloseTo(2 / 3, 10)
     expect(m.missingSourceCount).toBe(1)
     expect(m.recallAtK).toBeCloseTo(0.75, 10)
+    expect(m.ndcgAtK).toBeCloseTo((1 + 1 / (1 + 1 / Math.log2(3))) / 2, 10)
+    expect(m.contextPrecisionAtK).toBeCloseTo(1, 10)
     expect('perCase' in m).toBe(false)
   })
 })
