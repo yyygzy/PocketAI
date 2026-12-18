@@ -774,8 +774,9 @@ describe('§364 闸门：waitFor 的门不许等 A、断言却读 B（屏）', (
       'tests/renderer-mcp-none-mode-save.test.tsx:58 -> :59',
       'tests/renderer-provider-http-confirm.test.tsx:58 -> :59',
       'tests/renderer-provider-http-confirm.test.tsx:64 -> :65',
-      // SEC-16-11（reveal token）给本文件上方用例补桩后这颗「不在场」判据再次下移 293→298，判语本身不变（人工过目确认：同用例同形状）
-      'tests/renderer-provider-settings.test.tsx:298 -> :299',
+      // SEC-16-11（reveal token）给本文件上方用例补桩后这颗「不在场」判据再次下移 293→298，判语本身不变（人工过目确认：同用例同形状）；
+      // 拉取模型迟到回包那组用例又插在它前面 ⇒ 298→309，门与断言各下移 11 行，形状与判语一字未动。
+      'tests/renderer-provider-settings.test.tsx:309 -> :310',
       'tests/renderer-websearch-b3.test.tsx:94 -> :96', // §404 现量＋10：补搜索深度三档（档位选择与行内说明）插在上方，形状与判语一字未动；SEC-1 收口批删掉确认弹层后整体上移；原生 select→自绘 Select 后 helper 多了几行，门与断言各再下移 20 行，判语不变
       'tests/renderer-wizard-328.test.tsx:226 -> :227', // U-01：安全步 helper 插入后行号下移；原生 select→自绘 Select 批再插几行 helper，整体又下移 4 行，判定语义未变
       'tests/capability-visibility-428.test.tsx:103 -> :104', // §429 迁移（原 §436 判语沿用）：门等 `reads === 1`（失败那一发已发出、渲染已重跑），紧随断言网格没长出假 0；门与断言读同一屏、失败落屏与计数条件同批 ⇒ 只会漏报，不会假红。

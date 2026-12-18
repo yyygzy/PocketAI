@@ -60,6 +60,10 @@ export const ProviderSettings: React.FC = () => {
   // 必须用 ref 读"现在编辑的是谁"，否则切到另一家后会把 A 的明文写进 B 的表单。
   const editingIdRef = useRef<string | null>(null)
   editingIdRef.current = editing?.id ?? null
+  // 同 id 也可能在拉取挂起期间被改名/改启用集/重新保存；只替换 models 时必须以"此刻"的草稿为底，
+  // 不能把点击拉取那一刻捕获的整份 editing 盖回去。
+  const editingRef = useRef<ProviderRecord | null>(null)
+  editingRef.current = editing
   const [keysText, setKeysText] = useState('')
   // 密钥框当前是掩码视图还是已揭示的明文（主进程列表只回掩码，见 handlers/providers.ts）
   const [keysRevealed, setKeysRevealed] = useState(false)
@@ -438,9 +442,13 @@ export const ProviderSettings: React.FC = () => {
       setNotice({ ok: false, text: t('provider.saveFirst') })
       return
     }
+    const fetchId = editing.id
     setNotice({ ok: true, text: t('provider.fetching') })
     try {
-      const models = await window.pocketai.fetchModels(editing.id)
+      const models = await window.pocketai.fetchModels(fetchId)
+      // 拉取挂起期间用户可能切到另一家、改名/改启用集，甚至删掉这台；迟到的回包不许把表单跳回去。
+      // 失败回包同理：切走之后那句失败属于旧对象，不该挂在新对象的通知上。
+      if (editingIdRef.current !== fetchId) return
       // safeHandle 的失败是**返回值不是 rejection**：这条通道成功时返回 string[]，失败时是 {ok:false,error}。
       // 不判形状就把对象写进 editing.models，下一帧 `editing.models.map()` 直接抛 ⇒ **整个应用白屏**
       // （B78 真 Electron 自测就是这么撞到的：一个"拉取模型失败"把界面抹平了）。
@@ -449,11 +457,13 @@ export const ProviderSettings: React.FC = () => {
         setNotice({ ok: false, text: t('provider.fetchFail', { e: why }) })
         return
       }
-      // 拉取只替换 models，保留 editing.enabledModels（显式白名单下新模型默认不启用，方案 §3.4）
-      setEditing({ ...editing, models })
-      // 新增的「未启用」模型数：NULL 口径下全部自动启用 ⇒ 恒为 0；显式白名单下 = 不在白名单里的新模型
-      const nextEnabledSet = new Set(editing.enabledModels ?? models)
+      const current = editingRef.current
+      if (!current || current.id !== fetchId) return
+      // 拉取只替换 models，保留当前草稿的其余字段（含挂起期间改过的名称、Key、启用集）；
+      // 新增的「未启用」模型数也按当前启用集算，NULL 口径下全部自动启用 ⇒ 恒为 0。
+      const nextEnabledSet = new Set(current.enabledModels ?? models)
       const addedDisabled = models.filter((m) => !nextEnabledSet.has(m)).length
+      setEditing((cur) => (cur && cur.id === fetchId ? { ...cur, models } : cur))
       setNotice({
         ok: true,
         text:
@@ -463,7 +473,7 @@ export const ProviderSettings: React.FC = () => {
       })
       await load()
     } catch (e) {
-      setNotice({ ok: false, text: t('provider.fetchFail', { e: errText(e) }) })
+      if (editingIdRef.current === fetchId) setNotice({ ok: false, text: t('provider.fetchFail', { e: errText(e) }) })
     }
   }
 

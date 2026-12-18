@@ -4,7 +4,7 @@
 // ② 已缓存模型可逐个移除，且移除是"改这条记录"（保留 id），不是新建。
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach } from 'vitest'
-import { screen, fireEvent, waitFor } from '@testing-library/react'
+import { screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { mountWithProviders, stubPocketai, pocketaiCalls } from './helpers/renderer'
 import { ProviderSettings } from '../src/renderer/src/modules/settings/ProviderSettings'
 import { zh } from '../src/renderer/src/i18n/zh'
@@ -19,6 +19,17 @@ const GLM: ProviderRecord = {
   models: ['glm-4.6', 'glm-5'],
   enabled: true,
   createdAt: 1
+}
+
+const OTHER: ProviderRecord = {
+  id: 'p-other',
+  type: 'openai-compatible',
+  name: '另一家',
+  baseUrl: 'https://example.com/v1',
+  apiKeys: ['••••other'],
+  models: ['other-1'],
+  enabled: true,
+  createdAt: 2
 }
 
 const saved: ProviderRecord[] = []
@@ -377,5 +388,78 @@ describe('探测中那颗「停止」（V4-Iter-246）', () => {
     expect(await screen.findByText('隐私锁未解锁')).toBeTruthy()
     expect(screen.queryByText(/此刻没有正在跑的探测/)).toBeNull()
     resolve({ entry: verdictFor('p-glm', 'glm-5'), error: null })
+  })
+})
+
+// 拉取模型跨 await：点击那一刻捕获的 editing 是旧草稿。回包若整对象写回，
+// 挂起期间切台/改名/改启用集都会被旧回包抹掉；更糟的是切台后保存会把旧 id 与旧 Key 发给服务端。
+describe('拉取模型的迟到回包不许盖掉当前编辑对象', () => {
+  const setup = (): { resolve: (models: unknown) => void } => {
+    let resolve!: (models: unknown) => void
+    const pending = new Promise<unknown>((r) => {
+      resolve = r
+    })
+    stubPocketai({
+      listProviders: () => [GLM, OTHER],
+      saveProvider: (r) => {
+        saved.push(r as ProviderRecord)
+        return r
+      },
+      deleteProvider: () => ({ ok: true }),
+      requestProviderRevealToken: () => ({ ok: true, token: 'test-token' }),
+      revealProviderKeys: () => ({ apiKeys: [] }),
+      fetchModels: () => pending,
+      testProvider: () => ({ ok: true }),
+      listDelegateCapabilities: () => [],
+      probeDelegateCapability: () => ({ entry: { capability: 'unknown' }, error: null })
+    })
+    return { resolve }
+  }
+
+  it('挂起时切到另一家：旧回包只丢弃，表单不跳回旧家，保存也不带旧 id', async () => {
+    const { resolve } = setup()
+    await openGlm()
+    fireEvent.click(screen.getByRole('button', { name: '拉取模型' }))
+    fireEvent.click(await screen.findByText('另一家'))
+    expect(nameInput().value).toBe('另一家')
+    expect(keyBox().value).toBe('••••other')
+
+    await act(async () => {
+      resolve(['glm-4.6-new'])
+      await Promise.resolve()
+    })
+
+    expect(nameInput().value).toBe('另一家')
+    expect(keyBox().value).toBe('••••other')
+    expect(screen.getAllByText('other-1').length).toBeGreaterThan(0)
+    expect(screen.queryByText('glm-4.6-new')).toBeNull()
+    // 旧那一发的成功提示也不许挂到新对象的通知上
+    expect(screen.queryByText('拉取成功，共 1 个模型')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(await screen.findByText('已保存：另一家')).toBeTruthy()
+    expect(saved).toHaveLength(1)
+    expect(saved[0]!.id).toBe('p-other')
+    expect(saved[0]!.models).toEqual(['other-1'])
+  })
+
+  it('挂起期间改名并改了启用集：回包只换模型，不回滚草稿，新增数按当前启用集算', async () => {
+    const { resolve } = setup()
+    await openGlm()
+    fireEvent.click(screen.getByRole('button', { name: '拉取模型' }))
+    // 两处都在回包之前发生：捕获的 editing 里既没有新名字，也还是 NULL 启用集
+    fireEvent.change(nameInput(), { target: { value: '改名中' } })
+    fireEvent.click(screen.getByLabelText('停用（保留缓存）: glm-4.6'))
+    expect(screen.getByText('已启用（1）')).toBeTruthy()
+
+    await act(async () => {
+      resolve(['glm-4.6', 'glm-5', 'glm-6'])
+      await Promise.resolve()
+    })
+
+    expect(await screen.findByText(/新增 2 个未启用模型/)).toBeTruthy()
+    expect(nameInput().value).toBe('改名中')
+    expect(screen.getByText('全部模型（3）')).toBeTruthy()
+    expect(screen.getByText('已启用（1）')).toBeTruthy()
   })
 })
