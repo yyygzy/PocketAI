@@ -1170,12 +1170,16 @@ export const RecoveryKeyCard: React.FC<{ setNotice: NoticeFn }> = ({ setNotice }
   const [carriedFrom, setCarriedFrom] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [shownCode, setShownCode] = useState('')
+  // 挂载读与生成/删除后的重读共用代次：迟到回包不得覆盖用户刚产生的状态
+  const refreshSeqRef = useRef(0)
 
   const refresh = useCallback(
-    () =>
-      window.pocketai
+    () => {
+      const seq = ++refreshSeqRef.current
+      return window.pocketai
         .hasRecoveryKey()
         .then((v) => {
+          if (seq !== refreshSeqRef.current) return
           if (hasIpcFailed(v)) {
             setNotice({ ok: false, text: ipcFailText(v, t('common.unknownError')) })
             return
@@ -1183,7 +1187,8 @@ export const RecoveryKeyCard: React.FC<{ setNotice: NoticeFn }> = ({ setNotice }
           setHasKey(v.has)
           setCarriedFrom(v.carriedFrom)
         })
-        .catch(reportIpcError('settings.hasRecoveryKey')),
+        .catch(reportIpcError('settings.hasRecoveryKey'))
+    },
     [t]
   )
   useEffect(() => {

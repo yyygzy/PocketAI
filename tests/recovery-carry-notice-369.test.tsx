@@ -10,7 +10,7 @@
 // 每处都配一条正向对照（②③④），摘掉条件就会红。
 // 屏上那句话的探针串**从字典里现取**，不手抄中文（§355 那一档"手抄中文"只有闸门看得见）。
 import { describe, it, expect, beforeAll } from 'vitest'
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { mountWithProviders, stubPocketai } from './helpers/renderer'
 import { RecoveryKeyCard } from '../src/renderer/src/modules/settings/SettingsModule'
 import { zh } from '../src/renderer/src/i18n/zh'
@@ -89,6 +89,39 @@ describe('① 那把包是扫回来的 ⇒ 屏上要点名那份文件', () => {
     // 否则这一句读的是"发出那一刻"的屏，负载窗里会假红（闸门 waitfor-gate-364 第一趟就把这里抓出来了）
     await settle()
     expect(hasCarrySentence()).toBe(false)
+  })
+})
+
+describe('③ 恢复码状态 — 挂载读的迟到回包', () => {
+  it('用户生成恢复码后，挂载那发迟到的 has:false 回包不得把「已设置」拨回「未设置」', async () => {
+    let resolveMount!: (v: unknown) => void
+    const mountRead = new Promise<unknown>((resolve) => {
+      resolveMount = resolve
+    })
+    let call = 0
+    notices.length = 0
+    stubPocketai({
+      hasRecoveryKey: () => {
+        call += 1
+        // 第一发（挂载）：故意挂住；第二发（生成后重读）：带回新值 has:true
+        return (call === 1 ? mountRead : Promise.resolve({ has: true, carriedFrom: null })) as never
+      },
+      generateRecoveryKey: () => ({ ok: true, code: 'ABCD-EFGH' }) as never
+    })
+    mountWithProviders(<RecoveryKeyCard setNotice={setNotice} />)
+
+    // 挂载读仍在飞时用户点生成：generate 内部乐观置位并重读
+    fireEvent.click(await screen.findByText(L('enc.recoveryGenerate')))
+    await settle()
+    expect(screen.getAllByText(L('enc.recoverySet')).length, '重读回包落地后应为已设置').toBe(1)
+
+    // 此时挂载读才回，带回旧值 has:false
+    await act(async () => {
+      resolveMount({ has: false, carriedFrom: null })
+    })
+    expect(screen.getAllByText(L('enc.recoverySet')).length, '迟到回包不得拨回未设置').toBe(1)
+    expect(screen.queryAllByText(L('enc.recoveryNotSet')).length).toBe(0)
+    expect(call, '挂载 + 生成后重读，共两发').toBe(2)
   })
 })
 
