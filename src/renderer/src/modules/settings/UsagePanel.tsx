@@ -53,6 +53,13 @@ export const UsagePanel: React.FC = () => {
   // §376：producer（listUsageDetail）在行数超上限时如实回 truncated=true；footer 的合计只覆盖
   // 已展示的那部分，不接这个 flag 就会被读成「这一窗全量」⇒对话框每次开都要重置、成功才写
   const [detailTruncated, setDetailTruncated] = useState(false)
+  // 明细弹窗请求序号：会话/助手两个维度共用一台弹窗，A→B 快速切换（或关闭）时，
+  // 迟到的 A 响应不许覆盖 B 的明细/加载态。每次开启或关闭都自增，旧序号的回包一律丢弃。
+  const detailReqRef = useRef(0)
+  const closeDetail = useCallback(() => {
+    detailReqRef.current += 1
+    setDetail(null)
+  }, [])
   // 预算提醒：daily/monthly 上限（null=不限）+ 今日/本月已花估算
   const [budget, setBudget] = useState<UsageBudgetStatus | null>(null)
   const [budgetEditing, setBudgetEditing] = useState(false)
@@ -63,12 +70,14 @@ export const UsagePanel: React.FC = () => {
   const [budgetSaving, setBudgetSaving] = useState(false)
 
   const openDetail = useCallback(async (id: string, title: string) => {
+    const req = ++detailReqRef.current
     setDetail({ title, showConv: false })
     setDetailLoading(true)
     setDetailItems([])
     setDetailTruncated(false)
     try {
       const r = await window.pocketai.getUsageDetail(days, EXPORT_LIMIT, id)
+      if (req !== detailReqRef.current) return // 已切到别的明细/已关闭，丢弃这次迟到响应
       // safeHandle 的失败是 resolve 的 {ok:false}：不判就 setDetailItems(对象.items=undefined) ⇒ 550 行 .map 崩
       if (hasIpcFailed(r)) toast.error(t('common.opFailed', { msg: ipcFailText(r, t('common.unknownError')) }))
       else {
@@ -76,20 +85,22 @@ export const UsagePanel: React.FC = () => {
         setDetailTruncated(r.truncated)
       }
     } catch (e) {
-      reportIpcError('usage.detail')(e)
+      if (req === detailReqRef.current) reportIpcError('usage.detail')(e)
     } finally {
-      setDetailLoading(false)
+      if (req === detailReqRef.current) setDetailLoading(false)
     }
   }, [days])
 
   // 助手维度明细：assistantId 为 null 表示自由会话（排行里聚合为「(未知助手)」）
   const openAsstDetail = useCallback(async (assistantId: string | null, name: string) => {
+    const req = ++detailReqRef.current
     setDetail({ title: name, showConv: true })
     setDetailLoading(true)
     setDetailItems([])
     setDetailTruncated(false)
     try {
       const r = await window.pocketai.getUsageDetail(days, EXPORT_LIMIT, undefined, assistantId)
+      if (req !== detailReqRef.current) return // 已切到别的明细/已关闭，丢弃这次迟到响应
       // safeHandle 的失败是 resolve 的 {ok:false}：不判就 setDetailItems(对象.items=undefined) ⇒ 550 行 .map 崩
       if (hasIpcFailed(r)) toast.error(t('common.opFailed', { msg: ipcFailText(r, t('common.unknownError')) }))
       else {
@@ -97,9 +108,9 @@ export const UsagePanel: React.FC = () => {
         setDetailTruncated(r.truncated)
       }
     } catch (e) {
-      reportIpcError('usage.detail')(e)
+      if (req === detailReqRef.current) reportIpcError('usage.detail')(e)
     } finally {
-      setDetailLoading(false)
+      if (req === detailReqRef.current) setDetailLoading(false)
     }
   }, [days])
 
@@ -631,7 +642,7 @@ export const UsagePanel: React.FC = () => {
       {detail && (
         <div
           className="fixed inset-0 z-[9998] flex items-center justify-center bg-[var(--color-modal-overlay)] backdrop-blur-sm p-4"
-          onClick={() => setDetail(null)}
+          onClick={closeDetail}
         >
           <div
             className="w-full max-w-2xl max-h-[80vh] flex flex-col rounded-[var(--radius-lg)] bg-[var(--color-bg-elevated)] border border-[var(--color-border)] shadow-[var(--shadow-soft)]"
@@ -643,7 +654,7 @@ export const UsagePanel: React.FC = () => {
                 <div className="text-[11px] text-[var(--color-text-muted)]">{t('usage.detailSubtitle', { days })}</div>
               </div>
               <button
-                onClick={() => setDetail(null)}
+                onClick={closeDetail}
                 className="ml-auto p-1 rounded text-[var(--color-text-muted)] hover:bg-[var(--color-sidebar)]"
                 title={t('common.close')}
               >

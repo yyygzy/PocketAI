@@ -714,7 +714,10 @@ describe('§364 闸门：waitFor 的门不许等 A、断言却读 B（屏）', (
       'tests/renderer-appearance-panel.test.tsx': 4,
       // 翻译页 ack 回执回归：清空/删除要等列表从屏上消失，再断言空态与 toast 面。
       // 上限＝现数 6，不留余量。
-      'tests/translate-ack-ok-true.test.tsx': 6
+      'tests/translate-ack-ok-true.test.tsx': 6,
+      // 用量明细弹窗竞态：1 颗门等两个会话详情按钮落地（门后只读按钮数量，不存在型）；
+      // 上限＝现数 1，不留余量。
+      'tests/usage-detail-race.test.tsx': 1
     }
     const sum = Object.values(PER_FILE_AWAITS).reduce((a, b) => a + b, 0)
     expect(sum, '逐文件合计必须等于总量（两套读法同源）').toBe(ALL.awaits)
