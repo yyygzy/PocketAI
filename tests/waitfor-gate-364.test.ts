@@ -478,7 +478,9 @@ describe('§364 闸门：waitFor 的门不许等 A、断言却读 B（屏）', (
       'tests/backup-cloud-time-327.test.tsx': 4,
       'tests/backup-late-response-324.test.tsx': 27,
       'tests/backup-merge-stopped-notice-315.test.tsx': 6,
-      'tests/backup-stale-banner-325.test.tsx': 15,
+      // §325 定时备份竞态回归：上传后那发 get 在飞时改开关的用例新增 4 颗门，
+      // 都等"请求真的发出"再读勾选态，避免桩到货慢一步造成假红；上限＝现数 19，不留余量。
+      'tests/backup-stale-banner-325.test.tsx': 19,
       // §429：技能市场孤儿文件删除后，四份按它源码约定写的用例整体迁到能力中心（文件随之改名），
       // 上限＝迁移后的现数，不留余量；绑定那一份里两条靠"切 tab 叠两发在飞读"的并发用例因触发路径消失而删除
       // （在线索引那份的并发契约没有丢，②③⑤合并重写仍在上表）。

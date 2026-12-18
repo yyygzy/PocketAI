@@ -81,4 +81,19 @@ describe('Ollama 面板 Jev 决策区', () => {
     await waitFor(() => expect(screen.getByText(/model "nimble" not found/)).not.toBeNull())
     expect(screen.queryByTestId('ollama-decision-result')).toBeNull()
   })
+
+  it('Jev 开关写入返回 {ok:false} → 复选框回滚到原值，不能让 UI 与服务端分裂', async () => {
+    stubPocketai({
+      ...baseStubs(() => ({ ok: true, data: okData })),
+      getJevReviewPrefs: () => ({ enabled: false, model: 'tev1:0.8b', threshold: 0.7 }),
+      setJevReviewPrefs: () => ({ ok: false, error: '写入失败' })
+    } as never)
+    mountWithProviders(<OllamaPanel />)
+    const box = await screen.findByTestId('ollama-jev-review-toggle') as HTMLInputElement
+    expect(box.checked).toBe(false)
+
+    fireEvent.click(box)
+    await screen.findByText(/写入失败/)
+    expect(box.checked, '服务端没开成功，乐观勾选必须还原').toBe(false)
+  })
 })

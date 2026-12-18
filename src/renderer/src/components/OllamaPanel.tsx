@@ -619,6 +619,9 @@ export const OllamaPanel: React.FC<{ compact?: boolean }> = ({ compact = false }
                         setJevReviewErr('')
                       } else {
                         setJevReviewErr(r.error || t('common.unknownError'))
+                        // U-12：safeHandle 的失败是 resolve 的 {ok:false}，也要还原乐观更新，
+                        // 否则界面停在"已开启"而服务端仍是关闭的
+                        setJevReview((prev) => prev ? { ...prev, enabled: prevEnabled } : prev)
                       }
                     }).catch((err: unknown) => {
                       setJevReviewErr(errText(err, t('common.unknownError')))
