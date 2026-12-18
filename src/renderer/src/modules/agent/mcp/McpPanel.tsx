@@ -48,6 +48,8 @@ export const McpPanel: React.FC = () => {
   const toast = useToast()
   // §333：handleDelete 那颗原生 confirm 收到 askConfirm，与其他五发统一
   const { confirm: askConfirm, dialog: confirmDialog } = useConfirm()
+  // load 序号：删除/重试会再拉一次，旧那发迟到回包不得覆盖新列表（否则已删服务"复活"）
+  const loadSeqRef = useRef(0)
   const [records, setRecords] = useState<McpServerRecord[]>([])
   // 目录元数据（含远程索引覆盖）：列表卡片据此显示「它能干什么」。读失败只影响摘要，不挡清单
   const [catalogEntries, setCatalogEntries] = useState<McpCatalogEntry[]>([])
@@ -244,13 +246,17 @@ export const McpPanel: React.FC = () => {
   }
 
   const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current
     const [recs, runs] = await Promise.all([
       window.pocketai.listMcpServers(),
       window.pocketai.getMcpRuntimes()
     ])
+    // 这一发已被更新的 load 取代 ⇒ 整发丢弃，不许迟到回包覆盖新列表
+    if (seq !== loadSeqRef.current) return
     // 目录摘要单独读：读不到（含旧桥/测试桩没有该通道）只影响卡片文案，不许拖垮清单与运行状态
     try {
       const catalog = await window.pocketai.listMcpCatalog()
+      if (seq !== loadSeqRef.current) return
       if (hasIpcFailed(catalog) || !Array.isArray(catalog.entries)) {
         toast.error(hasIpcFailed(catalog) ? (catalog.error ?? t('common.unknownError')) : t('common.unknownError'))
       } else {
@@ -261,6 +267,7 @@ export const McpPanel: React.FC = () => {
     }
     try {
       const oauth = await window.pocketai.listMcpOauthViews()
+      if (seq !== loadSeqRef.current) return
       if (hasIpcFailed(oauth) || !Array.isArray(oauth.views)) {
         toast.error(hasIpcFailed(oauth) ? (oauth.error ?? t('common.unknownError')) : t('common.unknownError'))
       } else {
@@ -285,8 +292,12 @@ export const McpPanel: React.FC = () => {
   }, [t, toast])
 
   useEffect(() => {
+    // load() 开头同步递增序号，调用之后再读即为本发序号
+    const pending = load()
+    const seq = loadSeqRef.current
     // load 内部无 try-catch，需挂 .catch 避免未处理 rejection；reject 面两半同一句原因
-    void load().catch((e: unknown) => {
+    void pending.catch((e: unknown) => {
+      if (seq !== loadSeqRef.current) return
       const msg = errText(e, '')
       setServersUnread({ error: msg })
       setRuntimeUnread({ error: msg })

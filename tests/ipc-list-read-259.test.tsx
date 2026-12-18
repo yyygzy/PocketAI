@@ -7,7 +7,7 @@
 // 收口形状照仓里既有的脸，且**逐发点名**（§257 的口径）：两个状态各自说话，不合并成一句"整屏不可信"。
 // @vitest-environment jsdom
 import { describe, it, expect } from 'vitest'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import fs from 'node:fs'
 import path from 'node:path'
 import { mountWithProviders, stubPocketai } from './helpers/renderer'
@@ -110,6 +110,49 @@ DBG-BODY=${JSON.stringify(bodyText().slice(0,160))}
     fireEvent.click(btn)
     await waitFor(() => expect(alerts()).toEqual([]))
     expect(screen.getAllByText('探针服务').length).toBeGreaterThan(0)
+  })
+})
+
+// ───────── ③ load 序号：并发重读时旧回包不得让已删服务"复活" ─────────
+
+describe('③ MCP load 序号 — 迟到的旧回包不得覆盖新列表', () => {
+  it('旧 load 的回包晚于新 load 到达时，旧列表不得覆盖新列表、已 clear 的服务不得复活', async () => {
+    let resolveFirst!: (v: unknown) => void
+    const firstList = new Promise<unknown>((resolve) => {
+      resolveFirst = resolve
+    })
+    let call = 0
+    const read = (): unknown => {
+      call += 1
+      // 第一发（挂载）：故意挂住，带回一台服务；第二发（模板创建后重读）：带回空列表
+      return call === 1 ? firstList : []
+    }
+    stubPocketai(mcpStubs({
+      listMcpServers: read,
+      getMcpRuntimes: () => [],
+      saveMcpServer: () => ({ ...RECORD, name: 'memory' })
+    }))
+    mountWithProviders(<McpPanel />)
+
+    // 第一发未回 ⇒ 先没有任何服务卡片
+    expect(screen.queryAllByText('探针服务').length).toBe(0)
+    // 趁第一发在飞，从模板建一台 ⇒ saveMcpServer 后触发第二发 load（读到空列表）
+    fireEvent.click(screen.getByText(L('agent.templates')))
+    const card = await screen.findByText('memory').then((el) => el.closest('div[class*="rounded"]') as HTMLElement)
+    const createBtn = Array.from(card.querySelectorAll('button')).find((b) => (b.textContent ?? '').trim() === L('agent.tplCreate'))
+    if (!createBtn) throw new Error('模板卡片 memory 上找不到「创建」按钮')
+    fireEvent.click(createBtn)
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    expect(screen.queryAllByText('探针服务').length, '第二发空列表落地后不应有旧服务').toBe(0)
+
+    // 此刻第一发才迟到回包，带回旧服务；新序号已到第二发，旧回包必须被丢弃
+    await act(async () => {
+      resolveFirst([RECORD])
+    })
+    expect(screen.queryAllByText('探针服务').length, '迟到的旧回包不得让服务复活').toBe(0)
+    expect(call, '挂载 + 模板创建后重读，共两发').toBe(2)
   })
 })
 
