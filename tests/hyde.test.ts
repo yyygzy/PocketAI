@@ -20,15 +20,27 @@ const mocks = vi.hoisted(() => ({
         streamChat: ReturnType<typeof vi.fn>
       }
     | null,
+  // 路线④深化：隐私分流可操控返回值与实际调用的 provider
+  target: null as null | { target: { providerId: string; model: string } },
+  ids: [] as string[],
   reset() {
     this.adapter = null
+    this.target = null
+    this.ids.length = 0
   }
 }))
 
 vi.mock('../src/main/providers/manager', () => ({
   providerManager: {
-    getAdapter: () => mocks.adapter
+    getAdapter: (providerId: string) => {
+      mocks.ids.push(providerId)
+      return mocks.adapter
+    }
   }
+}))
+vi.mock('../src/main/agent/privacy-divert', () => ({
+  resolvePrivacyLocalTarget: () => mocks.target,
+  resolvePrivacyImageLocalTarget: () => null
 }))
 
 beforeEach(() => {
@@ -78,6 +90,18 @@ describe('generateHypotheticalDoc 假设文档生成', () => {
       throw new Error('网络炸了')
     })
     await expect(generateHypotheticalDoc('q', 'p', 'm')).resolves.toBeNull()
+  })
+
+  it('路线④深化：隐私分流命中 ⇒ 用本地 provider/model 发起', async () => {
+    mocks.target = { target: { providerId: 'ollama-local', model: 'qwen-local' } }
+    const r = await generateHypotheticalDoc('我的手机号是13800138000', 'p1', 'm1')
+    expect(r).toBe('假设性答案段落')
+    expect(mocks.ids.at(-1), '敏感查询不得再发往用户选的云端').toBe('ollama-local')
+    expect(mocks.adapter!.streamChat).toHaveBeenCalledWith(
+      expect.any(Array),
+      expect.objectContaining({ model: 'qwen-local' }),
+      expect.any(Object)
+    )
   })
 
   it('调用超时：中止底层请求并返回 null（走降级）', async () => {

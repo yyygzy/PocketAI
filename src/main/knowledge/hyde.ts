@@ -3,6 +3,7 @@
 // 失败时返回 null，由调用方降级用原 query 检索。
 import { providerManager } from '../providers/manager'
 import { withLlmTimeout } from './llm-timeout'
+import { tryResolvePrivacyLocalTarget } from '../agent/privacy-divert-lazy'
 
 /**
  * HyDE 单次调用超时：真机 qwen2.5:3b 实测约 8.6s，20s 留足余量；
@@ -42,11 +43,16 @@ export async function generateHypotheticalDoc(
   providerId: string,
   model: string
 ): Promise<string | null> {
-  const cacheKey = `${providerId}::${model}::${query}`
+  // 路线④深化：隐私开关开启且查询命中敏感内容、本地过硬门禁 ⇒ 本轮改走本地（缓存键按实际目标隔离）
+  const divert = await tryResolvePrivacyLocalTarget({ userInput: query })
+  const effectiveProviderId = divert?.target.providerId ?? providerId
+  const effectiveModel = divert?.target.model ?? model
+
+  const cacheKey = `${effectiveProviderId}::${effectiveModel}::${query}`
   const cached = cacheGet(hydeCache, cacheKey)
   if (cached !== undefined) return cached  // 包括 null
 
-  const adapter = providerManager.getAdapter(providerId)
+  const adapter = providerManager.getAdapter(effectiveProviderId)
   if (!adapter) return null
 
   let result: string | null
@@ -57,7 +63,7 @@ export async function generateHypotheticalDoc(
           { role: 'system', content: HYDE_SYSTEM_PROMPT },
           { role: 'user', content: query }
         ],
-        { model, temperature: 0.7, maxTokens: 300, signal },
+        { model: effectiveModel, temperature: 0.7, maxTokens: 300, signal },
         { onDelta: () => {} }
       )
     )

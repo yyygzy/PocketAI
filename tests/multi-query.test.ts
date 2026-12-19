@@ -2,12 +2,24 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const H = vi.hoisted(() => ({
-  adapter: null as { streamChat: (...args: unknown[]) => Promise<{ content: string }> } | null
+  adapter: null as { streamChat: (...args: unknown[]) => Promise<{ content: string }> } | null,
+  // 路线④深化：隐私分流可操控返回值与实际调用的 provider
+  target: null as null | { target: { providerId: string; model: string } },
+  ids: [] as string[]
 }))
 
 // mock providerManager，避免加载真实 provider 链路
 vi.mock('../src/main/providers/manager', () => ({
-  providerManager: { getAdapter: () => H.adapter }
+  providerManager: {
+    getAdapter: (providerId: string) => {
+      H.ids.push(providerId)
+      return H.adapter
+    }
+  }
+}))
+vi.mock('../src/main/agent/privacy-divert', () => ({
+  resolvePrivacyLocalTarget: () => H.target,
+  resolvePrivacyImageLocalTarget: () => null
 }))
 
 import {
@@ -22,6 +34,8 @@ import {
 beforeEach(() => {
   clearMultiQueryCache()
   H.adapter = null
+  H.target = null
+  H.ids.length = 0
 })
 
 describe('parseMultiQueries — LLM 输出解析', () => {
@@ -94,5 +108,23 @@ describe('generateMultiQueries 调用与超时降级', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('路线④深化：隐私分流命中 ⇒ 用本地 provider/model 发起，且缓存按实际目标隔离', async () => {
+    H.target = { target: { providerId: 'ollama-local', model: 'qwen-local' } }
+    let seenModel = ''
+    H.adapter = {
+      streamChat: async (...args: unknown[]) => {
+        seenModel = String((args[1] as { model?: string })?.model ?? '')
+        return { content: '变体一\n变体二' }
+      }
+    }
+
+    await expect(generateMultiQueries('我的身份证号是110105199003071234', 'p1', 'm1')).resolves.toEqual([
+      '变体一',
+      '变体二'
+    ])
+    expect(H.ids.at(-1), '敏感查询不得再发往用户选的云端').toBe('ollama-local')
+    expect(seenModel).toBe('qwen-local')
   })
 })

@@ -5,6 +5,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { providerManager } from '../providers/manager'
+import { tryResolvePrivacyImageLocalTarget } from '../agent/privacy-divert-lazy'
 
 const OCR_SYSTEM_PROMPT = `你是 OCR 文字识别助手。提取图片中出现的全部文字内容，要求：
 - 保持原有的阅读顺序与段落结构，输出为纯文本（Markdown）
@@ -35,8 +36,13 @@ export async function ocrImageDataUrl(
   providerId: string,
   model: string
 ): Promise<string> {
-  const adapter = providerManager.getAdapter(providerId)
-  if (!adapter) throw new Error(`OCR provider 不可用: ${providerId}`)
+  // 路线④深化：隐私开关开启且本地 vision 过硬门禁 ⇒ 图片不出机，改走本地 Ollama
+  const divert = await tryResolvePrivacyImageLocalTarget()
+  const effectiveProviderId = divert?.target.providerId ?? providerId
+  const effectiveModel = divert?.target.model ?? model
+
+  const adapter = providerManager.getAdapter(effectiveProviderId)
+  if (!adapter) throw new Error(`OCR provider 不可用: ${effectiveProviderId}`)
 
   const result = await adapter.streamChat(
     [
@@ -49,7 +55,7 @@ export async function ocrImageDataUrl(
         ]
       }
     ],
-    { model, temperature: 0, maxTokens: 4096 },
+    { model: effectiveModel, temperature: 0, maxTokens: 4096 },
     { onDelta: () => {} }
   )
   const text = result.content.trim()

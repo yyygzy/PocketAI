@@ -8,6 +8,13 @@ const s = vi.hoisted(() => ({
   enabled: false,
   throwOnRead: false,
   calls: [] as Array<Record<string, unknown>>,
+  imageCalls: [] as Array<Record<string, unknown>>,
+  imageResult: null as null | {
+    target: { providerId: string; model: string }
+    tier: string
+    reasonCode: 'privacy_sensitive_to_local'
+    reason: string
+  },
   result: null as null | {
     target: { providerId: string; model: string }
     tier: string
@@ -28,6 +35,10 @@ vi.mock('../src/main/agent/model-router', () => ({
   pickPrivacyLocalTarget: (ctx: Record<string, unknown>) => {
     s.calls.push(ctx)
     return s.result
+  },
+  pickPrivacyImageLocalTarget: (ctx: Record<string, unknown>) => {
+    s.imageCalls.push(ctx)
+    return s.imageResult
   }
 }))
 vi.mock('../src/main/agent/model-capability-cache', () => ({
@@ -37,13 +48,15 @@ vi.mock('../src/main/logger', () => ({
   createLogger: () => ({ info: () => {}, warn: () => {}, error: () => {}, debug: () => {} })
 }))
 
-import { resolvePrivacyLocalTarget } from '../src/main/agent/privacy-divert'
+import { resolvePrivacyImageLocalTarget, resolvePrivacyLocalTarget } from '../src/main/agent/privacy-divert'
 
 beforeEach(() => {
   s.enabled = false
   s.throwOnRead = false
   s.calls.length = 0
   s.result = null
+  s.imageCalls.length = 0
+  s.imageResult = null
 })
 
 describe('resolvePrivacyLocalTarget', () => {
@@ -82,5 +95,36 @@ describe('resolvePrivacyLocalTarget', () => {
     s.throwOnRead = true
     expect(resolvePrivacyLocalTarget({ userInput: '身份证号 110105199003071234' })).toBeNull()
     expect(s.calls).toHaveLength(0)
+  })
+})
+
+describe('resolvePrivacyImageLocalTarget（图片无法做内容级判定）', () => {
+  it('开关关闭 ⇒ 不分流', () => {
+    expect(resolvePrivacyImageLocalTarget()).toBeNull()
+    expect(s.imageCalls).toHaveLength(0)
+  })
+
+  it('开关开启 ⇒ 按图片门禁判定（hasImageAttachments=true）并返回本地目标', () => {
+    s.enabled = true
+    s.imageResult = {
+      target: { providerId: 'ollama-vl', model: 'qwen2.5vl:3b' },
+      tier: 'entry',
+      reasonCode: 'privacy_sensitive_to_local',
+      reason: '图片不出机'
+    }
+
+    expect(resolvePrivacyImageLocalTarget()).toBe(s.imageResult)
+    expect(s.imageCalls).toHaveLength(1)
+    const ctx = s.imageCalls[0]!
+    expect(ctx.privacyLocalEnabled).toBe(true)
+    expect(ctx.hasImageAttachments).toBe(true)
+    expect(ctx.hasAttachments).toBe(true)
+  })
+
+  it('配置读取异常 ⇒ 按不分流处理', () => {
+    s.enabled = true
+    s.throwOnRead = true
+    expect(resolvePrivacyImageLocalTarget()).toBeNull()
+    expect(s.imageCalls).toHaveLength(0)
   })
 })

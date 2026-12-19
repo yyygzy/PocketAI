@@ -243,6 +243,23 @@ export function pickPrivacyLocalTarget(ctx?: RouteContext): PrivacyLocalTarget |
 }
 
 /**
+ * 路线④深化：图片类调用（OCR 等）的隐私本地目标。
+ * 图片无法做内容级判定（扫 base64 只会误报），因此只看「开关 + 本地 vision/上下文门禁」；
+ * 不满足就返回 null，调用方保持原来的云端视觉模型。
+ */
+export function pickPrivacyImageLocalTarget(ctx?: RouteContext): PrivacyLocalTarget | null {
+  if (!ctx?.privacyLocalEnabled) return null
+  const local = pickLocalCandidate({ ...ctx, hasAttachments: true, hasImageAttachments: true })
+  if (!local) return null
+  return {
+    target: { providerId: local.providerId, model: local.model },
+    tier: local.tier,
+    reasonCode: 'privacy_sensitive_to_local',
+    reason: `图片无法做内容级判定 → 数据不出机，分流本地 Ollama（${local.model} · tier=${local.tier}）`
+  }
+}
+
+/**
  * 路线④深化：隐私敏感内容自动路由本地。
  * 只在 cloudPrimary（云端为主、本地为辅）且最终落云端时生效；cloudOnly 是用户显式要求线上模型，不越权改道。
  * 本地仍须通过与模式 3 相同的硬禁区与上下文门禁；不满足则保持云端（不静默失败）。

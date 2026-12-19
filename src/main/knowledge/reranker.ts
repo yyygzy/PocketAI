@@ -8,6 +8,7 @@ import { generateStructured, describeStructuredError } from '../agent/structured
 import type { StructuredOutputError } from '../agent/structured-output'
 import type { RetrievedChunk } from '../../shared/types'
 import { withLlmTimeout, RetrievalTimeoutError } from './llm-timeout'
+import { tryResolvePrivacyLocalTarget } from '../agent/privacy-divert-lazy'
 
 /**
  * 单块送入重排的字符预算：默认块长 800，答案常在块尾——只取前 400 会让模型看不到答案，
@@ -165,13 +166,6 @@ export async function rerankChunks(
   // 只有一条候选时无需重排，这不算降级
   if (chunks.length <= 1) return chunks
 
-  const adapter = providerManager.getAdapter(providerId)
-  if (!adapter) {
-    onDegrade?.(`找不到服务商 adapter：${providerId}`)
-    onFallback?.()
-    return chunks
-  }
-
   const toRerank = chunks.slice(0, RERANK_MAX_CANDIDATES)
   const untouched = chunks.slice(RERANK_MAX_CANDIDATES)
   const chunkChars = Math.min(
@@ -182,6 +176,18 @@ export async function rerankChunks(
     .map((c, i) => `[${i + 1}] ${sampleChunkForRerank(c.content, chunkChars)}`)
     .join('\n\n')
   onSent?.({ chunkChars, candidates: toRerank.length })
+
+  // 路线④深化：查询或候选正文命中敏感内容、本地过硬门禁 ⇒ 本轮改走本地（重排要读用户的知识库正文）
+  const divert = await tryResolvePrivacyLocalTarget({ userInput: query, extraText: candidatesText })
+  const effectiveProviderId = divert?.target.providerId ?? providerId
+  const effectiveModel = divert?.target.model ?? model
+
+  const adapter = providerManager.getAdapter(effectiveProviderId)
+  if (!adapter) {
+    onDegrade?.(`找不到服务商 adapter：${effectiveProviderId}`)
+    onFallback?.()
+    return chunks
+  }
 
   const userPrompt = `查询：${query}\n\n候选片段：\n${candidatesText}\n\n请输出相关性评分 JSON。`
 
@@ -204,7 +210,7 @@ export async function rerankChunks(
           }
           const response = await adapter.streamChat(
             messages,
-            { model, temperature: 0, maxTokens: 512, signal },
+            { model: effectiveModel, temperature: 0, maxTokens: 512, signal },
             { onDelta: () => {} }
           )
           lastRaw = response.content ?? ''

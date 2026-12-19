@@ -222,6 +222,19 @@ describe('路线④契约闸门：设置页配置与界面接入（阶段4）', 
     for (const file of ['src/main/knowledge/ask-service.ts', 'src/main/translate/translate-service.ts']) {
       expect(read(file), `${file} 未接隐私分流`).toContain('resolvePrivacyLocalTarget(')
     }
+    // 知识检索（multi-query/hyde/rerank）与 OCR 走懒加载入口：顶层不拉 DB，不拖慢启动/测试
+    const lazy = read('src/main/agent/privacy-divert-lazy.ts')
+    expect(lazy).toContain('export async function tryResolvePrivacyLocalTarget')
+    expect(lazy).toContain('export async function tryResolvePrivacyImageLocalTarget')
+    for (const file of [
+      'src/main/knowledge/multi-query.ts',
+      'src/main/knowledge/hyde.ts',
+      'src/main/knowledge/reranker.ts'
+    ]) {
+      expect(read(file), `${file} 未接文本类隐私分流`).toContain('tryResolvePrivacyLocalTarget(')
+    }
+    expect(read('src/main/knowledge/ocr.ts')).toContain('tryResolvePrivacyImageLocalTarget(')
+    expect(read('src/main/agent/model-router.ts')).toContain('export function pickPrivacyImageLocalTarget')
   })
 
   it('用量服务回传设置：budget 状态带 routeDivertEnabled / routeDivertThreshold', () => {

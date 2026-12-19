@@ -5,7 +5,7 @@
 // 把配置读取、扫描文本拼接、tokens 估算收在这里，调用方只拿最终目标。
 import { appConfigRepo } from '../db/repositories/app-config.repo'
 import { getModelCapabilitiesSync } from './model-capability-cache'
-import { pickPrivacyLocalTarget, type PrivacyLocalTarget } from './model-router'
+import { pickPrivacyImageLocalTarget, pickPrivacyLocalTarget, type PrivacyLocalTarget } from './model-router'
 import { estimateRouteTokens } from './token-estimate'
 import { buildPrivacyScanText } from '../../shared/privacy-signal'
 import { createLogger } from '../logger'
@@ -43,6 +43,29 @@ export function resolvePrivacyLocalTarget(req: PrivacyDivertRequest): PrivacyLoc
       privacyLocalEnabled: true
     })
     if (local) log.info(`[route] 隐私敏感内容分流本地（非对话调用）：${local.reason}`)
+    return local
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 图片类调用（OCR/识图）的隐私分流：图片无法做内容级判定，开关开启且本地 vision 过硬门禁即改走本地。
+ * 任何异常都按「不分流」处理。
+ */
+export function resolvePrivacyImageLocalTarget(): PrivacyLocalTarget | null {
+  try {
+    if (!appConfigRepo.isRoutePrivacyLocalEnabled()) return null
+    const local = pickPrivacyImageLocalTarget({
+      userInput: '',
+      hasAttachments: true,
+      hasImageAttachments: true,
+      agentMode: false,
+      estTokens: 0,
+      capabilitiesFor: getModelCapabilitiesSync,
+      privacyLocalEnabled: true
+    })
+    if (local) log.info(`[route] 隐私图片分流本地（非对话调用）：${local.reason}`)
     return local
   } catch {
     return null

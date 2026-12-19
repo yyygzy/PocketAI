@@ -1711,7 +1711,7 @@ export const zh = {
   'usage.routeOfflineFallbackStateOn': '云端不可达回落本地：已开启',
   'usage.routeOfflineFallbackStateOff': '云端不可达回落本地：已关闭',
   'usage.routePrivacyLocal': '隐私敏感内容自动走本地',
-  'usage.routePrivacyLocalHint': '开启后，对话（云端优先）、Agent、知识库问答与翻译在检测到密钥、身份证号、银行卡号、手机号或隐私关键词，且本地 Ollama 满足能力与上下文门禁时，自动分流本地；云端专属模式不改变',
+  'usage.routePrivacyLocalHint': '开启后，对话（云端优先）、Agent、知识库问答与检索、翻译、图片识别在检测到密钥、身份证号、银行卡号、手机号或隐私关键词（图片按整图判定）且本地 Ollama 满足能力与上下文门禁时，自动分流本地；云端专属模式不改变',
   'usage.routePrivacyLocalStateOn': '隐私敏感内容自动走本地：已开启',
   'usage.routePrivacyLocalStateOff': '隐私敏感内容自动走本地：已关闭',
   'usage.budgetWarnToast': '预算提醒：{scope}估算花费 {symbol}{cost}，已达上限 {symbol}{limit} 的 {pct}%',

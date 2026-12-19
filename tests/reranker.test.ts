@@ -1,13 +1,25 @@
 // RAG reranker 测试：parseRerankScores 纯函数 + rerankChunks 的降级回调（A3）
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 
 /** 可控 adapter 桩：rerankChunks 的三条降级路都靠它触发 */
 const H = vi.hoisted(() => ({
-  adapter: null as { streamChat: (...args: unknown[]) => Promise<{ content: string }> } | null
+  adapter: null as { streamChat: (...args: unknown[]) => Promise<{ content: string }> } | null,
+  // 路线④深化：隐私分流可操控返回值与实际调用的 provider
+  target: null as null | { target: { providerId: string; model: string } },
+  ids: [] as string[]
 }))
 
 vi.mock('../src/main/providers/manager', () => ({
-  providerManager: { getAdapter: () => H.adapter }
+  providerManager: {
+    getAdapter: (providerId: string) => {
+      H.ids.push(providerId)
+      return H.adapter
+    }
+  }
+}))
+vi.mock('../src/main/agent/privacy-divert', () => ({
+  resolvePrivacyLocalTarget: () => H.target,
+  resolvePrivacyImageLocalTarget: () => null
 }))
 
 import {
@@ -367,5 +379,34 @@ describe('rerankChunks 的 onFallback 回调', () => {
     let fellBack = 0
     await rerankChunks('q', [chunks[0]!], 'p1', 'm1', undefined, undefined, () => fellBack++)
     expect(fellBack).toBe(0)
+  })
+})
+
+describe('rerankChunks 的隐私分流（路线④深化）', () => {
+  const chunks: RetrievedChunk[] = [
+    { chunkId: 'a', docId: 'd1', kbId: 'k1', seq: 0, docTitle: 'T1', content: '甲', score: 0.1 },
+    { chunkId: 'b', docId: 'd2', kbId: 'k1', seq: 1, docTitle: 'T2', content: '乙', score: 0.2 }
+  ]
+
+  afterEach(() => {
+    H.target = null
+    H.ids.length = 0
+  })
+
+  it('查询/候选命中敏感内容 ⇒ 用本地 provider/model 重排', async () => {
+    H.target = { target: { providerId: 'ollama-local', model: 'qwen-local' } }
+    let seenModel = ''
+    H.adapter = {
+      streamChat: async (...args: unknown[]) => {
+        seenModel = String((args[1] as { model?: string })?.model ?? '')
+        return { content: '[{"id":1,"score":0.9},{"id":2,"score":0.1}]' }
+      }
+    }
+
+    const out = await rerankChunks('身份证号 110105199003071234', chunks, 'p1', 'm1')
+
+    expect(H.ids.at(-1), '敏感查询/正文不得再发往用户选的云端').toBe('ollama-local')
+    expect(seenModel).toBe('qwen-local')
+    expect(out.map((c) => c.chunkId)).toEqual(['a', 'b'])
   })
 })
