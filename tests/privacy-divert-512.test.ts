@@ -32,6 +32,8 @@ vi.mock('../src/main/db/repositories/app-config.repo', () => ({
   }
 }))
 vi.mock('../src/main/agent/model-router', () => ({
+  // 与真实实现一致的「本地 = Ollama」判定
+  isLocalProvider: (providerId: string) => providerId.startsWith('ollama'),
   pickPrivacyLocalTarget: (ctx: Record<string, unknown>) => {
     s.calls.push(ctx)
     return s.result
@@ -96,6 +98,24 @@ describe('resolvePrivacyLocalTarget', () => {
     expect(resolvePrivacyLocalTarget({ userInput: '身份证号 110105199003071234' })).toBeNull()
     expect(s.calls).toHaveLength(0)
   })
+
+  it('用户当场选的就是本地 Ollama ⇒ 尊重选择，不再换成自动挑的本地模型', () => {
+    s.enabled = true
+    s.result = {
+      target: { providerId: 'ollama-auto', model: 'qwen-auto' },
+      tier: 'entry',
+      reasonCode: 'privacy_sensitive_to_local',
+      reason: '隐私命中'
+    }
+    expect(
+      resolvePrivacyLocalTarget({ userInput: '身份证号 110105199003071234', currentProviderId: 'ollama-picked' })
+    ).toBeNull()
+    expect(s.calls).toHaveLength(0)
+    // 云端 provider 仍然照常分流
+    expect(
+      resolvePrivacyLocalTarget({ userInput: '身份证号 110105199003071234', currentProviderId: 'cloud-1' })
+    ).toBe(s.result)
+  })
 })
 
 describe('resolvePrivacyImageLocalTarget（图片无法做内容级判定）', () => {
@@ -125,6 +145,18 @@ describe('resolvePrivacyImageLocalTarget（图片无法做内容级判定）', (
     s.enabled = true
     s.throwOnRead = true
     expect(resolvePrivacyImageLocalTarget()).toBeNull()
+    expect(s.imageCalls).toHaveLength(0)
+  })
+
+  it('已选本地 Ollama ⇒ 不再改成自动挑的本地模型', () => {
+    s.enabled = true
+    s.imageResult = {
+      target: { providerId: 'ollama-auto', model: 'qwen-vl-auto' },
+      tier: 'entry',
+      reasonCode: 'privacy_sensitive_to_local',
+      reason: '图片不出机'
+    }
+    expect(resolvePrivacyImageLocalTarget('ollama-picked')).toBeNull()
     expect(s.imageCalls).toHaveLength(0)
   })
 })

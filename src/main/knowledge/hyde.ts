@@ -44,7 +44,7 @@ export async function generateHypotheticalDoc(
   model: string
 ): Promise<string | null> {
   // 路线④深化：隐私开关开启且查询命中敏感内容、本地过硬门禁 ⇒ 本轮改走本地（缓存键按实际目标隔离）
-  const divert = await tryResolvePrivacyLocalTarget({ userInput: query })
+  const divert = await tryResolvePrivacyLocalTarget({ userInput: query, currentProviderId: providerId })
   const effectiveProviderId = divert?.target.providerId ?? providerId
   const effectiveModel = divert?.target.model ?? model
 

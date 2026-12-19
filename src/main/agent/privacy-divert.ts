@@ -5,7 +5,7 @@
 // 把配置读取、扫描文本拼接、tokens 估算收在这里，调用方只拿最终目标。
 import { appConfigRepo } from '../db/repositories/app-config.repo'
 import { getModelCapabilitiesSync } from './model-capability-cache'
-import { pickPrivacyImageLocalTarget, pickPrivacyLocalTarget, type PrivacyLocalTarget } from './model-router'
+import { pickPrivacyImageLocalTarget, pickPrivacyLocalTarget, isLocalProvider, type PrivacyLocalTarget } from './model-router'
 import { estimateRouteTokens } from './token-estimate'
 import { buildPrivacyScanText } from '../../shared/privacy-signal'
 import { createLogger } from '../logger'
@@ -19,6 +19,8 @@ export interface PrivacyDivertRequest {
   extraText?: string
   /** 本轮是否含图片附件（决定本地 vision 硬禁区是否生效） */
   hasImageAttachments?: boolean
+  /** 调用方当前选定的 provider：已经是本地 Ollama 时不再改道（配过听用户，不换模型） */
+  currentProviderId?: string
 }
 
 /**
@@ -28,6 +30,8 @@ export interface PrivacyDivertRequest {
 export function resolvePrivacyLocalTarget(req: PrivacyDivertRequest): PrivacyLocalTarget | null {
   try {
     if (!appConfigRepo.isRoutePrivacyLocalEnabled()) return null
+    // 用户当场选的就是本地 Ollama：尊重选择，不再换成自动挑的本地模型（数据本来就没出机）
+    if (req.currentProviderId && isLocalProvider(req.currentProviderId)) return null
     const scanText = buildPrivacyScanText(
       req.userInput,
       req.extraText ? [{ type: 'text', data: req.extraText }] : []
@@ -53,9 +57,10 @@ export function resolvePrivacyLocalTarget(req: PrivacyDivertRequest): PrivacyLoc
  * 图片类调用（OCR/识图）的隐私分流：图片无法做内容级判定，开关开启且本地 vision 过硬门禁即改走本地。
  * 任何异常都按「不分流」处理。
  */
-export function resolvePrivacyImageLocalTarget(): PrivacyLocalTarget | null {
+export function resolvePrivacyImageLocalTarget(currentProviderId?: string): PrivacyLocalTarget | null {
   try {
     if (!appConfigRepo.isRoutePrivacyLocalEnabled()) return null
+    if (currentProviderId && isLocalProvider(currentProviderId)) return null
     const local = pickPrivacyImageLocalTarget({
       userInput: '',
       hasAttachments: true,

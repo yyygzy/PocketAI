@@ -20,10 +20,12 @@ export async function tryResolvePrivacyLocalTarget(
 }
 
 /** 图片类调用（OCR）：开关开启且本地 vision 过硬门禁才返回本地目标 */
-export async function tryResolvePrivacyImageLocalTarget(): Promise<PrivacyLocalTarget | null> {
+export async function tryResolvePrivacyImageLocalTarget(
+  currentProviderId?: string
+): Promise<PrivacyLocalTarget | null> {
   try {
     const m = await import('./privacy-divert')
-    return m.resolvePrivacyImageLocalTarget()
+    return m.resolvePrivacyImageLocalTarget(currentProviderId)
   } catch {
     return null
   }

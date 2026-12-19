@@ -1834,6 +1834,8 @@ class AgentEngine {
           // 路线④深化：隐私扫描把文本型附件正文一并纳入（图片 base64/知识库引用不扫）
           privacyScanText: buildPrivacyScanText(routeInput, payload.attachments),
           agentMode: tools.length > 0 && !asChild,
+          // 子运行不再参与策略判定，但仍带工具：本地必须 toolsProven 才允许被隐私/预算/回落分流
+          requiresTools: tools.length > 0,
           estTokens: estimateRouteTokens({
             userInput: routeInput,
             history: routeHistory,

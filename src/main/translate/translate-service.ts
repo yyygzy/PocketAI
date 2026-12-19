@@ -129,7 +129,10 @@ export async function runTranslate(
   try {
     // 路线④深化：隐私开关开启且待译文本命中敏感内容、本地过硬门禁 ⇒ 本轮改走本地 Ollama
     // （只看隐私，不套「简单/复杂」策略：翻译是用户当场选的 provider，不该被策略改写）
-    const divert = resolvePrivacyLocalTarget({ userInput: payload.text })
+    const divert = resolvePrivacyLocalTarget({
+      userInput: payload.text,
+      currentProviderId: payload.providerId
+    })
     const effectiveProviderId = divert?.target.providerId ?? payload.providerId
     const effectiveModel = divert?.target.model ?? payload.model
 

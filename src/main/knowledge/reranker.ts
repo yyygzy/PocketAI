@@ -178,7 +178,11 @@ export async function rerankChunks(
   onSent?.({ chunkChars, candidates: toRerank.length })
 
   // 路线④深化：查询或候选正文命中敏感内容、本地过硬门禁 ⇒ 本轮改走本地（重排要读用户的知识库正文）
-  const divert = await tryResolvePrivacyLocalTarget({ userInput: query, extraText: candidatesText })
+  const divert = await tryResolvePrivacyLocalTarget({
+    userInput: query,
+    extraText: candidatesText,
+    currentProviderId: providerId
+  })
   const effectiveProviderId = divert?.target.providerId ?? providerId
   const effectiveModel = divert?.target.model ?? model
 

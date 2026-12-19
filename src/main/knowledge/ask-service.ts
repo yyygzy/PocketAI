@@ -78,7 +78,11 @@ class KbAskService {
         const messages = buildAskMessages(question, kbContext, history)
 
         // 路线④深化：隐私开关开启且问题/知识正文命中敏感内容、本地过硬门禁 ⇒ 本轮改走本地 Ollama
-        const divert = resolvePrivacyLocalTarget({ userInput: question, extraText: kbContext })
+        const divert = resolvePrivacyLocalTarget({
+          userInput: question,
+          extraText: kbContext,
+          currentProviderId: providerId
+        })
         const effectiveProviderId = divert?.target.providerId ?? providerId
         const effectiveModel = divert?.target.model ?? model
 

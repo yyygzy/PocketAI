@@ -208,6 +208,12 @@ describe('路线④契约闸门：设置页配置与界面接入（阶段4）', 
     const router = read('src/main/agent/model-router.ts')
     expect(router).toContain('detectPrivacySignal(ctx.privacyScanText ?? ctx.userInput)')
     expect(router).toContain('const needsVision = ctx.hasImageAttachments ?? ctx.hasAttachments')
+    expect(router, 'Agent 子运行带工具时本地需 toolsProven').toContain(
+      'if ((ctx.agentMode || ctx.requiresTools) && !toolsProven(cap)) return null'
+    )
+    expect(read('src/main/agent/engine.ts'), '子运行要把 requiresTools 显式传给路由').toContain(
+      'requiresTools: tools.length > 0'
+    )
     expect(router, '图片附件按整图判定（本地已证明 vision 时同样不出机）').toContain(
       'pickPrivacyImageLocalTarget(ctx)'
     )

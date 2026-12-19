@@ -102,6 +102,11 @@ export interface RouteContext {
    * 不传时退化为 hasAttachments：纯文本附件不需要视觉能力，不该被这条门禁误挡。
    */
   hasImageAttachments?: boolean
+  /**
+   * 是否必须依赖工具调用能力（如 Agent 子运行：agentMode 为 false 不再参与策略判定，但子 run 仍带工具）。
+   * 为 true 时本地必须 toolsProven，否则不允许分流到本地。
+   */
+  requiresTools?: boolean
 }
 
 /** 该 provider 是否是本地 Ollama（预算分流只许落到本地，绝不切到其他云端） */
@@ -315,7 +320,7 @@ function pickLocalCandidate(ctx: RouteContext): { providerId: string; model: str
 
   // 硬禁区不变：本地没被证实能承接就不让本地接
   // 视觉门禁只对图片附件生效：纯文本附件（txt/md/文档文本）本地接得住，不该被当成图片挡下
-  if (ctx.agentMode && !toolsProven(cap)) return null
+  if ((ctx.agentMode || ctx.requiresTools) && !toolsProven(cap)) return null
   const needsVision = ctx.hasImageAttachments ?? ctx.hasAttachments
   if (needsVision && !visionProven(cap)) return null
   if (ctx.estTokens > ollamaContextWindow(model, cap) * 0.8) return null

@@ -272,6 +272,39 @@ describe('路线④深化：隐私自动路由与复杂度增强', () => {
     state.providers = [{ id: CLOUD_ID, type: 'openai-compatible' }]
     expect(pickPrivacyLocalTarget(ctx)).toBeNull()
   })
+
+  it('requiresTools（Agent 子运行仍带工具）⇒ 本地未证明 tools 不得被分流', () => {
+    state.providers = [
+      { id: OLLAMA_ID, type: 'ollama' },
+      { id: CLOUD_ID, type: 'openai-compatible' }
+    ]
+    const base = {
+      ...simpleCtx,
+      privacyLocalEnabled: true,
+      userInput: '身份证号 110105199003071234',
+      requiresTools: true,
+      capabilitiesFor: () => ({
+        tools: false,
+        vision: true,
+        capabilitiesDeclared: true,
+        contextTokens: 8192,
+        fetchedAt: 1
+      })
+    }
+    expect(pickPrivacyLocalTarget(base), '本地没有 tool use 证明 ⇒ 不让子运行接').toBeNull()
+    expect(
+      pickPrivacyLocalTarget({
+        ...base,
+        capabilitiesFor: () => ({
+          tools: true,
+          vision: true,
+          capabilitiesDeclared: true,
+          contextTokens: 8192,
+          fetchedAt: 1
+        })
+      })
+    ).toMatchObject({ target: { providerId: OLLAMA_ID } })
+  })
 })
 
 describe('预估成本快照：只随 pricing 注入计算，不改 target', () => {

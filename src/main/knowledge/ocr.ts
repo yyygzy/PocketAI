@@ -37,7 +37,7 @@ export async function ocrImageDataUrl(
   model: string
 ): Promise<string> {
   // 路线④深化：隐私开关开启且本地 vision 过硬门禁 ⇒ 图片不出机，改走本地 Ollama
-  const divert = await tryResolvePrivacyImageLocalTarget()
+  const divert = await tryResolvePrivacyImageLocalTarget(providerId)
   const effectiveProviderId = divert?.target.providerId ?? providerId
   const effectiveModel = divert?.target.model ?? model
 
