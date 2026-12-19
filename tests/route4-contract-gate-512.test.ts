@@ -330,4 +330,19 @@ describe('路线④契约闸门：离线回落底线（阶段3）', () => {
     expect(src).toContain('isNetworkUnreachableError(firstErr)')
     expect(src).toContain('result = await attempt(offlineFallback!.target)')
   })
+
+  it('路线④深化：Agent 模式回落本地只在 cloudPrimary 云端目标、本地过 toolsProven 且仅一次', () => {
+    const src = read('src/main/agent/engine.ts')
+    expect(src).toContain('runOfflineFallback = pickOfflineFallback({ ...routeCtx, agentMode: true })')
+    expect(src).toContain("routeDecision.strategy === 'cloudPrimary'")
+    expect(src).toContain('appConfigRepo.isRouteOfflineFallbackEnabled()')
+    expect(src).toContain('ctx.offlineFallbackTarget &&')
+    expect(src).toContain('!ctx.offlineFallbackTried')
+    expect(src).toContain("reasoningAccumulated === ''")
+    expect(src).toContain('isNetworkUnreachableError(e)')
+    expect(src).toContain('messageRepo.updateProviderModel(assistantMsg.id')
+    // 回落成功后原因码改写，且不得置 fromFallback（否则气泡会误报"本地未响应已切云端"）
+    expect(src).toContain("reasonCode: offlineUsed ? 'cloud_unreachable_to_local' : runRouteReasonCode")
+    expect(src).toContain('fromFallback: offlineUsed ? false : runFromFallback || ctx.fromFallback')
+  })
 })

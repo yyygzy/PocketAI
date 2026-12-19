@@ -145,7 +145,8 @@ import { isPostEditValidationEnabled } from './post-edit-validation-prefs'
 import { collectEditedPaths, runPostEditValidation } from './post-edit-validation'
 import { providerRepo } from '../db/repositories/provider.repo'
 import { appConfigRepo } from '../db/repositories/app-config.repo'
-import { decideRoute, readStrategyConfig, isDefiniteFail, isLocalProvider, type RouteDecision, type RouteContext } from './model-router'
+import { decideRoute, readStrategyConfig, isDefiniteFail, isLocalProvider, pickOfflineFallback, type OfflineFallback, type RouteDecision, type RouteContext } from './model-router'
+import { isNetworkUnreachableError } from '../../shared/net-unreachable'
 import type { ModelStrategy } from '../../shared/types'
 import { DEFAULT_AGENT_OUTPUT_TOKENS, DEFAULT_MESSAGES_WHEN_WINDOW_UNSET, resolveAgentOutputTokens } from '../../shared/model-window'
 import { isContextOverflowError, trimOldestConversationTurn } from './context-overflow'
@@ -397,6 +398,12 @@ interface AgentRunContext {
   target: ChatTarget
   /** 模式 4 降级目标：用户选的云端 target（localPrimary 策略才有，Ollama 明确失败时用） */
   cloudFallbackTarget?: ChatTarget
+  /** 路线④深化：cloudPrimary Agent 运行遇云端不可达时的本地回落候选（仅本地通过 toolsProven 门禁才有） */
+  offlineFallbackTarget?: OfflineFallback | null
+  /** 路线④深化：本轮是否已尝试过 Agent 离线回落（每轮至多一次） */
+  offlineFallbackTried?: boolean
+  /** 路线④深化：本轮是否真的回落到了本地（DONE routeMeta 据此改写原因码，不置 fromFallback） */
+  offlineFallbackUsed?: boolean
   /** 路由决策时是否因 Ollama 未配置而预降级；明确失败降级时也会置位，DONE 事件据此提示 */
   fromFallback: boolean
   /** 本轮模型策略：localOnly 时任何出口都不许换到云端（委派/备用/降级全挡） */
@@ -1505,6 +1512,7 @@ class AgentEngine {
     if (!targets || targets.length === 0) throw new Error('CHAT_NO_TARGET:未选择模型')
     let target: ChatTarget = targets[0]! // Agent 模式只取第一个目标（length 已校验）；后续模型策略路由可能替换它
     let runCloudFallback: ChatTarget | undefined // 模式 4 降级目标（localPrimary 时由路由决策提前写入）
+    let runOfflineFallback: OfflineFallback | null = null // 路线④深化：Agent 云端不可达回落本地的候选
     let runFromFallback = false // 模式 4 路由预降级信号；DONE 事件据此提示，不能从改写后的 ctx.target 反推
     let runStrategy: ModelStrategy = 'cloudOnly' // 路由决策后覆盖；用于 done 事件 routeMeta
     // 路线④阶段1：路由决策快照（原因码/理由/预估成本），随 DONE 的 routeMeta 上屏与诊断
@@ -1860,6 +1868,21 @@ class AgentEngine {
         runBudgetDiverted = routeDecision.budgetDiverted === true
         // 模式 4 降级目标也要尽早存好：后面 ctx 创建时直接引用
         runCloudFallback = routeDecision.cloudFallbackTarget
+        // 路线④深化：Agent 模式云端不可达回落本地（仅 cloudPrimary 且本轮落在云端时预置候选）
+        // 开关缺省开；Agent 一律按 agentMode=true 过 toolsProven 硬门禁（即使本轮工具面为空）
+        let offlineFallbackEnabled = true
+        try {
+          offlineFallbackEnabled = appConfigRepo.isRouteOfflineFallbackEnabled()
+        } catch {
+          offlineFallbackEnabled = true
+        }
+        if (
+          offlineFallbackEnabled &&
+          routeDecision.strategy === 'cloudPrimary' &&
+          !isLocalProvider(routeDecision.target.providerId)
+        ) {
+          runOfflineFallback = pickOfflineFallback({ ...routeCtx, agentMode: true })
+        }
       }
 
       /**
@@ -2251,6 +2274,9 @@ class AgentEngine {
         retrievalHitsLocalEndpoint: hitsLocalEmbeddingEndpoint,
         target,
         cloudFallbackTarget: runCloudFallback,
+        offlineFallbackTarget: runOfflineFallback,
+        offlineFallbackTried: false,
+        offlineFallbackUsed: false,
         fromFallback: runFromFallback,
         strategy: runStrategy,
         fallbackTried: false,
@@ -2441,18 +2467,20 @@ class AgentEngine {
           routeMeta: (() => {
             const rec = providerRepo.get(ctx.target.providerId)
             const local = rec?.type === 'ollama'
+            const offlineUsed = ctx.offlineFallbackUsed === true
             return {
               providerId: ctx.target.providerId,
               model: ctx.target.model,
               strategy: runStrategy,
               local,
-              // 路由决策时记录的原始信号，或本轮已走明确失败降级；不靠改写后的 ctx.target 反推
-              fromFallback: runFromFallback || ctx.fromFallback,
-              // 路线④阶段1：决策原因码/理由/预估成本快照
-              reasonCode: runRouteReasonCode,
-              reason: runRouteReason,
-              estimatedCost: runRouteCost,
-              budgetDiverted: runBudgetDiverted || undefined
+              // 路由决策时记录的原始信号，或本轮已走明确失败降级；不靠改写后的 ctx.target 反推。
+              // 路线④深化：Agent 离线回落不是模式 4 降级，不能置 fromFallback（否则气泡会误报"本地未响应已切云端"）
+              fromFallback: offlineUsed ? false : runFromFallback || ctx.fromFallback,
+              // 路线④阶段1：决策原因码/理由/预估成本快照；离线回落成功时改写为 cloud_unreachable_to_local
+              reasonCode: offlineUsed ? 'cloud_unreachable_to_local' : runRouteReasonCode,
+              reason: offlineUsed ? (runOfflineFallback?.reason ?? runRouteReason) : runRouteReason,
+              estimatedCost: offlineUsed ? undefined : runRouteCost,
+              budgetDiverted: offlineUsed ? undefined : runBudgetDiverted || undefined
             }
           })(),
           // 阶段 4：脚手架自适应快照——这台模型判成哪档、吃到多长的脚手架模板、拿到多大预算。
@@ -2690,6 +2718,29 @@ class AgentEngine {
           adapter = providerManager.getAdapter(ctx.target.providerId)
           chatParams.model = ctx.target.model
           continue // 不消耗 attempt 次数，直接用新 adapter 重试同一 step
+        }
+
+        // 路线④深化：Agent 模式云端不可达 → 回落本地重试一次（仅首次尝试、尚无任何输出、明确网络不可达）
+        // 与模式 4 互斥（模式 4 只在 localPrimary，本分支只在 cloudPrimary）。
+        if (
+          attempt === 0 &&
+          ctx.offlineFallbackTarget &&
+          !ctx.offlineFallbackTried &&
+          !isLocalProvider(ctx.target.providerId) &&
+          accumulated === '' &&
+          reasoningAccumulated === '' &&
+          isNetworkUnreachableError(e)
+        ) {
+          const fb = ctx.offlineFallbackTarget
+          logger.warn(`[route] 云端不可达，Agent 回落本地：${fb.reason}`)
+          ctx.offlineFallbackTried = true
+          ctx.offlineFallbackUsed = true
+          ctx.target = fb.target
+          adapter = providerManager.getAdapter(ctx.target.providerId)
+          chatParams.model = ctx.target.model
+          traceModels.set(ctx.requestId, ctx.target.model)
+          messageRepo.updateProviderModel(assistantMsg.id, ctx.target.providerId, ctx.target.model)
+          continue
         }
 
         // 模型不支持原生工具调用（Ollama/LM Studio 等端点报 400）：标记切换文本协议模式
