@@ -510,7 +510,7 @@ interface PreparedDelegation {
 import { DEFAULT_AGENT_PROMPT, resolveSystemPrompt } from './default-agent-prompt'
 import { isCompactAgentPromptEnabled } from './compact-prompt-prefs'
 import { resolveScaffoldingTier, type ScaffoldingTier } from '../../shared/scaffolding-tier'
-import { resolveScaffoldingBudget, type ScaffoldingBudget } from '../../shared/scaffolding-budget'
+import { resolveScaffoldingBudget, buildScaffoldingObservation, type ScaffoldingBudget } from '../../shared/scaffolding-budget'
 import { estimateTokens, estimateRouteTokens } from './token-estimate'
 import { getModelCapabilitiesSync } from './model-capability-cache'
 // 保留从这里导出以兼容既有调用/测试（探针与 agent-prompt-tools.test.ts）
@@ -2405,7 +2405,10 @@ class AgentEngine {
               // 路由决策时记录的原始信号，或本轮已走明确失败降级；不靠改写后的 ctx.target 反推
               fromFallback: runFromFallback || ctx.fromFallback
             }
-          })()
+          })(),
+          // 阶段 4：脚手架自适应快照——这台模型判成哪档、吃到多长的脚手架模板、拿到多大预算。
+          // 用档位选出的 effectivePrompt（非渲染后含工具/知识的版本），纯粹反映脚手架体量。
+          scaffolding: buildScaffoldingObservation(scaffoldingTier, effectivePrompt)
         }
         emit(IPC.AGENT_DONE_EVENT, doneEvt)
         markRunFinished(conversationId, requestId, 'done')

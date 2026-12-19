@@ -9,6 +9,7 @@ import type {
 } from './model-rec-codes'
 import type { ExternalDroppedMessages, ExternalWarning } from './conversation-import-external'
 import type { ToolPolicyReasonCode } from './tool-policy-reasons'
+import type { ScaffoldingTier } from './scaffolding-tier'
 
 // ---------- 硬件信息 ----------
 export interface CpuInfo {
@@ -1715,6 +1716,25 @@ export interface AgentDoneEvent {
     strategy: 'cloudOnly' | 'localOnly' | 'cloudPrimary' | 'localPrimary'
     local: boolean
     fromFallback?: boolean
+  }
+  /**
+   * 产品路线①阶段 4：本轮脚手架自适应快照（护栏与可观测）。
+   * 让上层看见这台模型被判成哪一档、吃到的脚手架模板多长、拿到多大执行预算——
+   * "strong 精简、standard/small 不缩水"的承诺可被外部核验。
+   * 只在能取到档位时携带（setup 阶段失败走 ERROR 事件，不构造 DONE）。
+   */
+  scaffolding?: {
+    tier: ScaffoldingTier
+    /** 档位选出的脚手架模板字符数（COMPACT/DEFAULT 或用户自定义 prompt，不含工具清单/知识渲染） */
+    promptChars: number
+    /** 本轮执行预算快照，来自 resolveScaffoldingBudget(tier) */
+    budget: {
+      maxSteps: number
+      replanExtraSteps: number
+      maxPlanSteps: number
+      maxLocalReplans: number
+      skipPlanningByDefault: boolean
+    }
   }
 }
 

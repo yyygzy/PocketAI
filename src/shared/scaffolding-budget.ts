@@ -57,3 +57,25 @@ const STRONG_BUDGET: ScaffoldingBudget = Object.freeze({
 export function resolveScaffoldingBudget(tier?: ScaffoldingTier | null): ScaffoldingBudget {
   return tier === 'strong' ? STRONG_BUDGET : STANDARD_BUDGET
 }
+
+/**
+ * 阶段 4：把本轮脚手架决定打包成可观测快照，供 DONE 事件携带。
+ * 纯函数——输入档位与最终 system prompt 文本，输出结构固定的快照；
+ * 让"strong 精简、standard/small 不缩水"能被单函数钉住，不必跑 engine。
+ * promptChars 取档位选出的脚手架模板长度（不含工具清单/知识渲染），
+ * 纯粹反映档位决定的脚手架体量。
+ */
+export function buildScaffoldingObservation(
+  tier: ScaffoldingTier,
+  promptText: string
+): {
+  tier: ScaffoldingTier
+  promptChars: number
+  budget: ScaffoldingBudget
+} {
+  return {
+    tier,
+    promptChars: promptText.length,
+    budget: resolveScaffoldingBudget(tier)
+  }
+}

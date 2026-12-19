@@ -9,7 +9,11 @@
 //  3) 规划/重规划的步骤上限可选参数：默认不传仍是 12，传 8 时按新上限截断与改提示词。
 // （shouldSkipPlanning 的 tier 用例在 tests/agent-context.test.ts——那里已 mock 掉 engine 的重依赖链）
 import { describe, expect, it } from 'vitest'
-import { resolveScaffoldingBudget } from '../src/shared/scaffolding-budget'
+import { resolveScaffoldingBudget, buildScaffoldingObservation } from '../src/shared/scaffolding-budget'
+import {
+  DEFAULT_AGENT_PROMPT,
+  COMPACT_AGENT_PROMPT
+} from '../src/main/agent/default-agent-prompt'
 import {
   MAX_PLAN_STEPS,
   buildPlanSystemPrompt,
@@ -72,6 +76,42 @@ describe('resolveScaffoldingBudget — 档位驱动的预算伸缩', () => {
       /* 严格模式抛 TypeError，符合预期 */
     }
     expect(resolveScaffoldingBudget('strong').maxSteps).toBe(8)
+  })
+})
+
+describe('buildScaffoldingObservation — 阶段 4 可观测快照护栏', () => {
+  it('字段形状：tier 透传、promptChars 精确等于模板长度、budget 与档位一致', () => {
+    const text = '一段脚手架模板'.repeat(7)
+    const strong = buildScaffoldingObservation('strong', text)
+    expect(strong.tier).toBe('strong')
+    expect(strong.promptChars).toBe(text.length)
+    expect(strong.budget).toEqual(resolveScaffoldingBudget('strong'))
+    expect(Object.isFrozen(strong.budget)).toBe(true)
+  })
+
+  it('strong 快照确实精简：COMPACT 模板比 standard 的 DEFAULT 短，且预算收紧', () => {
+    const strong = buildScaffoldingObservation('strong', COMPACT_AGENT_PROMPT)
+    const standard = buildScaffoldingObservation('standard', DEFAULT_AGENT_PROMPT)
+    expect(strong.promptChars).toBeLessThan(standard.promptChars)
+    expect(strong.budget.maxSteps).toBeLessThan(standard.budget.maxSteps)
+    expect(strong.budget.skipPlanningByDefault).toBe(true)
+    expect(standard.budget.skipPlanningByDefault).toBe(false)
+  })
+
+  it('standard / small 快照的预算不缩水（拐杖在观测口径上同样可见）', () => {
+    for (const tier of ['standard', 'small'] as const) {
+      const obs = buildScaffoldingObservation(tier, DEFAULT_AGENT_PROMPT)
+      expect(obs.tier).toBe(tier)
+      expect(obs.budget.maxSteps).toBe(LEGACY.maxSteps)
+      expect(obs.budget.maxPlanSteps).toBe(LEGACY.maxPlanSteps)
+      expect(obs.budget.skipPlanningByDefault).toBe(false)
+    }
+  })
+
+  it('相同入参恒得等价快照（纯函数，无跨 run 状态）', () => {
+    const a = buildScaffoldingObservation('strong', COMPACT_AGENT_PROMPT)
+    const b = buildScaffoldingObservation('strong', COMPACT_AGENT_PROMPT)
+    expect(a).toEqual(b)
   })
 })
 
