@@ -1657,7 +1657,7 @@ export const ko = {
   'usage.routeOfflineFallbackStateOn': '클라우드 연결 불가 시 로컬 전환: 켜짐',
   'usage.routeOfflineFallbackStateOff': '클라우드 연결 불가 시 로컬 전환: 꺼짐',
   'usage.routePrivacyLocal': '민감한 내용 자동으로 로컬 처리',
-  'usage.routePrivacyLocalHint': '켜면 "클라우드 우선" 모드에서만 키, 신분증 번호, 은행 카드 번호, 휴대폰 번호 또는 개인정보 키워드가 감지되고 로컬 Ollama가 능력 및 컨텍스트 조건을 통과할 때 이번 턴을 로컬로 자동 분산합니다. 클라우드 전용 모드는 변경되지 않습니다',
+  'usage.routePrivacyLocalHint': '켜면 채팅(클라우드 우선), Agent, 지식베이스 Q&A, 번역에서 키, 신분증 번호, 은행 카드 번호, 휴대폰 번호 또는 개인정보 키워드가 감지되고 로컬 Ollama가 능력 및 컨텍스트 조건을 통과할 때 로컬로 자동 분산합니다. 클라우드 전용 모드는 변경되지 않습니다',
   'usage.routePrivacyLocalStateOn': '민감한 내용 자동 로컬 처리: 켜짐',
   'usage.routePrivacyLocalStateOff': '민감한 내용 자동 로컬 처리: 꺼짐',
   'usage.budgetWarnToast': '예산 알림: {scope} 예상 비용 {symbol}{cost}이(가) 한도 {symbol}{limit}의 {pct}%에 도달했습니다',

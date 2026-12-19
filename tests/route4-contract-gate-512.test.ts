@@ -214,6 +214,14 @@ describe('路线④契约闸门：设置页配置与界面接入（阶段4）', 
       expect(src, `${file} 未区分图片附件`).toContain('hasImageAttachments')
       expect(src).toContain('privacyScanText')
     }
+    // 非对话 LLM 调用（知识库问答/翻译）也必须接同一套隐私分流
+    const divert = read('src/main/agent/privacy-divert.ts')
+    expect(divert).toContain('appConfigRepo.isRoutePrivacyLocalEnabled()')
+    expect(divert).toContain('pickPrivacyLocalTarget(')
+    expect(read('src/main/agent/model-router.ts')).toContain('export function pickPrivacyLocalTarget')
+    for (const file of ['src/main/knowledge/ask-service.ts', 'src/main/translate/translate-service.ts']) {
+      expect(read(file), `${file} 未接隐私分流`).toContain('resolvePrivacyLocalTarget(')
+    }
   })
 
   it('用量服务回传设置：budget 状态带 routeDivertEnabled / routeDivertThreshold', () => {

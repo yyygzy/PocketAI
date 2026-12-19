@@ -4,6 +4,8 @@ import { describe, it, expect, vi } from 'vitest'
 
 vi.mock('../src/main/knowledge/rag', () => ({ ragService: {} }))
 vi.mock('../src/main/providers/manager', () => ({ providerManager: {} }))
+// 路线④深化：ask-service 增加了隐私分流的顶层 import（会拉 DB/electron），纯函数测试不需要它
+vi.mock('../src/main/agent/privacy-divert', () => ({ resolvePrivacyLocalTarget: () => null }))
 
 import { buildAskMessages } from '../src/main/knowledge/ask-service'
 // §318：这个上限挪进了 shared/types——入参 schema（主进程）与发之前的裁剪（渲染层）要读同一个数，

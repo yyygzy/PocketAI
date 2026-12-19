@@ -1657,7 +1657,7 @@ export const ja = {
   'usage.routeOfflineFallbackStateOn': 'クラウド到達不能時のローカルフォールバック：オン',
   'usage.routeOfflineFallbackStateOff': 'クラウド到達不能時のローカルフォールバック：オフ',
   'usage.routePrivacyLocal': 'プライバシー内容を自動でローカルへ',
-  'usage.routePrivacyLocalHint': 'オンにすると「クラウド優先」モードのみで、鍵・身分証番号・銀行カード番号・電話番号・プライバシーキーワードを検出し、かつローカル Ollama が能力とコンテキストの条件を満たす場合に今回のターンをローカルへ自動振り分けします。クラウド専用モードは変更しません',
+  'usage.routePrivacyLocalHint': 'オンにすると、チャット（クラウド優先）・Agent・ナレッジベース Q&A・翻訳で、鍵・身分証番号・銀行カード番号・電話番号・プライバシーキーワードを検出し、かつローカル Ollama が能力とコンテキストの条件を満たす場合にローカルへ自動振り分けします。クラウド専用モードは変更しません',
   'usage.routePrivacyLocalStateOn': 'プライバシー内容の自動ローカル振り分け：オン',
   'usage.routePrivacyLocalStateOff': 'プライバシー内容の自動ローカル振り分け：オフ',
   'usage.budgetWarnToast': '予算通知: {scope}の推定費用 {symbol}{cost} が上限 {symbol}{limit} の {pct}% に達しました',

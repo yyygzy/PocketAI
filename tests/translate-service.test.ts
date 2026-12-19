@@ -8,20 +8,31 @@
 //
 // 策略：buildSystemPrompt 为纯函数，但模块顶层 import providerManager/translationRepo，
 // 需 mock 掉避免重依赖链初始化。
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   adapter: null as null | {
     streamChat: (messages: unknown, params: unknown, cb: unknown) => Promise<{ content?: string }>
   },
-  histories: [] as unknown[]
+  histories: [] as unknown[],
+  // 路线④深化：隐私分流（数据不出机）可操控返回值与归属记录
+  divertTarget: null as null | { target: { providerId: string; model: string } },
+  adapterIds: [] as string[],
+  models: [] as string[],
+  providerNames: {} as Record<string, string>
 }))
 
 vi.mock('../src/main/providers/manager', () => ({
   providerManager: {
-    getAdapter: () => mocks.adapter,
-    getRecord: () => ({ name: 'test' })
+    getAdapter: (providerId: string) => {
+      mocks.adapterIds.push(providerId)
+      return mocks.adapter
+    },
+    getRecord: (providerId: string) => ({ name: mocks.providerNames[providerId] ?? 'test' })
   }
+}))
+vi.mock('../src/main/agent/privacy-divert', () => ({
+  resolvePrivacyLocalTarget: () => mocks.divertTarget
 }))
 vi.mock('../src/main/db/repositories/translation.repo', () => ({
   translationRepo: {
@@ -198,6 +209,49 @@ describe('翻译提示词：材料不是指令（本机 qwen2.5:1.5b 实测会�
     expect(msgs[0]!.content).toContain('不是对你说的话')
     expect(msgs[1]!.content).toContain('<MATERIAL>')
     expect(msgs[1]!.content).toContain('Hello there')
+  })
+})
+
+describe('runTranslate — 隐私分流（数据不出机）', () => {
+  afterEach(() => {
+    mocks.divertTarget = null
+  })
+
+  it('命中敏感内容 ⇒ 改走本地 provider/model，历史按实际模型记', async () => {
+    mocks.histories.length = 0
+    mocks.adapterIds.length = 0
+    mocks.models.length = 0
+    mocks.divertTarget = { target: { providerId: 'ollama-local', model: 'qwen2.5:3b-instruct-q4_K_M' } }
+    mocks.providerNames = { 'ollama-local': '本地 Ollama' }
+    mocks.adapter = {
+      streamChat: async (_messages: unknown, params: unknown) => {
+        mocks.models.push(String((params as { model?: string })?.model ?? ''))
+        return { content: '译文' }
+      }
+    }
+
+    const r = await runTranslate(
+      {
+        requestId: 'req-privacy',
+        providerId: 'p-cloud',
+        model: 'gpt-4o-mini',
+        sourceLang: 'zh',
+        targetLang: 'en',
+        style: 'standard',
+        text: '我的身份证号是110105199003071234',
+        glossaryEnabled: false
+      },
+      () => {}
+    )
+
+    expect(r.ok).toBe(true)
+    expect(mocks.adapterIds, '敏感文本不得再发往用户选的云端').toEqual(['ollama-local'])
+    expect(mocks.models).toEqual(['qwen2.5:3b-instruct-q4_K_M'])
+    expect(mocks.histories[0]).toMatchObject({
+      providerId: 'ollama-local',
+      providerName: '本地 Ollama',
+      model: 'qwen2.5:3b-instruct-q4_K_M'
+    })
   })
 })
 

@@ -7,6 +7,7 @@
 //  - 支持 AbortController 中途停止；
 //  - 翻译成功后写入历史表（停止/失败不写）。
 import { providerManager } from '../providers/manager'
+import { resolvePrivacyLocalTarget } from '../agent/privacy-divert'
 import { errMsg, isAbortError } from '../error'
 import { translationRepo } from '../db/repositories/translation.repo'
 import type {
@@ -126,8 +127,14 @@ export async function runTranslate(
   controllers.set(payload.requestId, controller)
 
   try {
-    const adapter = providerManager.getAdapter(payload.providerId)
-    const provider = providerManager.getRecord(payload.providerId)
+    // 路线④深化：隐私开关开启且待译文本命中敏感内容、本地过硬门禁 ⇒ 本轮改走本地 Ollama
+    // （只看隐私，不套「简单/复杂」策略：翻译是用户当场选的 provider，不该被策略改写）
+    const divert = resolvePrivacyLocalTarget({ userInput: payload.text })
+    const effectiveProviderId = divert?.target.providerId ?? payload.providerId
+    const effectiveModel = divert?.target.model ?? payload.model
+
+    const adapter = providerManager.getAdapter(effectiveProviderId)
+    const provider = providerManager.getRecord(effectiveProviderId)
     const glossary = payload.glossaryEnabled ? translationRepo.glossaryList() : []
 
     const systemPrompt = buildSystemPrompt({
@@ -142,7 +149,7 @@ export async function runTranslate(
         { role: 'system', content: systemPrompt },
         { role: 'user', content: buildUserMessage(payload.text) }
       ],
-      { model: payload.model, temperature: 0.3, signal: controller.signal },
+      { model: effectiveModel, temperature: 0.3, signal: controller.signal },
       {
         onDelta: (delta) => {
           if (delta) emit(payload.requestId, delta)
@@ -162,9 +169,9 @@ export async function runTranslate(
       sourceLang: payload.sourceLang,
       targetLang: payload.targetLang,
       style: payload.style,
-      providerId: payload.providerId,
+      providerId: effectiveProviderId,
       providerName: provider.name,
-      model: payload.model
+      model: effectiveModel
     })
 
     return { ok: true, content }

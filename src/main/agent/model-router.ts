@@ -215,24 +215,48 @@ export function decideRoute(
   return { ...decision, estimatedCost: estimateDecisionCost(decision.target, ctx) }
 }
 
+/** 路线④深化：隐私分流的本地目标（非对话调用也可以直接复用这份判定） */
+export interface PrivacyLocalTarget {
+  target: ChatTarget
+  tier: string
+  reasonCode: 'privacy_sensitive_to_local'
+  reason: string
+}
+
+/**
+ * 路线④深化：隐私敏感内容 → 本地目标（只做「本地能不能接」的判定，不看策略）。
+ * 供知识库问答/翻译等非对话 LLM 调用复用；对话侧由 maybeDivertForPrivacy 叠加策略约束。
+ * 未开启、未命中敏感内容、或本地过硬门禁失败 ⇒ null（保守：拿不准就不让本地接）。
+ */
+export function pickPrivacyLocalTarget(ctx?: RouteContext): PrivacyLocalTarget | null {
+  if (!ctx?.privacyLocalEnabled) return null
+  const signal = detectPrivacySignal(ctx.privacyScanText ?? ctx.userInput)
+  if (!signal) return null
+  const local = pickLocalCandidate(ctx)
+  if (!local) return null
+  return {
+    target: { providerId: local.providerId, model: local.model },
+    tier: local.tier,
+    reasonCode: 'privacy_sensitive_to_local',
+    reason: `检测到隐私敏感内容（${signal.label}）→ 数据不出机，分流本地 Ollama（${local.model} · tier=${local.tier}）`
+  }
+}
+
 /**
  * 路线④深化：隐私敏感内容自动路由本地。
  * 只在 cloudPrimary（云端为主、本地为辅）且最终落云端时生效；cloudOnly 是用户显式要求线上模型，不越权改道。
  * 本地仍须通过与模式 3 相同的硬禁区与上下文门禁；不满足则保持云端（不静默失败）。
  */
 function maybeDivertForPrivacy(decision: RouteDecision, ctx?: RouteContext): RouteDecision {
-  if (!ctx?.privacyLocalEnabled) return decision
   if (decision.strategy !== 'cloudPrimary') return decision
   if (isLocalProvider(decision.target.providerId)) return decision
-  const signal = detectPrivacySignal(ctx.privacyScanText ?? ctx.userInput)
-  if (!signal) return decision
-  const local = pickLocalCandidate(ctx)
+  const local = pickPrivacyLocalTarget(ctx)
   if (!local) return decision
   return {
-    target: { providerId: local.providerId, model: local.model },
-    reason: `检测到隐私敏感内容（${signal.label}）→ 数据不出机，分流本地 Ollama（${local.model} · tier=${local.tier}）`,
+    target: local.target,
+    reason: local.reason,
     strategy: decision.strategy,
-    reasonCode: 'privacy_sensitive_to_local',
+    reasonCode: local.reasonCode,
     tier: local.tier
   }
 }

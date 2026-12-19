@@ -33,7 +33,7 @@ vi.mock('../src/main/steward/hardware', () => ({
   getHardwareInfo: () => state.hw
 }))
 
-import { decideRoute, pickOfflineFallback } from '../src/main/agent/model-router'
+import { decideRoute, pickOfflineFallback, pickPrivacyLocalTarget } from '../src/main/agent/model-router'
 import { computeUsageCost, priceKey } from '../src/shared/usage-pricing'
 import { DEFAULT_AGENT_OUTPUT_TOKENS } from '../src/shared/model-window'
 import type { ChatTarget, UsagePricing } from '../src/shared/types'
@@ -234,6 +234,24 @@ describe('路线④深化：隐私自动路由与复杂度增强', () => {
       'cloud_primary_attachment_unsupported'
     )
     expect(withImage.target.providerId).toBe(CLOUD_ID)
+  })
+
+  it('pickPrivacyLocalTarget：开关/信号/本地门禁三关都过才给本地目标（供非对话调用复用）', () => {
+    state.providers = [
+      { id: OLLAMA_ID, type: 'ollama' },
+      { id: CLOUD_ID, type: 'openai-compatible' }
+    ]
+    const ctx = { ...simpleCtx, privacyLocalEnabled: true, userInput: '身份证号 110105199003071234' }
+    expect(pickPrivacyLocalTarget(ctx)).toMatchObject({
+      target: { providerId: OLLAMA_ID, model: defaultLocalModel },
+      reasonCode: 'privacy_sensitive_to_local'
+    })
+    expect(pickPrivacyLocalTarget({ ...ctx, privacyLocalEnabled: false })).toBeNull()
+    expect(pickPrivacyLocalTarget({ ...ctx, userInput: '帮我总结这段内容' })).toBeNull()
+
+    // 本地没被证明能承接 ⇒ null
+    state.providers = [{ id: CLOUD_ID, type: 'openai-compatible' }]
+    expect(pickPrivacyLocalTarget(ctx)).toBeNull()
   })
 })
 

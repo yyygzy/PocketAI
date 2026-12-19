@@ -7,7 +7,11 @@ type Chunk = { chunkId: string; docId: string; kbId: string; seq: number; docTit
 const state = vi.hoisted(() => ({
   chunks: [] as Chunk[],
   budgetInputs: [] as Chunk[][],
-  streamMessages: [] as Array<Array<{ role: string; content: unknown }>>
+  streamMessages: [] as Array<Array<{ role: string; content: unknown }>>,
+  // 路线④深化：隐私分流（数据不出机）可操控返回值
+  divertTarget: null as null | { target: { providerId: string; model: string } },
+  adapterIds: [] as string[],
+  models: [] as string[]
 }))
 
 vi.mock('../src/main/knowledge/rag', () => ({
@@ -25,18 +29,25 @@ vi.mock('../src/main/knowledge/rag', () => ({
 }))
 vi.mock('../src/main/providers/manager', () => ({
   providerManager: {
-    getAdapter: () => ({
-      streamChat: async (
-        messages: Array<{ role: string; content: unknown }>,
-        _opts: unknown,
-        hooks: { onDelta?: (d: string) => void }
-      ) => {
-        state.streamMessages.push(messages)
-        hooks.onDelta?.('回答')
-        return { content: '回答', usage: {} }
+    getAdapter: (providerId: string) => {
+      state.adapterIds.push(providerId)
+      return {
+        streamChat: async (
+          messages: Array<{ role: string; content: unknown }>,
+          opts: { model?: string },
+          hooks: { onDelta?: (d: string) => void }
+        ) => {
+          state.streamMessages.push(messages)
+          state.models.push(String(opts?.model ?? ''))
+          hooks.onDelta?.('回答')
+          return { content: '回答', usage: {} }
+        }
       }
-    })
+    }
   }
+}))
+vi.mock('../src/main/agent/privacy-divert', () => ({
+  resolvePrivacyLocalTarget: () => state.divertTarget
 }))
 
 import { kbAskService } from '../src/main/knowledge/ask-service'
@@ -50,6 +61,9 @@ beforeEach(() => {
   ]
   state.budgetInputs.length = 0
   state.streamMessages.length = 0
+  state.divertTarget = null
+  state.adapterIds.length = 0
+  state.models.length = 0
 })
 
 describe('ask-service 知识注入字符预算', () => {
@@ -89,5 +103,36 @@ describe('ask-service 知识注入字符预算', () => {
     const done = result.payload as { fullContent: string; sources: Array<{ chunkId: string }> }
     expect(done.fullContent).toBe('回答')
     expect(done.sources.map((s) => s.chunkId)).toEqual(['c1'])
+  })
+
+  it('路线④深化：隐私分流命中 ⇒ 本轮改走本地 provider/model', async () => {
+    state.divertTarget = { target: { providerId: 'ollama-local', model: 'qwen2.5:3b-instruct-q4_K_M' } }
+    const events: Array<{ channel: string; payload: unknown }> = []
+    let resolveDone!: (v: { channel: string; payload: unknown }) => void
+    const finished = new Promise<{ channel: string; payload: unknown }>((r) => {
+      resolveDone = r
+    })
+    const sender = {
+      isDestroyed: () => false,
+      send: (channel: string, payload: unknown) => {
+        events.push({ channel, payload })
+        if (channel === IPC.KB_ASK_DONE_EVENT || channel === IPC.KB_ASK_ERROR_EVENT) {
+          resolveDone({ channel, payload })
+        }
+      }
+    }
+
+    kbAskService.ask(sender as never, {
+      kbIds: ['kb1'],
+      providerId: 'p1',
+      model: 'm1',
+      question: '我的身份证号是110105199003071234',
+      history: []
+    })
+
+    const result = await finished
+    expect(result.channel).toBe(IPC.KB_ASK_DONE_EVENT)
+    expect(state.adapterIds, '敏感问题不得再发往用户选的云端').toEqual(['ollama-local'])
+    expect(state.models).toEqual(['qwen2.5:3b-instruct-q4_K_M'])
   })
 })
