@@ -44,7 +44,19 @@ const state = vi.hoisted(() => ({
   // 路线④深化：隐私敏感内容自动分流本地开关（缺省关）
   privacyLocalEnabled: false,
   // 路线④深化：会话标题实际用的 provider/model（隐私分流后不得再拿手选云端去生成标题）
-  titleCalls: [] as Array<Record<string, unknown>>
+  titleCalls: [] as Array<Record<string, unknown>>,
+  // 路线④深化：本地模型能力快照（缺省 null 时与真实空缓存一致）
+  capabilities: null as null | {
+    tools: boolean
+    vision: boolean
+    capabilitiesDeclared: boolean
+    contextTokens: number
+    fetchedAt: number
+  }
+}))
+
+vi.mock('../src/main/agent/model-capability-cache', () => ({
+  getModelCapabilitiesSync: () => state.capabilities
 }))
 
 // chat-service 现经 conversation-run.repo→database→portable 顶层读 app.isPackaged；
@@ -573,6 +585,41 @@ describe('chat:send 隐私敏感内容自动分流', () => {
     )
 
     expect(state.adapterTargets, '图片轮次本地未证明 vision ⇒ 保持云端').toEqual(['p1'])
+  })
+
+  it('隐私开启 + 图片附件 + 本地已证明 vision ⇒ 图片按整图判定走本地', async () => {
+    state.strategy = 'cloudPrimary'
+    state.privacyLocalEnabled = true
+    state.capabilities = {
+      tools: true,
+      vision: true,
+      capabilitiesDeclared: true,
+      contextTokens: 8192,
+      fetchedAt: 1
+    }
+
+    try {
+      await chatService.send(
+        {
+          ...basePayload(),
+          content: '帮我看看这张截图',
+          attachments: [
+            {
+              type: 'image',
+              name: 'id-card.png',
+              mimeType: 'image/png',
+              size: 10,
+              data: 'data:image/png;base64,iVBORw0KGgo='
+            }
+          ]
+        },
+        emit
+      )
+    } finally {
+      state.capabilities = null
+    }
+
+    expect(state.adapterTargets, '图片无法做内容级判定 ⇒ 隐私开启时不出机').toEqual(['ollama-id'])
   })
 })
 

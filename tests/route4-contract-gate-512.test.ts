@@ -208,6 +208,9 @@ describe('路线④契约闸门：设置页配置与界面接入（阶段4）', 
     const router = read('src/main/agent/model-router.ts')
     expect(router).toContain('detectPrivacySignal(ctx.privacyScanText ?? ctx.userInput)')
     expect(router).toContain('const needsVision = ctx.hasImageAttachments ?? ctx.hasAttachments')
+    expect(router, '图片附件按整图判定（本地已证明 vision 时同样不出机）').toContain(
+      'pickPrivacyImageLocalTarget(ctx)'
+    )
     for (const file of ['src/main/chat/chat-service.ts', 'src/main/agent/engine.ts']) {
       const src = read(file)
       expect(src, `${file} 未把文本附件并入隐私扫描`).toContain('buildPrivacyScanText(')

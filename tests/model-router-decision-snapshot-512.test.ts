@@ -234,6 +234,25 @@ describe('路线④深化：隐私自动路由与复杂度增强', () => {
       'cloud_primary_attachment_unsupported'
     )
     expect(withImage.target.providerId).toBe(CLOUD_ID)
+
+    // 本地已证明 vision ⇒ 图片轮次按整图判定，隐私开启时同样不出机
+    const capableCaps = () => ({
+      tools: true,
+      vision: true,
+      capabilitiesDeclared: true,
+      contextTokens: 8192,
+      fetchedAt: 1
+    })
+    const imageLocal = decideRoute(cloudTarget, 'cloudPrimary', {
+      ...simpleCtx,
+      userInput: '帮我看看这张截图',
+      hasAttachments: true,
+      hasImageAttachments: true,
+      capabilitiesFor: capableCaps,
+      privacyLocalEnabled: true
+    })
+    expect(imageLocal.reasonCode).toBe('privacy_sensitive_to_local')
+    expect(imageLocal.target.providerId).toBe(OLLAMA_ID)
   })
 
   it('pickPrivacyLocalTarget：开关/信号/本地门禁三关都过才给本地目标（供非对话调用复用）', () => {

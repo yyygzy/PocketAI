@@ -262,12 +262,14 @@ export function pickPrivacyImageLocalTarget(ctx?: RouteContext): PrivacyLocalTar
 /**
  * 路线④深化：隐私敏感内容自动路由本地。
  * 只在 cloudPrimary（云端为主、本地为辅）且最终落云端时生效；cloudOnly 是用户显式要求线上模型，不越权改道。
+ * 文本命中敏感内容 ⇒ 改走本地；图片附件无法做内容级判定，按整图判定（本地已证明 vision 才生效）。
  * 本地仍须通过与模式 3 相同的硬禁区与上下文门禁；不满足则保持云端（不静默失败）。
  */
 function maybeDivertForPrivacy(decision: RouteDecision, ctx?: RouteContext): RouteDecision {
   if (decision.strategy !== 'cloudPrimary') return decision
   if (isLocalProvider(decision.target.providerId)) return decision
-  const local = pickPrivacyLocalTarget(ctx)
+  const local =
+    pickPrivacyLocalTarget(ctx) ?? (ctx?.hasImageAttachments ? pickPrivacyImageLocalTarget(ctx) : null)
   if (!local) return decision
   return {
     target: local.target,
