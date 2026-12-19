@@ -145,7 +145,7 @@ import { isPostEditValidationEnabled } from './post-edit-validation-prefs'
 import { collectEditedPaths, runPostEditValidation } from './post-edit-validation'
 import { providerRepo } from '../db/repositories/provider.repo'
 import { appConfigRepo } from '../db/repositories/app-config.repo'
-import { decideRoute, readStrategyConfig, isDefiniteFail, isLocalProvider, pickOfflineFallback, type OfflineFallback, type RouteDecision, type RouteContext } from './model-router'
+import { decideRoute, readStrategyConfig, isDefiniteFail, isLocalProvider, isPrivacyCloudSwapBlocked, pickOfflineFallback, type OfflineFallback, type RouteDecision, type RouteContext } from './model-router'
 import { isNetworkUnreachableError } from '../../shared/net-unreachable'
 import { buildPrivacyScanText } from '../../shared/privacy-signal'
 import type { ModelStrategy } from '../../shared/types'
@@ -409,6 +409,8 @@ interface AgentRunContext {
   fromFallback: boolean
   /** 本轮模型策略：localOnly 时任何出口都不许换到云端（委派/备用/降级全挡） */
   strategy: ModelStrategy
+  /** 路由决策原因码：privacy_sensitive_to_local 时禁止换到云端备用（换台等于把敏感内容送出机） */
+  routeReasonCode?: RouteDecision['reasonCode']
   /**
    * §237：这一轮已经用过那唯一一次"换备用"没有。**只许换一次**，所以这个事实必须挂在 run 上，
    * 而不是靠"备用表和主表不一样"去推断。子 run 一律不看备用（角色归因与容量算术都按那台模型算）。
@@ -2285,6 +2287,7 @@ class AgentEngine {
         offlineFallbackUsed: false,
         fromFallback: runFromFallback,
         strategy: runStrategy,
+        routeReasonCode: runRouteReasonCode,
         fallbackTried: false,
         messages,
         master,
@@ -2874,7 +2877,10 @@ class AgentEngine {
       // localOnly 硬约束：任何"换备用"出口都不许把内容改投云端
       if (ctx.strategy !== 'localOnly' && !ctx.fallbackTried && !ctx.asChild && retryExhausted) {
         const fb = getFallbackTarget(ctx.target.providerId, ctx.target.model)
-        if (fb) {
+        if (fb && isPrivacyCloudSwapBlocked(ctx.routeReasonCode, fb.providerId)) {
+          // 隐私分流：本轮内容因敏感才留在本机，备用那台在云端 ⇒ 不换（换台就是把敏感内容送出机）
+          logger.warn(`[privacy] 路由因隐私敏感内容分流本地，跳过云端备用：${fb.providerId}/${fb.model}`)
+        } else if (fb) {
           // 备用那台**现在还在吗**：provider 被删／禁用，或模型清单里没这个名字（§151 那类清单漂移）
           // ⇒ 不换。这里不许"先换了再说"：那会把一次可诊断的失败换成另一台机器上的陌生报错。
           const rec = providerRepo.get(fb.providerId)

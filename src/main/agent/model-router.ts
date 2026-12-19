@@ -216,8 +216,34 @@ export function decideRoute(
   const core = decideRouteCore(originalCloudTarget, rawStrategy, ctx)
   // 路线④深化：隐私优先于预算分流（都落本地，但原因码要如实反映先命中的是隐私）
   const privacy = maybeDivertForPrivacy(core, ctx)
-  const decision = maybeDivertForBudget(privacy, ctx)
+  const budgeted = maybeDivertForBudget(privacy, ctx)
+  const decision = enforcePrivacyNoCloudEgress(budgeted, ctx)
   return { ...decision, estimatedCost: estimateDecisionCost(decision.target, ctx) }
+}
+
+/**
+ * 路线④深化：localPrimary（本地为主）下的隐私出口收口。
+ * 该策略本身允许「Ollama 明确失败 → 云端降级」，但隐私开关开启且本轮内容敏感时，
+ * 云端降级就成了把敏感内容送出机的后门：本地能接 ⇒ 删掉云端降级目标；本地接不了 ⇒ 硬失败。
+ * 图片附件无法做内容级判定，按整图判定。cloudPrimary / cloudOnly 不在此处改变（前者由隐私分流处理）。
+ */
+function enforcePrivacyNoCloudEgress(decision: RouteDecision, ctx?: RouteContext): RouteDecision {
+  if (!ctx?.privacyLocalEnabled || decision.strategy !== 'localPrimary') return decision
+  const sensitive = detectPrivacySignal(ctx.privacyScanText ?? ctx.userInput) !== null || ctx.hasImageAttachments === true
+  if (!sensitive) return decision
+  if (isLocalProvider(decision.target.providerId)) {
+    const next: RouteDecision = { ...decision }
+    delete next.cloudFallbackTarget
+    next.reason = `${decision.reason} · 隐私敏感内容不出机：已禁用云端降级`
+    return next
+  }
+  return {
+    target: decision.target,
+    reason: `隐私敏感内容需不出机，但本地模型无法承接本轮（${decision.reason}）`,
+    strategy: decision.strategy,
+    reasonCode: decision.reasonCode,
+    hardFail: true
+  }
 }
 
 /** 路线④深化：隐私分流的本地目标（非对话调用也可以直接复用这份判定） */
@@ -298,6 +324,18 @@ export interface OfflineFallback {
   tier: string
   reasonCode: 'cloud_unreachable_to_local'
   reason: string
+}
+
+/**
+ * 路线④深化：隐私分流的 run 不许换到云端备用。
+ * 本轮内容因敏感才留在本机，换成云端备用等于把敏感内容送出机——宁可报错让用户自己决定。
+ * 备用若同样是本地（Ollama）则允许，数据仍在机上。
+ */
+export function isPrivacyCloudSwapBlocked(
+  routeReasonCode: RouteReasonCode | undefined,
+  backupProviderId: string
+): boolean {
+  return routeReasonCode === 'privacy_sensitive_to_local' && !isLocalProvider(backupProviderId)
 }
 
 /**

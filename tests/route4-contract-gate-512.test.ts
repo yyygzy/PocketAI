@@ -214,6 +214,13 @@ describe('路线④契约闸门：设置页配置与界面接入（阶段4）', 
     expect(read('src/main/agent/engine.ts'), '子运行要把 requiresTools 显式传给路由').toContain(
       'requiresTools: tools.length > 0'
     )
+    // 隐私分流后不许换到云端备用（换台 = 把敏感内容送出机）
+    expect(read('src/main/agent/engine.ts')).toContain(
+      'isPrivacyCloudSwapBlocked(ctx.routeReasonCode, fb.providerId)'
+    )
+    expect(router, 'localPrimary 下敏感内容不许走云端降级').toContain(
+      'enforcePrivacyNoCloudEgress(budgeted, ctx)'
+    )
     expect(router, '图片附件按整图判定（本地已证明 vision 时同样不出机）').toContain(
       'pickPrivacyImageLocalTarget(ctx)'
     )

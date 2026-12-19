@@ -33,7 +33,7 @@ vi.mock('../src/main/steward/hardware', () => ({
   getHardwareInfo: () => state.hw
 }))
 
-import { decideRoute, pickOfflineFallback, pickPrivacyLocalTarget } from '../src/main/agent/model-router'
+import { decideRoute, pickOfflineFallback, pickPrivacyLocalTarget, isPrivacyCloudSwapBlocked } from '../src/main/agent/model-router'
 import { computeUsageCost, priceKey } from '../src/shared/usage-pricing'
 import { DEFAULT_AGENT_OUTPUT_TOKENS } from '../src/shared/model-window'
 import type { ChatTarget, UsagePricing } from '../src/shared/types'
@@ -304,6 +304,52 @@ describe('路线④深化：隐私自动路由与复杂度增强', () => {
         })
       })
     ).toMatchObject({ target: { providerId: OLLAMA_ID } })
+  })
+
+  it('isPrivacyCloudSwapBlocked：隐私分流的 run 只能换到本地备用，云端备用一律挡下', () => {
+    expect(isPrivacyCloudSwapBlocked('privacy_sensitive_to_local', CLOUD_ID)).toBe(true)
+    expect(isPrivacyCloudSwapBlocked('privacy_sensitive_to_local', OLLAMA_ID)).toBe(false)
+    expect(isPrivacyCloudSwapBlocked('cloud_primary_simple_task', CLOUD_ID)).toBe(false)
+    expect(isPrivacyCloudSwapBlocked(undefined, CLOUD_ID)).toBe(false)
+  })
+
+  it('localPrimary + 隐私敏感内容 ⇒ 禁用云端降级；本地接不了则硬失败（绝不发云端）', () => {
+    state.providers = [
+      { id: OLLAMA_ID, type: 'ollama' },
+      { id: CLOUD_ID, type: 'openai-compatible' }
+    ]
+    const sensitiveCtx = { ...simpleCtx, userInput: '身份证号 110105199003071234', privacyLocalEnabled: true }
+
+    const local = decideRoute(cloudTarget, 'localPrimary', sensitiveCtx)
+    expect(local.target.providerId).toBe(OLLAMA_ID)
+    expect(local.cloudFallbackTarget, '敏感内容不许留云端降级后门').toBeUndefined()
+    expect(local.reason).toContain('已禁用云端降级')
+
+    // 良性内容：本地为主 + Ollama 明确失败仍可降级云端（原行为不变）
+    const benign = decideRoute(cloudTarget, 'localPrimary', {
+      ...sensitiveCtx,
+      userInput: '把这段翻译成英文'
+    })
+    expect(benign.cloudFallbackTarget).toBeDefined()
+
+    // 本地接不了（Ollama 未配置）⇒ 硬失败，而不是顺手发云端
+    state.providers = [{ id: CLOUD_ID, type: 'openai-compatible' }]
+    const blocked = decideRoute(cloudTarget, 'localPrimary', sensitiveCtx)
+    expect(blocked.hardFail).toBe(true)
+    expect(blocked.reason).toContain('本地模型无法承接')
+
+    // 图片附件按整图判定，同样禁用云端降级
+    state.providers = [
+      { id: OLLAMA_ID, type: 'ollama' },
+      { id: CLOUD_ID, type: 'openai-compatible' }
+    ]
+    const image = decideRoute(cloudTarget, 'localPrimary', {
+      ...sensitiveCtx,
+      userInput: '这张图里写了什么',
+      hasAttachments: true,
+      hasImageAttachments: true
+    })
+    expect(image.cloudFallbackTarget).toBeUndefined()
   })
 })
 
