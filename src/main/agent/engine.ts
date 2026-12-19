@@ -1859,7 +1859,7 @@ class AgentEngine {
         taskDescription: content,
         routing: configuredSkillRouting(content)
       })
-      const memoryContext = buildMemoryContext()
+      const memoryContext = buildMemoryContext(content)
       const renderedPrompt = renderPrompt(effectivePrompt, {
         knowledge: knowledgeContext,
         tools: toolsText,

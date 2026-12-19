@@ -1,6 +1,7 @@
 // memory_save 内置工具：LLM 在对话中主动记住用户偏好/事实（写入 user_memory 表）。
 // 用户可在设置页查看与删除；permission=auto（低风险：仅本地追加一条短文本）。
 import { userMemoryRepo } from '../db/repositories/user-memory.repo'
+import { classifyMemoryWrite } from '../assistant/memory-policy'
 import type { BuiltinTool } from './builtin'
 
 const MAX_CONTENT_CHARS = 500
@@ -14,8 +15,9 @@ const CHITCHAT_WORDS = new Set([
   '谢谢', '感谢', '嗯', 'ok', 'yes'
 ])
 
-/** 工具回执的固定开头（memory_save 自己的两条返回文案） */
-const TOOL_RECEIPT_RE = /^(?:该)?记忆已存在[，,；;]\s*未重复保存|^已保存[；;，,]\s*id\s*仅用于/i
+/** 工具回执的固定开头（memory_save 自己的返回文案：重复 / 已保存 / 更新 / 冲突覆盖） */
+const TOOL_RECEIPT_RE =
+  /^(?:该)?记忆已存在[，,；;]\s*未重复保存|^已保存[；;，,]\s*id\s*仅用于|^已覆盖与新内容冲突的旧记忆|^已更新相近的旧记忆/i
 
 /**
  * 挡住把工具回执、寒暄当成用户事实再次保存。
@@ -99,14 +101,29 @@ export const memorySaveTool: BuiltinTool = {
       throw new Error('记忆内容包含疑似 API 密钥、密码等敏感信息，已拒绝写入；请勿把凭据存入长期记忆')
     }
     const content = raw.slice(0, MAX_CONTENT_CHARS)
-    // 完全相同的内容跳过，避免 LLM 反复保存同一条
-    const existing = userMemoryRepo.list().find((m) => m.content === content)
-    if (existing) {
+    // 写入判定：完全相同/同义 → 跳过；否定翻转冲突或近似改写 → 覆盖旧条目（不新增重复行）；否则新增
+    const decision = classifyMemoryWrite(userMemoryRepo.list(), content)
+    if (decision.kind === 'duplicate') {
       return JSON.stringify({
         ok: true,
         duplicate: true,
-        id: existing.id,
+        id: decision.target.id,
         message: '该记忆已存在，未重复保存；id 仅用于定位/删除，不是记忆内容，不要再次保存'
+      })
+    }
+    if (decision.kind === 'update' || decision.kind === 'conflict') {
+      const updated = userMemoryRepo.update(decision.target.id, content)
+      return JSON.stringify({
+        ok: true,
+        updated: true,
+        conflict: decision.kind === 'conflict',
+        id: updated.id,
+        content: updated.content,
+        superseded: decision.target.content,
+        message:
+          decision.kind === 'conflict'
+            ? '已覆盖与新内容冲突的旧记忆；id 仅用于定位/删除，不是记忆内容，不要再次保存'
+            : '已更新相近的旧记忆，未新增重复条目；id 仅用于定位/删除，不是记忆内容，不要再次保存'
       })
     }
     const record = userMemoryRepo.add(content, {

@@ -7,10 +7,19 @@ import {
   MEMORY_INJECT_MAX_ITEM_CHARS,
   MEMORY_INJECT_MAX_TOTAL_CHARS
 } from '../../shared/schemas/memory'
+import { dedupeMemories, rankMemories } from './memory-policy'
 
-export function buildMemoryContext(): string {
+/**
+ * 构建注入用的记忆上下文。
+ * 不传 query（旧调用点/无上下文）：保持 repo 顺序（updated_at DESC）与既有预算语义，行为不变；
+ * 传 query（Agent 本轮用户输入）：先去重，再按「相关度 + 时间衰减」排序，旧且无关的排后、
+ * 在预算竞争时被裁（该忘的忘），但不删除任何记忆数据。
+ */
+export function buildMemoryContext(query?: string): string {
   const memories = userMemoryRepo.list()
-  const items = memories
+  const candidates =
+    query && query.trim() ? rankMemories(dedupeMemories(memories), query, Date.now()) : memories
+  const items = candidates
     .slice(0, MEMORY_INJECT_MAX_ITEMS)
     .map((m) => m.content.replace(/\s+/g, ' ').trim().slice(0, MEMORY_INJECT_MAX_ITEM_CHARS))
     .filter(Boolean)
