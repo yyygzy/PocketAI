@@ -394,6 +394,28 @@ describe('shouldSkipPlanning — 规划跳过启发式', () => {
     expect(shouldSkipPlanning('  ' + 'a'.repeat(29) + '  ', 3)).toBe(true)
     expect(shouldSkipPlanning('a'.repeat(30), 3)).toBe(false)
   })
+
+  // 阶段 3：强档默认不规划，把规划权交回模型自身（外壳不再多一次规划往返）
+  it('strong 档：无论输入多复杂都跳过前置规划', () => {
+    expect(shouldSkipPlanning('', 0, 'strong')).toBe(true)
+    expect(shouldSkipPlanning('你好', 3, 'strong')).toBe(true)
+    expect(shouldSkipPlanning('帮我重构整个项目并补齐测试\n分多个模块', 8, 'strong')).toBe(true)
+  })
+
+  it('standard / small 档与不传 tier 的旧口径逐项一致（零回归）', () => {
+    const cases: Array<[string, number, boolean]> = [
+      ['你好', 3, true],
+      ['今天天气怎么样？', 3, true],
+      ['a'.repeat(30), 3, false],
+      ['看下这段代码\nfor(;;){}', 3, false],
+      ['随便什么', 0, true]
+    ]
+    for (const [content, tools, expected] of cases) {
+      expect(shouldSkipPlanning(content, tools, 'standard')).toBe(expected)
+      expect(shouldSkipPlanning(content, tools, 'small')).toBe(expected)
+      expect(shouldSkipPlanning(content, tools)).toBe(expected)
+    }
+  })
 })
 
 describe('compressToolResult', () => {

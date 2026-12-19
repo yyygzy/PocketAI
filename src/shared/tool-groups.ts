@@ -13,6 +13,7 @@
 //    `forceConfirm`／deny > confirm > allow 全在别处，本文件不 import 它们。
 
 import type { ToolSchema } from './types'
+import { resolveScaffoldingTier } from './scaffolding-tier'
 
 export type ToolGroupId = 'core' | 'net' | 'file' | 'shell' | 'schedule' | 'media' | 'skill' | 'delegate'
 
@@ -74,15 +75,12 @@ export function resolveToolSurfacePlan(
   model: string
 ): ToolSurfacePlan {
   const paramsB = detectModelParamsB(model)
-  if (pref === 'full') return { mode: 'full', fallbackToFull: false, paramsB }
-  if (pref === 'grouped') return { mode: 'grouped', fallbackToFull: true, paramsB }
-  if (paramsB !== null) {
-    return paramsB >= 14
-      ? { mode: 'full', fallbackToFull: false, paramsB }
-      : { mode: 'grouped', fallbackToFull: true, paramsB }
-  }
-  const fallbackMode = resolveToolSurfaceMode(null, endpointLocal)
-  return { mode: fallbackMode, fallbackToFull: fallbackMode === 'grouped', paramsB: null }
+  // 阶段 1：接入统一档位层，但不传 contextTokens——判定回落到原来的 B 数 + 端点口径。
+  // 档位→工具面的映射刻意与旧口径逐条对齐：strong→full，standard/small→grouped+兜底，
+  // 于是本函数对外行为一字不变（既有用例守护）。contextTokens 留到阶段 2 才接入。
+  const tier = resolveScaffoldingTier({ userPref: pref, paramsB, endpointLocal })
+  const mode: ToolSurfaceMode = tier === 'strong' ? 'full' : 'grouped'
+  return { mode, fallbackToFull: tier !== 'strong', paramsB }
 }
 
 /**

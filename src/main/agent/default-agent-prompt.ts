@@ -8,6 +8,13 @@
 // 不支持 tools 字段的端点由文本协议兜底路径注入清单（见 buildTextProtocolPrompt）；
 // 自定义助手模板里显式写了 {{tools}} 的仍照常渲染（那是用户主动要求的）。
 // 导出供用例锁定「默认提示词不带文本工具清单」这一契约（V4-Iter-97）
+//
+// 产品提升路线 ①（2026-12-19）：两版提示词现在承担「脚手架随能力伸缩」——
+// DEFAULT 是拐杖版（逐条工具场景 + 调用示例 + 选择规则），给小模型；
+// COMPACT 是精简版（工具优先硬规则 + 安全段逐字保留 + 工具由 tools 字段动态给出），
+// 给强模型——强模型不需要被喂示例，写死的示例反而是限制。
+// resolveSystemPrompt 用 ScaffoldingTier 决定给哪一版；未传 tier 时保持旧选择口径。
+import type { ScaffoldingTier } from '../../shared/scaffolding-tier'
 /** 统一平台身份：默认/精简提示词与聊天兜底共用，避免不同入口自称不一致。 */
 export const AGENT_IDENTITY_PROMPT = '你是运行在 PocketAI / Moxia 中的智能工作助手 Work Agent。若用户问你的身份，以本句为准；自定义助手角色只描述当前任务角色，不改变平台身份。'
 
@@ -150,10 +157,18 @@ export const COMPACT_AGENT_PROMPT = `${AGENT_IDENTITY_PROMPT} 可用工具以请
 {{memory}}`
 
 /**
- * 选系统提示词的唯一入口（纯函数，便于 CI 钉住"默认不变 + 满足条件才精简"）。
- * 助手自定义模板永远优先——精简版只替代平台自带的 DEFAULT_AGENT_PROMPT。
- * U-07 尾巴：目录模式（本身就是小模型省上下文档）在 grouped 面自动使用精简版，
- * 不再要求用户另开精简开关；compact 开关的独立语义不变。
+ * 选系统提示词的唯一入口（纯函数，便于 CI 钉住行为）。
+ *
+ * 助手自定义模板永远优先——任何档位/开关都只替代平台自带的 DEFAULT_AGENT_PROMPT。
+ *
+ * 两条口径：
+ *  - 传了 tier（产品路线①，2026-12-19）：强档给精简版（少脚手架、把规划权交回模型），
+ *    standard/small 给拐杖版（多脚手架）。用户显式 compactEnabled 仍最高优先——
+ *    「配过听用户」，不因为模型强就覆盖手动选择。catalogMode 作为 grouped 面的额外精简信号。
+ *  - 未传 tier：保持 U-07 旧口径（grouped + 开关/目录模式才精简），确保历史调用点零行为变化。
+ *
+ * 安全段在两版里逐字一致（见 tests/compact-agent-prompt.test.ts），所以无论选哪版，
+ * 「绝对禁止/外部内容不可信/失败处理/错误恢复」都不打折——伸缩的只是脚手架，不是护栏。
  */
 export function resolveSystemPrompt(input: {
   assistantPrompt: string | null | undefined
@@ -161,9 +176,23 @@ export function resolveSystemPrompt(input: {
   compactEnabled: boolean
   /** U-07 尾巴：工具目录模式开启 ⇒ grouped 面自动用精简版 */
   catalogMode?: boolean
+  /** 能力档位（产品路线①）：传入则按档伸缩脚手架；不传则走旧口径 */
+  tier?: ScaffoldingTier
 }): string {
   // 助手自定义模板仍决定具体角色，但补一层平台身份；已有身份声明不重复注入
   if (input.assistantPrompt?.trim()) return withAgentIdentity(input.assistantPrompt)
+
+  // 新口径：能力档位驱动脚手架伸缩
+  if (input.tier !== undefined) {
+    // 用户显式精简开关最高优先（配过听用户）
+    if (input.compactEnabled) return COMPACT_AGENT_PROMPT
+    // 目录模式：grouped 面本就是省上下文档，自动精简（与旧口径一致）
+    if (input.grouped && input.catalogMode === true) return COMPACT_AGENT_PROMPT
+    // 强档模型少给脚手架；standard/small 保留拐杖
+    return input.tier === 'strong' ? COMPACT_AGENT_PROMPT : DEFAULT_AGENT_PROMPT
+  }
+
+  // 旧口径（未传 tier）：与 U-07 完全一致，历史调用点零行为变化
   if (input.grouped && (input.compactEnabled || input.catalogMode === true)) return COMPACT_AGENT_PROMPT
   return DEFAULT_AGENT_PROMPT
 }

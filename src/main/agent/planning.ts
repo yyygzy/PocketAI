@@ -20,6 +20,8 @@ export interface PlanPromptInput {
   knowledgeContext?: string
   memoryContext?: string
   workspaceDir?: string | null
+  /** 允许规划的最大步骤数（阶段 3：strong 档收紧）；省略走 MAX_PLAN_STEPS=12，零回归 */
+  maxPlanSteps?: number
 }
 
 export interface PlanStep {
@@ -84,6 +86,7 @@ function formatTools(tools: Pick<ToolSchema, 'id' | 'description'>[]): string {
 /** 构造规划阶段的 system prompt：问题分析规则 + 结构化输出约定 + 本轮真实上下文 */
 export function buildPlanSystemPrompt(input: PlanPromptInput): string {
   const sections: string[] = []
+  const maxPlanSteps = input.maxPlanSteps ?? MAX_PLAN_STEPS
 
   sections.push(
     `你是任务规划助手。先做问题分析，再把用户请求拆成可执行、可验证的步骤。
@@ -92,7 +95,7 @@ export function buildPlanSystemPrompt(input: PlanPromptInput): string {
 1. 先分析再列步骤：明确目标、约束、已知与未知、成功判据，不要只复述请求。
 2. 歧义处理：低风险时在 assumptions 写明采用的理解并继续；高风险（删除或覆盖数据、不可逆操作、对外发送、需求自相矛盾、缺少关键对象）时在 clarification 提出一个最关键的问题，确认前只安排不受影响的前置步骤。
 3. 成功判据必须可验证（能通过工具结果、文件或检查命令核对），不要写"完成得好"这类空话。
-4. 步骤 3-12 步，每步一个可验证结果，title 不超过 20 字；doneWhen 写清该步怎样算完成；有先后依赖写 deps（填步骤 id）；该步要用的工具写 tools（只能从「可用工具」里选 id，不要编造）。
+4. 步骤 3-${maxPlanSteps} 步，每步一个可验证结果，title 不超过 20 字；doneWhen 写清该步怎样算完成；有先后依赖写 deps（填步骤 id）；该步要用的工具写 tools（只能从「可用工具」里选 id，不要编造）。
 5. 简单任务（问好、闲聊、一句话可答）返回 {"needPlan": false}，不要输出其他内容。
 6. 只输出一个 JSON 对象，不要 Markdown 代码围栏，不要额外解释。
 
@@ -149,7 +152,8 @@ export function extractJsonObject(raw: string): string | null {
 
 export function normalizePlan(
   rec: Record<string, unknown>,
-  allowedToolIds?: ReadonlySet<string>
+  allowedToolIds?: ReadonlySet<string>,
+  maxPlanSteps: number = MAX_PLAN_STEPS
 ): AgentPlan | null {
   const analysis: PlanAnalysis = {
     goal: typeof rec.goal === 'string' ? clipText(rec.goal, MAX_ITEM_CHARS) : '',
@@ -163,7 +167,7 @@ export function normalizePlan(
   const rawSteps = Array.isArray(rec.steps) ? rec.steps : []
   const usedIds = new Set<string>()
   const steps: PlanStep[] = []
-  for (let i = 0; i < rawSteps.length && steps.length < MAX_PLAN_STEPS; i++) {
+  for (let i = 0; i < rawSteps.length && steps.length < maxPlanSteps; i++) {
     const item: unknown = rawSteps[i]
     const obj =
       item && typeof item === 'object' && !Array.isArray(item)
@@ -330,7 +334,7 @@ export function buildPlanClosureReminder(
 /** 解析规划输出：JSON → 结构化计划；"无需计划"/空 → none；非 JSON 纯文本 → legacy 回退 */
 export function parsePlanResult(
   raw: string,
-  opts: { allowedToolIds?: ReadonlySet<string> } = {}
+  opts: { allowedToolIds?: ReadonlySet<string>; maxPlanSteps?: number } = {}
 ): PlanParseResult {
   const text = (raw ?? '').replace(/^\uFEFF/, '').trim()
   if (!text) return { kind: 'none' }
@@ -348,7 +352,7 @@ export function parsePlanResult(
     if (ok && parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
       const rec = parsed as Record<string, unknown>
       if (rec.needPlan === false) return { kind: 'none' }
-      const plan = normalizePlan(rec, opts.allowedToolIds)
+      const plan = normalizePlan(rec, opts.allowedToolIds, opts.maxPlanSteps)
       return plan ? { kind: 'structured', plan } : { kind: 'none' }
     }
   }

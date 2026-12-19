@@ -195,7 +195,7 @@ export function buildLocalReplanUserPrompt(input: LocalReplanPromptInput): strin
 /** 解析局部重规划输出：JSON → 结构化剩余步骤；无需调整 → none；纯文本 → legacy 兜底 */
 export function parseLocalReplanResult(
   raw: string,
-  opts: { allowedToolIds?: ReadonlySet<string> } = {}
+  opts: { allowedToolIds?: ReadonlySet<string>; maxPlanSteps?: number } = {}
 ): LocalReplanParseResult {
   const text = (raw ?? '').replace(/^\uFEFF/, '').trim()
   if (!text) return { kind: 'none' }
@@ -214,7 +214,7 @@ export function parseLocalReplanResult(
       const rec = parsed as Record<string, unknown>
       if (rec.replan === false || rec.needReplan === false) return { kind: 'none' }
       const rawSteps = rec.revisedSteps ?? rec.revised_steps ?? rec.steps
-      const normalized = normalizePlan({ ...rec, steps: rawSteps }, opts.allowedToolIds)
+      const normalized = normalizePlan({ ...rec, steps: rawSteps }, opts.allowedToolIds, opts.maxPlanSteps)
       if (!normalized || normalized.steps.length === 0) return { kind: 'none' }
       const invRaw = rec.invalidatedAssumptions ?? rec.invalidated_assumptions
       const invalidatedAssumptions = Array.isArray(invRaw)
@@ -236,7 +236,8 @@ export function parseLocalReplanResult(
 export function mergeLocalReplan(
   previous: AgentPlan | null,
   output: LocalReplanOutput,
-  completedStepIds: ReadonlySet<string>
+  completedStepIds: ReadonlySet<string>,
+  maxPlanSteps: number = MAX_PLAN_STEPS
 ): AgentPlan | null {
   const kept: PlanStep[] = []
   if (previous) {
@@ -254,7 +255,7 @@ export function mergeLocalReplan(
   if (kept.length === 0 && revised.length === 0) return null
 
   const all = [...kept, ...revised]
-  if (all.length > MAX_PLAN_STEPS) all.length = MAX_PLAN_STEPS
+  if (all.length > maxPlanSteps) all.length = maxPlanSteps
   // 依赖过滤、断环并按依赖顺序稳定重排（已完成步骤排在前面）
   const ordered = normalizeStepOrder(all)
 

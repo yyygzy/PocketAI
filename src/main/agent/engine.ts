@@ -96,7 +96,6 @@ import {
   parseLocalReplanResult,
   renderLocalReplanInjection,
   shouldTriggerLocalReplan,
-  MAX_LOCAL_REPLANS,
   type LocalReplanTrigger,
   type RecentToolResult
 } from './replanning'
@@ -167,7 +166,6 @@ import { listRoleModelOptions, planChildRun, providerEndpointLocal, resolveChild
 import { retrievalHitsLocalEndpoint } from './role-facts'
 import { delegationLimitsOf, mayAssignDistinctModelRole, planRoleConcurrency } from './local-capacity'
 
-const MAX_STEPS = 10
 const logger = createLogger('agent')
 
 /**
@@ -324,7 +322,6 @@ function budgetStopText(over: {
   return `（已达到${scopeLabel}预算上限 ${over.symbol}${over.limit.toFixed(2)}，本轮已停止继续调用模型；已完成的部分保留。）`
 }
 
-const REPLAN_EXTRA_STEPS = 5 // 首次超步数时重规划一次，追加的步数预算
 const LOOP_TIMEOUT_MS = 5 * 60 * 1000 // 5 分钟整体超时
 const TOOL_TIMEOUT_MS = 30_000 // 单个工具调用超时
 const MAX_CONTEXT_MESSAGES = DEFAULT_MESSAGES_WHEN_WINDOW_UNSET // 未声明上下文窗口时的既有口径：最近 30 条（不含 system）
@@ -430,7 +427,10 @@ interface AgentRunContext {
   unattended: boolean
   // 运行时可变状态
   stepCount: number
-  maxSteps: number // 步数预算上限（首次触顶重规划后 += REPLAN_EXTRA_STEPS）
+  maxSteps: number // 步数预算上限（首次触顶重规划后 += budget.replanExtraSteps）
+  /** 阶段 3：本 run 的能力档位与执行预算（run 级常量，派生自模型自身信号） */
+  scaffoldingTier: ScaffoldingTier
+  scaffoldingBudget: ScaffoldingBudget
   retriedEmpty: boolean // 空响应已重试过一次（本地小模型可能返回空 content + 空 tool_calls）
   /** 本轮主推理步的输出预算（窗口算术与请求侧共用；云模型/思考模型按能力放宽） */
   outputReserveTokens: number
@@ -483,7 +483,7 @@ interface AgentRunContext {
   recentToolResults: RecentToolResult[]
   /** 连续多少个工具步全部失败（成功一步即清零） */
   consecutiveFailedToolSteps: number
-  /** 本轮已触发过几次局部重规划（上限 MAX_LOCAL_REPLANS） */
+  /** 本轮已触发过几次局部重规划（上限本 run 预算的 maxLocalReplans） */
   localReplanCount: number
   /** 待处理的局部重规划请求（由工具步或插话设置，下一轮 llm 步执行） */
   pendingLocalReplan: { trigger: LocalReplanTrigger; detail: string } | null
@@ -509,6 +509,8 @@ interface PreparedDelegation {
 // （U-07 第一步：静态开销探针要同尺度量，engine 的 import 链太重）。
 import { DEFAULT_AGENT_PROMPT, resolveSystemPrompt } from './default-agent-prompt'
 import { isCompactAgentPromptEnabled } from './compact-prompt-prefs'
+import { resolveScaffoldingTier, type ScaffoldingTier } from '../../shared/scaffolding-tier'
+import { resolveScaffoldingBudget, type ScaffoldingBudget } from '../../shared/scaffolding-budget'
 import { estimateTokens, estimateRouteTokens } from './token-estimate'
 import { getModelCapabilitiesSync } from './model-capability-cache'
 // 保留从这里导出以兼容既有调用/测试（探针与 agent-prompt-tools.test.ts）
@@ -563,8 +565,15 @@ type EmitFn = (channel: string, data: unknown) => void
  * 1. 无可用工具 → 规划出的步骤没有工具可执行，规划无意义；
  * 2. 输入为不超过 PLAN_SKIP_MIN_CHARS 的单行文本 → 大概率是问候/闲聊/一句话问答，
  *    主提示词已含任务拆解引导，无需额外规划。
+ * 3. 能力档为 strong（阶段 3）→ 强模型自己就会拆解，外壳不再多插入一次规划往返，
+ *    把规划权交回模型。tier 省略时维持旧口径（既有调用与测试零回归）。
  */
-export function shouldSkipPlanning(content: string, toolCount: number): boolean {
+export function shouldSkipPlanning(
+  content: string,
+  toolCount: number,
+  tier?: ScaffoldingTier
+): boolean {
+  if (tier === 'strong') return true
   if (toolCount === 0) return true
   const trimmed = content.trim()
   return trimmed.length < PLAN_SKIP_MIN_CHARS && !trimmed.includes('\n')
@@ -1681,12 +1690,26 @@ class AgentEngine {
        * 助手自定义模板与 full 面一字不动。放在这里（toolsText/检索触发判定之后）
        * 是安全的：两版都含 {{knowledge}}、都不含 {{tools}}，渲染用同一个 effectivePrompt。
        */
+      // 产品路线①阶段 3：能力档位与执行预算是 run 级事实——不仅决定 prompt，还决定
+      // 步数上限、重规划次数、是否前置规划。提到 prompt 分支之外算一次，全 run 复用。
+      // userPref 传 null——工具面宽窄偏好（grouped/full）不等于模型能力强弱，档位只从
+      // 模型自身信号判定；用户显式精简开关在 resolveSystemPrompt 内仍是最高优先。
+      // contextTokens 来自 /api/show 探测（仅本地 Ollama 有），探测不到走 B 数+端点。
+      const scaffoldingCaps = getModelCapabilitiesSync(target.providerId, target.model)
+      const scaffoldingTier = resolveScaffoldingTier({
+        userPref: null,
+        paramsB: surfacePlan.paramsB,
+        contextTokens: scaffoldingCaps?.contextTokens ?? null,
+        endpointLocal: providerEndpointLocal(target.providerId)
+      })
+      const scaffoldingBudget = resolveScaffoldingBudget(scaffoldingTier)
       if (effectivePrompt === DEFAULT_AGENT_PROMPT) {
         effectivePrompt = resolveSystemPrompt({
           assistantPrompt: null,
           grouped: surfacePlan.mode === 'grouped',
           compactEnabled: isCompactAgentPromptEnabled(),
-          catalogMode: catalogRequested
+          catalogMode: catalogRequested,
+          tier: scaffoldingTier
         })
       }
       /** 本 run 的模型自取装载集：tools_load 成功后写入，下一个 LLM 步据此扩 tools */
@@ -2022,7 +2045,7 @@ class AgentEngine {
       // 仍遵守"每次 LLM 调用前查预算"：触顶就跳过规划，交给主循环的同一道闸收尾停止。
       // v73 续跑跳过：计划文本本来就不落库（见下面 planInjection 的 emit 注释），统计上无从恢复，
       // 重跑一次等于白付一次往返、还可能换出一份和已答内容不一致的计划 ⇒ 宁可不带计划继续。
-      if (!resume && !hasToolHistory && !shouldSkipPlanning(content, tools.length) && !usageService.getHardBlockExceeded()) {
+      if (!resume && !hasToolHistory && !shouldSkipPlanning(content, tools.length, scaffoldingTier) && !usageService.getHardBlockExceeded()) {
         const planStart = Date.now()
         try {
           const planAdapter = providerManager.getAdapter(target.providerId)
@@ -2037,7 +2060,8 @@ class AgentEngine {
             tools: catalogTools.map((t) => ({ id: t.id, description: t.description })),
             knowledgeContext,
             memoryContext,
-            workspaceDir: runWorkspaceDir
+            workspaceDir: runWorkspaceDir,
+            maxPlanSteps: scaffoldingBudget.maxPlanSteps
           })
           const planMessages: AdapterChatMessage[] = [{ role: 'system', content: planSystem }]
           if (lastUserMsg) planMessages.push(lastUserMsg)
@@ -2060,7 +2084,8 @@ class AgentEngine {
             planResult.usage
           )
           const parsedPlan = parsePlanResult(planResult.content || '', {
-            allowedToolIds: new Set(catalogTools.map((t) => t.id))
+            allowedToolIds: new Set(catalogTools.map((t) => t.id)),
+            maxPlanSteps: scaffoldingBudget.maxPlanSteps
           })
           if (parsedPlan.kind === 'structured') {
             currentPlan = parsedPlan.plan
@@ -2134,7 +2159,7 @@ class AgentEngine {
           ? 'skipped_resume'
           : hasToolHistory
             ? 'skipped_history'
-            : shouldSkipPlanning(content, tools.length)
+            : shouldSkipPlanning(content, tools.length, scaffoldingTier)
               ? 'skipped_simple'
               : 'budget_blocked'
         logger.info(`[agent] 跳过规划: ${skipReason}`)
@@ -2208,7 +2233,9 @@ class AgentEngine {
         catalogHeldBack,
         // v73：续跑从断点编号（steps_done 是"这一步之前的边界"），工具步数原样接上
         stepCount: resume?.startStep ?? 0,
-        maxSteps: MAX_STEPS,
+        maxSteps: scaffoldingBudget.maxSteps,
+        scaffoldingTier,
+        scaffoldingBudget,
         retriedEmpty: false,
         outputReserveTokens,
         contextOverflowRetried: false,
@@ -3627,6 +3654,7 @@ class AgentEngine {
       shouldTriggerLocalReplan({
         consecutiveFailedToolSteps: ctx.consecutiveFailedToolSteps,
         localReplanCount: ctx.localReplanCount,
+        maxLocalReplans: ctx.scaffoldingBudget.maxLocalReplans,
         planDrift
       })
     ) {
@@ -3733,7 +3761,8 @@ class AgentEngine {
    */
   private async runReplanStep(ctx: AgentRunContext): Promise<void> {
     const previousMax = ctx.maxSteps
-    ctx.maxSteps += REPLAN_EXTRA_STEPS
+    const extraSteps = ctx.scaffoldingBudget.replanExtraSteps
+    ctx.maxSteps += extraSteps
     // 步数触顶也走同一条局部重规划链路：LLM 产出结构化摘要并上屏卡片。
     // 失败/次数用尽时退回旧文本提示，保证内存上下文里始终有一条续跑指令。
     const injected = await this.maybeRunLocalReplan(
@@ -3742,13 +3771,13 @@ class AgentEngine {
       `已达步数上限（${ctx.stepCount}/${previousMax}），请重新评估剩余步骤`
     )
     if (injected) return
-    ctx.messages.push({ role: 'user', content: buildReplanPrompt(ctx.stepCount, REPLAN_EXTRA_STEPS) })
+    ctx.messages.push({ role: 'user', content: buildReplanPrompt(ctx.stepCount, extraSteps) })
     ctx.emit(IPC.AGENT_STEP_EVENT, {
       requestId: ctx.requestId,
       conversationId: ctx.conversationId,
       stepIndex: ctx.stepCount,
       type: 'replan',
-      text: `已达步数上限，正在评估进度并重新规划（追加 ${REPLAN_EXTRA_STEPS} 步预算）…`
+      text: `已达步数上限，正在评估进度并重新规划（追加 ${extraSteps} 步预算）…`
     })
     safeTrace({
       requestId: ctx.requestId,
@@ -3848,14 +3877,14 @@ class AgentEngine {
 
   /**
    * 局部重规划（P1）：旁路一次 LLM 调用，只修订剩余计划并注入主循环上下文。
-   * 失败静默（记 warn），绝不阻塞主流程；每轮次数由 MAX_LOCAL_REPLANS 限制。
+   * 失败静默（记 warn），绝不阻塞主流程；每轮次数由本 run 预算的 maxLocalReplans 限制。
    */
   private async maybeRunLocalReplan(
     ctx: AgentRunContext,
     trigger: LocalReplanTrigger,
     detail: string
   ): Promise<boolean> {
-    if (ctx.localReplanCount >= MAX_LOCAL_REPLANS) {
+    if (ctx.localReplanCount >= ctx.scaffoldingBudget.maxLocalReplans) {
       logger.info('[agent] 跳过局部重规划: limit_reached')
       return false
     }
@@ -3904,7 +3933,10 @@ class AgentEngine {
         ctx.target.model,
         result.usage
       )
-      const parsed = parseLocalReplanResult(result.content || '', { allowedToolIds })
+      const parsed = parseLocalReplanResult(result.content || '', {
+        allowedToolIds,
+        maxPlanSteps: ctx.scaffoldingBudget.maxPlanSteps
+      })
       if (parsed.kind === 'none') {
         safeTrace({
           requestId: ctx.requestId,
@@ -3922,7 +3954,12 @@ class AgentEngine {
       let injection: string
       let notice: AgentReplanNotice
       if (parsed.kind === 'structured') {
-        const merged = mergeLocalReplan(previousPlan, parsed.output, completedStepIds)
+        const merged = mergeLocalReplan(
+          previousPlan,
+          parsed.output,
+          completedStepIds,
+          ctx.scaffoldingBudget.maxPlanSteps
+        )
         ctx.currentPlan = merged
         injection = merged
           ? renderLocalReplanInjection(merged, {

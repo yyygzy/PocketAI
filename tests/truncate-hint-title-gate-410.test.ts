@@ -445,7 +445,8 @@ describe('§410 闸门：truncate 位上的整句说明必须带 title', () => {
       //   设置页 Linear 改造批：侧栏/搜索/锚点与 i18n 补丁使该格下移 ⇒ 实测 1924。
       //   纸墨自绘 Select 替换 SettingsModule 里 3 处原生 select（净删 7 行）⇒ 实测 1917。
       //   本地模型从「能力与连接」独立成设置页签（SettingsModule 净 +5 行）⇒ 实测 1922。
-      'src/renderer/src/modules/settings/SettingsModule.tsx:1922(16字)'
+      //   恢复码状态挂载读迟到回包修复（27025067，SettingsModule +8/-3 行）⇒ 实测 1932。
+      'src/renderer/src/modules/settings/SettingsModule.tsx:1932(16字)'
     )
   })
 })
