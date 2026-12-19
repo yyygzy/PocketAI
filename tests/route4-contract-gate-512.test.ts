@@ -200,6 +200,20 @@ describe('路线④契约闸门：设置页配置与界面接入（阶段4）', 
     const bubble = read('src/renderer/src/modules/chat/MessageBubble.tsx')
     expect(bubble).toContain("case 'privacy_sensitive_to_local':")
     expect(bubble).toContain("t('chat.routeReason.privacySensitive')")
+    // 路线④深化补充：隐私扫描覆盖文本附件；图片附件不受 vision 门禁误挡（只对图片生效）
+    const signal = read('src/shared/privacy-signal.ts')
+    expect(signal).toContain('export function buildPrivacyScanText')
+    expect(signal).toContain("a.type !== 'text'")
+    expect(signal).toContain('MAX_PRIVACY_SCAN_CHARS')
+    const router = read('src/main/agent/model-router.ts')
+    expect(router).toContain('detectPrivacySignal(ctx.privacyScanText ?? ctx.userInput)')
+    expect(router).toContain('const needsVision = ctx.hasImageAttachments ?? ctx.hasAttachments')
+    for (const file of ['src/main/chat/chat-service.ts', 'src/main/agent/engine.ts']) {
+      const src = read(file)
+      expect(src, `${file} 未把文本附件并入隐私扫描`).toContain('buildPrivacyScanText(')
+      expect(src, `${file} 未区分图片附件`).toContain('hasImageAttachments')
+      expect(src).toContain('privacyScanText')
+    }
   })
 
   it('用量服务回传设置：budget 状态带 routeDivertEnabled / routeDivertThreshold', () => {

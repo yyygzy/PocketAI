@@ -195,6 +195,46 @@ describe('路线④深化：隐私自动路由与复杂度增强', () => {
       'cloud_primary_simple_task'
     )
   })
+
+  it('隐私扫描覆盖文本附件；图片附件未证明 vision 仍保持云端', () => {
+    state.providers = [
+      { id: OLLAMA_ID, type: 'ollama' },
+      { id: CLOUD_ID, type: 'openai-compatible' }
+    ]
+    // 本地只证明了 tools、没证明 vision
+    const capsNoVision = () => ({
+      tools: true,
+      vision: false,
+      capabilitiesDeclared: true,
+      contextTokens: 8192,
+      fetchedAt: 1
+    })
+    const textOnly = decideRoute(cloudTarget, 'cloudPrimary', {
+      ...simpleCtx,
+      userInput: '帮我看看这个文件',
+      hasAttachments: true,
+      hasImageAttachments: false,
+      privacyScanText: '客户身份证号 110105199003071234',
+      capabilitiesFor: capsNoVision,
+      privacyLocalEnabled: true
+    })
+    expect(textOnly.reasonCode).toBe('privacy_sensitive_to_local')
+    expect(textOnly.target.providerId).toBe(OLLAMA_ID)
+
+    const withImage = decideRoute(cloudTarget, 'cloudPrimary', {
+      ...simpleCtx,
+      userInput: '帮我看看这张图',
+      hasAttachments: true,
+      hasImageAttachments: true,
+      privacyScanText: '客户身份证号 110105199003071234',
+      capabilitiesFor: capsNoVision,
+      privacyLocalEnabled: true
+    })
+    expect(withImage.reasonCode, '本地未证明 vision ⇒ 图片轮次不得改投本地').toBe(
+      'cloud_primary_attachment_unsupported'
+    )
+    expect(withImage.target.providerId).toBe(CLOUD_ID)
+  })
 })
 
 describe('预估成本快照：只随 pricing 注入计算，不改 target', () => {

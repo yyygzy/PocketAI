@@ -48,6 +48,7 @@ import { appConfigRepo } from '../db/repositories/app-config.repo'
 import { decideRoute, readStrategyConfig, isLocalProvider, pickOfflineFallback, type OfflineFallback, type RouteDecision } from '../agent/model-router'
 import { readRouteBudgetSnapshot } from '../usage/route-budget'
 import { isNetworkUnreachableError } from '../../shared/net-unreachable'
+import { buildPrivacyScanText } from '../../shared/privacy-signal'
 import { estimateRouteTokens, type RouteTokenEstimateInput } from '../agent/token-estimate'
 import { getModelCapabilitiesSync } from '../agent/model-capability-cache'
 import { errMsg, isAbortError } from '../error'
@@ -1124,18 +1125,23 @@ class ChatService {
       privacyLocalEnabled = false
     }
     const estTokens = estimateRouteTokens({ userInput, ...estimateInput })
+    // 路线④深化：隐私扫描把文本型附件正文一并纳入（图片 base64/知识库引用不扫）
+    const privacyScanText = buildPrivacyScanText(userInput, estimateInput.attachments)
+    const hasImageAttachments = !!estimateInput.attachments?.some((a) => a.type === 'image')
     const pricing = getUsagePricing()
     const budget = readRouteBudgetSnapshot()
     return targets.map((target) => {
       const ctx = {
         userInput,
         hasAttachments,
+        hasImageAttachments,
         agentMode: false,
         estTokens,
         capabilitiesFor: getModelCapabilitiesSync,
         pricing,
         budget,
-        privacyLocalEnabled
+        privacyLocalEnabled,
+        privacyScanText
       }
       const decision = decideRoute(target, strategy, ctx)
       if (decision.hardFail) {

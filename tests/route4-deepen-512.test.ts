@@ -1,6 +1,11 @@
 // 路线④深化：隐私敏感内容识别（纯函数）回归用例
 import { describe, it, expect } from 'vitest'
-import { detectPrivacySignal, hasSensitiveContent } from '../src/shared/privacy-signal'
+import {
+  buildPrivacyScanText,
+  detectPrivacySignal,
+  hasSensitiveContent,
+  MAX_PRIVACY_SCAN_CHARS
+} from '../src/shared/privacy-signal'
 
 describe('隐私敏感内容识别', () => {
   it('各类敏感信号均能命中并返回类别', () => {
@@ -24,5 +29,30 @@ describe('隐私敏感内容识别', () => {
     expect(detectPrivacySignal(undefined)).toBeNull()
     expect(hasSensitiveContent('请解释一下闭包')).toBe(false)
     expect(hasSensitiveContent('我的手机号 13912345678')).toBe(true)
+  })
+})
+
+describe('隐私扫描文本拼接（用户输入 + 文本附件）', () => {
+  it('只并入文本型附件：图片 base64 与知识库引用都不扫', () => {
+    const scan = buildPrivacyScanText('帮我看看附件', [
+      { type: 'text', data: '客户身份证号 110105199003071234' },
+      { type: 'image', data: 'data:image/png;base64,13800138000' },
+      { type: 'kb', data: '' }
+    ])
+    expect(scan).toContain('帮我看看附件')
+    expect(scan).toContain('110105199003071234')
+    expect(scan).not.toContain('base64')
+    expect(detectPrivacySignal(scan)?.kind).toBe('id_card')
+
+    // 图片里的数字串不并入 ⇒ 不误报
+    expect(
+      detectPrivacySignal(buildPrivacyScanText('看图', [{ type: 'image', data: 'data:image/png;base64,13800138000' }]))
+    ).toBeNull()
+  })
+
+  it('超长附件截断到扫描上限，不把整份文件拖进正则', () => {
+    const huge = 'x'.repeat(MAX_PRIVACY_SCAN_CHARS + 50_000)
+    const scan = buildPrivacyScanText('摘要', [{ type: 'text', data: huge }])
+    expect(scan.length).toBe(MAX_PRIVACY_SCAN_CHARS)
   })
 })

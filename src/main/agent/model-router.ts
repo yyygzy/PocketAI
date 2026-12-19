@@ -92,6 +92,16 @@ export interface RouteContext {
    * 开启时 cloudPrimary 下检测到隐私敏感内容且本地过硬门禁 → 自动分流本地 Ollama。
    */
   privacyLocalEnabled?: boolean
+  /**
+   * 路线④深化：本轮隐私扫描文本（用户输入 + 文本型附件正文；调用方拼好注入）。
+   * 不传时只扫 userInput。
+   */
+  privacyScanText?: string
+  /**
+   * 本轮是否含图片附件（决定本地 vision 硬禁区是否生效）。
+   * 不传时退化为 hasAttachments：纯文本附件不需要视觉能力，不该被这条门禁误挡。
+   */
+  hasImageAttachments?: boolean
 }
 
 /** 该 provider 是否是本地 Ollama（预算分流只许落到本地，绝不切到其他云端） */
@@ -214,7 +224,7 @@ function maybeDivertForPrivacy(decision: RouteDecision, ctx?: RouteContext): Rou
   if (!ctx?.privacyLocalEnabled) return decision
   if (decision.strategy !== 'cloudPrimary') return decision
   if (isLocalProvider(decision.target.providerId)) return decision
-  const signal = detectPrivacySignal(ctx.userInput)
+  const signal = detectPrivacySignal(ctx.privacyScanText ?? ctx.userInput)
   if (!signal) return decision
   const local = pickLocalCandidate(ctx)
   if (!local) return decision
@@ -261,8 +271,10 @@ function pickLocalCandidate(ctx: RouteContext): { providerId: string; model: str
   const cap = capabilityOf(ollama.id, model, ctx)
 
   // 硬禁区不变：本地没被证实能承接就不让本地接
+  // 视觉门禁只对图片附件生效：纯文本附件（txt/md/文档文本）本地接得住，不该被当成图片挡下
   if (ctx.agentMode && !toolsProven(cap)) return null
-  if (ctx.hasAttachments && !visionProven(cap)) return null
+  const needsVision = ctx.hasImageAttachments ?? ctx.hasAttachments
+  if (needsVision && !visionProven(cap)) return null
   if (ctx.estTokens > ollamaContextWindow(model, cap) * 0.8) return null
 
   return { providerId: ollama.id, model, tier }

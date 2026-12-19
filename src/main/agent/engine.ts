@@ -147,6 +147,7 @@ import { providerRepo } from '../db/repositories/provider.repo'
 import { appConfigRepo } from '../db/repositories/app-config.repo'
 import { decideRoute, readStrategyConfig, isDefiniteFail, isLocalProvider, pickOfflineFallback, type OfflineFallback, type RouteDecision, type RouteContext } from './model-router'
 import { isNetworkUnreachableError } from '../../shared/net-unreachable'
+import { buildPrivacyScanText } from '../../shared/privacy-signal'
 import type { ModelStrategy } from '../../shared/types'
 import { DEFAULT_AGENT_OUTPUT_TOKENS, DEFAULT_MESSAGES_WHEN_WINDOW_UNSET, resolveAgentOutputTokens } from '../../shared/model-window'
 import { isContextOverflowError, trimOldestConversationTurn } from './context-overflow'
@@ -1829,6 +1830,9 @@ class AgentEngine {
         const routeCtx: RouteContext = {
           userInput: routeInput,
           hasAttachments: !!(payload.attachments && payload.attachments.length > 0),
+          hasImageAttachments: !!payload.attachments?.some((a) => a.type === 'image'),
+          // 路线④深化：隐私扫描把文本型附件正文一并纳入（图片 base64/知识库引用不扫）
+          privacyScanText: buildPrivacyScanText(routeInput, payload.attachments),
           agentMode: tools.length > 0 && !asChild,
           estTokens: estimateRouteTokens({
             userInput: routeInput,

@@ -526,6 +526,54 @@ describe('chat:send 隐私敏感内容自动分流', () => {
 
     expect(state.adapterTargets).toEqual(['p1'])
   })
+
+  it('文本附件正文里的敏感内容也纳入隐私分流', async () => {
+    state.strategy = 'cloudPrimary'
+    state.privacyLocalEnabled = true
+
+    await chatService.send(
+      {
+        ...basePayload(),
+        content: '帮我看看这个文件',
+        attachments: [
+          {
+            type: 'text',
+            name: '客户信息.txt',
+            mimeType: 'text/plain',
+            size: 40,
+            data: '客户身份证号 110105199003071234'
+          }
+        ]
+      },
+      emit
+    )
+
+    expect(state.adapterTargets, '文本附件里的敏感内容同样不得发往云端').toEqual(['ollama-id'])
+  })
+
+  it('图片附件不参与隐私扫描，也不会被当成文本附件放行本地', async () => {
+    state.strategy = 'cloudPrimary'
+    state.privacyLocalEnabled = true
+
+    await chatService.send(
+      {
+        ...basePayload(),
+        content: '帮我看看这张截图',
+        attachments: [
+          {
+            type: 'image',
+            name: 'shot.png',
+            mimeType: 'image/png',
+            size: 10,
+            data: 'data:image/png;base64,iVBORw0KGgo='
+          }
+        ]
+      },
+      emit
+    )
+
+    expect(state.adapterTargets, '图片轮次本地未证明 vision ⇒ 保持云端').toEqual(['p1'])
+  })
 })
 
 // 路线④阶段4：设置页预算分流开关/阈值接入 + DONE 事件回传路由快照

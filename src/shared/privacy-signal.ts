@@ -83,3 +83,29 @@ export function detectPrivacySignal(input: string | null | undefined): PrivacySi
 export function hasSensitiveContent(input: string | null | undefined): boolean {
   return detectPrivacySignal(input) !== null
 }
+
+/** 隐私扫描只认这几个字段，避免把 ChatAttachment 全类型拖进来 */
+export interface PrivacyScanAttachment {
+  type?: string
+  data?: string
+}
+
+/** 扫描上限：附件可能很大，正则只在前 10 万字符里跑，避免拖慢路由这一步 */
+export const MAX_PRIVACY_SCAN_CHARS = 100_000
+
+/**
+ * 路线④深化：拼出「本轮隐私扫描文本」——用户输入 + 文本型附件正文。
+ * 图片 base64 与知识库引用不扫：前者字符集容易撞手机号/卡号正则造成误报，后者正文不在本轮载荷里。
+ */
+export function buildPrivacyScanText(
+  userInput: string | null | undefined,
+  attachments?: PrivacyScanAttachment[] | null
+): string {
+  let text = userInput ?? ''
+  for (const a of attachments ?? []) {
+    if (!a || a.type !== 'text' || typeof a.data !== 'string' || !a.data) continue
+    if (text.length >= MAX_PRIVACY_SCAN_CHARS) break
+    text += '\n' + a.data
+  }
+  return text.slice(0, MAX_PRIVACY_SCAN_CHARS)
+}
