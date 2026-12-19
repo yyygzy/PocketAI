@@ -67,6 +67,9 @@ export const UsagePanel: React.FC = () => {
   const [budgetMonthlyDraft, setBudgetMonthlyDraft] = useState('')
   const [budgetHardBlockDraft, setBudgetHardBlockDraft] = useState(false)
   const [budgetWarnDraft, setBudgetWarnDraft] = useState(true)
+  // 路线④阶段4：预算压力自动分流本地开关 + 预警阈值百分比（1–99）
+  const [budgetRouteDivertDraft, setBudgetRouteDivertDraft] = useState(true)
+  const [budgetRouteThresholdDraft, setBudgetRouteThresholdDraft] = useState('80')
   const [budgetSaving, setBudgetSaving] = useState(false)
 
   const openDetail = useCallback(async (id: string, title: string) => {
@@ -174,9 +177,15 @@ export const UsagePanel: React.FC = () => {
       toast.error(t('usage.priceInvalid'))
       return
     }
+    // 路线④阶段4：预警分流阈值须为 1–99 整数
+    const threshold = Number(budgetRouteThresholdDraft.trim())
+    if (!Number.isInteger(threshold) || threshold < 1 || threshold > 99) {
+      toast.error(t('usage.budgetRouteThresholdInvalid'))
+      return
+    }
     setBudgetSaving(true)
     try {
-      const next = await window.pocketai.setUsageBudget(daily, monthly, budgetHardBlockDraft, budgetWarnDraft)
+      const next = await window.pocketai.setUsageBudget(daily, monthly, budgetHardBlockDraft, budgetWarnDraft, budgetRouteDivertDraft, threshold)
       // 失败 ⇒ 不写 budget、不关编辑态（§214：今天会把 limit/cost 显示成「未设置」并报「已保存」）
       if (hasIpcFailed(next)) {
         toast.error(t('common.opFailed', { msg: ipcFailText(next, t('common.unknownError')) }))
@@ -190,7 +199,7 @@ export const UsagePanel: React.FC = () => {
     } finally {
       setBudgetSaving(false)
     }
-  }, [budgetDailyDraft, budgetMonthlyDraft, budgetHardBlockDraft, budgetWarnDraft, t, toast])
+  }, [budgetDailyDraft, budgetMonthlyDraft, budgetHardBlockDraft, budgetWarnDraft, budgetRouteDivertDraft, budgetRouteThresholdDraft, t, toast])
 
   const reload = useCallback(() => load(days), [days, load])
 
@@ -271,6 +280,8 @@ export const UsagePanel: React.FC = () => {
                   setBudgetMonthlyDraft(budget.monthly !== null ? String(budget.monthly) : '')
                   setBudgetHardBlockDraft(budget.hardBlock)
                   setBudgetWarnDraft(budget.warn)
+                  setBudgetRouteDivertDraft(budget.routeDivertEnabled ?? true)
+                  setBudgetRouteThresholdDraft(String(budget.routeDivertThreshold ?? 80))
                 }
                 setBudgetEditing((v) => !v)
               }}
@@ -291,6 +302,13 @@ export const UsagePanel: React.FC = () => {
           {!budgetEditing && (
             <div className="mt-1 text-[10px] text-[var(--color-text-muted)]">
               {budget.warn ? t('usage.budgetWarnStateOn') : t('usage.budgetWarnStateOff')}
+            </div>
+          )}
+          {!budgetEditing && (
+            <div className="mt-0.5 text-[10px] text-[var(--color-text-muted)]" data-testid="usage-route-divert-state">
+              {(budget.routeDivertEnabled ?? true)
+                ? t('usage.budgetRouteDivertStateOn', { pct: budget.routeDivertThreshold ?? 80 })
+                : t('usage.budgetRouteDivertStateOff')}
             </div>
           )}
           {budgetEditing && (
@@ -334,6 +352,30 @@ export const UsagePanel: React.FC = () => {
               />
               <span>{t('usage.budgetWarn')}</span>
             </label>
+            {/* 路线④阶段4：预算压力自动分流本地开关 + 预警阈值（仅云端策略、本地过硬门禁时生效，不跨云端切换） */}
+            <label className="mt-1.5 flex items-center gap-2 text-[11px] text-[var(--color-text-muted)] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={budgetRouteDivertDraft}
+                onChange={(e) => setBudgetRouteDivertDraft(e.target.checked)}
+                className="cursor-pointer"
+                data-testid="usage-route-divert-toggle"
+              />
+              <span>{t('usage.budgetRouteDivert')}</span>
+            </label>
+            <div className="mt-1 flex items-center gap-2 text-[11px]">
+              <span className="text-[var(--color-text-muted)] shrink-0">{t('usage.budgetRouteThreshold')}</span>
+              <input
+                className="w-16 px-1.5 py-1 font-mono rounded border border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-text)] outline-none focus:border-[var(--color-text-weak)] disabled:opacity-50"
+                inputMode="numeric"
+                value={budgetRouteThresholdDraft}
+                disabled={!budgetRouteDivertDraft}
+                onChange={(e) => setBudgetRouteThresholdDraft(e.target.value)}
+                data-testid="usage-route-divert-threshold"
+              />
+              <span className="text-[var(--color-text-muted)]">%</span>
+            </div>
+            <div className="mt-1 text-[10px] text-[var(--color-text-muted)]">{t('usage.budgetRouteDivertHint')}</div>
             </>
           )}
         </div>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { AgentChunkEvent, ChatTarget } from '../../../../shared/types'
+import type { AgentChunkEvent, ChatDoneEvent, ChatRouteMeta, ChatTarget } from '../../../../shared/types'
 import type { RunbookRef } from '../../../../shared/runbook'
 import type { CompareColumn } from './ComparisonColumns'
 import type { FocusBranch } from './ChatView'
@@ -53,9 +53,16 @@ export interface UseStreamSessionOptions {
     /** done 事件里的 assistant 消息 id（用于关联气泡显示路由提示） */
     finalMessageId?: string
     /** 路由来源元数据（模式 4 降级时 fromFallback = true） */
-    routeMeta?: { fromFallback?: boolean }
+    routeMeta?: ChatRouteMeta
     /** 路线②阶段 4：本轮模板能力引用（仅套用轮次携带，供界面核验） */
     capabilityRefs?: RunbookRef[]
+  }) => void
+  /** 路线④阶段4：普通对话 DONE 的路由快照（界面按 reasonCode 上屏路由原因） */
+  onChatDoneMeta?: (meta: {
+    conversationId: string
+    messageId: string
+    routeMeta?: ChatRouteMeta
+    fallback?: ChatDoneEvent['fallback']
   }) => void
   /** Agent 步骤 error 事件缺 error 文案时的兜底句（随界面语言） */
   unknownErrorText?: string
@@ -255,6 +262,15 @@ export function useStreamSession(opts: UseStreamSessionOptions): UseStreamSessio
       if (!convId) return
       flushChatChunks()
       markSettled(e.requestId, e.targetIndex, { status: e.status === 'aborted' ? 'aborted' : 'done' })
+      // 路线④阶段4：把本轮路由快照交给宿主，按 messageId 记下来供气泡上屏路由原因
+      if (e.routeMeta || e.fallback) {
+        optsRef.current.onChatDoneMeta?.({
+          conversationId: convId,
+          messageId: e.messageId,
+          routeMeta: e.routeMeta,
+          fallback: e.fallback
+        })
+      }
     })
     const offError = window.pocketai.onChatError((e) => {
       const convId = convOfRid(e.requestId)

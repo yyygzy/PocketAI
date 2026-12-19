@@ -35,7 +35,10 @@ const state = vi.hoisted(() => ({
   events: [] as Array<{ channel: string; data: unknown }>,
   errors: [] as Error[],
   partialBeforeError: false,
-  providerUpdates: [] as Array<{ id: string; provider: string; model: string }>
+  providerUpdates: [] as Array<{ id: string; provider: string; model: string }>,
+  // 路线④阶段4：设置页预算分流开关与阈值（缺省开、80%）
+  routeDivertEnabled: true,
+  routeDivertThreshold: 80
 }))
 
 // chat-service 现经 conversation-run.repo→database→portable 顶层读 app.isPackaged；
@@ -130,7 +133,9 @@ vi.mock('../src/main/usage/budget-warn', () => ({ checkAndBroadcastBudgetWarning
 vi.mock('../src/main/db/repositories/app-config.repo', () => ({
   appConfigRepo: {
     isUsageBudgetHardBlockEnabled: () => state.hardBlockEnabled,
-    getEffective: () => state.strategy
+    getEffective: () => state.strategy,
+    isRouteBudgetDivertEnabled: () => state.routeDivertEnabled,
+    getRouteBudgetDivertThresholdPercent: () => state.routeDivertThreshold
   }
 }))
 vi.mock('../src/main/db/repositories/provider.repo', () => ({
@@ -194,6 +199,8 @@ beforeEach(() => {
   state.errors.length = 0
   state.partialBeforeError = false
   state.providerUpdates.length = 0
+  state.routeDivertEnabled = true
+  state.routeDivertThreshold = 80
 })
 
 describe('chat:send agentMode 动态路由', () => {
@@ -360,6 +367,7 @@ describe('chat:send 云端不可达回落本地', () => {
 
     const done = state.events.find((e) => e.channel === IPC.CHAT_DONE_EVENT)!.data as {
       fallback?: { reasonCode: string; reason: string; providerId: string; model: string }
+      routeMeta?: Record<string, unknown>
     }
     expect(done.fallback).toMatchObject({
       reasonCode: 'cloud_unreachable_to_local',
@@ -367,6 +375,15 @@ describe('chat:send 云端不可达回落本地', () => {
       model: 'local-model'
     })
     expect(done.fallback!.reason).toContain('云端不可达')
+    // 路线④阶段4：回落成功也要回传路由快照，供气泡上屏"云端不可达已回落本地"
+    expect(done.routeMeta).toMatchObject({
+      providerId: 'ollama-id',
+      model: 'local-model',
+      strategy: 'cloudPrimary',
+      local: true,
+      reasonCode: 'cloud_unreachable_to_local',
+      budgetDiverted: false
+    })
   })
 
   it('cloudOnly + 网络不可达 ⇒ 不回落（仅云端优先才回落），照旧报错', async () => {
@@ -429,5 +446,117 @@ describe('chat:send 云端不可达回落本地', () => {
     expect(errEvt.error).toContain('云端不可达')
     expect(errEvt.error).toContain('回落本地也失败')
     expect(state.providerUpdates).toHaveLength(0)
+  })
+})
+
+// 路线④阶段4：设置页预算分流开关/阈值接入 + DONE 事件回传路由快照
+describe('chat:send 预算分流配置与路由快照回传', () => {
+  const doneMeta = () => {
+    const done = state.events.find((e) => e.channel === IPC.CHAT_DONE_EVENT)!.data as {
+      routeMeta?: Record<string, unknown>
+    }
+    return done.routeMeta
+  }
+
+  it('cloudOnly 常规轮次：DONE 带 routeMeta（reasonCode=cloud_only，本地 false）', async () => {
+    state.strategy = 'cloudOnly'
+    await chatService.send(basePayload(), emit)
+
+    expect(doneMeta()).toMatchObject({
+      providerId: 'p1',
+      model: 'm1',
+      strategy: 'cloudOnly',
+      local: false,
+      reasonCode: 'cloud_only'
+    })
+    expect(doneMeta()!.budgetDiverted).toBeFalsy()
+  })
+
+  it('默认开关开启 + 硬停：预算分流并回传 budget_hard_stop_to_local 快照', async () => {
+    state.hardBlockEnabled = true
+    state.exceeded = { scope: 'daily', cost: 12, limit: 10 }
+    state.budgetStatus = {
+      hardBlock: true,
+      warn: true,
+      daily: 10,
+      monthly: null,
+      todayCost: 12,
+      monthCost: 0
+    }
+
+    await chatService.send(basePayload(), emit)
+
+    expect(state.adapterTargets).toEqual(['ollama-id'])
+    expect(doneMeta()).toMatchObject({
+      providerId: 'ollama-id',
+      model: 'local-model',
+      strategy: 'cloudOnly',
+      local: true,
+      reasonCode: 'budget_hard_stop_to_local',
+      budgetDiverted: true
+    })
+  })
+
+  it('设置页关闭预算分流开关：不再分流，硬停仍按 BUDGET_EXCEEDED 拦截', async () => {
+    state.routeDivertEnabled = false
+    state.hardBlockEnabled = true
+    state.exceeded = { scope: 'daily', cost: 12, limit: 10 }
+    state.budgetStatus = {
+      hardBlock: true,
+      warn: true,
+      daily: 10,
+      monthly: null,
+      todayCost: 12,
+      monthCost: 0
+    }
+
+    await expect(chatService.send(basePayload(), emit)).rejects.toThrow('BUDGET_EXCEEDED:daily:10:CNY')
+    expect(state.adapterCalls).toBe(0)
+    expect(state.insertRows).toHaveLength(0)
+  })
+
+  it('阈值 50%：月花费 60/100 达到阈值 ⇒ 预警分流本地', async () => {
+    state.routeDivertThreshold = 50
+    state.budgetStatus = {
+      hardBlock: false,
+      warn: true,
+      daily: null,
+      monthly: 100,
+      todayCost: 0,
+      monthCost: 60
+    }
+
+    await chatService.send(basePayload(), emit)
+
+    expect(state.adapterTargets).toEqual(['ollama-id'])
+    expect(doneMeta()).toMatchObject({
+      providerId: 'ollama-id',
+      model: 'local-model',
+      reasonCode: 'budget_warn_to_local',
+      budgetDiverted: true
+    })
+  })
+
+  it('阈值 80%：同一状态（60/100）未达阈值 ⇒ 保持云端，不误分流', async () => {
+    state.routeDivertThreshold = 80
+    state.budgetStatus = {
+      hardBlock: false,
+      warn: true,
+      daily: null,
+      monthly: 100,
+      todayCost: 0,
+      monthCost: 60
+    }
+
+    await chatService.send(basePayload(), emit)
+
+    expect(state.adapterTargets).toEqual(['p1'])
+    expect(doneMeta()).toMatchObject({
+      providerId: 'p1',
+      model: 'm1',
+      local: false,
+      reasonCode: 'cloud_only'
+    })
+    expect(doneMeta()!.budgetDiverted).toBeFalsy()
   })
 })

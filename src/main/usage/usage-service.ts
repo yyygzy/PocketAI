@@ -511,7 +511,9 @@ class UsageService {
       todayCost: this.sumCostSince(dayStart, prices),
       monthCost: this.sumCostSince(monthStart, prices),
       hardBlock: appConfigRepo.isUsageBudgetHardBlockEnabled(),
-      warn: appConfigRepo.isUsageBudgetWarnEnabled()
+      warn: appConfigRepo.isUsageBudgetWarnEnabled(),
+      routeDivertEnabled: appConfigRepo.isRouteBudgetDivertEnabled(),
+      routeDivertThreshold: appConfigRepo.getRouteBudgetDivertThresholdPercent()
     }
   }
 

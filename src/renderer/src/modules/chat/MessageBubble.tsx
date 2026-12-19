@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import type { ChatAttachment, MessageRecord, MessageRetrieval, MessageSource, ProviderType, ReminderRepeatRule, UsagePricing, UsageStats } from '../../../../shared/types'
+import type { ChatAttachment, ChatRouteMeta, MessageRecord, MessageRetrieval, MessageSource, ProviderType, ReminderRepeatRule, UsagePricing, UsageStats } from '../../../../shared/types'
 import type { RunbookRef } from '../../../../shared/runbook'
 import { computeUsageCost, currencySymbolOf, priceKey } from '../../../../shared/usage-pricing'
 import { useI18n } from '../../i18n'
@@ -21,6 +21,31 @@ function hostOf(url: string): string {
     return new URL(url).hostname
   } catch {
     return ''
+  }
+}
+
+/**
+ * 路线④阶段4：路由原因码 → 四语静态文案。
+ * 仓库禁用动态 t() 键，所以按 reasonCode 逐条写死；默认/常规原因不打扰用户（返回 null）。
+ */
+function routeReasonLabel(t: (key: string) => string, code?: ChatRouteMeta['reasonCode']): string | null {
+  switch (code) {
+    case 'budget_hard_stop_to_local':
+      return t('chat.routeReason.budgetHardStop')
+    case 'budget_warn_to_local':
+      return t('chat.routeReason.budgetWarn')
+    case 'cloud_unreachable_to_local':
+      return t('chat.routeReason.cloudUnreachable')
+    case 'cloud_primary_simple_task':
+      return t('chat.routeReason.cloudPrimarySimpleTask')
+    case 'local_primary_agent_to_cloud':
+      return t('chat.routeReason.localPrimaryAgentToCloud')
+    case 'local_primary_attachment_to_cloud':
+      return t('chat.routeReason.localPrimaryAttachmentToCloud')
+    case 'local_primary_ollama_missing_fallback':
+      return t('chat.routeReason.localPrimaryOllamaMissing')
+    default:
+      return null
   }
 }
 
@@ -69,6 +94,8 @@ interface Props {
   fromFallback?: boolean
   /** 路线②阶段 4：本轮模板能力引用（仅套用轮次携带，灰色小字核验） */
   capabilityRefs?: RunbookRef[]
+  /** 路线④阶段4：本轮路由快照（按 reasonCode 在气泡上显示路由原因） */
+  routeMeta?: ChatRouteMeta
   /** 多选模式：禁用右键菜单（与点选操作冲突） */
   selectMode?: boolean
   /** 基于本条消息创建定时提醒（右键「提醒我」；ChatModule 提供，Agent 侧不传） */
@@ -110,11 +137,14 @@ const MessageBubbleImpl: React.FC<Props> = ({
   onTogglePin,
   fromFallback,
   capabilityRefs,
+  routeMeta,
   selectMode,
   onRemind
 }) => {
   const { t, lang } = useI18n()
   const isUser = role === 'user'
+  // 路线④阶段4：路由原因文案（常规云端/本地路由返回 null，不显示）
+  const routeReason = !isUser ? routeReasonLabel(t, routeMeta?.reasonCode) : null
   // P1-2 引用覆盖率：分母只用「本轮检索达标条数」；
   // 混入网页来源时两边不是同一口径，宁可不显示也不给假比例。
   const citationCoverage = (() => {
@@ -277,6 +307,12 @@ const MessageBubbleImpl: React.FC<Props> = ({
                 {providerType === 'ollama' ? '🦙 本地' : '☁️ 云端'}
               </span>
             )}
+          </div>
+        )}
+        {/* 路线④阶段4：路由原因上屏（预算分流/离线回落/本地升云等，灰色小字） */}
+        {!isUser && routeReason && (
+          <div className="mb-1 text-[10px] text-[var(--color-text-muted)]/70" data-testid="message-route-reason">
+            🔀 {routeReason}
           </div>
         )}
         {/* 模式 4 降级提示：灰色小字，仅 assistant 消息显示 */}

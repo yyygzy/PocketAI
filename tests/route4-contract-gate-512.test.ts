@@ -1,0 +1,243 @@
+// 路线④ 契约闸门：模型路由与成本/离线策略四阶段底线。
+// 任何后续改动若破坏这些承诺（预算分流阈值/开关失效、默认行为变脸、
+// 四语文案缺键或动态 t() 键、路由快照不上屏、网络不可达判定放宽）会在这里直接变红。
+import { describe, it, expect } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+import { zh } from '../src/renderer/src/i18n/zh'
+import { en } from '../src/renderer/src/i18n/en'
+import { ja } from '../src/renderer/src/i18n/ja'
+import { ko } from '../src/renderer/src/i18n/ko'
+import {
+  pickRouteBudgetPressure,
+  ROUTE_BUDGET_WARN_RATIO,
+  ROUTE_BUDGET_DIVERT_DEFAULT_THRESHOLD_PERCENT
+} from '../src/shared/budget-pressure'
+import { isNetworkUnreachableError } from '../src/shared/net-unreachable'
+
+const ROOT = path.resolve(__dirname, '..')
+const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8')
+
+const ROUTE_REASON_KEYS = [
+  'chat.routeReason.budgetHardStop',
+  'chat.routeReason.budgetWarn',
+  'chat.routeReason.cloudUnreachable',
+  'chat.routeReason.cloudPrimarySimpleTask',
+  'chat.routeReason.localPrimaryAgentToCloud',
+  'chat.routeReason.localPrimaryAttachmentToCloud',
+  'chat.routeReason.localPrimaryOllamaMissing'
+] as const
+
+const BUDGET_ROUTE_KEYS = [
+  'usage.budgetRouteDivert',
+  'usage.budgetRouteDivertHint',
+  'usage.budgetRouteThreshold',
+  'usage.budgetRouteDivertStateOn',
+  'usage.budgetRouteDivertStateOff',
+  'usage.budgetRouteThresholdInvalid'
+] as const
+
+const dicts: Record<string, Record<string, string>> = {
+  zh: zh as unknown as Record<string, string>,
+  en: en as unknown as Record<string, string>,
+  ja: ja as unknown as Record<string, string>,
+  ko: ko as unknown as Record<string, string>
+}
+
+const warnStatus = (over: Partial<Parameters<typeof pickRouteBudgetPressure>[0]> = {}) => ({
+  hardBlock: false,
+  warn: true,
+  daily: null as number | null,
+  monthly: 100 as number | null,
+  todayCost: 0,
+  monthCost: 60,
+  ...over
+})
+
+describe('路线④契约闸门：预算压力判定与阈值（阶段2/4）', () => {
+  it('默认阈值 80% 与 0.8 预警比同源；缺省参数行为不变', () => {
+    expect(ROUTE_BUDGET_WARN_RATIO).toBe(0.8)
+    expect(ROUTE_BUDGET_DIVERT_DEFAULT_THRESHOLD_PERCENT).toBe(80)
+    expect(pickRouteBudgetPressure(warnStatus())).toBeNull()
+    expect(pickRouteBudgetPressure(warnStatus({ monthCost: 80 }))).toMatchObject({
+      level: 'warn',
+      scope: 'monthly'
+    })
+  })
+
+  it('设置页阈值生效：50% 时 60/100 触发预警；61% 时不触发', () => {
+    expect(pickRouteBudgetPressure(warnStatus(), 0.5)).toMatchObject({
+      level: 'warn',
+      scope: 'monthly',
+      cost: 60,
+      limit: 100
+    })
+    expect(pickRouteBudgetPressure(warnStatus(), 0.61)).toBeNull()
+  })
+
+  it('非法阈值（0 / 1 / NaN）回退默认 80%', () => {
+    for (const bad of [0, 1, -0.5, Number.NaN]) {
+      expect(pickRouteBudgetPressure(warnStatus({ monthCost: 85 }), bad)).toMatchObject({ level: 'warn' })
+      expect(pickRouteBudgetPressure(warnStatus({ monthCost: 79 }), bad)).toBeNull()
+    }
+  })
+
+  it('硬停优先于预警，且上限为 0/负数时不触发预警', () => {
+    expect(
+      pickRouteBudgetPressure({
+        hardBlock: true,
+        warn: true,
+        daily: 10,
+        monthly: null,
+        todayCost: 10,
+        monthCost: 0
+      })
+    ).toMatchObject({ level: 'hard_stop', scope: 'daily' })
+    expect(pickRouteBudgetPressure(warnStatus({ monthly: 0, monthCost: 0 }))).toBeNull()
+  })
+})
+
+describe('路线④契约闸门：设置页配置与界面接入（阶段4）', () => {
+  it('配置键与缺省值：开关缺省开（仅 "0" 关闭）、阈值 1–99 整数缺省 80', () => {
+    const repo = read('src/main/db/repositories/app-config.repo.ts')
+    expect(repo).toContain("ROUTE_BUDGET_DIVERT_ENABLED: 'route_budget_divert_enabled'")
+    expect(repo).toContain("ROUTE_BUDGET_DIVERT_THRESHOLD: 'route_budget_divert_threshold'")
+    expect(repo).toContain('isRouteBudgetDivertEnabled(): boolean')
+    expect(repo).toContain("return this.get(KEYS.ROUTE_BUDGET_DIVERT_ENABLED) !== '0'")
+    expect(repo).toContain('getRouteBudgetDivertThresholdPercent(): number')
+    expect(repo).toContain('n >= 1 && n <= 99 ? n : 80')
+  })
+
+  it('路由前读取：开关关闭直接不读预算压力；阈值除以 100 传入判定', () => {
+    const src = read('src/main/usage/route-budget.ts')
+    expect(src).toContain('appConfigRepo.isRouteBudgetDivertEnabled()')
+    expect(src).toContain('if (!enabled) return null')
+    expect(src).toContain('appConfigRepo.getRouteBudgetDivertThresholdPercent() / 100')
+    expect(src).toContain('pickRouteBudgetPressure(usageService.getBudgetStatus(pricing.prices), warnRatio)')
+  })
+
+  it('IPC 契约：USAGE_BUDGET_SET 扩展可选开关与 1–99 整数阈值，preload 透传', () => {
+    const ipc = read('src/main/ipc/handlers/messages.ts')
+    expect(ipc).toContain('setRouteBudgetDivertEnabled(routeDivertEnabled)')
+    expect(ipc).toContain('setRouteBudgetDivertThresholdPercent(routeDivertThreshold)')
+    expect(ipc).toContain('z.boolean().optional(), z.boolean().optional(), z.boolean().optional(), z.number().int().min(1).max(99).optional()')
+    const preload = read('src/preload/api/chat.ts')
+    expect(preload).toContain('setUsageBudget: (daily: number | null, monthly: number | null, hardBlock?: boolean, warn?: boolean, routeDivertEnabled?: boolean, routeDivertThreshold?: number)')
+  })
+
+  it('设置页：阈值校验 1–99 整数，开关/阈值/状态各有 testid，关闭开关时阈值输入禁用', () => {
+    const panel = read('src/renderer/src/modules/settings/UsagePanel.tsx')
+    expect(panel).toContain("data-testid=\"usage-route-divert-toggle\"")
+    expect(panel).toContain("data-testid=\"usage-route-divert-threshold\"")
+    expect(panel).toContain("data-testid=\"usage-route-divert-state\"")
+    expect(panel).toContain('disabled={!budgetRouteDivertDraft}')
+    expect(panel).toContain('Number.isInteger(threshold)')
+    expect(panel).toContain("t('usage.budgetRouteThresholdInvalid')")
+    expect(panel).toContain('window.pocketai.setUsageBudget(daily, monthly, budgetHardBlockDraft, budgetWarnDraft, budgetRouteDivertDraft, threshold)')
+  })
+
+  it('用量服务回传设置：budget 状态带 routeDivertEnabled / routeDivertThreshold', () => {
+    const src = read('src/main/usage/usage-service.ts')
+    expect(src).toContain('routeDivertEnabled: appConfigRepo.isRouteBudgetDivertEnabled()')
+    expect(src).toContain('routeDivertThreshold: appConfigRepo.getRouteBudgetDivertThresholdPercent()')
+  })
+})
+
+describe('路线④契约闸门：路由快照与原因上屏（阶段1/3/4）', () => {
+  it('共享类型：ChatRouteMeta 同时挂到 AgentDoneEvent 与 ChatDoneEvent', () => {
+    const types = read('src/shared/types.ts')
+    expect(types).toContain('export interface ChatRouteMeta')
+    expect(types).toContain('routeMeta?: ChatRouteMeta')
+    expect(types).toContain('routeDivertEnabled?: boolean')
+    expect(types).toContain('routeDivertThreshold?: number')
+  })
+
+  it('DONE 事件回传 routeMeta；回落成功原因码为 cloud_unreachable_to_local 且非预算分流', () => {
+    const src = read('src/main/chat/chat-service.ts')
+    expect(src).toContain('const routeMeta = routeDecision')
+    expect(src).toContain('...(routeMeta ? { routeMeta } : {})')
+    expect(src).toContain("reasonCode: 'cloud_unreachable_to_local'")
+    expect(src).toContain('budgetDiverted: false')
+    expect(src).toContain('budgetDiverted: routeDecision.budgetDiverted')
+  })
+
+  it('渲染链路：普通对话 DONE → useStreamSession → ChatModule → ChatView → MessageBubble', () => {
+    const hook = read('src/renderer/src/modules/chat/useStreamSession.ts')
+    expect(hook).toContain('onChatDoneMeta')
+    expect(hook).toContain('routeMeta: e.routeMeta')
+    const module = read('src/renderer/src/modules/chat/ChatModule.tsx')
+    expect(module).toContain('routeMetaById')
+    expect(module).toContain('onChatDoneMeta: (meta)')
+    const view = read('src/renderer/src/modules/chat/ChatView.tsx')
+    expect(view).toContain('routeMeta={routeMetaById?.[msg.id]}')
+    const bubble = read('src/renderer/src/modules/chat/MessageBubble.tsx')
+    expect(bubble).toContain('data-testid="message-route-reason"')
+    expect(bubble).toContain('!isUser ? routeReasonLabel(t, routeMeta?.reasonCode) : null')
+  })
+
+  it('气泡按 reasonCode 静态映射（禁止动态 t() 键），常规原因返回 null 不打扰', () => {
+    const bubble = read('src/renderer/src/modules/chat/MessageBubble.tsx')
+    for (const code of [
+      'budget_hard_stop_to_local',
+      'budget_warn_to_local',
+      'cloud_unreachable_to_local',
+      'cloud_primary_simple_task',
+      'local_primary_agent_to_cloud',
+      'local_primary_attachment_to_cloud',
+      'local_primary_ollama_missing_fallback'
+    ]) {
+      expect(bubble).toContain(`case '${code}':`)
+    }
+    expect(bubble).not.toMatch(/t\(`chat\.routeReason\./)
+  })
+})
+
+describe('路线④契约闸门：四语文案一致性（阶段4）', () => {
+  const allKeys = [...ROUTE_REASON_KEYS, ...BUDGET_ROUTE_KEYS]
+
+  it('新增键在 zh/en/ja/ko 全部存在且非空', () => {
+    for (const [lang, dict] of Object.entries(dicts)) {
+      for (const key of allKeys) {
+        expect(typeof dict[key], `${lang} 缺键 ${key}`).toBe('string')
+        expect(dict[key]!.trim().length, `${lang} 空文案 ${key}`).toBeGreaterThan(0)
+      }
+    }
+  })
+
+  it('文案键均被源码静态引用（无死键）', () => {
+    const bubble = read('src/renderer/src/modules/chat/MessageBubble.tsx')
+    for (const key of ROUTE_REASON_KEYS) {
+      expect(bubble, `MessageBubble 未引用 ${key}`).toContain(`'${key}'`)
+    }
+    const panel = read('src/renderer/src/modules/settings/UsagePanel.tsx')
+    for (const key of BUDGET_ROUTE_KEYS) {
+      expect(panel, `UsagePanel 未引用 ${key}`).toContain(`'${key}'`)
+    }
+  })
+
+  it('状态文案含阈值占位符 {pct}（四语一致）', () => {
+    for (const [lang, dict] of Object.entries(dicts)) {
+      expect(dict['usage.budgetRouteDivertStateOn'], `${lang} 缺 {pct}`).toContain('{pct}')
+    }
+  })
+})
+
+describe('路线④契约闸门：离线回落底线（阶段3）', () => {
+  it('仅明确网络不可达才回落：ECONNREFUSED 算，HTTP 4xx/5xx 与超时不算', () => {
+    const refused = Object.assign(new Error('fetch failed'), { cause: { code: 'ECONNREFUSED' } })
+    expect(isNetworkUnreachableError(refused)).toBe(true)
+    expect(isNetworkUnreachableError(new Error('getaddrinfo ENOTFOUND api.example.com'))).toBe(true)
+    expect(isNetworkUnreachableError(new Error('HTTP 500: Internal Server Error'))).toBe(false)
+    expect(isNetworkUnreachableError(new Error('HTTP 429 Too Many Requests'))).toBe(false)
+    const timeout = Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' })
+    expect(isNetworkUnreachableError(timeout)).toBe(false)
+  })
+
+  it('回落仅限 cloudPrimary 普通对话、未流式输出且仅尝试一次', () => {
+    const src = read('src/main/chat/chat-service.ts')
+    expect(src).toContain("decision.strategy === 'cloudPrimary' && !isLocalProvider(decision.target.providerId)")
+    expect(src).toContain("accumulated === ''")
+    expect(src).toContain('isNetworkUnreachableError(firstErr)')
+    expect(src).toContain('result = await attempt(offlineFallback!.target)')
+  })
+})

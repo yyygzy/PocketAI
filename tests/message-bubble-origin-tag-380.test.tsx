@@ -6,6 +6,7 @@ import { screen } from '@testing-library/react'
 import { mountWithProviders, stubPocketai } from './helpers/renderer'
 import { MessageBubble } from '../src/renderer/src/modules/chat/MessageBubble'
 import type { RunbookRef } from '../src/shared/runbook'
+import type { ChatRouteMeta } from '../src/shared/types'
 
 const UUID_PROVIDER = '8b4486e6-c361-d52a-2c17-850Z' // 没有任何 ollama 子串
 
@@ -75,5 +76,57 @@ describe('消息气泡能力引用标签', () => {
   it('无 refs / 空 refs / 用户消息 ⇒ 都不显示标签（零回归）', () => {
     renderWithRefs(undefined)
     expect(screen.queryByTestId('message-capability-refs')).toBeNull()
+  })
+})
+
+// 路线④阶段4：路由原因上屏（仅异常/分流原因显示，常规路由不打扰）
+describe('消息气泡路由原因提示', () => {
+  const meta = (reasonCode: ChatRouteMeta['reasonCode'], local = true): ChatRouteMeta => ({
+    providerId: local ? UUID_PROVIDER : 'p1',
+    model: local ? 'qwen2.5:1.5b' : 'gpt-4o-mini',
+    strategy: 'cloudOnly',
+    local,
+    reasonCode
+  })
+
+  const renderWithMeta = (routeMeta?: ChatRouteMeta, role: 'user' | 'assistant' = 'assistant'): void => {
+    stubPocketai()
+    mountWithProviders(
+      <MessageBubble
+        role={role}
+        content="测试回答"
+        messageId="m-route"
+        model="qwen2.5:1.5b"
+        provider={UUID_PROVIDER}
+        providerType="ollama"
+        routeMeta={routeMeta}
+      />
+    )
+  }
+
+  it('预算预警分流 ⇒ 显示路由原因文案', () => {
+    renderWithMeta(meta('budget_warn_to_local'))
+    const el = screen.getByTestId('message-route-reason')
+    expect(el.textContent).toContain('预算接近上限')
+  })
+
+  it('云端不可达回落 ⇒ 显示对应路由原因文案', () => {
+    renderWithMeta(meta('cloud_unreachable_to_local'))
+    expect(screen.getByTestId('message-route-reason').textContent).toContain('云端不可达')
+  })
+
+  it('常规路由（cloud_only）⇒ 不显示路由原因提示', () => {
+    renderWithMeta(meta('cloud_only', false))
+    expect(screen.queryByTestId('message-route-reason')).toBeNull()
+  })
+
+  it('无 routeMeta 或用户消息 ⇒ 不显示', () => {
+    renderWithMeta(undefined)
+    expect(screen.queryByTestId('message-route-reason')).toBeNull()
+  })
+
+  it('用户消息即使带 routeMeta ⇒ 也不显示', () => {
+    renderWithMeta(meta('budget_warn_to_local'), 'user')
+    expect(screen.queryByTestId('message-route-reason')).toBeNull()
   })
 })

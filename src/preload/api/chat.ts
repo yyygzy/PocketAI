@@ -48,8 +48,8 @@ export function createChatApi(IPC: typeof import('../../shared/types').IPC) {
       ipcRenderer.invoke(IPC.USAGE_MODELS),
     getUsageBudget: (): Promise<import('../../shared/types').UsageBudgetStatus> =>
       ipcRenderer.invoke(IPC.USAGE_BUDGET_GET),
-    setUsageBudget: (daily: number | null, monthly: number | null, hardBlock?: boolean, warn?: boolean): Promise<import('../../shared/types').UsageBudgetStatus> =>
-      ipcRenderer.invoke(IPC.USAGE_BUDGET_SET, daily, monthly, hardBlock, warn),
+    setUsageBudget: (daily: number | null, monthly: number | null, hardBlock?: boolean, warn?: boolean, routeDivertEnabled?: boolean, routeDivertThreshold?: number): Promise<import('../../shared/types').UsageBudgetStatus> =>
+      ipcRenderer.invoke(IPC.USAGE_BUDGET_SET, daily, monthly, hardBlock, warn, routeDivertEnabled, routeDivertThreshold),
     getUsageDetail: (days?: number, limit?: number, conversationId?: string, assistantId?: string | null): Promise<UsageDetailResult> =>
       ipcRenderer.invoke(IPC.USAGE_DETAIL_GET, days, limit, conversationId, assistantId),
     exportUsageCsv: (

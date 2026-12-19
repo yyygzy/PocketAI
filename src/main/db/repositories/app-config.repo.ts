@@ -67,6 +67,8 @@ const KEYS = {
   USAGE_BUDGET_MONTHLY: 'usage_budget_monthly', // 同上
   USAGE_BUDGET_HARD_BLOCK: 'usage_budget_hard_block', // '1'=达到上限自动停发；空/缺省=仅提醒
   USAGE_BUDGET_WARN: 'usage_budget_warn', // '0'=关闭 80% 软预警；'1'/缺省=开启（每周期 toast 一次）
+  ROUTE_BUDGET_DIVERT_ENABLED: 'route_budget_divert_enabled', // 路线④阶段4：'0'=关闭预算压力分流本地；'1'/缺省=开启
+  ROUTE_BUDGET_DIVERT_THRESHOLD: 'route_budget_divert_threshold', // 路线④阶段4：预警分流阈值百分比（1–99 整数）；缺省=80
   USAGE_BUDGET_WARNED_DAILY_PREFIX: 'usage_budget_warned_daily_', // +YYYY-MM-DD：今日已弹软预警标记
   USAGE_BUDGET_WARNED_MONTHLY_PREFIX: 'usage_budget_warned_monthly_', // +YYYY-MM：本月已弹标记
   NET_PROXY_URL: 'net_proxy_url', // 主进程 API 流量代理 URL（http/https）；空/缺省=直连
@@ -575,6 +577,30 @@ export const appConfigRepo = {
 
   setUsageBudgetWarn(enabled: boolean): void {
     this.set(KEYS.USAGE_BUDGET_WARN, enabled ? '1' : '0')
+  },
+
+  /** 路线④阶段4：预算压力时是否自动分流到本地 Ollama（缺省=开，仅显式 '0' 关闭） */
+  isRouteBudgetDivertEnabled(): boolean {
+    return this.get(KEYS.ROUTE_BUDGET_DIVERT_ENABLED) !== '0'
+  },
+
+  setRouteBudgetDivertEnabled(enabled: boolean): void {
+    this.set(KEYS.ROUTE_BUDGET_DIVERT_ENABLED, enabled ? '1' : '0')
+  },
+
+  /** 路线④阶段4：预警分流阈值百分比（1–99 整数）；缺省/非法值按 80 */
+  getRouteBudgetDivertThresholdPercent(): number {
+    const raw = this.get(KEYS.ROUTE_BUDGET_DIVERT_THRESHOLD)
+    if (raw === null || raw === undefined || raw.trim() === '') return 80
+    const n = Number(raw)
+    return Number.isInteger(n) && n >= 1 && n <= 99 ? n : 80
+  },
+
+  setRouteBudgetDivertThresholdPercent(percent: number): void {
+    const p = Math.trunc(percent)
+    if (Number.isFinite(p) && p >= 1 && p <= 99) {
+      this.set(KEYS.ROUTE_BUDGET_DIVERT_THRESHOLD, String(p))
+    }
   },
 
   /** 本周期是否已弹过软预警（scope daily 传 YYYY-MM-DD，monthly 传 YYYY-MM） */

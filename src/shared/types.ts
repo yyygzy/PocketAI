@@ -493,6 +493,10 @@ export interface UsageBudgetStatus {
   hardBlock: boolean
   /** 达到上限 80% 是否 toast 软预警（默认开） */
   warn: boolean
+  /** 路线④阶段4：预算压力时是否自动分流到本地 Ollama（缺省开） */
+  routeDivertEnabled?: boolean
+  /** 路线④阶段4：预警分流阈值百分比（1–99，缺省 80） */
+  routeDivertThreshold?: number
 }
 
 /** 预算 80% 软预警事件（同一周期只发一次；纯阈值判定结果，不含展示口径） */
@@ -1684,6 +1688,26 @@ export interface AgentTraceRecord {
   createdAt: number
 }
 
+/**
+ * 路线④阶段4：路由来源元数据（Agent DONE 与普通对话 DONE 共用）。
+ * 让 assistant 气泡直接告诉用户"这波是云端还是 Ollama 答的"以及为什么这么路由。
+ */
+export interface ChatRouteMeta {
+  providerId: string
+  model: string
+  strategy: 'cloudOnly' | 'localOnly' | 'cloudPrimary' | 'localPrimary'
+  local: boolean
+  fromFallback?: boolean
+  /** 路线④阶段1：路由决策原因码（机器可读；界面按码映射文案，不比对中文 reason） */
+  reasonCode?: RouteReasonCode
+  /** 路线④阶段1：路由决策理由原文（日志口径，供诊断快照） */
+  reason?: string
+  /** 路线④阶段1：路由决策时的预估成本快照（未配价/本地为 0） */
+  estimatedCost?: RouteEstimatedCost
+  /** 路线④阶段2：本轮是否因云端预算压力（预警/硬停）分流到本地 Ollama */
+  budgetDiverted?: boolean
+}
+
 export interface AgentDoneEvent {
   requestId: string
   conversationId: string
@@ -1724,21 +1748,7 @@ export interface AgentDoneEvent {
    * 四个字段全开：target（ctx.target，即路由决策后的最终模型）/ strategy（用户选的模式）/
    * local（provider 是否本地 Ollama）/ fromFallback（Ollama 未配置预降级，或明确失败后降级来的）。
    */
-  routeMeta?: {
-    providerId: string
-    model: string
-    strategy: 'cloudOnly' | 'localOnly' | 'cloudPrimary' | 'localPrimary'
-    local: boolean
-    fromFallback?: boolean
-    /** 路线④阶段1：路由决策原因码（机器可读；界面按码映射文案，不比对中文 reason） */
-    reasonCode?: RouteReasonCode
-    /** 路线④阶段1：路由决策理由原文（日志口径，供诊断快照） */
-    reason?: string
-    /** 路线④阶段1：路由决策时的预估成本快照（未配价/本地为 0） */
-    estimatedCost?: RouteEstimatedCost
-    /** 路线④阶段2：本轮是否因云端预算压力（预警/硬停）分流到本地 Ollama */
-    budgetDiverted?: boolean
-  }
+  routeMeta?: ChatRouteMeta
   /**
    * 产品路线①阶段 4：本轮脚手架自适应快照（护栏与可观测）。
    * 让上层看见这台模型被判成哪一档、吃到的脚手架模板多长、拿到多大执行预算——
@@ -2391,6 +2401,8 @@ export interface ChatDoneEvent {
     providerId: string
     model: string
   }
+  /** 路线④阶段4：本轮路由来源与原因快照（成功完成时携带；界面按 reasonCode 上屏路由原因） */
+  routeMeta?: ChatRouteMeta
 }
 
 /** 智能标题后台生成完成事件（主进程广播，渲染端就地更新会话列表） */

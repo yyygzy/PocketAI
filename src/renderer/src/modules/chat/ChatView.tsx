@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { ProviderRecord, MessageRecord, ChatTarget, ChatAttachment, AssistantRecord, ReminderRepeatRule, UsagePricing, AgentRunIndexEntry, AgentSessionStats, ChatResumeBlockCode, ChatResumeCandidate, RunToolGrant, ConversationRecord } from '../../../../shared/types'
+import type { ProviderRecord, MessageRecord, ChatTarget, ChatAttachment, AssistantRecord, ReminderRepeatRule, UsagePricing, AgentRunIndexEntry, AgentSessionStats, ChatResumeBlockCode, ChatResumeCandidate, ChatRouteMeta, RunToolGrant, ConversationRecord } from '../../../../shared/types'
 import type { RunbookRef } from '../../../../shared/runbook'
 import { useI18n } from '../../i18n'
 import { HomeStatusPanel } from '../../components/HomeStatusPanel'
@@ -317,6 +317,8 @@ interface Props {
   fromFallbackIds?: Set<string>
   /** 路线②阶段 4：messageId → 本轮模板能力引用（仅套用轮次有，气泡上显示灰色核验） */
   capabilityRefsById?: Record<string, RunbookRef[]>
+  /** 路线④阶段4：messageId → 本轮路由快照（气泡上按 reasonCode 显示路由原因） */
+  routeMetaById?: Record<string, ChatRouteMeta>
 }
 
 export const ChatView: React.FC<Props> = ({
@@ -393,7 +395,8 @@ export const ChatView: React.FC<Props> = ({
   onRemind,
   onTogglePin,
   fromFallbackIds,
-  capabilityRefsById
+  capabilityRefsById,
+  routeMetaById
 }) => {
   const { t } = useI18n()
   const toast = useToast()
@@ -1534,6 +1537,7 @@ export const ChatView: React.FC<Props> = ({
                         onTogglePin={rwTogglePin}
                         fromFallback={fromFallbackIds?.has(msg.id) ?? false}
                         capabilityRefs={capabilityRefsById?.[msg.id]}
+                        routeMeta={routeMetaById?.[msg.id]}
                         selectMode={selectedIds.size > 0}
                         onRemind={rwRemind}
                       />

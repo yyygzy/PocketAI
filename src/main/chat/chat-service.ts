@@ -45,7 +45,7 @@ import { getWorkspaceDir } from '../tools/fs-tools'
 import { getUsagePricing } from '../usage/pricing-config'
 import { currencySymbolOf } from '../../shared/usage-pricing'
 import { appConfigRepo } from '../db/repositories/app-config.repo'
-import { decideRoute, readStrategyConfig, isLocalProvider, pickOfflineFallback, type OfflineFallback } from '../agent/model-router'
+import { decideRoute, readStrategyConfig, isLocalProvider, pickOfflineFallback, type OfflineFallback, type RouteDecision } from '../agent/model-router'
 import { readRouteBudgetSnapshot } from '../usage/route-budget'
 import { isNetworkUnreachableError } from '../../shared/net-unreachable'
 import { estimateRouteTokens, type RouteTokenEstimateInput } from '../agent/token-estimate'
@@ -79,6 +79,8 @@ type EmitFn = (channel: string, data: unknown) => void
 interface RoutedChatTarget {
   target: ChatTarget
   offlineFallback: OfflineFallback | null
+  /** 路线④阶段4：路由决策快照（DONE 事件回传 routeMeta 上屏路由原因） */
+  decision: RouteDecision
 }
 
 /** 续跑准入结果：none=没得续；blocked=有候选但被拦下（入口显示原因）；ready=可续 */
@@ -637,7 +639,8 @@ class ChatService {
             emit,
             sources,
             retrieval,
-            offlineFallback: routed[index]?.offlineFallback ?? null
+            offlineFallback: routed[index]?.offlineFallback ?? null,
+            routeDecision: routed[index]?.decision
           })
         )
       )
@@ -749,7 +752,8 @@ class ChatService {
             messageId: placeholders[index]!.id,
             signal: master.signal,
             emit,
-            offlineFallback: routed[index]?.offlineFallback ?? null
+            offlineFallback: routed[index]?.offlineFallback ?? null,
+            routeDecision: routed[index]?.decision
           })
         )
       )
@@ -859,7 +863,8 @@ class ChatService {
             messageId: placeholders[index]!.id,
             signal: master.signal,
             emit,
-            offlineFallback: routed[index]?.offlineFallback ?? null
+            offlineFallback: routed[index]?.offlineFallback ?? null,
+            routeDecision: routed[index]?.decision
           })
         )
       )
@@ -1129,7 +1134,7 @@ class ChatService {
       if (decision.strategy === 'cloudPrimary' && !isLocalProvider(decision.target.providerId)) {
         offlineFallback = pickOfflineFallback(ctx)
       }
-      return { target: decision.target, offlineFallback }
+      return { target: decision.target, offlineFallback, decision }
     })
   }
 
@@ -1165,8 +1170,10 @@ class ChatService {
     retrieval?: MessageRetrieval
     /** 路线④阶段3：cloudPrimary 普通对话的本地回落候选（null=本轮不允许回落） */
     offlineFallback?: OfflineFallback | null
+    /** 路线④阶段4：本轮路由决策快照（回传 DONE routeMeta 上屏路由原因） */
+    routeDecision?: RouteDecision
   }): Promise<'done' | 'error' | 'aborted'> {
-    const { requestId, index, target, messages, messageId, signal, emit, sources, retrieval, offlineFallback } = args
+    const { requestId, index, target, messages, messageId, signal, emit, sources, retrieval, offlineFallback, routeDecision } = args
 
     let accumulated = ''
 
@@ -1245,6 +1252,28 @@ class ChatService {
       messageRepo.updateContent(messageId, full, 'done', sources, result.usage, retrieval)
       // usage 落库后检查预算 80% 软预警（周期标记去重，多 target 只广播一次；内部全 try/catch）
       checkAndBroadcastBudgetWarnings()
+      // 路线④阶段4：DONE 带 routeMeta，渲染层按 reasonCode 上屏"为什么走了这条路由"
+      const routeMeta = routeDecision
+        ? {
+            providerId: effective.providerId,
+            model: effective.model,
+            strategy: routeDecision.strategy,
+            local: isLocalProvider(effective.providerId),
+            ...(usedFallback
+              ? {
+                  reasonCode: 'cloud_unreachable_to_local' as const,
+                  reason: usedFallback.reason,
+                  budgetDiverted: false
+                }
+              : {
+                  fromFallback: routeDecision.fromFallback,
+                  reasonCode: routeDecision.reasonCode,
+                  reason: routeDecision.reason,
+                  estimatedCost: routeDecision.estimatedCost,
+                  budgetDiverted: routeDecision.budgetDiverted
+                })
+          }
+        : undefined
       const e: ChatDoneEvent = {
         requestId,
         targetIndex: index,
@@ -1260,7 +1289,8 @@ class ChatService {
                 model: effective.model
               }
             }
-          : {})
+          : {}),
+        ...(routeMeta ? { routeMeta } : {})
       }
       emit(IPC.CHAT_DONE_EVENT, e)
       return 'done'

@@ -15,7 +15,10 @@ const h = vi.hoisted(() => ({
   daily: null as number | null,
   monthly: null as number | null,
   hardBlock: false as boolean,
-  warn: true as boolean
+  warn: true as boolean,
+  // 路线④阶段4：预算分流开关与阈值（默认开、80%）
+  routeDivertEnabled: true as boolean,
+  routeDivertThreshold: 80 as number
 }))
 
 // mock dbService 所在模块（usage-service 顶部 import 链会加载 database.ts → electron）
@@ -60,6 +63,10 @@ vi.mock('../src/main/db/repositories/app-config.repo', () => ({
     setUsageBudgetHardBlock: (v: boolean) => { h.hardBlock = v },
     isUsageBudgetWarnEnabled: () => h.warn,
     setUsageBudgetWarn: (v: boolean) => { h.warn = v },
+    isRouteBudgetDivertEnabled: () => h.routeDivertEnabled,
+    setRouteBudgetDivertEnabled: (v: boolean) => { h.routeDivertEnabled = v },
+    getRouteBudgetDivertThresholdPercent: () => h.routeDivertThreshold,
+    setRouteBudgetDivertThresholdPercent: (v: number) => { h.routeDivertThreshold = v },
     isBudgetWarned: () => false,
     markBudgetWarned: () => {}
   }

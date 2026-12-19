@@ -8,7 +8,8 @@ import type {
   ChatAttachment,
   ChatResumeCandidate,
   ReminderRepeatRule,
-  RunToolGrant
+  RunToolGrant,
+  ChatRouteMeta
 } from '../../../../shared/types'
 import type { RunbookRef } from '../../../../shared/runbook'
 import { AssistantRail } from './AssistantRail'
@@ -87,6 +88,8 @@ export const ChatModule: React.FC = () => {
   const [fromFallbackIds, setFromFallbackIds] = useState<Set<string>>(new Set())
   // 路线②阶段 4：本轮模板能力引用，按 finalMessageId 记下来供气泡显示（重开/重载后自然清空）
   const [capabilityRefsById, setCapabilityRefsById] = useState<Record<string, RunbookRef[]>>({})
+  // 路线④阶段4：本轮路由快照，按消息 id 记下来供气泡上屏路由原因（重开/重载后自然清空）
+  const [routeMetaById, setRouteMetaById] = useState<Record<string, ChatRouteMeta>>({})
   /** U-04③：当前会话的直接子会话（委派返回卡按 8 位前缀在这里唯一命中后给入口）。会话切换即重拉，读失败按空处理。 */
   const [childConversations, setChildConversations] = useState<ConversationRecord[]>([])
   useEffect(() => {
@@ -451,6 +454,10 @@ export const ChatModule: React.FC = () => {
       if (e.capabilityRefs && e.capabilityRefs.length > 0 && e.finalMessageId) {
         setCapabilityRefsById(prev => ({ ...prev, [e.finalMessageId as string]: e.capabilityRefs as RunbookRef[] }))
       }
+      // 路线④阶段4：记录本轮路由快照（预算分流/离线回落/本地升云等），气泡按 reasonCode 上屏
+      if (e.routeMeta && e.finalMessageId) {
+        setRouteMetaById(prev => ({ ...prev, [e.finalMessageId as string]: e.routeMeta as ChatRouteMeta }))
+      }
       // 模式 4 降级提示：routeMeta.fromFallback = true → finalMessageId 那条消息要显示提示
       if (e.routeMeta?.fromFallback && e.finalMessageId) {
         setFromFallbackIds(prev => {
@@ -459,6 +466,13 @@ export const ChatModule: React.FC = () => {
           next.add(e.finalMessageId as string)
           return next
         })
+      }
+    },
+    // 路线④阶段4：普通对话 DONE 的路由快照也记到对应气泡（仅当前会话）
+    onChatDoneMeta: (meta) => {
+      if (meta.conversationId !== currentConvRef.current) return
+      if (meta.routeMeta) {
+        setRouteMetaById(prev => ({ ...prev, [meta.messageId]: meta.routeMeta as ChatRouteMeta }))
       }
     },
     // 回复完成通知：仅窗口不可见或失焦时弹（前台不打扰）；开关关闭/异常一律静默
@@ -2362,6 +2376,7 @@ export const ChatModule: React.FC = () => {
         onTogglePin={handleToggleMessagePin}
         fromFallbackIds={fromFallbackIds}
         capabilityRefsById={capabilityRefsById}
+        routeMetaById={routeMetaById}
       />
 
       {marketOpen && (
