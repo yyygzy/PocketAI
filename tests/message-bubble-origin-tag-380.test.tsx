@@ -129,4 +129,28 @@ describe('消息气泡路由原因提示', () => {
     renderWithMeta(meta('budget_warn_to_local'), 'user')
     expect(screen.queryByTestId('message-route-reason')).toBeNull()
   })
+
+  it('模式 4 本地缺失降级 ⇒ 已有 fromFallback 提示，不再重复显示路由原因', () => {
+    stubPocketai()
+    mountWithProviders(
+      <MessageBubble
+        role="assistant"
+        content="测试回答"
+        messageId="m-route"
+        model="gpt-4o-mini"
+        provider="p1"
+        fromFallback
+        routeMeta={{
+          providerId: 'p1',
+          model: 'gpt-4o-mini',
+          strategy: 'localPrimary',
+          local: false,
+          fromFallback: true,
+          reasonCode: 'local_primary_ollama_missing_fallback'
+        }}
+      />
+    )
+    expect(screen.queryByTestId('message-route-reason')).toBeNull()
+    expect(screen.getByText(/本地 Ollama 未响应/)).toBeTruthy()
+  })
 })

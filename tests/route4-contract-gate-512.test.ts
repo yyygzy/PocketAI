@@ -194,7 +194,9 @@ describe('路线④契约闸门：路由快照与原因上屏（阶段1/3/4）',
     expect(view).toContain('routeMeta={routeMetaById?.[msg.id]}')
     const bubble = read('src/renderer/src/modules/chat/MessageBubble.tsx')
     expect(bubble).toContain('data-testid="message-route-reason"')
-    expect(bubble).toContain('!isUser ? routeReasonLabel(t, routeMeta?.reasonCode) : null')
+    expect(bubble).toContain('routeReasonLabel(t, routeMeta?.reasonCode)')
+    // 模式 4 本地缺失降级已有 fromFallback 专属提示行，路由原因不得重复上屏
+    expect(bubble).toContain("fromFallback && routeMeta?.reasonCode === 'local_primary_ollama_missing_fallback'")
   })
 
   it('气泡按 reasonCode 静态映射（禁止动态 t() 键），常规原因返回 null 不打扰', () => {

@@ -144,7 +144,11 @@ const MessageBubbleImpl: React.FC<Props> = ({
   const { t, lang } = useI18n()
   const isUser = role === 'user'
   // 路线④阶段4：路由原因文案（常规云端/本地路由返回 null，不显示）
-  const routeReason = !isUser ? routeReasonLabel(t, routeMeta?.reasonCode) : null
+  // 模式 4「本地 Ollama 缺失→云端」已有专属 fromFallback 提示行，此处不重复上屏
+  const routeReason =
+    !isUser && !(fromFallback && routeMeta?.reasonCode === 'local_primary_ollama_missing_fallback')
+      ? routeReasonLabel(t, routeMeta?.reasonCode)
+      : null
   // P1-2 引用覆盖率：分母只用「本轮检索达标条数」；
   // 混入网页来源时两边不是同一口径，宁可不显示也不给假比例。
   const citationCoverage = (() => {
