@@ -1942,6 +1942,21 @@ export const RetrievalTest: React.FC<{ kbId: string; topN: number }> = ({ kbId, 
                 : 'Rerank'}
             </span>
           )}
+          {diag.lexicalRerankUsed && (
+            <span className="px-1.5 py-0.5 rounded bg-[var(--color-text-weak)]/15 text-[var(--color-text-weak)]">
+              {t('kb.diagLexical')}
+            </span>
+          )}
+          {((diag.mergedChunks ?? 0) > 0 || (diag.dedupedChunks ?? 0) > 0) && (
+            <span className="px-1.5 py-0.5 rounded bg-[var(--color-text-weak)]/15 text-[var(--color-text-weak)]">
+              {t('kb.diagAssembled', { m: diag.mergedChunks ?? 0, d: diag.dedupedChunks ?? 0 })}
+            </span>
+          )}
+          {diag.contextTruncated && (
+            <span className="px-1.5 py-0.5 rounded bg-[var(--color-danger)]/15 text-[var(--color-danger)]">
+              {t('kb.diagContextTruncated', { c: diag.contextInjectedChunks ?? 0, n: diag.contextChars ?? 0 })}
+            </span>
+          )}
           {diag.queryVariants.length > 1 && (
             <span
               className="px-1.5 py-0.5 rounded bg-[var(--color-text-weak)]/15 text-[var(--color-text-weak)]"

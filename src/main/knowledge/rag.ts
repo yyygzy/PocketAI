@@ -143,9 +143,13 @@ async function rerankPerKbConfig(
   candidates: RetrievedChunk[],
   groups: Map<string, { providerId: string; model: string; kbIds: string[] }>,
   onDegrade: (kbIds: string, reason: string) => void,
-  onSent?: (info: RerankSampleInfo) => void
+  onSent?: (info: RerankSampleInfo) => void,
+  onLexicalFallback?: () => void
 ): Promise<RetrievedChunk[]> {
-  if (groups.size === 0) return localRerankPerKb(query, candidates)
+  if (groups.size === 0) {
+    if (candidates.length > 1) onLexicalFallback?.()
+    return localRerankPerKb(query, candidates)
+  }
   const covered = new Set([...groups.values()].flatMap((g) => g.kbIds))
   const out: RetrievedChunk[] = []
   for (const g of groups.values()) {
@@ -169,10 +173,12 @@ async function rerankPerKbConfig(
       }
     )
     const ordered = fellBack ? lexicalRerank(query, inGroup) : reordered
+    if (fellBack) onLexicalFallback?.()
     out.push(...ordered.map((c, i) => ({ ...c, score: rankScores[i] ?? c.score })))
   }
   // 没配重排的库：本地词面重排兜底（同样按库分组，避免把别的库的重排尺度带进来）
   const uncovered = candidates.filter((c) => !covered.has(c.kbId))
+  if (uncovered.length > 1) onLexicalFallback?.()
   out.push(...localRerankPerKb(query, uncovered))
   return out.sort((a, b) => b.score - a.score)
 }
@@ -207,9 +213,17 @@ class RAGService {
       rerankUsed: false,
       candidateCount: 0,
       filteredByThreshold: 0,
+      lexicalRerankUsed: false,
+      mergedChunks: 0,
+      dedupedChunks: 0,
       degradations: []
     }
     const result = await this.retrieveInternal(kbIds, query, opts, diagnostics)
+    // 路线③阶段3：诊断里补上「按默认预算装配后实际注入多少」，命中数不等于最终注入数
+    const budgeted = this.buildContextWithinBudget(result.chunks)
+    diagnostics.contextTruncated = budgeted.truncated
+    diagnostics.contextChars = budgeted.text.length
+    diagnostics.contextInjectedChunks = budgeted.chunks.length
     return { result, diagnostics }
   }
 
@@ -502,6 +516,10 @@ class RAGService {
       // 实际送进重排的单块字符预算：面板上要能回答「重排到底看到多少字」，而不是只有一句「已重排」
       (info) => {
         if (diag) diag.rerankChunkChars = info.chunkChars
+      },
+      // 走了本地词面重排兜底（未配 LLM 重排或 LLM 重排放弃）时留痕，面板能区分「重排成功」与「兜底」
+      () => {
+        if (diag) diag.lexicalRerankUsed = true
       }
     )
     const rerankMs = performance.now() - tRerank
@@ -573,7 +591,12 @@ class RAGService {
 
     // 6. 粒度自适应装配：相邻同文档重叠分块合并、同内容重复块只留最高分。
     //    必须在 topN 选定后、填充标题/返回前做，保证 buildContext 的编号与 sources 顺序一致。
-    picked = assembleChunks(picked)
+    const assemblyStats = { deduped: 0, merged: 0 }
+    picked = assembleChunks(picked, assemblyStats)
+    if (diag) {
+      diag.mergedChunks = assemblyStats.merged
+      diag.dedupedChunks = assemblyStats.deduped
+    }
 
     // 填充文档标题
     const titleCache = new Map<string, string>()

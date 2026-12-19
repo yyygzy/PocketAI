@@ -1062,6 +1062,18 @@ export interface RetrievalDiagnostics {
   candidateCount: number
   /** 相似度阈值（每库 min_score）滤掉了多少条；0 = 没滤过（未配置或无查询向量可比） */
   filteredByThreshold: number
+  /** 路线③阶段2：本次检索是否走了本地词面重排兜底（未配 LLM 重排，或 LLM 重排失败/放弃后改用词面重排） */
+  lexicalRerankUsed?: boolean
+  /** 路线③阶段2：粒度装配阶段合并掉的相邻分块数（同库同文档、seq 相邻、有重叠且合并后不超上限） */
+  mergedChunks?: number
+  /** 路线③阶段2：粒度装配阶段去掉的同内容重复分块数（同库内去重） */
+  dedupedChunks?: number
+  /** 路线③阶段3：按默认字符预算装配上下文时是否发生截断（超预算的靠后分块不注入） */
+  contextTruncated?: boolean
+  /** 路线③阶段3：预算内实际注入的上下文总字符数（含固定提示头） */
+  contextChars?: number
+  /** 路线③阶段3：预算内实际注入的分块条数 */
+  contextInjectedChunks?: number
   /** 本次检索没跑成的路（空数组=一切正常）；主链路不产出，但同样会记一条 WARN 日志 */
   degradations: RetrievalDegradation[]
   /** 各阶段耗时毫秒：hyde/multiQuery/search/rerank/mmr/total */

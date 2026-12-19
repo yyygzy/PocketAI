@@ -92,13 +92,19 @@ function tryMerge(a: AssemblyEntry, b: AssemblyEntry): AssemblyEntry | null {
   }
 }
 
+/** 装配统计（诊断回填用）：deduped = 去掉的同内容重复条数，merged = 相邻块合并次数 */
+export interface AssembleStats {
+  deduped: number
+  merged: number
+}
+
 /**
  * 对最终选中的 chunks 做粒度自适应装配：
  * - 同库同内容（忽略空白/大小写）重复块只留分数最高的一条，槽位沿用先出现的；
  * - 相邻同文档重叠分块合并（位置沿用排名靠前的那条），可链式合并直到触达长度上限。
  * 无变化时尽量返回原数组（不额外分配）。
  */
-export function assembleChunks(chunks: RetrievedChunk[]): RetrievedChunk[] {
+export function assembleChunks(chunks: RetrievedChunk[], stats?: AssembleStats): RetrievedChunk[] {
   if (chunks.length <= 1) return chunks
 
   // 1. 同库同内容去重：保留分数最高的一条（跨库不合并：不同库各自独立，别的库的资料不能被滤掉）
@@ -117,6 +123,7 @@ export function assembleChunks(chunks: RetrievedChunk[]): RetrievedChunk[] {
       deduped.push(c)
       continue
     }
+    if (stats) stats.deduped += 1
     const existing = deduped[existingIdx]!
     if (c.score > existing.score) deduped[existingIdx] = c
   }
@@ -130,6 +137,7 @@ export function assembleChunks(chunks: RetrievedChunk[]): RetrievedChunk[] {
       for (let j = i + 1; j < entries.length; j++) {
         const merged = tryMerge(entries[i]!, entries[j]!)
         if (!merged) continue
+        if (stats) stats.merged += 1
         const next = entries.slice()
         next[i] = merged
         next.splice(j, 1)
