@@ -2738,6 +2738,16 @@ class AgentEngine {
           ctx.target = fb.target
           adapter = providerManager.getAdapter(ctx.target.providerId)
           chatParams.model = ctx.target.model
+          // 输出预算/思考参数按本地口径重算：上面那份是按云端口径算的（思考模型 16k），
+          // 原样发给本地小窗口只会白等或被服务端截断。
+          try {
+            const localCaps = getModelCapabilitiesSync(ctx.target.providerId, ctx.target.model)
+            chatParams.maxTokens = resolveAgentOutputTokens(ctx.target.model, localCaps?.contextTokens ?? null, false)
+          } catch {
+            chatParams.maxTokens = DEFAULT_AGENT_OUTPUT_TOKENS
+          }
+          delete chatParams.enableThinking
+          Object.assign(chatParams, thinkingParamFor(ctx.target.providerId, ctx.target.model))
           traceModels.set(ctx.requestId, ctx.target.model)
           messageRepo.updateProviderModel(assistantMsg.id, ctx.target.providerId, ctx.target.model)
           continue

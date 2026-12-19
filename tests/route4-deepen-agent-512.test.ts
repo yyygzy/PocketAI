@@ -50,7 +50,7 @@ vi.mock('../src/main/agent/model-capability-cache', () => ({
     tools: C.tools,
     vision: C.vision,
     capabilitiesDeclared: C.declared,
-    contextTokens: 8192,
+    contextTokens: 32768,
     fetchedAt: 1
   }),
   refreshModelCapabilities: async () => null,
@@ -60,17 +60,22 @@ vi.mock('../src/main/agent/model-capability-cache', () => ({
 
 // 假适配器：云端一律 ECONNREFUSED，本地正常作答
 const A = vi.hoisted(() => ({
-  calls: [] as Array<{ providerId: string; model: string }>
+  calls: [] as Array<{ providerId: string; model: string; maxTokens?: number; enableThinking?: unknown }>
 }))
 vi.mock('../src/main/providers/manager', () => ({
   providerManager: {
     getAdapter: (providerId: string) => ({
       streamChat: async (
         _messages: unknown,
-        opts: { model?: string },
+        opts: { model?: string; maxTokens?: number; enableThinking?: unknown },
         hooks: { onDelta?: (d: string) => void }
       ) => {
-        A.calls.push({ providerId, model: String(opts?.model ?? '') })
+        A.calls.push({
+          providerId,
+          model: String(opts?.model ?? ''),
+          maxTokens: opts?.maxTokens,
+          enableThinking: opts?.enableThinking
+        })
         if (providerId.startsWith('cloud-')) {
           const err = new Error('connect ECONNREFUSED 127.0.0.1:1')
           ;(err as { code?: string }).code = 'ECONNREFUSED'
@@ -111,9 +116,10 @@ beforeAll(() => {
     id: 'cloud-512-deepen',
     type: 'openai-compatible',
     name: 'p-cloud-512-deepen',
-    baseUrl: 'http://127.0.0.1:1/v1',
+    // 用公网域名而不是 127.0.0.1：端点是否本地会参与输出预算判定（本地端点只按 4k）
+    baseUrl: 'https://api.deepseek.com/v1',
     apiKeys: [],
-    models: ['m-cloud'],
+    models: ['deepseek-r1'],
     enabled: true,
     createdAt: Date.now()
   }).id
@@ -162,7 +168,7 @@ async function runOnce(): Promise<{
     conversationId: conv.id,
     content: '你好',
     assistantId,
-    targets: [{ providerId: cloudProviderId, model: 'm-cloud' }],
+    targets: [{ providerId: cloudProviderId, model: 'deepseek-r1' }],
     agentMode: true
   } as unknown as SendMessagePayload
   const errs: AgentErrorEvent[] = []
@@ -179,8 +185,11 @@ describe('Agent 模式云端不可达回落本地', () => {
   it('本地已证明 tools 能力 ⇒ 云端首次不可达即回落本地，routeMeta 改写原因码且不置 fromFallback', async () => {
     const { convId, errs, doneEvts } = await runOnce()
 
-    expect(errs, '回落成功后正常收尾，不发 AGENT_ERROR').toHaveLength(0)
-    expect(A.calls[0], '首次调用必须落在云端').toMatchObject({ providerId: cloudProviderId, model: 'm-cloud' })
+    expect(errs.map((e) => e.error), '回落成功后正常收尾，不发 AGENT_ERROR').toEqual([])
+    expect(A.calls[0], '首次调用必须落在云端').toMatchObject({ providerId: cloudProviderId, model: 'deepseek-r1' })
+    // 思考型云模型的输出预算是 16k；切本地后必须按本地口径重算（本用例能力桩 window=8192 ⇒ 4096）
+    expect(A.calls[0]!.maxTokens, '云端思考模型按 16k 输出预算发').toBe(16384)
+    expect(A.calls[1]!.maxTokens, '本地回落必须收窄输出预算').toBe(4096)
     expect(
       A.calls.slice(1).every((c) => c.providerId === ollamaProviderId),
       '云端不可达后所有调用都必须落在本地 Ollama'
