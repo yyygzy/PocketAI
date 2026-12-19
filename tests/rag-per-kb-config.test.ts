@@ -13,14 +13,14 @@ const H = vi.hoisted(() => ({
   bm25Limits: [] as number[]
 }))
 
-function mkChunks(prefix: string, n: number): unknown[] {
+function mkChunks(prefix: string, kbId: string, n: number): unknown[] {
   return Array.from({ length: n }, (_, i) => ({
-    chunkId: `${prefix}-${i}`,
-    docId: `doc-${prefix}-${i}`,
-    kbId: 'kb1',
+    chunkId: `${prefix}-${kbId}-${i}`,
+    docId: `doc-${prefix}-${kbId}-${i}`,
+    kbId,
     seq: i,
     docTitle: '',
-    content: `c${i}`,
+    content: `内容-${prefix}-${kbId}-${i}`,
     score: 0
   }))
 }
@@ -31,13 +31,13 @@ vi.mock('../src/main/db/repositories/kb.repo', () => ({
 
 vi.mock('../src/main/db/repositories/kb-chunk.repo', () => ({
   kbChunkRepo: {
-    knnSearch: (_vec: unknown, _ids: string[], limit: number) => {
+    knnSearch: (_vec: unknown, ids: string[], limit: number) => {
       H.knnLimits.push(limit)
-      return mkChunks('v', limit)
+      return mkChunks('v', ids[0] ?? 'kb1', limit)
     },
-    bm25Search: (_q: string, _ids: string[], limit: number) => {
+    bm25Search: (_q: string, ids: string[], limit: number) => {
       H.bm25Limits.push(limit)
-      return mkChunks('b', limit)
+      return mkChunks('b', ids[0] ?? 'kb1', limit)
     },
     loadEmbeddingsByIds: () => new Map()
   }

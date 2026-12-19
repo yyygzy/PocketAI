@@ -86,7 +86,7 @@ function mkChunks(prefix: string, n: number): RetrievedChunk[] {
     kbId: 'kb1',
     seq: i,
     docTitle: '',
-    content: `c${i}`,
+    content: `内容-${prefix}-${i}`,
     score: 0
   }))
 }

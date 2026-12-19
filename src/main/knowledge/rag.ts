@@ -9,6 +9,8 @@ import type { RerankSampleInfo } from './reranker'
 import { generateHypotheticalDoc } from './hyde'
 import { generateMultiQueries } from './multi-query'
 import { mmrSelect } from './mmr'
+import { lexicalRerank } from './lexical-rerank'
+import { assembleChunks } from './chunk-assembly'
 import { recordPerf, logPerfDebug } from '../steward/perf-probe'
 import { noteRetrievalDegradation } from './retrieval-degrade'
 import { errMsg } from '../error'
@@ -31,27 +33,34 @@ const DEFAULT_TOP_N = 5
 
 /** RRF 融合参数：rank 越高权重越低，k 控制衰减 */
 const RRF_K = 60
+/** RRF 各路权重：原查询命中 1.0；Multi-Query 变体只是补充召回，权重 0.6 避免变体喧宾夺主 */
+export const RRF_QUERY_WEIGHT = 1
+export const RRF_VARIANT_WEIGHT = 0.6
 
 /** 检索来源路标识：-variant 表示由 Multi-Query 生成的查询变体命中 */
 export type RetrievalSource = 'vector' | 'vector-variant' | 'bm25' | 'bm25-variant'
 
 /**
  * Reciprocal Rank Fusion：将多路检索结果的排名融合为单一分数
- * score = Σ 1 / (k + rank_i)
- * 每路可附带来源标识，融合后的 chunk.sources 记录命中过哪些路
+ * score = Σ weight_i / (k + rank_i)
+ * 每路可附带来源标识，融合后的 chunk.sources 记录命中过哪些路；
+ * 不传 weights 时各路等权（权重 1），与旧口径 1/(k+rank) 完全一致。
  */
 export function rrfFuse(
   results: RetrievedChunk[][],
-  sourceTags?: RetrievalSource[]
+  sourceTags?: RetrievalSource[],
+  weights?: number[]
 ): RetrievedChunk[] {
   const map = new Map<string, { chunk: RetrievedChunk; score: number; sources: Set<RetrievalSource> }>()
 
   results.forEach((list, listIdx) => {
     const tag = sourceTags?.[listIdx]
+    const rawWeight = weights?.[listIdx] ?? 1
+    const weight = Number.isFinite(rawWeight) && rawWeight > 0 ? rawWeight : 1
     list.forEach((chunk, idx) => {
       const rank = idx + 1
       const key = chunk.chunkId
-      const rrfScore = 1 / (RRF_K + rank)
+      const rrfScore = weight / (RRF_K + rank)
       const existing = map.get(key)
       if (existing) {
         existing.score += rrfScore
@@ -75,12 +84,47 @@ export function rrfFuse(
 }
 
 /**
+ * 没走 LLM 重排的候选：按库分组做本地词面重排兜底（路线③ 阶段2）。
+ * 分组是为了跨库比较仍在融合分尺度上：重排只改库内顺序，分数按名次回填该库原本的融合分；
+ * 整组没有任何词面命中时原样返回同一数组（不扰动既有顺序）。
+ */
+function localRerankPerKb(query: string, candidates: RetrievedChunk[]): RetrievedChunk[] {
+  if (candidates.length <= 1) return candidates
+  const kbIds = [...new Set(candidates.map((c) => c.kbId))]
+  if (kbIds.length === 1) {
+    const reordered = lexicalRerank(query, candidates)
+    if (reordered === candidates) return candidates
+    const rankScores = candidates.map((c) => c.score)
+    return reordered.map((c, i) => ({ ...c, score: rankScores[i] ?? c.score }))
+  }
+  const out: RetrievedChunk[] = []
+  let changed = false
+  for (const kbId of kbIds) {
+    const inGroup = candidates.filter((c) => c.kbId === kbId)
+    const reordered = lexicalRerank(query, inGroup)
+    if (reordered === inGroup) {
+      out.push(...inGroup)
+      continue
+    }
+    changed = true
+    const rankScores = inGroup.map((c) => c.score)
+    out.push(...reordered.map((c, i) => ({ ...c, score: rankScores[i] ?? c.score })))
+  }
+  return changed ? out.sort((a, b) => b.score - a.score) : candidates
+}
+
+/**
  * 按每库自己的重排配置分组重排：一组一次 LLM 调用，且只重排属于该组的候选。
  *
  * 每组只取重排给出的**顺序**，分数回填该组原本的融合分——LLM 重排分（0~1）与 RRF 融合分
  * （0.01~0.03）不是一个尺度，而没配重排的库只有融合分；拿重排分跨组排序会让配了重排的库
  * 把前排整片占走，那是另一种「一个库的配置污染别的库」。
  * 只有一个组且它覆盖全部库时（单库是常态），组的候选就是整个候选表，顺序与整体重排逐条一致。
+ *
+ * 路线③ 阶段2 兜底：
+ * - 没配 LLM 重排（大多数库）⇒ 按库分组做本地词面重排；
+ * - 配了 LLM 重排但真正放弃（无 adapter / 调用失败 / 解析不出分）⇒ 同组改用本地词面重排，
+ *   否则「模型挂了」和「没配重排」都停在 RRF 名次上，词面命中高的片段提不上来。
  */
 async function rerankPerKbConfig(
   query: string,
@@ -89,7 +133,7 @@ async function rerankPerKbConfig(
   onDegrade: (kbIds: string, reason: string) => void,
   onSent?: (info: RerankSampleInfo) => void
 ): Promise<RetrievedChunk[]> {
-  if (groups.size === 0) return candidates
+  if (groups.size === 0) return localRerankPerKb(query, candidates)
   const covered = new Set([...groups.values()].flatMap((g) => g.kbIds))
   const out: RetrievedChunk[] = []
   for (const g of groups.values()) {
@@ -100,17 +144,25 @@ async function rerankPerKbConfig(
     // 把原始融合分按重排后的位置降序授予，既保留重排顺序，又让跨组比较仍在同一尺度。
     // 因此不要改成按 chunkId 回填——那会抹掉重排结果（本函数上一版注释也写明了这一点）。
     const rankScores = inGroup.map((c) => c.score)
+    let fellBack = false
     const reordered = await rerankChunks(
       query,
       inGroup,
       g.providerId,
       g.model,
       (reason) => onDegrade(g.kbIds.join('+'), reason),
-      onSent
+      onSent,
+      () => {
+        fellBack = true
+      }
     )
-    out.push(...reordered.map((c, i) => ({ ...c, score: rankScores[i] ?? c.score })))
+    const ordered = fellBack ? lexicalRerank(query, inGroup) : reordered
+    out.push(...ordered.map((c, i) => ({ ...c, score: rankScores[i] ?? c.score })))
   }
-  return [...out, ...candidates.filter((c) => !covered.has(c.kbId))].sort((a, b) => b.score - a.score)
+  // 没配重排的库：本地词面重排兜底（同样按库分组，避免把别的库的重排尺度带进来）
+  const uncovered = candidates.filter((c) => !covered.has(c.kbId))
+  out.push(...localRerankPerKb(query, uncovered))
+  return out.sort((a, b) => b.score - a.score)
 }
 
 class RAGService {
@@ -356,6 +408,7 @@ class RAGService {
       // 变体 1 的第 20 名之后，同一 chunk 被多变体命中时还会在同一路里被重复计名次。
       const lists: RetrievedChunk[][] = []
       const tags: RetrievalSource[] = []
+      const weights: number[] = []
       let vectorHits = 0
       let bm25Hits = 0
 
@@ -378,6 +431,7 @@ class RAGService {
             vectorHits += hits.length
             lists.push(hits)
             tags.push(isVariant ? 'vector-variant' : 'vector')
+            weights.push(isVariant ? RRF_VARIANT_WEIGHT : RRF_QUERY_WEIGHT)
           } catch (e) {
             // 向量化失败不阻断，仅跳过该查询的向量检索 —— 但「少了向量这一路」必须留痕
             degrade(
@@ -394,6 +448,7 @@ class RAGService {
           bm25Hits += hits.length
           lists.push(hits)
           tags.push(isVariant ? 'bm25-variant' : 'bm25')
+          weights.push(isVariant ? RRF_VARIANT_WEIGHT : RRF_QUERY_WEIGHT)
         } catch (e) {
           // FTS 检索失败不阻断（SEC-18 那次「BM25 恒 0 命中」就是被这种静默埋住的）
           degrade(
@@ -408,8 +463,9 @@ class RAGService {
         diag.bm25Hits += bm25Hits
       }
 
-      // RRF 融合：每路一个 ranked list，带来源标记（向量变体与 BM25 可区分）
-      const fused = rrfFuse(lists, tags)
+      // RRF 融合：每路一个 ranked list，带来源标记（向量变体与 BM25 可区分）；
+      // 原查询权重 1.0、变体权重 0.6，避免 Multi-Query 变体把原查询的命中挤下去
+      const fused = rrfFuse(lists, tags, weights)
       all.push(...fused)
     }
 
@@ -502,6 +558,10 @@ class RAGService {
       picked = pool.slice(0, topN)
     }
     const mmrMs = performance.now() - tMmr
+
+    // 6. 粒度自适应装配：相邻同文档重叠分块合并、同内容重复块只留最高分。
+    //    必须在 topN 选定后、填充标题/返回前做，保证 buildContext 的编号与 sources 顺序一致。
+    picked = assembleChunks(picked)
 
     // 填充文档标题
     const titleCache = new Map<string, string>()

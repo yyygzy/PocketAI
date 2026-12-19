@@ -302,3 +302,70 @@ describe('rerankChunks 的结构化契约接线', () => {
     expect(reasons[0]).toContain('[BAD_OUTPUT]')
   })
 })
+
+// 路线③ 阶段2：onFallback 只在「真正放弃 LLM 重排、退回原顺序」时触发，
+// 上层据此决定是否改用本地词面重排兜底；兼容解析救回结果不算放弃。
+describe('rerankChunks 的 onFallback 回调', () => {
+  const chunks: RetrievedChunk[] = [
+    { chunkId: 'a', docId: 'd1', kbId: 'k1', seq: 0, docTitle: 'T1', content: '甲', score: 0.1 },
+    { chunkId: 'b', docId: 'd2', kbId: 'k1', seq: 1, docTitle: 'T2', content: '乙', score: 0.2 }
+  ]
+
+  it('没有 adapter ⇒ 触发 onFallback', async () => {
+    H.adapter = null
+    let fellBack = 0
+    await rerankChunks('q', chunks, 'pX', 'm1', undefined, undefined, () => fellBack++)
+    expect(fellBack).toBe(1)
+  })
+
+  it('模型输出解析不出分 ⇒ 触发 onFallback', async () => {
+    H.adapter = { streamChat: async () => ({ content: '我觉得都挺相关的' }) }
+    let fellBack = 0
+    await rerankChunks('q', chunks, 'p1', 'm1', undefined, undefined, () => fellBack++)
+    expect(fellBack).toBe(1)
+  })
+
+  it('调用抛错 ⇒ 触发 onFallback', async () => {
+    H.adapter = {
+      streamChat: async () => {
+        throw new Error('boom')
+      }
+    }
+    let fellBack = 0
+    await rerankChunks('q', chunks, 'p1', 'm1', undefined, undefined, () => fellBack++)
+    expect(fellBack).toBe(1)
+  })
+
+  it('正常打分 ⇒ 不触发 onFallback', async () => {
+    H.adapter = { streamChat: async () => ({ content: '[{"id":1,"score":0.1},{"id":2,"score":0.9}]' }) }
+    let fellBack = 0
+    const out = await rerankChunks('q', chunks, 'p1', 'm1', undefined, undefined, () => fellBack++)
+    expect(out.map((c) => c.chunkId)).toEqual(['b', 'a'])
+    expect(fellBack).toBe(0)
+  })
+
+  it('严格契约失败但兼容解析救回 ⇒ 报降级但不触发 onFallback', async () => {
+    const output = '[{"id":1,"score":0.1,"extra":true},{"id":2,"score":0.9}]'
+    let calls = 0
+    H.adapter = {
+      streamChat: async () => {
+        calls++
+        return { content: output }
+      }
+    }
+    let fellBack = 0
+    const reasons: string[] = []
+    const out = await rerankChunks('q', chunks, 'p1', 'm1', (r) => reasons.push(r), undefined, () => fellBack++)
+    expect(calls).toBe(2)
+    expect(out.map((c) => c.chunkId)).toEqual(['b', 'a'])
+    expect(reasons[0]).toContain('兼容解析')
+    expect(fellBack).toBe(0)
+  })
+
+  it('只有一条候选时直接返回，不触发 onFallback', async () => {
+    H.adapter = null
+    let fellBack = 0
+    await rerankChunks('q', [chunks[0]!], 'p1', 'm1', undefined, undefined, () => fellBack++)
+    expect(fellBack).toBe(0)
+  })
+})

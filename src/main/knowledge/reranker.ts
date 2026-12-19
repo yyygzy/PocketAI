@@ -150,6 +150,8 @@ export function parseRerankScores(text: string, count: number): number[] | null 
  * 任何异常（无 adapter、调用失败、解析失败）均降级返回原数组。
  * @param onDegrade 降级原因回调（A3：以前「模型调用失败」「输出解析不出分」「没有 adapter」
  *   与「重排后恰好还是这个顺序」在外部完全无法区分，于是注入质量掉一档没人知道）
+ * @param onFallback 真正放弃 LLM 重排、原样返回入参时回调（调用方据此改用本地词面重排兜底；
+ *   「严格契约失败但兼容解析仍给出了顺序」不算放弃，不触发）
  */
 export async function rerankChunks(
   query: string,
@@ -157,7 +159,8 @@ export async function rerankChunks(
   providerId: string,
   model: string,
   onDegrade?: (reason: string) => void,
-  onSent?: (info: RerankSampleInfo) => void
+  onSent?: (info: RerankSampleInfo) => void,
+  onFallback?: () => void
 ): Promise<RetrievedChunk[]> {
   // 只有一条候选时无需重排，这不算降级
   if (chunks.length <= 1) return chunks
@@ -165,6 +168,7 @@ export async function rerankChunks(
   const adapter = providerManager.getAdapter(providerId)
   if (!adapter) {
     onDegrade?.(`找不到服务商 adapter：${providerId}`)
+    onFallback?.()
     return chunks
   }
 
@@ -228,12 +232,14 @@ export async function rerankChunks(
     onDegrade?.(
       `模型输出的评分 JSON 解析不出任何非零分，顺序退回 RRF 融合序（${describeStructuredError(result.error)}）`
     )
+    onFallback?.()
     return chunks
   } catch (e) {
     // 超时原因单独说清楚（「重排超时（45000ms）」），与普通调用失败区分开
     onDegrade?.(
       e instanceof RetrievalTimeoutError ? errMsg(e) : `重排调用失败：${errMsg(e, '未知错误')}`
     )
+    onFallback?.()
     return chunks
   }
 }
