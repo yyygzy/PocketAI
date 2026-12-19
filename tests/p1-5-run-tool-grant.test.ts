@@ -331,6 +331,46 @@ describe('开关打开：启动前复核', () => {
     )
     expect(run.toolPermissionsSig).toBe(toolPermissionsSignature(['fs.read']))
   })
+
+  it('带 grant 套用模板 ⇒ 能力引用翻译成软提示注入 system；无 grant 不注入（零回归）', async () => {
+    appConfigRepo.set(PER_RUN_TOOL_GRANT_KEY, '1')
+    const rb = runbookRepo.insert({
+      name: '能力模板',
+      promptSummary: '按模板做一遍',
+      steps: [{ toolName: 'fs_read', toolId: 'fs.read', argKeys: ['path'] }],
+      refs: [
+        { kind: 'tool', id: 'fs.read', label: '读文件' },
+        { kind: 'tool_group', id: 'core', label: '核心工具组' },
+        { kind: 'skill', id: 's1', label: 'PDF 技能' }
+      ]
+    })
+
+    // 带 grant：能力提示进入模型可见的 system 消息
+    llmCalls = 0
+    stubCalls = []
+    toolQueue = []
+    const convId = newConversation('cap-hint-on')
+    await chatService.send(
+      sendPayload(convId, 'req-cap-hint-on', { runbookId: rb.id, toolIds: ['fs.read'] }),
+      collectEvents().sink
+    )
+    const systemTexts = stubCalls.flatMap((c) =>
+      c.messages.filter((m) => m.role === 'system').map((m) => String(m.content ?? ''))
+    )
+    expect(systemTexts.some((t) => t.includes('本轮来自一个已保存的流程模板'))).toBe(true)
+    expect(systemTexts.some((t) => t.includes('核心工具组') && t.includes('PDF 技能'))).toBe(true)
+
+    // 无 grant：与旧口径逐字一致，不注入任何能力提示
+    llmCalls = 0
+    stubCalls = []
+    toolQueue = []
+    const convId2 = newConversation('cap-hint-off')
+    await chatService.send(sendPayload(convId2, 'req-cap-hint-off'), collectEvents().sink)
+    const plainSystem = stubCalls.flatMap((c) =>
+      c.messages.filter((m) => m.role === 'system').map((m) => String(m.content ?? ''))
+    )
+    expect(plainSystem.some((t) => t.includes('本轮来自一个已保存的流程模板'))).toBe(false)
+  })
 })
 
 // ---------- 续跑准入 ----------

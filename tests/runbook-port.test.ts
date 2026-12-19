@@ -11,6 +11,7 @@ import {
   RUNBOOK_EXPORT_VERSION,
   buildRunbookExportPayload,
   evaluateRunbookStart,
+  buildCapabilityHint,
   extractCapabilityRefs,
   extractRunbookSteps,
   isAbsolutePathLike,
@@ -284,6 +285,49 @@ describe('能力抽取（路线②阶段 2）', () => {
     expect(refs.length).toBe(50)
     expect(refs[0]).toEqual({ kind: 'tool', id: 'tool.0', label: 'tool_0' })
     expect(refs[49]).toEqual({ kind: 'tool', id: 'tool.49', label: 'tool_49' })
+  })
+})
+
+// 产品路线②阶段 3：能力引用→软提示翻译——只读 refs 不读 steps、按 kind 分组、空 refs 零回归。
+describe('能力消费软提示（路线②阶段 3）', () => {
+  it('空 refs 返回空文本与空组列表（零回归锚点：调用方据此跳过注入）', () => {
+    expect(buildCapabilityHint([])).toEqual({ text: '', toolGroupIds: [] })
+  })
+
+  it('按 kind 分组、同类去重、保留标签，并声明仅供参考不照搬步骤', () => {
+    const hint = buildCapabilityHint([
+      { kind: 'tool', id: 'shell.exec', label: '终端' },
+      { kind: 'tool', id: 'shell.exec', label: '终端' }, // 同类重复
+      { kind: 'tool_group', id: 'shell', label: 'Shell 能力组' },
+      { kind: 'skill', id: 's1', label: 'PDF 技能' },
+      { kind: 'knowledge_base', id: 'kb1', label: '产品文档' },
+      { kind: 'mcp', id: 'srv-ci', label: 'CI 服务' }
+    ])
+    expect(hint.toolGroupIds).toEqual(['shell'])
+    expect(hint.text).toContain('工具：终端')
+    expect(hint.text).toContain('能力组：Shell 能力组')
+    expect(hint.text).toContain('技能：PDF 技能')
+    expect(hint.text).toContain('知识库：产品文档')
+    expect(hint.text).toContain('MCP 服务：CI 服务')
+    expect(hint.text).toContain('仅供参考')
+    expect(hint.text).toContain('不必照搬模板的历史步骤')
+    // 同一工具标签只出现一次（分组内去重）
+    expect(hint.text.match(/终端/g)).toHaveLength(1)
+  })
+
+  it('只含 steps 而无 refs 时提示为空——外壳不重放步骤序列', () => {
+    // 能力提示完全由 refs 决定；steps（历史步骤序列）不参与，路径交模型自己规划
+    const hint = buildCapabilityHint([])
+    expect(hint.text).toBe('')
+  })
+
+  it('label 为空时回退用 id，且新 kind（tool/tool_group）与旧 kind 一视同仁', () => {
+    const hint = buildCapabilityHint([
+      { kind: 'tool', id: 'shell.exec', label: '   ' },
+      { kind: 'path', id: '/data/x', label: '' }
+    ])
+    expect(hint.text).toContain('工具：shell.exec')
+    expect(hint.text).toContain('路径：/data/x')
   })
 })
 

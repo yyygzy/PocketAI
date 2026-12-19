@@ -1992,6 +1992,16 @@ class AgentEngine {
         })
       }
 
+      // 路线②阶段 3：模板能力引用的软提示（chat-service 主进程生成，渲染端不传）。
+      // 与知识注入同为独立 system 消息；无 hint / 续跑不带 grant 时不注入（零回归）。
+      if (payload.capabilityHint?.trim()) {
+        const sysIdx = messages.findIndex((m) => m.role === 'system')
+        messages.splice(sysIdx + 1, 0, {
+          role: 'system',
+          content: payload.capabilityHint.trim()
+        })
+      }
+
       // 注入附件：图片→multimodal，文本→追加到用户消息
       injectAttachments(messages, payload.attachments)
 

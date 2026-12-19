@@ -2216,6 +2216,11 @@ export interface SendMessagePayload {
    * 只会在 agentMode + `agent.perRunToolGrant` 打开时生效；关闭时后端忽略这个字段。
    */
   toolGrant?: RunToolGrant
+  /**
+   * 路线②阶段 3：主进程从模板能力引用翻译出的软提示，渲染端不传、不参与 schema。
+   * 仅作上下文参考，不授予任何工具权限；无 grant / 无能力引用时为空串。
+   */
+  capabilityHint?: string
 }
 
 /** P1-5：一次 run 的授权草稿（来自模板确认页的勾选） */

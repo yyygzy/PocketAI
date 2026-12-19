@@ -29,6 +29,7 @@ import { noteRetrievalDegradation } from '../knowledge/retrieval-degrade'
 import { usageService } from '../usage/usage-service'
 import { conversationRunRepo, judgeRunResume, type ConversationRunSnapshot } from '../db/repositories/conversation-run.repo'
 import { runbookRepo } from '../db/repositories/runbook.repo'
+import { buildCapabilityHint } from '../../shared/runbook'
 import {
   checkRunToolScopeForResume,
   isPerRunToolGrantEnabled,
@@ -327,6 +328,14 @@ class ChatService {
         isBuiltin: assistant?.isBuiltin ?? false
       })
       resolveRunToolScope(base, payload.toolGrant)
+
+      // 路线②阶段 3：把模板的能力引用翻译成软提示（仅供参考，不授予权限）。
+      // 读模板失败/无能力引用一律静默跳过：软提示不能阻断 run，也不改变 grant 口径。
+      const template = runbookRepo.get(payload.toolGrant.runbookId)
+      if (template) {
+        const hint = buildCapabilityHint(template.refs)
+        if (hint.text) payload.capabilityHint = hint.text
+      }
     }
 
     // Agent 模式：委托给 AgentEngine 走 ReAct 循环

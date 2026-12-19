@@ -448,3 +448,54 @@ export function evaluateRunbookStart(
     blocked: input.missingRefs.length > 0 || unconfirmed || unauthorizedTools.length > 0
   }
 }
+
+// ---------- 能力消费（路线②阶段 3） ----------
+
+/** 把模板的能力引用翻译成给模型看的软提示；硬授权仍走 grant，本提示不授予任何权限。 */
+export interface CapabilityHint {
+  /** 注入到 system 的提示文本；refs 为空时为空串（调用方据此跳过注入，零回归） */
+  text: string
+  /** 去重后的工具组 id，供上层做工具面参考与可观测 */
+  toolGroupIds: string[]
+}
+
+const CAPABILITY_KIND_LABEL: Record<RunbookRefKind, string> = {
+  skill: '技能',
+  knowledge_base: '知识库',
+  mcp: 'MCP 服务',
+  path: '路径',
+  tool: '工具',
+  tool_group: '能力组'
+}
+
+/**
+ * 路线②阶段 3：把 RunbookRef[] 渲染成"此模板关联哪些能力"的软提示。
+ * 只读 refs、不读 steps —— 外壳只提供上下文与目标，不重放任何步骤序列，路径交给模型自己规划。
+ * 稳定按 refs 原顺序分组归类；空 refs 返回空文本 + 空数组（零回归锚点）。
+ */
+export function buildCapabilityHint(refs: ReadonlyArray<RunbookRef>): CapabilityHint {
+  if (refs.length === 0) return { text: '', toolGroupIds: [] }
+  const grouped = new Map<RunbookRefKind, string[]>()
+  const toolGroupIds: string[] = []
+  const seenGroups = new Set<string>()
+  for (const ref of refs) {
+    const bucket = grouped.get(ref.kind) ?? []
+    const label = ref.label.trim() || ref.id
+    if (!bucket.includes(label)) bucket.push(label)
+    grouped.set(ref.kind, bucket)
+    if (ref.kind === 'tool_group' && !seenGroups.has(ref.id)) {
+      seenGroups.add(ref.id)
+      toolGroupIds.push(ref.id)
+    }
+  }
+  const lines: string[] = []
+  for (const [kind, labels] of grouped) {
+    lines.push(`- ${CAPABILITY_KIND_LABEL[kind]}：${labels.join('、')}`)
+  }
+  const text = [
+    '本轮来自一个已保存的流程模板。以下是它关联的能力，仅供参考：',
+    ...lines,
+    '请按当前任务自主决定使用哪些工具与执行顺序，不必照搬模板的历史步骤；未被本轮授权的能力不可用。'
+  ].join('\n')
+  return { text, toolGroupIds }
+}
