@@ -52,6 +52,20 @@ const PRIVACY_ROUTE_KEYS = [
   'usage.routePrivacyLocalStateOff'
 ] as const
 
+const ROUTE_DETAIL_KEYS = [
+  'chat.routeStrategy.cloudOnly',
+  'chat.routeStrategy.localOnly',
+  'chat.routeStrategy.cloudPrimary',
+  'chat.routeStrategy.localPrimary',
+  'chat.routeDetail.strategy',
+  'chat.routeDetail.model',
+  'chat.routeDetail.cost',
+  'chat.routeDetail.costLocal',
+  'chat.routeDetail.costUnpriced',
+  'chat.routeDetail.budgetDiverted',
+  'chat.routeDetail.budgetNotDiverted'
+] as const
+
 const dicts: Record<string, Record<string, string>> = {
   zh: zh as unknown as Record<string, string>,
   en: en as unknown as Record<string, string>,
@@ -225,6 +239,10 @@ describe('路线④契约闸门：路由快照与原因上屏（阶段1/3/4）',
     const bubble = read('src/renderer/src/modules/chat/MessageBubble.tsx')
     expect(bubble).toContain('data-testid="message-route-reason"')
     expect(bubble).toContain('routeReasonLabel(t, routeMeta?.reasonCode)')
+    // 路线④深化：模型信息行悬停展示路由决策快照（成本/实际模型/预算分流）
+    expect(bubble).toContain('data-testid={routeDetail ? \'message-route-meta\' : undefined}')
+    expect(bubble).toContain('routeStrategyLabel(t, routeMeta.strategy)')
+    expect(bubble).toContain('cost.priced')
     // 模式 4 本地缺失降级已有 fromFallback 专属提示行，路由原因不得重复上屏
     expect(bubble).toContain("fromFallback && routeMeta?.reasonCode === 'local_primary_ollama_missing_fallback'")
   })
@@ -248,7 +266,13 @@ describe('路线④契约闸门：路由快照与原因上屏（阶段1/3/4）',
 })
 
 describe('路线④契约闸门：四语文案一致性（阶段4）', () => {
-  const allKeys = [...ROUTE_REASON_KEYS, ...BUDGET_ROUTE_KEYS, ...OFFLINE_FALLBACK_KEYS, ...PRIVACY_ROUTE_KEYS]
+  const allKeys = [
+    ...ROUTE_REASON_KEYS,
+    ...BUDGET_ROUTE_KEYS,
+    ...OFFLINE_FALLBACK_KEYS,
+    ...PRIVACY_ROUTE_KEYS,
+    ...ROUTE_DETAIL_KEYS
+  ]
 
   it('新增键在 zh/en/ja/ko 全部存在且非空', () => {
     for (const [lang, dict] of Object.entries(dicts)) {
@@ -273,6 +297,9 @@ describe('路线④契约闸门：四语文案一致性（阶段4）', () => {
     }
     for (const key of PRIVACY_ROUTE_KEYS) {
       expect(panel, `UsagePanel 未引用 ${key}`).toContain(`'${key}'`)
+    }
+    for (const key of ROUTE_DETAIL_KEYS) {
+      expect(bubble, `MessageBubble 未引用 ${key}`).toContain(`'${key}'`)
     }
   })
 

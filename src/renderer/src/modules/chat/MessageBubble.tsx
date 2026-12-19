@@ -51,6 +51,22 @@ function routeReasonLabel(t: (key: string) => string, code?: ChatRouteMeta['reas
   }
 }
 
+/** 路线④深化：路由策略 → 四语静态文案（仓库禁动态 t 键，逐条写死） */
+function routeStrategyLabel(t: (key: string) => string, strategy: ChatRouteMeta['strategy']): string {
+  switch (strategy) {
+    case 'cloudOnly':
+      return t('chat.routeStrategy.cloudOnly')
+    case 'localOnly':
+      return t('chat.routeStrategy.localOnly')
+    case 'cloudPrimary':
+      return t('chat.routeStrategy.cloudPrimary')
+    case 'localPrimary':
+      return t('chat.routeStrategy.localPrimary')
+    default:
+      return strategy
+  }
+}
+
 interface Props {
   role: 'user' | 'assistant'
   content: string
@@ -151,6 +167,25 @@ const MessageBubbleImpl: React.FC<Props> = ({
     !isUser && !(fromFallback && routeMeta?.reasonCode === 'local_primary_ollama_missing_fallback')
       ? routeReasonLabel(t, routeMeta?.reasonCode)
       : null
+  // 路线④深化：悬停模型信息行展示路由决策快照（策略/实际模型/预估成本/预算分流）
+  const routeDetail = (() => {
+    if (isUser || !routeMeta) return undefined
+    const lines: string[] = [
+      t('chat.routeDetail.strategy', { value: routeStrategyLabel(t, routeMeta.strategy) }),
+      t('chat.routeDetail.model', { value: `${routeMeta.providerId}/${routeMeta.model}` })
+    ]
+    const cost = routeMeta.estimatedCost
+    if (cost) {
+      const value = routeMeta.local
+        ? t('chat.routeDetail.costLocal')
+        : cost.priced
+          ? `${currencySymbolOf(cost.currency)}${cost.amount.toFixed(4)}`
+          : t('chat.routeDetail.costUnpriced')
+      lines.push(t('chat.routeDetail.cost', { value }))
+    }
+    lines.push(routeMeta.budgetDiverted ? t('chat.routeDetail.budgetDiverted') : t('chat.routeDetail.budgetNotDiverted'))
+    return lines.join('\n')
+  })()
   // P1-2 引用覆盖率：分母只用「本轮检索达标条数」；
   // 混入网页来源时两边不是同一口径，宁可不显示也不给假比例。
   const citationCoverage = (() => {
@@ -296,7 +331,11 @@ const MessageBubbleImpl: React.FC<Props> = ({
 
       <div className={`max-w-[85%] ${isUser ? 'order-2' : ''}`}>
         {!isUser && (
-          <div className="flex items-center gap-1.5 mb-1 text-[11px] text-[var(--color-text-muted)]">
+          <div
+            className="flex items-center gap-1.5 mb-1 text-[11px] text-[var(--color-text-muted)]"
+            title={routeDetail}
+            data-testid={routeDetail ? 'message-route-meta' : undefined}
+          >
             <span>🤖</span>
             {model && <span className="font-mono">{model}</span>}
             {/* 来源 tag 只认服务商类型：Ollama provider 的 id 是 UUID，拿 id 猜会把本地标成云端。

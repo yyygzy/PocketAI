@@ -135,6 +135,92 @@ describe('消息气泡路由原因提示', () => {
     expect(screen.queryByTestId('message-route-reason')).toBeNull()
   })
 
+  it('路由决策快照 ⇒ 悬停模型行展示策略/实际模型/预估成本/预算分流', () => {
+    stubPocketai()
+    mountWithProviders(
+      <MessageBubble
+        role="assistant"
+        content="测试回答"
+        messageId="m-route-detail"
+        model="gpt-4o-mini"
+        provider="p1"
+        providerType="openai-compatible"
+        routeMeta={{
+          providerId: 'p1',
+          model: 'gpt-4o-mini',
+          strategy: 'cloudPrimary',
+          local: false,
+          reasonCode: 'cloud_primary_complex_task',
+          estimatedCost: {
+            currency: 'CNY',
+            inputTokens: 1200,
+            outputTokens: 400,
+            amount: 0.0123,
+            priced: true
+          },
+          budgetDiverted: true
+        }}
+      />
+    )
+    const el = screen.getByTestId('message-route-meta')
+    expect(el.getAttribute('title')).toContain('路由策略：线主本从模式')
+    expect(el.getAttribute('title')).toContain('模型：p1/gpt-4o-mini')
+    expect(el.getAttribute('title')).toContain('预估成本：¥0.0123')
+    expect(el.getAttribute('title')).toContain('已触发预算分流')
+  })
+
+  it('本地路由决策快照 ⇒ 成本显示本地不计费，未配单价云端显示未配置单价', () => {
+    stubPocketai()
+    mountWithProviders(
+      <MessageBubble
+        role="assistant"
+        content="测试回答"
+        messageId="m-route-detail-local"
+        model="qwen2.5:1.5b"
+        provider={UUID_PROVIDER}
+        providerType="ollama"
+        routeMeta={{
+          providerId: UUID_PROVIDER,
+          model: 'qwen2.5:1.5b',
+          strategy: 'cloudPrimary',
+          local: true,
+          reasonCode: 'privacy_sensitive_to_local',
+          estimatedCost: { currency: 'CNY', inputTokens: 100, outputTokens: 50, amount: 0, priced: false }
+        }}
+      />
+    )
+    const localTitle = screen.getByTestId('message-route-meta').getAttribute('title') ?? ''
+    expect(localTitle).toContain('预估成本：本地不计费')
+    expect(localTitle).toContain('未触发预算分流')
+
+    mountWithProviders(
+      <MessageBubble
+        role="assistant"
+        content="测试回答"
+        messageId="m-route-detail-unpriced"
+        model="gpt-4o-mini"
+        provider="p1"
+        providerType="openai-compatible"
+        routeMeta={{
+          providerId: 'p1',
+          model: 'gpt-4o-mini',
+          strategy: 'cloudOnly',
+          local: false,
+          reasonCode: 'cloud_only',
+          estimatedCost: { currency: 'USD', inputTokens: 100, outputTokens: 50, amount: 0, priced: false }
+        }}
+      />
+    )
+    const cloudTitle = screen.getAllByTestId('message-route-meta').at(-1)?.getAttribute('title') ?? ''
+    expect(cloudTitle).toContain('路由策略：纯云端模式')
+    expect(cloudTitle).toContain('预估成本：未配置单价')
+  })
+
+  it('无 routeMeta ⇒ 不渲染路由决策快照 tooltip', () => {
+    renderWithMeta(undefined)
+    expect(screen.queryByTestId('message-route-meta')).toBeNull()
+  })
+
   it('模式 4 本地缺失降级 ⇒ 已有 fromFallback 提示，不再重复显示路由原因', () => {
     stubPocketai()
     mountWithProviders(
