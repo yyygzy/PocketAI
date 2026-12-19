@@ -45,8 +45,9 @@ import { getWorkspaceDir } from '../tools/fs-tools'
 import { getUsagePricing } from '../usage/pricing-config'
 import { currencySymbolOf } from '../../shared/usage-pricing'
 import { appConfigRepo } from '../db/repositories/app-config.repo'
-import { decideRoute, readStrategyConfig, isLocalProvider } from '../agent/model-router'
+import { decideRoute, readStrategyConfig, isLocalProvider, pickOfflineFallback, type OfflineFallback } from '../agent/model-router'
 import { readRouteBudgetSnapshot } from '../usage/route-budget'
+import { isNetworkUnreachableError } from '../../shared/net-unreachable'
 import { estimateRouteTokens, type RouteTokenEstimateInput } from '../agent/token-estimate'
 import { getModelCapabilitiesSync } from '../agent/model-capability-cache'
 import { errMsg, isAbortError } from '../error'
@@ -73,6 +74,12 @@ import type {
 } from '../../shared/types'
 
 type EmitFn = (channel: string, data: unknown) => void
+
+/** 路由后的普通对话目标：附带路线④阶段3的「云端不可达 → 本地回落」候选（null=不适用） */
+interface RoutedChatTarget {
+  target: ChatTarget
+  offlineFallback: OfflineFallback | null
+}
 
 /** 续跑准入结果：none=没得续；blocked=有候选但被拦下（入口显示原因）；ready=可续 */
 type ResumeEvaluation =
@@ -418,7 +425,7 @@ class ChatService {
 
     // 路线④阶段2：预算闸门不再在这里一刀切：
     //  - Agent 模式交给引擎（先路由，预算压力可分流本地；目标仍是云端时由 checkHardBudget 收尾）；
-    //  - 普通对话在路由之后按「最终目标是否全本地」决定拦不拦（见 routeChatTargets 之后）。
+    //  - 普通对话在路由之后按「最终目标是否全本地」决定拦不拦（见 routeChatTargetsDetailed 之后）。
 
     // P1-5：带 grant 的 Agent 轮次在**建 run 之前**先把渲染端的勾选复核一遍。
     // 越权/不可用直接抛出 `CODE:说明`（经 safeHandle 变成 {ok:false}）：
@@ -524,11 +531,12 @@ class ChatService {
 
     // 普通对话同样受模型策略约束；硬失败必须在任何消息落库前抛出。
     // 放在 prompt 组装之后，估算才能带上系统提示词/知识库注入。
-    const routedTargets = this.routeChatTargets(targets, content, !!payload.attachments?.length, {
+    const routed = this.routeChatTargetsDetailed(targets, content, !!payload.attachments?.length, {
       history: messageRepo.listByConversation(conversationId),
       attachments: payload.attachments,
       systemPrompt: renderedPrompt + (extraSystemPrompt ? `\n${extraSystemPrompt}` : '')
     })
+    const routedTargets = routed.map((r) => r.target)
     // 预算硬停：路由后仍落云端才拦（已分流到本地 Ollama 的轮次免费，不拦）
     this.assertBudget(routedTargets)
 
@@ -628,7 +636,8 @@ class ChatService {
             signal: master.signal,
             emit,
             sources,
-            retrieval
+            retrieval,
+            offlineFallback: routed[index]?.offlineFallback ?? null
           })
         )
       )
@@ -653,8 +662,6 @@ class ChatService {
     const { requestId, conversationId, messageId, targets, assistantId } = payload
     if (!targets || targets.length === 0) throw new Error('CHAT_NO_TARGET:未选择模型')
 
-    this.assertBudget()
-
     // 获取要重新生成的旧 assistant 消息（仅用于校验与取 parent）
     const oldMsg = messageRepo.getById(messageId)
     if (!oldMsg || oldMsg.role !== 'assistant') {
@@ -674,7 +681,7 @@ class ChatService {
     const renderedPrompt = renderPrompt(effectivePrompt, {})
 
     // 重新生成也要按当前策略路由：用户可能中途切到/切出本地模式
-    const routedTargets = this.routeChatTargets(
+    const routed = this.routeChatTargetsDetailed(
       targets,
       parentMsg?.role === 'user' ? parentMsg.content : '',
       !!parentMsg?.attachments?.length,
@@ -684,6 +691,8 @@ class ChatService {
         systemPrompt: renderedPrompt
       }
     )
+    const routedTargets = routed.map((r) => r.target)
+    this.assertBudget(routedTargets)
 
     // 主控制器
     const master = new AbortController()
@@ -739,7 +748,8 @@ class ChatService {
             messages: messagesPerTarget[index]!,
             messageId: placeholders[index]!.id,
             signal: master.signal,
-            emit
+            emit,
+            offlineFallback: routed[index]?.offlineFallback ?? null
           })
         )
       )
@@ -762,8 +772,6 @@ class ChatService {
     const { requestId, conversationId, messageId, content, targets, assistantId } = payload
     if (!targets || targets.length === 0) throw new Error('CHAT_NO_TARGET:未选择模型')
 
-    this.assertBudget()
-
     const userMsg = messageRepo.getById(messageId)
     if (!userMsg || userMsg.role !== 'user') {
       throw new Error('CHAT_MSG_NOT_USER:消息不存在或非用户消息')
@@ -785,7 +793,7 @@ class ChatService {
     const renderedPrompt = renderPrompt(effectivePrompt, {})
 
     // 改参重跑按当前策略重新路由，不沿用旧助手消息里的 provider/model
-    const routedTargets = this.routeChatTargets(
+    const routed = this.routeChatTargetsDetailed(
       targets,
       content ?? userMsg.content,
       !!userMsg.attachments?.length,
@@ -795,6 +803,8 @@ class ChatService {
         systemPrompt: renderedPrompt
       }
     )
+    const routedTargets = routed.map((r) => r.target)
+    this.assertBudget(routedTargets)
 
     const master = new AbortController()
     this.controllers.set(requestId, master)
@@ -848,7 +858,8 @@ class ChatService {
             messages: messagesPerTarget[index]!,
             messageId: placeholders[index]!.id,
             signal: master.signal,
-            emit
+            emit,
+            offlineFallback: routed[index]?.offlineFallback ?? null
           })
         )
       )
@@ -890,8 +901,6 @@ class ChatService {
   async resume(payload: ResumeChatPayload, emit: EmitFn): Promise<void> {
     return this.withConversationLock(payload.conversationId, async () => {
       const { requestId, conversationId, resumeFromRequestId } = payload
-      // 预算闸与正常发送同一道：触顶就照旧抛 BUDGET_EXCEEDED（渲染端已有四语文案）
-      this.assertBudget()
       const ev = this.evaluateResume(conversationId)
       if (ev.kind === 'none') throw new Error('RESUME_NOT_FOUND:这次中断已不可续跑，请重新发送')
       if (ev.candidate.requestId !== resumeFromRequestId) {
@@ -902,6 +911,9 @@ class ChatService {
       const conv = conversationRepo.get(conversationId)
       const target = parseModelLabel(conv?.modelLabel ?? null)
       if (!conv || !target) throw resumeBlockedError('RESUME_TARGET_MISSING')
+      // 预算闸与正常发送同一道：触顶就照旧抛 BUDGET_EXCEEDED（渲染端已有四语文案）；
+      // 目标是本地 Ollama 的续跑不拦（路线④阶段2：本地不计费）
+      this.assertBudget([target])
 
       // 先圈定旧失败的 error 占位；只有这次续跑真成功才删，失败就保留证据。
       const staleErrorIds =
@@ -1083,18 +1095,18 @@ class ChatService {
    * 普通对话也按 Plus 菜单的模型策略路由；localOnly 硬失败时绝不落消息、绝不发云端。
    * 与 Agent 引擎同一 decideRoute，避免两条线路对同一策略有不同解释。
    */
-  private routeChatTargets(
+  private routeChatTargetsDetailed(
     targets: ChatTarget[],
     userInput: string,
     hasAttachments: boolean,
     estimateInput: Omit<RouteTokenEstimateInput, 'userInput'> = {},
-  ): ChatTarget[] {
+  ): RoutedChatTarget[] {
     const strategy = readStrategyConfig()
     const estTokens = estimateRouteTokens({ userInput, ...estimateInput })
     const pricing = getUsagePricing()
     const budget = readRouteBudgetSnapshot()
     return targets.map((target) => {
-      const decision = decideRoute(target, strategy, {
+      const ctx = {
         userInput,
         hasAttachments,
         agentMode: false,
@@ -1102,14 +1114,22 @@ class ChatService {
         capabilitiesFor: getModelCapabilitiesSync,
         pricing,
         budget
-      })
+      }
+      const decision = decideRoute(target, strategy, ctx)
       if (decision.hardFail) {
         throw new Error('LOCAL_MODEL_UNAVAILABLE:本地模型模式要求内容不出本机，但当前场景无法使用本地模型')
       }
       if (decision.budgetDiverted) {
         logger.warn(`[route] 预算压力分流本地：${decision.reason}`)
       }
-      return decision.target
+      // 路线④阶段3：只有「云端优先（cloudPrimary）且本轮落在云端」的普通对话，
+      // 才预先备好明确网络不可达时的本地回落候选（本地须过硬禁区与上下文门禁）。
+      // cloudOnly/localOnly/localPrimary 以及已分流到本地的轮次一律不回落（null）。
+      let offlineFallback: OfflineFallback | null = null
+      if (decision.strategy === 'cloudPrimary' && !isLocalProvider(decision.target.providerId)) {
+        offlineFallback = pickOfflineFallback(ctx)
+      }
+      return { target: decision.target, offlineFallback }
     })
   }
 
@@ -1143,8 +1163,10 @@ class ChatService {
     emit: EmitFn
     sources?: MessageSource[]
     retrieval?: MessageRetrieval
+    /** 路线④阶段3：cloudPrimary 普通对话的本地回落候选（null=本轮不允许回落） */
+    offlineFallback?: OfflineFallback | null
   }): Promise<'done' | 'error' | 'aborted'> {
-    const { requestId, index, target, messages, messageId, signal, emit, sources, retrieval } = args
+    const { requestId, index, target, messages, messageId, signal, emit, sources, retrieval, offlineFallback } = args
 
     let accumulated = ''
 
@@ -1163,35 +1185,83 @@ class ChatService {
     }
 
     try {
-      const result = await withProviderLimit(target.providerId, () => {
-        const adapter = providerManager.getAdapter(target.providerId)
-        return adapter.streamChat(
-          messages,
-          {
-            model: target.model,
-            signal,
-            // 模型级「关闭思考」对普通对话同样生效：Qwen 等默认思考模型不再额外思考
-            ...thinkingParamFor(target.providerId, target.model)
-          },
-          {
-            onDelta: sendChunk,
-            // 先吐思维链的模型首个 token 可能走 reasoning 通道；只打 TTFT，不进正文、不发 CHAT_CHUNK_EVENT（同 agent/engine.ts 的分工）
-            onReasoningDelta: markTtft
-          }
-        )
-      })
+      const attempt = (t: ChatTarget) =>
+        withProviderLimit(t.providerId, () => {
+          const adapter = providerManager.getAdapter(t.providerId)
+          return adapter.streamChat(
+            messages,
+            {
+              model: t.model,
+              signal,
+              // 模型级「关闭思考」对普通对话同样生效：Qwen 等默认思考模型不再额外思考
+              ...thinkingParamFor(t.providerId, t.model)
+            },
+            {
+              onDelta: sendChunk,
+              // 先吐思维链的模型首个 token 可能走 reasoning 通道；只打 TTFT，不进正文、不发 CHAT_CHUNK_EVENT（同 agent/engine.ts 的分工）
+              onReasoningDelta: markTtft
+            }
+          )
+        })
+
+      let usedFallback: OfflineFallback | null = null
+      let result: Awaited<ReturnType<typeof attempt>>
+      try {
+        result = await attempt(target)
+      } catch (firstErr) {
+        // 路线④阶段3：仅当路由已备好本地回落候选（cloudPrimary 且本地过硬门禁）、
+        // 尚未吐出任何内容、且是明确的网络不可达错误时，才回落本地重试一次。
+        // HTTP 报错、超时、已流式输出一半、cloudOnly/localOnly 等情况一律保持原错误处理。
+        const canFallback =
+          !!offlineFallback &&
+          !isAbortError(firstErr) &&
+          accumulated === '' &&
+          isNetworkUnreachableError(firstErr)
+        if (!canFallback) throw firstErr
+        logger.warn(`[route] 云端不可达，回落本地：${offlineFallback!.reason}`)
+        try {
+          result = await attempt(offlineFallback!.target)
+          usedFallback = offlineFallback!
+        } catch (secondErr) {
+          throw new Error(
+            `云端不可达（${redactSecretsInText(errMsg(firstErr))}），回落本地也失败：${redactSecretsInText(errMsg(secondErr))}`
+          )
+        }
+      }
+
+      // 回落成功：把占位消息的实际产出模型改成真正作答的本地模型（诚实归属）
+      const effective = usedFallback ? usedFallback.target : target
+      if (usedFallback) {
+        messageRepo.updateProviderModel(messageId, effective.providerId, effective.model)
+      }
 
       recordChatStreamPerf({
         kind: 'chat',
         ttftMs,
         totalMs: performance.now() - streamStart,
-        model: target.model
+        model: effective.model
       })
       const full = result.content
       messageRepo.updateContent(messageId, full, 'done', sources, result.usage, retrieval)
       // usage 落库后检查预算 80% 软预警（周期标记去重，多 target 只广播一次；内部全 try/catch）
       checkAndBroadcastBudgetWarnings()
-      const e: ChatDoneEvent = { requestId, targetIndex: index, messageId, fullContent: full, sources }
+      const e: ChatDoneEvent = {
+        requestId,
+        targetIndex: index,
+        messageId,
+        fullContent: full,
+        sources,
+        ...(usedFallback
+          ? {
+              fallback: {
+                reasonCode: 'cloud_unreachable_to_local' as const,
+                reason: usedFallback.reason,
+                providerId: effective.providerId,
+                model: effective.model
+              }
+            }
+          : {})
+      }
       emit(IPC.CHAT_DONE_EVENT, e)
       return 'done'
     } catch (err) {

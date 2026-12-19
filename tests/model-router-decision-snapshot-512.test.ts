@@ -33,7 +33,7 @@ vi.mock('../src/main/steward/hardware', () => ({
   getHardwareInfo: () => state.hw
 }))
 
-import { decideRoute } from '../src/main/agent/model-router'
+import { decideRoute, pickOfflineFallback } from '../src/main/agent/model-router'
 import { computeUsageCost, priceKey } from '../src/shared/usage-pricing'
 import { DEFAULT_AGENT_OUTPUT_TOKENS } from '../src/shared/model-window'
 import type { ChatTarget, UsagePricing } from '../src/shared/types'
@@ -432,5 +432,52 @@ describe('阶段2：云端预算压力分流本地（不升云、不跨云端切
     const d = decideRoute(cloudTarget, 'cloudOnly', { ...simpleCtx, budget: hardStop })
     expect(d.target.providerId).toBe(OLLAMA_ID)
     expect(d.target.providerId).not.toBe(OTHER_CLOUD)
+  })
+})
+
+// ─── 路线④阶段3：云端不可达 → 本地回落候选（仅能力判定，是否允许回落由调用方按策略把关）──
+describe('阶段3：pickOfflineFallback（云端不可达时的本地回落候选）', () => {
+  const capable = () => ({
+    tools: true,
+    vision: true,
+    capabilitiesDeclared: true,
+    contextTokens: 8192,
+    fetchedAt: 1
+  })
+
+  it('本地有 Ollama 且通过门禁 ⇒ 给出本地目标、tier 与可读原因', () => {
+    const fb = pickOfflineFallback({ ...simpleCtx, estTokens: 1000 })
+    expect(fb).toMatchObject({
+      target: { providerId: OLLAMA_ID, model: defaultLocalModel },
+      tier: 'entry',
+      reasonCode: 'cloud_unreachable_to_local'
+    })
+    expect(fb!.reason).toContain('云端不可达')
+    expect(fb!.reason).toContain('回落本地 Ollama')
+  })
+
+  it('硬禁区不变：无 Ollama / 附件未证明 vision / 超上下文窗口 / Agent 未证明 tools ⇒ null', () => {
+    state.providers = [{ id: CLOUD_ID, type: 'openai-compatible' }]
+    expect(pickOfflineFallback(simpleCtx)).toBeNull()
+
+    state.providers = [
+      { id: CLOUD_ID, type: 'openai-compatible' },
+      { id: OLLAMA_ID, type: 'ollama' }
+    ]
+    expect(pickOfflineFallback({ ...simpleCtx, hasAttachments: true })).toBeNull()
+    expect(pickOfflineFallback({ ...simpleCtx, hasAttachments: true, capabilitiesFor: capable })).toMatchObject({
+      target: { providerId: OLLAMA_ID, model: defaultLocalModel }
+    })
+    expect(
+      pickOfflineFallback({
+        ...simpleCtx,
+        estTokens: 4000,
+        capabilitiesFor: () => ({ ...capable(), contextTokens: 4096 })
+      })
+    ).toBeNull()
+    expect(pickOfflineFallback({ ...simpleCtx, agentMode: true })).toBeNull()
+    expect(pickOfflineFallback({ ...simpleCtx, agentMode: true, capabilitiesFor: capable })).toMatchObject({
+      target: { providerId: OLLAMA_ID, model: defaultLocalModel }
+    })
   })
 })

@@ -204,6 +204,11 @@ export const messageRepo = {
       .run(capMessageContent(content), status, sourcesJson, usageJson, id)
   },
 
+  /** 路线④阶段3：云端不可达回落本地后，把占位消息的实际产出模型改成真正作答的本地模型 */
+  updateProviderModel(id: string, provider: string, model: string): void {
+    dbService.getHandle().prepare('UPDATE messages SET provider=?, model=? WHERE id=?').run(provider, model, id)
+  },
+
   updateToolCalls(id: string, toolCalls: string | null): void {
     dbService
       .getHandle()

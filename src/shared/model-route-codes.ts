@@ -24,7 +24,9 @@ export const ROUTE_REASON_CODES = [
   'cloud_primary_default_cloud',
   // 路线④阶段2：云端预算压力（预警/硬停）→ 分流本地 Ollama
   'budget_warn_to_local',
-  'budget_hard_stop_to_local'
+  'budget_hard_stop_to_local',
+  // 路线④阶段3：云端明确网络不可达 → 回落本地 Ollama（仅云端优先普通对话）
+  'cloud_unreachable_to_local'
 ] as const
 
 export type RouteReasonCode = (typeof ROUTE_REASON_CODES)[number]

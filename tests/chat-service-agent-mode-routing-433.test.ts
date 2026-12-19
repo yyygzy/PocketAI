@@ -30,7 +30,12 @@ const state = vi.hoisted(() => ({
   } | null,
   insertRows: [] as Array<Record<string, unknown>>,
   updateContents: [] as Array<{ id: string; status: string }>,
-  emitted: [] as string[]
+  emitted: [] as string[],
+  // 路线④阶段3：事件负载、适配器按序抛错、回落后的归属更新
+  events: [] as Array<{ channel: string; data: unknown }>,
+  errors: [] as Error[],
+  partialBeforeError: false,
+  providerUpdates: [] as Array<{ id: string; provider: string; model: string }>
 }))
 
 // chat-service 现经 conversation-run.repo→database→portable 顶层读 app.isPackaged；
@@ -48,6 +53,9 @@ vi.mock('../src/main/db/repositories/message.repo', () => ({
     listByConversation: () => [{ id: 'm-user', role: 'user', content: '你好', createdAt: 1 }],
     updateContent: (id: string, _content: string, status: string) => {
       state.updateContents.push({ id, status })
+    },
+    updateProviderModel: (id: string, provider: string, model: string) => {
+      state.providerUpdates.push({ id, provider, model })
     },
     updateUserContent: () => {}
   }
@@ -84,6 +92,11 @@ vi.mock('../src/main/providers/manager', () => ({
           hooks: { onDelta?: (d: string) => void }
         ) => {
           state.adapterModels.push(String(opts?.model ?? ''))
+          if (state.errors.length > 0) {
+            const err = state.errors.shift()!
+            if (state.partialBeforeError) hooks.onDelta?.('半截')
+            throw err
+          }
           hooks.onDelta?.('普通回答')
           return { content: '普通回答', usage: {} }
         }
@@ -158,8 +171,9 @@ const basePayload = () => ({
   targets: [{ providerId: 'p1', model: 'm1' }]
 })
 
-const emit = (channel: string) => {
+const emit = (channel: string, data?: unknown) => {
   state.emitted.push(channel)
+  state.events.push({ channel, data })
 }
 
 beforeEach(() => {
@@ -176,6 +190,10 @@ beforeEach(() => {
   state.insertRows.length = 0
   state.updateContents.length = 0
   state.emitted.length = 0
+  state.events.length = 0
+  state.errors.length = 0
+  state.partialBeforeError = false
+  state.providerUpdates.length = 0
 })
 
 describe('chat:send agentMode 动态路由', () => {
@@ -318,5 +336,98 @@ describe('chat:send 预算感知分流', () => {
 
     expect(state.runCalls).toHaveLength(1)
     expect(state.adapterCalls).toBe(0)
+  })
+})
+
+// 路线④阶段3：仅云端优先普通对话，云端明确网络不可达且本地能力满足时回落本地
+describe('chat:send 云端不可达回落本地', () => {
+  const complexPayload = () => ({ ...basePayload(), content: '帮我重构这个架构模块' })
+  const netErr = (): Error =>
+    Object.assign(new Error('fetch failed'), { cause: { code: 'ECONNREFUSED', message: 'connect ECONNREFUSED 127.0.0.1:443' } })
+
+  it('cloudPrimary + 云端明确不可达 + 本地可用 ⇒ 回落 Ollama 完成本轮，归属改本地并带 fallback 信息', async () => {
+    state.strategy = 'cloudPrimary'
+    state.errors = [netErr()]
+
+    await chatService.send(complexPayload(), emit)
+
+    expect(state.adapterTargets).toEqual(['p1', 'ollama-id'])
+    expect(state.adapterModels).toEqual(['m1', 'local-model'])
+    expect(state.providerUpdates).toEqual([{ id: 'm-assistant', provider: 'ollama-id', model: 'local-model' }])
+    expect(state.updateContents).toContainEqual({ id: 'm-assistant', status: 'done' })
+    expect(state.emitted).toContain(IPC.CHAT_DONE_EVENT)
+    expect(state.emitted).not.toContain(IPC.CHAT_ERROR_EVENT)
+
+    const done = state.events.find((e) => e.channel === IPC.CHAT_DONE_EVENT)!.data as {
+      fallback?: { reasonCode: string; reason: string; providerId: string; model: string }
+    }
+    expect(done.fallback).toMatchObject({
+      reasonCode: 'cloud_unreachable_to_local',
+      providerId: 'ollama-id',
+      model: 'local-model'
+    })
+    expect(done.fallback!.reason).toContain('云端不可达')
+  })
+
+  it('cloudOnly + 网络不可达 ⇒ 不回落（仅云端优先才回落），照旧报错', async () => {
+    state.strategy = 'cloudOnly'
+    state.errors = [netErr()]
+
+    await chatService.send(basePayload(), emit)
+
+    expect(state.adapterTargets).toEqual(['p1'])
+    expect(state.emitted).toContain(IPC.CHAT_ERROR_EVENT)
+    expect(state.emitted).not.toContain(IPC.CHAT_DONE_EVENT)
+    expect(state.updateContents).toContainEqual({ id: 'm-assistant', status: 'error' })
+    expect(state.providerUpdates).toHaveLength(0)
+  })
+
+  it('cloudPrimary + HTTP 500（服务端可达但报错）⇒ 不算网络不可达，不回落', async () => {
+    state.strategy = 'cloudPrimary'
+    state.errors = [new Error('HTTP 500: Internal Server Error')]
+
+    await chatService.send(complexPayload(), emit)
+
+    expect(state.adapterTargets).toEqual(['p1'])
+    expect(state.emitted).toContain(IPC.CHAT_ERROR_EVENT)
+    expect(state.providerUpdates).toHaveLength(0)
+  })
+
+  it('cloudPrimary + 网络不可达 + 无 Ollama ⇒ 本地能力不满足，不回落', async () => {
+    state.strategy = 'cloudPrimary'
+    state.providerList = []
+    state.errors = [netErr()]
+
+    await chatService.send(complexPayload(), emit)
+
+    expect(state.adapterTargets).toEqual(['p1'])
+    expect(state.emitted).toContain(IPC.CHAT_ERROR_EVENT)
+  })
+
+  it('cloudPrimary + 已吐出部分内容后才不可达 ⇒ 不回落（避免重复/拼接），保留既有失败处理', async () => {
+    state.strategy = 'cloudPrimary'
+    state.errors = [netErr()]
+    state.partialBeforeError = true
+
+    await chatService.send(complexPayload(), emit)
+
+    expect(state.adapterTargets).toEqual(['p1'])
+    expect(state.emitted).toContain(IPC.CHAT_ERROR_EVENT)
+    expect(state.updateContents).toContainEqual({ id: 'm-assistant', status: 'error' })
+  })
+
+  it('cloudPrimary + 回落本地也失败 ⇒ 报错里同时带云端原因与回落失败原因', async () => {
+    state.strategy = 'cloudPrimary'
+    state.errors = [netErr(), new Error('connect ECONNREFUSED 127.0.0.1:11434')]
+
+    await chatService.send(complexPayload(), emit)
+
+    expect(state.adapterTargets).toEqual(['p1', 'ollama-id'])
+    expect(state.emitted).toContain(IPC.CHAT_ERROR_EVENT)
+    expect(state.emitted).not.toContain(IPC.CHAT_DONE_EVENT)
+    const errEvt = state.events.find((e) => e.channel === IPC.CHAT_ERROR_EVENT)!.data as { error: string }
+    expect(errEvt.error).toContain('云端不可达')
+    expect(errEvt.error).toContain('回落本地也失败')
+    expect(state.providerUpdates).toHaveLength(0)
   })
 })

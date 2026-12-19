@@ -2381,6 +2381,16 @@ export interface ChatDoneEvent {
    * 但渲染层据此记 aborted，不再当成"回复已完成"弹通知或聚焦摘要）。
    */
   status?: 'done' | 'aborted'
+  /**
+   * 路线④阶段3：本轮发生「云端明确不可达 → 回落本地 Ollama」时附带回落信息，
+   * 让渲染层可提示用户这次回答实际由本地模型产出（正常完成时为 undefined）。
+   */
+  fallback?: {
+    reasonCode: 'cloud_unreachable_to_local'
+    reason: string
+    providerId: string
+    model: string
+  }
 }
 
 /** 智能标题后台生成完成事件（主进程广播，渲染端就地更新会话列表） */

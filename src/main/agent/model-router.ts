@@ -191,17 +191,24 @@ export function decideRoute(
  * 任何一项不满足都保持原云端目标（硬停仍由原有预算闸门拦）。
  * 约束：localOnly/localPrimary 不升云；绝不切到其他云端；只分流到 Ollama 本地。
  */
-function maybeDivertForBudget(decision: RouteDecision, ctx?: RouteContext): RouteDecision {
-  const budget = ctx?.budget
-  if (!ctx || !budget) return decision
-  if (decision.strategy !== 'cloudOnly' && decision.strategy !== 'cloudPrimary') return decision
-  if (isLocalProvider(decision.target.providerId)) return decision
+/** 路线④阶段3：云端不可达时的本地回落目标（仅云端优先普通对话在运行时使用） */
+export interface OfflineFallback {
+  target: ChatTarget
+  tier: string
+  reasonCode: 'cloud_unreachable_to_local'
+  reason: string
+}
 
+/**
+ * 本地 Ollama 候选：存在 Ollama provider、按硬件选模、并通过硬禁区与上下文窗口门禁。
+ * 任何一项不满足返回 null（保守原则：拿不准就不让本地接）。
+ */
+function pickLocalCandidate(ctx: RouteContext): { providerId: string; model: string; tier: string } | null {
   const ollama = findOllamaProvider()
-  if (!ollama) return decision
+  if (!ollama) return null
 
   let model = 'qwen2.5:3b-instruct-q4_K_M'
-  let tier: string = 'entry'
+  let tier = 'entry'
   try {
     const hw = getHardwareInfo()
     const rule = pickByHardware(hw)
@@ -210,20 +217,47 @@ function maybeDivertForBudget(decision: RouteDecision, ctx?: RouteContext): Rout
   } catch { /* 硬件缓存还没好 → 用保守模型 */ }
   const cap = capabilityOf(ollama.id, model, ctx)
 
-  // 硬禁区不变：本地没被证实能承接就不分流（宁可按原路走，由预算闸门决定拦不拦）
-  if (ctx.agentMode && !toolsProven(cap)) return decision
-  if (ctx.hasAttachments && !visionProven(cap)) return decision
-  if (ctx.estTokens > ollamaContextWindow(model, cap) * 0.8) return decision
+  // 硬禁区不变：本地没被证实能承接就不让本地接
+  if (ctx.agentMode && !toolsProven(cap)) return null
+  if (ctx.hasAttachments && !visionProven(cap)) return null
+  if (ctx.estTokens > ollamaContextWindow(model, cap) * 0.8) return null
+
+  return { providerId: ollama.id, model, tier }
+}
+
+/**
+ * 路线④阶段3：云端优先普通对话遇到明确网络不可达时的本地回落候选。
+ * 只负责「本地是否具备承接能力」；是否允许回落（策略 cloudPrimary、目标原在云端、错误类型）由调用方判定。
+ */
+export function pickOfflineFallback(ctx: RouteContext): OfflineFallback | null {
+  const local = pickLocalCandidate(ctx)
+  if (!local) return null
+  return {
+    target: { providerId: local.providerId, model: local.model },
+    tier: local.tier,
+    reasonCode: 'cloud_unreachable_to_local',
+    reason: `云端不可达 → 回落本地 Ollama（${local.model} · tier=${local.tier}）`
+  }
+}
+
+function maybeDivertForBudget(decision: RouteDecision, ctx?: RouteContext): RouteDecision {
+  const budget = ctx?.budget
+  if (!ctx || !budget) return decision
+  if (decision.strategy !== 'cloudOnly' && decision.strategy !== 'cloudPrimary') return decision
+  if (isLocalProvider(decision.target.providerId)) return decision
+
+  const local = pickLocalCandidate(ctx)
+  if (!local) return decision
 
   const levelLabel = budget.level === 'hard_stop' ? '云端预算硬停' : '云端预算预警'
   const scopeLabel = budget.scope === 'daily' ? '今日' : '本月'
   const symbol = currencySymbolOf(budget.currency)
   return {
-    target: { providerId: ollama.id, model },
-    reason: `${levelLabel}（${scopeLabel}已花 ${symbol}${budget.cost.toFixed(2)} / 上限 ${symbol}${budget.limit.toFixed(2)}）→ 分流本地 Ollama（${model} · tier=${tier}）`,
+    target: { providerId: local.providerId, model: local.model },
+    reason: `${levelLabel}（${scopeLabel}已花 ${symbol}${budget.cost.toFixed(2)} / 上限 ${symbol}${budget.limit.toFixed(2)}）→ 分流本地 Ollama（${local.model} · tier=${local.tier}）`,
     strategy: decision.strategy,
     reasonCode: budget.level === 'hard_stop' ? 'budget_hard_stop_to_local' : 'budget_warn_to_local',
-    tier,
+    tier: local.tier,
     budgetDiverted: true
   }
 }
