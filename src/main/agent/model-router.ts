@@ -8,8 +8,11 @@ import { appConfigRepo } from '../db/repositories/app-config.repo'
 import { providerRepo } from '../db/repositories/provider.repo'
 import { pickByHardware } from '../steward/model-recommend'
 import { getHardwareInfo } from '../steward/hardware'
-import type { ChatTarget, ModelStrategy } from '../../shared/types'
+import type { ChatTarget, ModelStrategy, UsagePricing } from '../../shared/types'
 import type { ModelCapabilitySnapshot } from './model-capability-cache'
+import type { RouteReasonCode, RouteEstimatedCost } from '../../shared/model-route-codes'
+import { computeUsageCost, priceKey } from '../../shared/usage-pricing'
+import { DEFAULT_AGENT_OUTPUT_TOKENS } from '../../shared/model-window'
 
 // ─── 模式 3 分流关键词表（简单任务 → Ollama） ──────────────────────────
 // 中文 + 英文混合，regex.test 不区分大小写
@@ -58,6 +61,13 @@ export interface RouteContext {
    * 引擎/普通对话入口注入，decideRoute 本身仍然无 IO。
    */
   capabilitiesFor?: (providerId: string, model: string) => ModelCapabilitySnapshot | undefined
+  /** 本轮预估输出 tokens（预估成本用；不传按默认输出预算） */
+  estOutputTokens?: number
+  /**
+   * 计价配置快照（调用方同步读好注入；不传则不算预估成本）。
+   * 让 decideRoute 保持无 IO，同时把「这一轮路由大概花多少钱」写进决策快照。
+   */
+  pricing?: UsagePricing
 }
 
 /** Ollama 模型典型 context window（参数推断，非精确值） */
@@ -131,6 +141,10 @@ export interface RouteDecision {
   reason: string
   /** 路由策略名 */
   strategy: ModelStrategy
+  /** 机器可读的决策原因码（路线④阶段1：路由可观测快照） */
+  reasonCode: RouteReasonCode
+  /** 本轮预估成本快照（仅当 RouteContext 带 pricing 时填） */
+  estimatedCost?: RouteEstimatedCost
   /** 是否是 Ollama 未配置触发的降级（模式 2/4） */
   fromFallback?: boolean
   /** 硬件档位（模式 2/4 且 Ollama 可选时填） */
@@ -153,11 +167,52 @@ export function decideRoute(
   rawStrategy: string | null,
   ctx?: RouteContext,
 ): RouteDecision {
+  const decision = decideRouteCore(originalCloudTarget, rawStrategy, ctx)
+  return { ...decision, estimatedCost: estimateDecisionCost(decision.target, ctx) }
+}
+
+/**
+ * 预估本轮路由到该 target 的花费（纯计算，无 IO）。
+ * 本地 Ollama 不计费；云端未配单价计 0 并标 priced=false（与 usage 聚合口径一致）。
+ */
+function estimateDecisionCost(
+  target: ChatTarget,
+  ctx?: RouteContext,
+): RouteEstimatedCost | undefined {
+  if (!ctx?.pricing) return undefined
+  const inputTokens = Math.max(0, Math.round(ctx.estTokens || 0))
+  const outputTokens = Math.max(0, Math.round(ctx.estOutputTokens ?? DEFAULT_AGENT_OUTPUT_TOKENS))
+  const local = providerRepo.list().some((p) => p.id === target.providerId && p.type === 'ollama')
+  const price = local ? undefined : ctx.pricing.prices[priceKey(target.providerId, target.model)]
+  const amount = price
+    ? computeUsageCost(
+        {
+          promptTokens: inputTokens,
+          completionTokens: outputTokens,
+          totalTokens: inputTokens + outputTokens
+        },
+        price
+      )
+    : 0
+  return {
+    currency: ctx.pricing.currency,
+    inputTokens,
+    outputTokens,
+    amount,
+    priced: !!price
+  }
+}
+
+function decideRouteCore(
+  originalCloudTarget: ChatTarget,
+  rawStrategy: string | null,
+  ctx?: RouteContext,
+): RouteDecision {
   const strategy: ModelStrategy = isValidStrategy(rawStrategy) ? rawStrategy : 'cloudOnly'
 
   // ── 模式 1：线上模型模式（用户选的云端不动） ──
   if (strategy === 'cloudOnly') {
-    return { target: originalCloudTarget, reason: '线上模型模式', strategy }
+    return { target: originalCloudTarget, reason: '线上模型模式', strategy, reasonCode: 'cloud_only' }
   }
 
   // ── 模式 2：本地模型模式（强制 Ollama + 硬件选模） ──
@@ -175,7 +230,12 @@ export function decideRoute(
     return decideLocal(originalCloudTarget, strategy, ctx)
   }
 
-  return { target: originalCloudTarget, reason: '未知策略，兜底线上模型', strategy: 'cloudOnly' }
+  return {
+    target: originalCloudTarget,
+    reason: '未知策略，兜底线上模型',
+    strategy: 'cloudOnly',
+    reasonCode: 'unknown_strategy_fallback'
+  }
 }
 
 // ─── 模式 2/4：Ollama 硬件选模 ──────────────────────────────────────
@@ -201,6 +261,7 @@ function decideLocal(originalCloudTarget: ChatTarget, strategy: ModelStrategy, c
         target: originalCloudTarget,
         reason: '本地模式 + ReAct Agent（需 tool use）→ Ollama 普遍不支持原生工具调用，硬失败',
         strategy,
+        reasonCode: 'local_only_agent_unsupported',
         hardFail: true,
       }
     }
@@ -208,6 +269,7 @@ function decideLocal(originalCloudTarget: ChatTarget, strategy: ModelStrategy, c
       target: originalCloudTarget,
       reason: '本主线从 + ReAct Agent（需 tool use）→ 云端',
       strategy,
+      reasonCode: 'local_primary_agent_to_cloud',
     }
   }
   if (ctx?.hasAttachments && !visionProven(cap)) {
@@ -216,10 +278,16 @@ function decideLocal(originalCloudTarget: ChatTarget, strategy: ModelStrategy, c
         target: originalCloudTarget,
         reason: '本地模式 + 有附件 → Ollama 无 vision 支持，硬失败',
         strategy,
+        reasonCode: 'local_only_attachment_unsupported',
         hardFail: true,
       }
     }
-    return { target: originalCloudTarget, reason: '本主线从 + 有附件 → 云端', strategy }
+    return {
+      target: originalCloudTarget,
+      reason: '本主线从 + 有附件 → 云端',
+      strategy,
+      reasonCode: 'local_primary_attachment_to_cloud',
+    }
   }
 
   if (!ollama) {
@@ -230,6 +298,7 @@ function decideLocal(originalCloudTarget: ChatTarget, strategy: ModelStrategy, c
         target: originalCloudTarget,
         reason: '本地模式但 Ollama 未配置 → 硬失败（内容不出本机）',
         strategy,
+        reasonCode: 'local_only_ollama_missing',
         hardFail: true,
       }
     }
@@ -237,6 +306,7 @@ function decideLocal(originalCloudTarget: ChatTarget, strategy: ModelStrategy, c
       target: originalCloudTarget,
       reason: '本主线从但 Ollama 未配置，直接云端',
       strategy,
+      reasonCode: 'local_primary_ollama_missing_fallback',
       fromFallback: true,
     }
   }
@@ -245,6 +315,7 @@ function decideLocal(originalCloudTarget: ChatTarget, strategy: ModelStrategy, c
     target: { providerId: ollama.id, model },
     reason: `${strategy === 'localPrimary' ? '本主线从' : '本地模式'}（Ollama · ${model}${explicit ? ' · 沿用手选' : ' · 硬件选模'} · tier=${tier}）`,
     strategy,
+    reasonCode: 'local_selected',
     tier,
   }
   // 模式 4：只有从「手选云端模型」被切到本地时才存云端降级目标。
@@ -265,6 +336,7 @@ function decideCloudPrimary(originalCloudTarget: ChatTarget, ctx?: RouteContext)
       target: originalCloudTarget,
       reason: `线主本从 · 已手选本地模型 ${explicit}，保持本地（跳过任务分流）`,
       strategy: 'cloudPrimary',
+      reasonCode: 'cloud_primary_explicit_local',
     }
   }
 
@@ -274,12 +346,18 @@ function decideCloudPrimary(originalCloudTarget: ChatTarget, ctx?: RouteContext)
       target: originalCloudTarget,
       reason: '线主本从（无上下文信息，默认云端）',
       strategy: 'cloudPrimary',
+      reasonCode: 'cloud_primary_no_context',
     }
   }
 
   // Ollama 连没配 → 直接云端
   if (!ollama) {
-    return { target: originalCloudTarget, reason: '线主本从 · Ollama 未配置 → 云端', strategy: 'cloudPrimary' }
+    return {
+      target: originalCloudTarget,
+      reason: '线主本从 · Ollama 未配置 → 云端',
+      strategy: 'cloudPrimary',
+      reasonCode: 'cloud_primary_ollama_missing',
+    }
   }
 
   // 到这里 explicit 必为空（上面已收口）；按硬件选模，再过能力/context 门禁。
@@ -295,10 +373,20 @@ function decideCloudPrimary(originalCloudTarget: ChatTarget, ctx?: RouteContext)
 
   // ── 硬禁区：只有真实缓存明确报过支持才放行；否则仍走云端 ──
   if (ctx.agentMode && !toolsProven(cap)) {
-    return { target: originalCloudTarget, reason: '线主本从 · ReAct Agent 需 tool use → 云端', strategy: 'cloudPrimary' }
+    return {
+      target: originalCloudTarget,
+      reason: '线主本从 · ReAct Agent 需 tool use → 云端',
+      strategy: 'cloudPrimary',
+      reasonCode: 'cloud_primary_agent_unsupported',
+    }
   }
   if (ctx.hasAttachments && !visionProven(cap)) {
-    return { target: originalCloudTarget, reason: '线主本从 · 有附件 → 云端', strategy: 'cloudPrimary' }
+    return {
+      target: originalCloudTarget,
+      reason: '线主本从 · 有附件 → 云端',
+      strategy: 'cloudPrimary',
+      reasonCode: 'cloud_primary_attachment_unsupported',
+    }
   }
 
   const ollamaContext = ollamaContextWindow(model, cap)
@@ -307,6 +395,7 @@ function decideCloudPrimary(originalCloudTarget: ChatTarget, ctx?: RouteContext)
       target: originalCloudTarget,
       reason: `线主本从 · 上下文 ${ctx.estTokens} tokens 超出 ${model} 窗口 → 云端`,
       strategy: 'cloudPrimary',
+      reasonCode: 'cloud_primary_context_overflow',
     }
   }
 
@@ -319,6 +408,7 @@ function decideCloudPrimary(originalCloudTarget: ChatTarget, ctx?: RouteContext)
       target: originalCloudTarget,
       reason: '线主本从 · 检测到复杂任务关键词 → 云端',
       strategy: 'cloudPrimary',
+      reasonCode: 'cloud_primary_complex_task',
     }
   }
 
@@ -329,6 +419,7 @@ function decideCloudPrimary(originalCloudTarget: ChatTarget, ctx?: RouteContext)
       target: { providerId: ollama.id, model },
       reason: `线主本从 · 简单任务分流 Ollama（${model} · tier=${tier}）`,
       strategy: 'cloudPrimary',
+      reasonCode: 'cloud_primary_simple_task',
       tier,
     }
   }
@@ -338,6 +429,7 @@ function decideCloudPrimary(originalCloudTarget: ChatTarget, ctx?: RouteContext)
     target: originalCloudTarget,
     reason: '线主本从 · 默认云端（未命中简单任务关键词）',
     strategy: 'cloudPrimary',
+    reasonCode: 'cloud_primary_default_cloud',
   }
 }
 

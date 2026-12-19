@@ -9,6 +9,7 @@ import type {
 } from './model-rec-codes'
 import type { ExternalDroppedMessages, ExternalWarning } from './conversation-import-external'
 import type { ToolPolicyReasonCode } from './tool-policy-reasons'
+import type { RouteReasonCode, RouteEstimatedCost } from './model-route-codes'
 import type { ScaffoldingTier } from './scaffolding-tier'
 import type { RunbookRef } from './runbook'
 
@@ -1729,6 +1730,12 @@ export interface AgentDoneEvent {
     strategy: 'cloudOnly' | 'localOnly' | 'cloudPrimary' | 'localPrimary'
     local: boolean
     fromFallback?: boolean
+    /** 路线④阶段1：路由决策原因码（机器可读；界面按码映射文案，不比对中文 reason） */
+    reasonCode?: RouteReasonCode
+    /** 路线④阶段1：路由决策理由原文（日志口径，供诊断快照） */
+    reason?: string
+    /** 路线④阶段1：路由决策时的预估成本快照（未配价/本地为 0） */
+    estimatedCost?: RouteEstimatedCost
   }
   /**
    * 产品路线①阶段 4：本轮脚手架自适应快照（护栏与可观测）。

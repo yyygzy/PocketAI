@@ -1092,7 +1092,8 @@ class ChatService {
         hasAttachments,
         agentMode: false,
         estTokens,
-        capabilitiesFor: getModelCapabilitiesSync
+        capabilitiesFor: getModelCapabilitiesSync,
+        pricing: getUsagePricing()
       })
       if (decision.hardFail) {
         throw new Error('LOCAL_MODEL_UNAVAILABLE:本地模型模式要求内容不出本机，但当前场景无法使用本地模型')

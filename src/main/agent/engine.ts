@@ -38,6 +38,7 @@ import type { AdapterChatMessage, ChatParams, MessageContentPart } from '../prov
 import { recordChatStreamPerf } from '../steward/perf-probe'
 import { checkAndBroadcastBudgetWarnings, broadcastBudgetStop } from '../usage/budget-warn'
 import { usageService } from '../usage/usage-service'
+import { getUsagePricing } from '../usage/pricing-config'
 import { usageEventRepo } from '../db/repositories/usage-event.repo'
 import { ProviderError } from '../providers/types'
 import { conversationRepo } from '../db/repositories/conversation.repo'
@@ -1505,6 +1506,10 @@ class AgentEngine {
     let runCloudFallback: ChatTarget | undefined // 模式 4 降级目标（localPrimary 时由路由决策提前写入）
     let runFromFallback = false // 模式 4 路由预降级信号；DONE 事件据此提示，不能从改写后的 ctx.target 反推
     let runStrategy: ModelStrategy = 'cloudOnly' // 路由决策后覆盖；用于 done 事件 routeMeta
+    // 路线④阶段1：路由决策快照（原因码/理由/预估成本），随 DONE 的 routeMeta 上屏与诊断
+    let runRouteReasonCode: RouteDecision['reasonCode'] | undefined
+    let runRouteReason: string | undefined
+    let runRouteCost: RouteDecision['estimatedCost']
     // 本地模型模式（localOnly）硬失败：数据不出本机是硬约束。Ollama 未配置/不可用时明确拒绝，
     // 绝不静默降级云端。放在 busy guard 与任何状态登记之前——被拒的 run 不动会话状态
     // （见下方 §307 的顺序注释），且错误经 safeHandle 回渲染层换四语话术。
@@ -1815,7 +1820,8 @@ class AgentEngine {
             systemPrompt: routeSystemPrompt,
             toolSchemas: tools
           }),
-          capabilitiesFor: getModelCapabilitiesSync
+          capabilitiesFor: getModelCapabilitiesSync,
+          pricing: getUsagePricing()
         }
         const routeDecision: RouteDecision = decideRoute(target, readStrategyConfig(), routeCtx)
         // 入口预检没有上下文，只能拦「无 Ollama」；带 agentMode/附件的硬禁区在这里才判出来。
@@ -1831,6 +1837,9 @@ class AgentEngine {
         target = routeDecision.target
         runStrategy = routeDecision.strategy
         runFromFallback = routeDecision.fromFallback === true
+        runRouteReasonCode = routeDecision.reasonCode
+        runRouteReason = routeDecision.reason
+        runRouteCost = routeDecision.estimatedCost
         // 模式 4 降级目标也要尽早存好：后面 ctx 创建时直接引用
         runCloudFallback = routeDecision.cloudFallbackTarget
       }
@@ -2420,7 +2429,11 @@ class AgentEngine {
               strategy: runStrategy,
               local,
               // 路由决策时记录的原始信号，或本轮已走明确失败降级；不靠改写后的 ctx.target 反推
-              fromFallback: runFromFallback || ctx.fromFallback
+              fromFallback: runFromFallback || ctx.fromFallback,
+              // 路线④阶段1：决策原因码/理由/预估成本快照
+              reasonCode: runRouteReasonCode,
+              reason: runRouteReason,
+              estimatedCost: runRouteCost
             }
           })(),
           // 阶段 4：脚手架自适应快照——这台模型判成哪档、吃到多长的脚手架模板、拿到多大预算。

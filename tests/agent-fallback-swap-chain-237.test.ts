@@ -335,6 +335,14 @@ describe('③ 溢出提示：只把我们自己那把尺子量出来的那一档
     const out = await runOne({ model: GOOD_IN_A_MODEL, tokens: 512 })
     expect(out.error, `这轮失败了：${out.error?.error}`).toBeNull()
     expect(out.done?.historyTight).toBe(true)
+    // 路线④阶段1：DONE 的 routeMeta 带决策快照（原因码/理由/预估成本）
+    expect(out.done?.routeMeta?.reasonCode).toBe('cloud_only')
+    expect(out.done?.routeMeta?.reason).toBe('线上模型模式')
+    expect(out.done?.routeMeta?.estimatedCost).toMatchObject({
+      currency: 'CNY',
+      amount: 0,
+      priced: false
+    })
     // 反向对照在下一条：没声明窗口的同一台模型**不带**这个标记
   }, 30_000)
 
@@ -353,6 +361,11 @@ describe('④ 模式 4 预降级提示：Ollama 未配置', () => {
       expect(out.error, `这轮失败了：${out.error?.error}`).toBeNull()
       expect(out.done?.routeMeta?.strategy).toBe('localPrimary')
       expect(out.done?.routeMeta?.fromFallback).toBe(true)
+      // 路线④阶段1：决策快照记录的是路由当时的原因（本主线从选中占位 Ollama），
+      // 不被随后明确失败降级改写后的 target 反推；本地 target 预估成本恒 0。
+      expect(out.done?.routeMeta?.reasonCode).toBe('local_selected')
+      expect(out.done?.routeMeta?.reason).toContain('本主线从')
+      expect(out.done?.routeMeta?.estimatedCost).toMatchObject({ amount: 0, priced: false })
     } finally {
       appConfigRepo.set('model_strategy', 'cloudOnly')
     }
