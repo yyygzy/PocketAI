@@ -370,3 +370,51 @@ describe('从当前会话直接沉淀', () => {
     expect(listCalls).toBeGreaterThan(before)
   })
 })
+
+// 路线②阶段 4：能力集合为主呈现，步骤链退居参考；老模板无 refs 仍逐字看得到步骤。
+describe('能力集合呈现（路线②阶段 4）', () => {
+  it('有 refs 的模板：能力集合在前、步骤链标注不重放', async () => {
+    stubPocketai({
+      listRunbooks: () => [
+        rec({
+          name: '能力模板',
+          steps: [{ toolName: 'shell_exec', toolId: 'shell.exec', argKeys: ['command'] }],
+          refs: [
+            { kind: 'tool_group', id: 'shell', label: 'Shell 能力组' },
+            { kind: 'skill', id: 's1', label: 'PDF 技能' }
+          ]
+        })
+      ],
+      getToolPolicy: () => policy(),
+      checkRunbook: () => ({ missingRefs: [] })
+    })
+    mountWithProviders(<RunbookPanel onApply={vi.fn()} assistantId="asst-1" />)
+    await openPanel()
+
+    const capabilities = screen.getByTestId('runbook-capabilities')
+    expect(capabilities.textContent).toContain('Shell 能力组')
+    expect(capabilities.textContent).toContain('PDF 技能')
+    // 能力区块排在步骤链之前（DOM 顺序即视觉顺序）
+    const detail = screen.getByTestId('runbook-detail')
+    expect(detail.textContent!.indexOf('能力集合')).toBeLessThan(detail.textContent!.indexOf('工具序列'))
+    expect(detail.textContent).toContain('不会被自动重放')
+  })
+
+  it('老模板无 refs：能力区块给出空态，历史步骤照常可见（零回归）', async () => {
+    stubPocketai({
+      listRunbooks: () => [
+        rec({
+          name: '老模板',
+          steps: [{ toolName: 'kb_search', toolId: 'kb.search', argKeys: ['query'] }]
+        })
+      ],
+      getToolPolicy: () => policy(),
+      checkRunbook: () => ({ missingRefs: [] })
+    })
+    mountWithProviders(<RunbookPanel onApply={vi.fn()} assistantId="asst-1" />)
+    await openPanel()
+
+    expect(screen.getByTestId('runbook-capabilities').textContent).toContain('没有能力引用')
+    expect(screen.getByTestId('runbook-detail').textContent).toContain('kb_search')
+  })
+})

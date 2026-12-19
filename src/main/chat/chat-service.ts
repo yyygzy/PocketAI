@@ -335,6 +335,8 @@ class ChatService {
       if (template) {
         const hint = buildCapabilityHint(template.refs)
         if (hint.text) payload.capabilityHint = hint.text
+        // 阶段 4：refs 随 DONE 事件回传供界面核验；空清单不占带宽
+        if (template.refs.length > 0) payload.capabilityRefs = template.refs
       }
     }
 

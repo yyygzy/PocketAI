@@ -566,10 +566,30 @@ export const RunbookPanel: React.FC<Props> = ({ onApply, assistantId, onSaveCurr
                 </div>
               )}
 
+              {/* 路线②阶段 4：能力集合为主呈现（无序），步骤链退居参考。
+                  有 refs 的模板以能力集合为准；无 refs 的老模板仍看得到下面的历史步骤，逐字兼容。 */}
+              <div data-testid="runbook-capabilities">
+                <p className="text-[var(--color-text-muted)]">
+                  {t('runbook.capabilitiesTitle', { n: selected.refs.length })}
+                </p>
+                {selected.refs.length === 0 ? (
+                  <p className="text-[11px] text-[var(--color-text-muted)]">{t('runbook.capabilitiesNone')}</p>
+                ) : (
+                  <ul className="mt-0.5 space-y-0.5">
+                    {selected.refs.map((ref) => (
+                      <li key={`${ref.kind}:${ref.id}`} className="break-words">
+                        {refKindLabel(ref.kind)}：{ref.label}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
               <div>
                 <p className="text-[var(--color-text-muted)]">
                   {t('runbook.stepsTitle', { n: selected.steps.length })}
                 </p>
+                <p className="mt-0.5 text-[11px] text-[var(--color-text-muted)]">{t('runbook.stepsNotReplayed')}</p>
                 <ol className="mt-0.5 list-decimal pl-4 space-y-0.5 text-[var(--color-text)]">
                   {selected.steps.map((step, i) => (
                     <li key={`${step.toolName}:${i}`} className="break-words">
@@ -580,21 +600,6 @@ export const RunbookPanel: React.FC<Props> = ({ onApply, assistantId, onSaveCurr
                     </li>
                   ))}
                 </ol>
-              </div>
-
-              <div>
-                <p className="text-[var(--color-text-muted)]">{t('runbook.refsTitle')}</p>
-                {selected.refs.length === 0 ? (
-                  <p className="text-[11px] text-[var(--color-text-muted)]">{t('runbook.refsNone')}</p>
-                ) : (
-                  <ul className="mt-0.5 space-y-0.5">
-                    {selected.refs.map((ref) => (
-                      <li key={`${ref.kind}:${ref.id}`} className="break-words">
-                        {refKindLabel(ref.kind)}：{ref.label}
-                      </li>
-                    ))}
-                  </ul>
-                )}
               </div>
 
               <div>

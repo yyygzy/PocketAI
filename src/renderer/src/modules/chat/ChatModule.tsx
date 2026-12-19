@@ -10,6 +10,7 @@ import type {
   ReminderRepeatRule,
   RunToolGrant
 } from '../../../../shared/types'
+import type { RunbookRef } from '../../../../shared/runbook'
 import { AssistantRail } from './AssistantRail'
 import { AssistantMarket } from './AssistantMarket'
 import { ConversationList } from './ConversationList'
@@ -84,6 +85,8 @@ export const ChatModule: React.FC = () => {
   const [currentConvId, setCurrentConvId] = useState<string | null>(null)
   // 模式 4 降级提示：记录哪些 assistant 消息是 Ollama 明确失败后自动切云端的
   const [fromFallbackIds, setFromFallbackIds] = useState<Set<string>>(new Set())
+  // 路线②阶段 4：本轮模板能力引用，按 finalMessageId 记下来供气泡显示（重开/重载后自然清空）
+  const [capabilityRefsById, setCapabilityRefsById] = useState<Record<string, RunbookRef[]>>({})
   /** U-04③：当前会话的直接子会话（委派返回卡按 8 位前缀在这里唯一命中后给入口）。会话切换即重拉，读失败按空处理。 */
   const [childConversations, setChildConversations] = useState<ConversationRecord[]>([])
   useEffect(() => {
@@ -444,6 +447,10 @@ export const ChatModule: React.FC = () => {
         e.mcpHeldBack,
         messagesRef.current.some((m) => m.role === 'tool')
       )
+      // 路线②阶段 4：本轮模板能力引用记到 finalMessageId 那条气泡（普通问答不带，自然不显示）
+      if (e.capabilityRefs && e.capabilityRefs.length > 0 && e.finalMessageId) {
+        setCapabilityRefsById(prev => ({ ...prev, [e.finalMessageId as string]: e.capabilityRefs as RunbookRef[] }))
+      }
       // 模式 4 降级提示：routeMeta.fromFallback = true → finalMessageId 那条消息要显示提示
       if (e.routeMeta?.fromFallback && e.finalMessageId) {
         setFromFallbackIds(prev => {
@@ -2354,6 +2361,7 @@ export const ChatModule: React.FC = () => {
         onRemind={handleRemind}
         onTogglePin={handleToggleMessagePin}
         fromFallbackIds={fromFallbackIds}
+        capabilityRefsById={capabilityRefsById}
       />
 
       {marketOpen && (

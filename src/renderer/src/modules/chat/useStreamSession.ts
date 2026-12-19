@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AgentChunkEvent, ChatTarget } from '../../../../shared/types'
+import type { RunbookRef } from '../../../../shared/runbook'
 import type { CompareColumn } from './ComparisonColumns'
 import type { FocusBranch } from './ChatView'
 import type { AgentMessage, LiveStep } from '../../components/agent/agent-shared'
@@ -53,6 +54,8 @@ export interface UseStreamSessionOptions {
     finalMessageId?: string
     /** 路由来源元数据（模式 4 降级时 fromFallback = true） */
     routeMeta?: { fromFallback?: boolean }
+    /** 路线②阶段 4：本轮模板能力引用（仅套用轮次携带，供界面核验） */
+    capabilityRefs?: RunbookRef[]
   }) => void
   /** Agent 步骤 error 事件缺 error 文案时的兜底句（随界面语言） */
   unknownErrorText?: string
@@ -327,7 +330,8 @@ export function useStreamSession(opts: UseStreamSessionOptions): UseStreamSessio
         usedTools: e.usedTools,
         mcpHeldBack: e.mcpHeldBack,
         finalMessageId: e.finalMessageId,
-        routeMeta: e.routeMeta
+        routeMeta: e.routeMeta,
+        capabilityRefs: e.capabilityRefs
       })
       finalizeAgent(e.conversationId, 'done')
     })

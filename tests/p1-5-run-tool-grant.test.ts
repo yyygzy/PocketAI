@@ -350,9 +350,12 @@ describe('开关打开：启动前复核', () => {
     stubCalls = []
     toolQueue = []
     const convId = newConversation('cap-hint-on')
+    const doneEvents: Array<Record<string, unknown>> = []
     await chatService.send(
       sendPayload(convId, 'req-cap-hint-on', { runbookId: rb.id, toolIds: ['fs.read'] }),
-      collectEvents().sink
+      (channel, data) => {
+        if (channel === IPC.AGENT_DONE_EVENT) doneEvents.push(data as Record<string, unknown>)
+      }
     )
     const systemTexts = stubCalls.flatMap((c) =>
       c.messages.filter((m) => m.role === 'system').map((m) => String(m.content ?? ''))
@@ -360,16 +363,25 @@ describe('开关打开：启动前复核', () => {
     expect(systemTexts.some((t) => t.includes('本轮来自一个已保存的流程模板'))).toBe(true)
     expect(systemTexts.some((t) => t.includes('核心工具组') && t.includes('PDF 技能'))).toBe(true)
 
-    // 无 grant：与旧口径逐字一致，不注入任何能力提示
+    // 阶段 4：DONE 事件带回本轮能力引用（渲染端据此在气泡显示核验标签）
+    expect(doneEvents.length).toBeGreaterThan(0)
+    const refs = doneEvents[doneEvents.length - 1]!.capabilityRefs as Array<{ id: string }> | undefined
+    expect(refs?.map((r) => r.id)).toEqual(['fs.read', 'core', 's1'])
+
+    // 无 grant：与旧口径逐字一致，不注入任何能力提示，DONE 也不带 refs
     llmCalls = 0
     stubCalls = []
     toolQueue = []
     const convId2 = newConversation('cap-hint-off')
-    await chatService.send(sendPayload(convId2, 'req-cap-hint-off'), collectEvents().sink)
+    const plainDone: Array<Record<string, unknown>> = []
+    await chatService.send(sendPayload(convId2, 'req-cap-hint-off'), (channel, data) => {
+      if (channel === IPC.AGENT_DONE_EVENT) plainDone.push(data as Record<string, unknown>)
+    })
     const plainSystem = stubCalls.flatMap((c) =>
       c.messages.filter((m) => m.role === 'system').map((m) => String(m.content ?? ''))
     )
     expect(plainSystem.some((t) => t.includes('本轮来自一个已保存的流程模板'))).toBe(false)
+    expect(plainDone[plainDone.length - 1]!.capabilityRefs).toBeUndefined()
   })
 })
 

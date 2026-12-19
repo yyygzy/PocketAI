@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import type { ChatAttachment, MessageRecord, MessageRetrieval, MessageSource, ProviderType, ReminderRepeatRule, UsagePricing, UsageStats } from '../../../../shared/types'
+import type { RunbookRef } from '../../../../shared/runbook'
 import { computeUsageCost, currencySymbolOf, priceKey } from '../../../../shared/usage-pricing'
 import { useI18n } from '../../i18n'
 import { CopyButton } from '../../components/CopyButton'
@@ -66,6 +67,8 @@ interface Props {
   onTogglePin?: (id: string, pinned: boolean) => void
   /** 模式 4 降级提示：这条是 Ollama 明确失败后自动切云端的 assistant 消息 */
   fromFallback?: boolean
+  /** 路线②阶段 4：本轮模板能力引用（仅套用轮次携带，灰色小字核验） */
+  capabilityRefs?: RunbookRef[]
   /** 多选模式：禁用右键菜单（与点选操作冲突） */
   selectMode?: boolean
   /** 基于本条消息创建定时提醒（右键「提醒我」；ChatModule 提供，Agent 侧不传） */
@@ -106,6 +109,7 @@ const MessageBubbleImpl: React.FC<Props> = ({
   pinned,
   onTogglePin,
   fromFallback,
+  capabilityRefs,
   selectMode,
   onRemind
 }) => {
@@ -279,6 +283,12 @@ const MessageBubbleImpl: React.FC<Props> = ({
         {!isUser && fromFallback && (
           <div className="mb-1 text-[10px] text-[var(--color-text-muted)]/70 italic">
             ↩️ {t('agent.fallbackFromLocalOllama')}
+          </div>
+        )}
+        {/* 路线②阶段 4：本轮模板能力引用（灰色小字，仅 assistant 且有 refs 时显示） */}
+        {!isUser && capabilityRefs && capabilityRefs.length > 0 && (
+          <div className="mb-1 text-[10px] text-[var(--color-text-muted)]/70" data-testid="message-capability-refs">
+            🧩 {t('chat.capabilityRefs', { refs: capabilityRefs.map((r) => r.label || r.id).join('、') })}
           </div>
         )}
         {/* 引用条：本条消息引用的被引用消息预览，点击跳转 */}

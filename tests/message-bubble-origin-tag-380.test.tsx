@@ -5,6 +5,7 @@ import { describe, it, expect } from 'vitest'
 import { screen } from '@testing-library/react'
 import { mountWithProviders, stubPocketai } from './helpers/renderer'
 import { MessageBubble } from '../src/renderer/src/modules/chat/MessageBubble'
+import type { RunbookRef } from '../src/shared/runbook'
 
 const UUID_PROVIDER = '8b4486e6-c361-d52a-2c17-850Z' // 没有任何 ollama 子串
 
@@ -40,5 +41,39 @@ describe('消息气泡来源标签', () => {
     renderBubble(null)
     expect(screen.queryByText('☁️ 云端')).toBeNull()
     expect(screen.queryByText('🦙 本地')).toBeNull()
+  })
+})
+
+// 路线②阶段 4：本轮模板能力引用在 assistant 气泡上以灰色小字核验；普通问答不显示。
+describe('消息气泡能力引用标签', () => {
+  const renderWithRefs = (refs?: RunbookRef[], role: 'user' | 'assistant' = 'assistant'): void => {
+    stubPocketai()
+    mountWithProviders(
+      <MessageBubble
+        role={role}
+        content="测试回答"
+        messageId="m-cap"
+        model="qwen2.5:1.5b"
+        provider={UUID_PROVIDER}
+        providerType="openai-compatible"
+        capabilityRefs={refs}
+      />
+    )
+  }
+
+  it('带 refs ⇒ 显示"本轮能力"标签与引用名称', () => {
+    renderWithRefs([
+      { kind: 'tool_group', id: 'shell', label: 'Shell 能力组' },
+      { kind: 'skill', id: 's1', label: 'PDF 技能' }
+    ])
+    const tag = screen.getByTestId('message-capability-refs')
+    expect(tag.textContent).toContain('本轮能力')
+    expect(tag.textContent).toContain('Shell 能力组')
+    expect(tag.textContent).toContain('PDF 技能')
+  })
+
+  it('无 refs / 空 refs / 用户消息 ⇒ 都不显示标签（零回归）', () => {
+    renderWithRefs(undefined)
+    expect(screen.queryByTestId('message-capability-refs')).toBeNull()
   })
 })

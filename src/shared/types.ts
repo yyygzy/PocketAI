@@ -10,6 +10,7 @@ import type {
 import type { ExternalDroppedMessages, ExternalWarning } from './conversation-import-external'
 import type { ToolPolicyReasonCode } from './tool-policy-reasons'
 import type { ScaffoldingTier } from './scaffolding-tier'
+import type { RunbookRef } from './runbook'
 
 // ---------- 硬件信息 ----------
 export interface CpuInfo {
@@ -1736,6 +1737,11 @@ export interface AgentDoneEvent {
       skipPlanningByDefault: boolean
     }
   }
+  /**
+   * 产品路线②阶段 4：本轮来自模板的能力引用清单（与 scaffolding 同为护栏/可观测快照）。
+   * 仅当本轮由模板套用发起（带 grant）且模板有 refs 时携带；普通问答不带这一颗。
+   */
+  capabilityRefs?: RunbookRef[]
 }
 
 /**
@@ -2221,6 +2227,11 @@ export interface SendMessagePayload {
    * 仅作上下文参考，不授予任何工具权限；无 grant / 无能力引用时为空串。
    */
   capabilityHint?: string
+  /**
+   * 路线②阶段 4：模板能力引用清单（与 capabilityHint 同源，主进程生成，渲染端不传）。
+   * 随 DONE 事件回传供界面核验"这轮用了模板的哪些能力"；无 grant / 无引用时不带。
+   */
+  capabilityRefs?: RunbookRef[]
 }
 
 /** P1-5：一次 run 的授权草稿（来自模板确认页的勾选） */

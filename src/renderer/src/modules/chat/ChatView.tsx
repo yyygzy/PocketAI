@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ProviderRecord, MessageRecord, ChatTarget, ChatAttachment, AssistantRecord, ReminderRepeatRule, UsagePricing, AgentRunIndexEntry, AgentSessionStats, ChatResumeBlockCode, ChatResumeCandidate, RunToolGrant, ConversationRecord } from '../../../../shared/types'
+import type { RunbookRef } from '../../../../shared/runbook'
 import { useI18n } from '../../i18n'
 import { HomeStatusPanel } from '../../components/HomeStatusPanel'
 import { ModelSelector } from './ModelSelector'
@@ -314,6 +315,8 @@ interface Props {
   onTogglePin?: (id: string, pinned: boolean) => void
   /** 模式 4 降级提示：这些 messageId 是 Ollama 明确失败后自动切云端的，要在气泡上显示灰色提示 */
   fromFallbackIds?: Set<string>
+  /** 路线②阶段 4：messageId → 本轮模板能力引用（仅套用轮次有，气泡上显示灰色核验） */
+  capabilityRefsById?: Record<string, RunbookRef[]>
 }
 
 export const ChatView: React.FC<Props> = ({
@@ -389,7 +392,8 @@ export const ChatView: React.FC<Props> = ({
   onSetSystemPromptOverride,
   onRemind,
   onTogglePin,
-  fromFallbackIds
+  fromFallbackIds,
+  capabilityRefsById
 }) => {
   const { t } = useI18n()
   const toast = useToast()
@@ -1529,6 +1533,7 @@ export const ChatView: React.FC<Props> = ({
                         pinned={msg.pinned}
                         onTogglePin={rwTogglePin}
                         fromFallback={fromFallbackIds?.has(msg.id) ?? false}
+                        capabilityRefs={capabilityRefsById?.[msg.id]}
                         selectMode={selectedIds.size > 0}
                         onRemind={rwRemind}
                       />

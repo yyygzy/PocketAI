@@ -2418,7 +2418,9 @@ class AgentEngine {
           })(),
           // 阶段 4：脚手架自适应快照——这台模型判成哪档、吃到多长的脚手架模板、拿到多大预算。
           // 用档位选出的 effectivePrompt（非渲染后含工具/知识的版本），纯粹反映脚手架体量。
-          scaffolding: buildScaffoldingObservation(scaffoldingTier, effectivePrompt)
+          scaffolding: buildScaffoldingObservation(scaffoldingTier, effectivePrompt),
+          // 路线②阶段 4：本轮模板能力引用随 DONE 回传（仅带 grant 的套用轮次才有，见 chat-service）。
+          capabilityRefs: payload.capabilityRefs
         }
         emit(IPC.AGENT_DONE_EVENT, doneEvt)
         markRunFinished(conversationId, requestId, 'done')
