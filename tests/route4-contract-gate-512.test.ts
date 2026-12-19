@@ -52,6 +52,9 @@ const PRIVACY_ROUTE_KEYS = [
   'usage.routePrivacyLocalStateOff'
 ] as const
 
+/** 隐私开关下知识库 embedding 的界面提示（知识库设置页） */
+const KB_PRIVACY_KEYS = ['kb.privacyEmbeddingHint'] as const
+
 const ROUTE_DETAIL_KEYS = [
   'chat.routeStrategy.cloudOnly',
   'chat.routeStrategy.localOnly',
@@ -230,6 +233,10 @@ describe('路线④契约闸门：设置页配置与界面接入（阶段4）', 
     expect(read('src/main/knowledge/ingestion.ts')).toContain(
       'mustSkipCloudEmbedding(kb.embeddingProviderId, await tryIsPrivacyLocalEnabled())'
     )
+    // 设置页要把后果说出来：云端 embedding 在隐私开关下会被拒绝
+    const knowledge = read('src/renderer/src/modules/knowledge/KnowledgeModule.tsx')
+    expect(knowledge).toContain("t('kb.privacyEmbeddingHint')")
+    expect(knowledge).toContain('data-testid="kb-privacy-embedding-hint"')
     expect(router, '图片附件按整图判定（本地已证明 vision 时同样不出机）').toContain(
       'pickPrivacyImageLocalTarget(ctx)'
     )
@@ -331,6 +338,7 @@ describe('路线④契约闸门：四语文案一致性（阶段4）', () => {
     ...BUDGET_ROUTE_KEYS,
     ...OFFLINE_FALLBACK_KEYS,
     ...PRIVACY_ROUTE_KEYS,
+    ...KB_PRIVACY_KEYS,
     ...ROUTE_DETAIL_KEYS
   ]
 

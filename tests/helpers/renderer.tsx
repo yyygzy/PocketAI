@@ -62,6 +62,11 @@ export function stubPocketai(impls: Record<string, Impl> = {}): void {
   // 知识库详情挂载即读文件夹来源（v97）；没有来源的库是常态，默认空清单，
   // 专门断言来源面板的用例自己覆盖这个键。
   if (!state.impls.has('listKbSources')) state.impls.set('listKbSources', () => [])
+  // 路线④深化：知识库表单挂载即读隐私开关（决定是否提示「云端 embedding 会被拒绝」）。
+  // 默认返回关闭——旧用例主体不是这条提示，不该因为多一读就全红；专门断言的用例自己覆盖。
+  if (!state.impls.has('getUsageBudget')) {
+    state.impls.set('getUsageBudget', () => ({ routePrivacyLocalEnabled: false }))
+  }
   // 导入进度是「busy 期间」的被动轮询（重建/导入用例会触发）；默认空快照，
   // 专门断言进度条的用例自己覆盖这个键。
   if (!state.impls.has('getKbIngestStatus')) {

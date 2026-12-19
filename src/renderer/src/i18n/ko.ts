@@ -2057,6 +2057,7 @@ export const ko = {
   'kb.topN': '주입 Top-N',
   'kb.rerankHint': '선택: LLM으로 검색 결과를 재정렬하여 정확도를 높입니다(LLM 호출 1회 추가).',
   'kb.localLlmHint': '로컬 모델(Ollama 3B 등)로 HyDE / Multi-Query / 재정렬을 실행하면 검색 지연이 크게 늘고 기본 4k 컨텍스트에서는 재정렬 품질이 떨어질 수 있습니다. 응답이 빠른 원격 모델에만 활성화하세요.',
+  'kb.privacyEmbeddingHint': '개인정보 모드가 켜져 있습니다: 클라우드 embedding이 거부되어 이 지식베이스의 벡터 검색이 중지되고(키워드 검색만), 수집·재구축도 실패합니다. "내장 로컬" embedding으로 바꾸고 인덱스를 재구축하세요.',
   'kb.localLlmConfirm': '"{name}"은(는) 로컬 모델입니다. HyDE / Multi-Query / 재정렬을 실행하면 검색이 크게 느려지고(3B CPU 재정렬 1회 약 30초) 재정렬 품질이 떨어질 수 있습니다. 그래도 활성화하시겠습니까?',
   'kb.rerankProvider': '재정렬 Provider',
   'kb.rerankModel': '재정렬 모델',

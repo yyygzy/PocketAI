@@ -305,6 +305,24 @@ export const KbForm: React.FC<{
       })
   }, [])
 
+  // 路线④深化：隐私开关开启时，云端 embedding 会被拒绝（查询侧跳过向量路、入库直接失败），
+  // 所以在选嵌入模型这一步就把后果说清楚，别等入库报错才发现。
+  const [privacyLocalEnabled, setPrivacyLocalEnabled] = useState(false)
+  useEffect(() => {
+    window.pocketai
+      .getUsageBudget()
+      .then((s) => {
+        if (hasIpcFailed(s)) return
+        setPrivacyLocalEnabled(s?.routePrivacyLocalEnabled === true)
+      })
+      .catch((e: unknown) => {
+        // 读不到配置按关闭处理（不打扰既有流程），但异常要留痕
+        logIpcError('kb.getUsageBudget', e)
+      })
+  }, [])
+  const privacyBlocksCloudEmbedding =
+    privacyLocalEnabled && providerId !== '' && providerId !== BUILTIN_EMBED_PROVIDER_ID
+
   const selectedProvider = providers.find((p) => p.id === providerId)
   const selectedRerankProvider = providers.find((p) => p.id === rerankProviderId)
   const selectedHydeProvider = providers.find((p) => p.id === hydeProviderId)
@@ -508,6 +526,15 @@ export const KbForm: React.FC<{
           />
         )}
       </Field>
+
+      {privacyBlocksCloudEmbedding && (
+        <p
+          className="text-[11px] text-[var(--color-warning)]"
+          data-testid="kb-privacy-embedding-hint"
+        >
+          {t('kb.privacyEmbeddingHint')}
+        </p>
+      )}
 
       {/* 高级设置：十余个参数全部收在这里且默认收起——新手建库不该先做技术选择题。
           用原生 <details> 而不是自管 state：不引入折叠状态，组件重挂载也不会丢「展开」以外的行为。 */}
