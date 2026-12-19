@@ -40,7 +40,9 @@ const state = vi.hoisted(() => ({
   routeDivertEnabled: true,
   routeDivertThreshold: 80,
   // 路线④阶段4补充：云端不可达回落本地开关（缺省开）
-  offlineFallbackEnabled: true
+  offlineFallbackEnabled: true,
+  // 路线④深化：隐私敏感内容自动分流本地开关（缺省关）
+  privacyLocalEnabled: false
 }))
 
 // chat-service 现经 conversation-run.repo→database→portable 顶层读 app.isPackaged；
@@ -138,7 +140,8 @@ vi.mock('../src/main/db/repositories/app-config.repo', () => ({
     getEffective: () => state.strategy,
     isRouteBudgetDivertEnabled: () => state.routeDivertEnabled,
     getRouteBudgetDivertThresholdPercent: () => state.routeDivertThreshold,
-    isRouteOfflineFallbackEnabled: () => state.offlineFallbackEnabled
+    isRouteOfflineFallbackEnabled: () => state.offlineFallbackEnabled,
+    isRoutePrivacyLocalEnabled: () => state.privacyLocalEnabled
   }
 }))
 vi.mock('../src/main/db/repositories/provider.repo', () => ({

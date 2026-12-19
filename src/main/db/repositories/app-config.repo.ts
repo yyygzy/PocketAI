@@ -70,6 +70,7 @@ const KEYS = {
   ROUTE_BUDGET_DIVERT_ENABLED: 'route_budget_divert_enabled', // 路线④阶段4：'0'=关闭预算压力分流本地；'1'/缺省=开启
   ROUTE_BUDGET_DIVERT_THRESHOLD: 'route_budget_divert_threshold', // 路线④阶段4：预警分流阈值百分比（1–99 整数）；缺省=80
   ROUTE_OFFLINE_FALLBACK_ENABLED: 'route_offline_fallback_enabled', // 路线④阶段4补充：'0'=关闭云端不可达回落本地；'1'/缺省=开启
+  ROUTE_PRIVACY_LOCAL_ENABLED: 'route_privacy_local_enabled', // 路线④深化：'1'=隐私敏感内容自动分流本地；缺省=关闭
   USAGE_BUDGET_WARNED_DAILY_PREFIX: 'usage_budget_warned_daily_', // +YYYY-MM-DD：今日已弹软预警标记
   USAGE_BUDGET_WARNED_MONTHLY_PREFIX: 'usage_budget_warned_monthly_', // +YYYY-MM：本月已弹标记
   NET_PROXY_URL: 'net_proxy_url', // 主进程 API 流量代理 URL（http/https）；空/缺省=直连
@@ -611,6 +612,15 @@ export const appConfigRepo = {
 
   setRouteOfflineFallbackEnabled(enabled: boolean): void {
     this.set(KEYS.ROUTE_OFFLINE_FALLBACK_ENABLED, enabled ? '1' : '0')
+  },
+
+  /** 路线④深化：隐私敏感内容是否自动分流本地 Ollama（缺省=关，仅显式 '1' 开启） */
+  isRoutePrivacyLocalEnabled(): boolean {
+    return this.get(KEYS.ROUTE_PRIVACY_LOCAL_ENABLED) === '1'
+  },
+
+  setRoutePrivacyLocalEnabled(enabled: boolean): void {
+    this.set(KEYS.ROUTE_PRIVACY_LOCAL_ENABLED, enabled ? '1' : '0')
   },
 
   /** 本周期是否已弹过软预警（scope daily 传 YYYY-MM-DD，monthly 传 YYYY-MM） */

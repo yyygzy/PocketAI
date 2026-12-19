@@ -25,7 +25,8 @@ const ROUTE_REASON_KEYS = [
   'chat.routeReason.cloudPrimarySimpleTask',
   'chat.routeReason.localPrimaryAgentToCloud',
   'chat.routeReason.localPrimaryAttachmentToCloud',
-  'chat.routeReason.localPrimaryOllamaMissing'
+  'chat.routeReason.localPrimaryOllamaMissing',
+  'chat.routeReason.privacySensitive'
 ] as const
 
 const BUDGET_ROUTE_KEYS = [
@@ -42,6 +43,13 @@ const OFFLINE_FALLBACK_KEYS = [
   'usage.routeOfflineFallbackHint',
   'usage.routeOfflineFallbackStateOn',
   'usage.routeOfflineFallbackStateOff'
+] as const
+
+const PRIVACY_ROUTE_KEYS = [
+  'usage.routePrivacyLocal',
+  'usage.routePrivacyLocalHint',
+  'usage.routePrivacyLocalStateOn',
+  'usage.routePrivacyLocalStateOff'
 ] as const
 
 const dicts: Record<string, Record<string, string>> = {
@@ -129,7 +137,7 @@ describe('路线④契约闸门：设置页配置与界面接入（阶段4）', 
     expect(ipc).toContain('setRouteBudgetDivertThresholdPercent(routeDivertThreshold)')
     expect(ipc).toContain('z.boolean().optional(), z.boolean().optional(), z.boolean().optional(), z.number().int().min(1).max(99).optional()')
     const preload = read('src/preload/api/chat.ts')
-    expect(preload).toContain('setUsageBudget: (daily: number | null, monthly: number | null, hardBlock?: boolean, warn?: boolean, routeDivertEnabled?: boolean, routeDivertThreshold?: number, routeOfflineFallbackEnabled?: boolean)')
+    expect(preload).toContain('setUsageBudget: (daily: number | null, monthly: number | null, hardBlock?: boolean, warn?: boolean, routeDivertEnabled?: boolean, routeDivertThreshold?: number, routeOfflineFallbackEnabled?: boolean, routePrivacyLocalEnabled?: boolean)')
   })
 
   it('离线回落开关配置：缺省开（仅 "0" 关闭），设置页/服务贯通', () => {
@@ -155,7 +163,29 @@ describe('路线④契约闸门：设置页配置与界面接入（阶段4）', 
     expect(panel).toContain('disabled={!budgetRouteDivertDraft}')
     expect(panel).toContain('Number.isInteger(threshold)')
     expect(panel).toContain("t('usage.budgetRouteThresholdInvalid')")
-    expect(panel).toContain('window.pocketai.setUsageBudget(daily, monthly, budgetHardBlockDraft, budgetWarnDraft, budgetRouteDivertDraft, threshold, budgetOfflineFallbackDraft)')
+    expect(panel).toContain('window.pocketai.setUsageBudget(daily, monthly, budgetHardBlockDraft, budgetWarnDraft, budgetRouteDivertDraft, threshold, budgetOfflineFallbackDraft, budgetPrivacyLocalDraft)')
+  })
+
+  it('路线④深化：隐私自动路由配置缺省关（仅 "1" 开启），设置页/服务/IPC 贯通', () => {
+    const repo = read('src/main/db/repositories/app-config.repo.ts')
+    expect(repo).toContain("ROUTE_PRIVACY_LOCAL_ENABLED: 'route_privacy_local_enabled'")
+    expect(repo).toContain('isRoutePrivacyLocalEnabled(): boolean')
+    expect(repo).toContain("return this.get(KEYS.ROUTE_PRIVACY_LOCAL_ENABLED) === '1'")
+    expect(repo).toContain('setRoutePrivacyLocalEnabled(enabled: boolean): void')
+    const ipc = read('src/main/ipc/handlers/messages.ts')
+    expect(ipc).toContain('setRoutePrivacyLocalEnabled(routePrivacyLocalEnabled)')
+    const usage = read('src/main/usage/usage-service.ts')
+    expect(usage).toContain('routePrivacyLocalEnabled: appConfigRepo.isRoutePrivacyLocalEnabled()')
+    expect(read('src/shared/types.ts')).toContain('routePrivacyLocalEnabled?: boolean')
+    const panel = read('src/renderer/src/modules/settings/UsagePanel.tsx')
+    expect(panel).toContain('data-testid="usage-route-privacy-local-toggle"')
+    expect(panel).toContain('data-testid="usage-route-privacy-local-state"')
+    expect(panel).toContain('setBudgetPrivacyLocalDraft(budget.routePrivacyLocalEnabled ?? false)')
+    // 隐私原因码与四语气泡文案
+    expect(read('src/shared/model-route-codes.ts')).toContain("'privacy_sensitive_to_local'")
+    const bubble = read('src/renderer/src/modules/chat/MessageBubble.tsx')
+    expect(bubble).toContain("case 'privacy_sensitive_to_local':")
+    expect(bubble).toContain("t('chat.routeReason.privacySensitive')")
   })
 
   it('用量服务回传设置：budget 状态带 routeDivertEnabled / routeDivertThreshold', () => {
@@ -208,7 +238,8 @@ describe('路线④契约闸门：路由快照与原因上屏（阶段1/3/4）',
       'cloud_primary_simple_task',
       'local_primary_agent_to_cloud',
       'local_primary_attachment_to_cloud',
-      'local_primary_ollama_missing_fallback'
+      'local_primary_ollama_missing_fallback',
+      'privacy_sensitive_to_local'
     ]) {
       expect(bubble).toContain(`case '${code}':`)
     }
@@ -217,7 +248,7 @@ describe('路线④契约闸门：路由快照与原因上屏（阶段1/3/4）',
 })
 
 describe('路线④契约闸门：四语文案一致性（阶段4）', () => {
-  const allKeys = [...ROUTE_REASON_KEYS, ...BUDGET_ROUTE_KEYS, ...OFFLINE_FALLBACK_KEYS]
+  const allKeys = [...ROUTE_REASON_KEYS, ...BUDGET_ROUTE_KEYS, ...OFFLINE_FALLBACK_KEYS, ...PRIVACY_ROUTE_KEYS]
 
   it('新增键在 zh/en/ja/ko 全部存在且非空', () => {
     for (const [lang, dict] of Object.entries(dicts)) {
@@ -238,6 +269,9 @@ describe('路线④契约闸门：四语文案一致性（阶段4）', () => {
       expect(panel, `UsagePanel 未引用 ${key}`).toContain(`'${key}'`)
     }
     for (const key of OFFLINE_FALLBACK_KEYS) {
+      expect(panel, `UsagePanel 未引用 ${key}`).toContain(`'${key}'`)
+    }
+    for (const key of PRIVACY_ROUTE_KEYS) {
       expect(panel, `UsagePanel 未引用 ${key}`).toContain(`'${key}'`)
     }
   })

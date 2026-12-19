@@ -72,6 +72,8 @@ export const UsagePanel: React.FC = () => {
   const [budgetRouteThresholdDraft, setBudgetRouteThresholdDraft] = useState('80')
   // 路线④阶段4补充：云端不可达时自动回落本地开关（缺省开）
   const [budgetOfflineFallbackDraft, setBudgetOfflineFallbackDraft] = useState(true)
+  // 路线④深化：隐私敏感内容自动分流本地开关（缺省关）
+  const [budgetPrivacyLocalDraft, setBudgetPrivacyLocalDraft] = useState(false)
   const [budgetSaving, setBudgetSaving] = useState(false)
 
   const openDetail = useCallback(async (id: string, title: string) => {
@@ -187,7 +189,7 @@ export const UsagePanel: React.FC = () => {
     }
     setBudgetSaving(true)
     try {
-      const next = await window.pocketai.setUsageBudget(daily, monthly, budgetHardBlockDraft, budgetWarnDraft, budgetRouteDivertDraft, threshold, budgetOfflineFallbackDraft)
+      const next = await window.pocketai.setUsageBudget(daily, monthly, budgetHardBlockDraft, budgetWarnDraft, budgetRouteDivertDraft, threshold, budgetOfflineFallbackDraft, budgetPrivacyLocalDraft)
       // 失败 ⇒ 不写 budget、不关编辑态（§214：今天会把 limit/cost 显示成「未设置」并报「已保存」）
       if (hasIpcFailed(next)) {
         toast.error(t('common.opFailed', { msg: ipcFailText(next, t('common.unknownError')) }))
@@ -201,7 +203,7 @@ export const UsagePanel: React.FC = () => {
     } finally {
       setBudgetSaving(false)
     }
-  }, [budgetDailyDraft, budgetMonthlyDraft, budgetHardBlockDraft, budgetWarnDraft, budgetRouteDivertDraft, budgetRouteThresholdDraft, budgetOfflineFallbackDraft, t, toast])
+  }, [budgetDailyDraft, budgetMonthlyDraft, budgetHardBlockDraft, budgetWarnDraft, budgetRouteDivertDraft, budgetRouteThresholdDraft, budgetOfflineFallbackDraft, budgetPrivacyLocalDraft, t, toast])
 
   const reload = useCallback(() => load(days), [days, load])
 
@@ -285,6 +287,7 @@ export const UsagePanel: React.FC = () => {
                   setBudgetRouteDivertDraft(budget.routeDivertEnabled ?? true)
                   setBudgetRouteThresholdDraft(String(budget.routeDivertThreshold ?? 80))
                   setBudgetOfflineFallbackDraft(budget.routeOfflineFallbackEnabled ?? true)
+                  setBudgetPrivacyLocalDraft(budget.routePrivacyLocalEnabled ?? false)
                 }
                 setBudgetEditing((v) => !v)
               }}
@@ -319,6 +322,13 @@ export const UsagePanel: React.FC = () => {
               {(budget.routeOfflineFallbackEnabled ?? true)
                 ? t('usage.routeOfflineFallbackStateOn')
                 : t('usage.routeOfflineFallbackStateOff')}
+            </div>
+          )}
+          {!budgetEditing && (
+            <div className="mt-0.5 text-[10px] text-[var(--color-text-muted)]" data-testid="usage-route-privacy-local-state">
+              {(budget.routePrivacyLocalEnabled ?? false)
+                ? t('usage.routePrivacyLocalStateOn')
+                : t('usage.routePrivacyLocalStateOff')}
             </div>
           )}
           {budgetEditing && (
@@ -398,6 +408,18 @@ export const UsagePanel: React.FC = () => {
               <span>{t('usage.routeOfflineFallback')}</span>
             </label>
             <div className="mt-1 text-[10px] text-[var(--color-text-muted)]">{t('usage.routeOfflineFallbackHint')}</div>
+            {/* 路线④深化：隐私敏感内容自动分流本地（仅 cloudPrimary、本地过硬门禁时生效，缺省关） */}
+            <label className="mt-1.5 flex items-center gap-2 text-[11px] text-[var(--color-text-muted)] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={budgetPrivacyLocalDraft}
+                onChange={(e) => setBudgetPrivacyLocalDraft(e.target.checked)}
+                className="cursor-pointer"
+                data-testid="usage-route-privacy-local-toggle"
+              />
+              <span>{t('usage.routePrivacyLocal')}</span>
+            </label>
+            <div className="mt-1 text-[10px] text-[var(--color-text-muted)]">{t('usage.routePrivacyLocalHint')}</div>
             </>
           )}
         </div>

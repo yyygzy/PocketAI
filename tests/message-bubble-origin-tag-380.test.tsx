@@ -115,6 +115,11 @@ describe('消息气泡路由原因提示', () => {
     expect(screen.getByTestId('message-route-reason').textContent).toContain('云端不可达')
   })
 
+  it('隐私敏感内容分流本地 ⇒ 显示对应路由原因文案', () => {
+    renderWithMeta(meta('privacy_sensitive_to_local'))
+    expect(screen.getByTestId('message-route-reason').textContent).toContain('隐私敏感内容')
+  })
+
   it('常规路由（cloud_only）⇒ 不显示路由原因提示', () => {
     renderWithMeta(meta('cloud_only', false))
     expect(screen.queryByTestId('message-route-reason')).toBeNull()

@@ -499,6 +499,8 @@ export interface UsageBudgetStatus {
   routeDivertThreshold?: number
   /** 路线④阶段4补充：云端不可达时是否自动回落本地（缺省开） */
   routeOfflineFallbackEnabled?: boolean
+  /** 路线④深化：隐私敏感内容是否自动分流本地（缺省关） */
+  routePrivacyLocalEnabled?: boolean
 }
 
 /** 预算 80% 软预警事件（同一周期只发一次；纯阈值判定结果，不含展示口径） */

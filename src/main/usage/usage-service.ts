@@ -514,7 +514,8 @@ class UsageService {
       warn: appConfigRepo.isUsageBudgetWarnEnabled(),
       routeDivertEnabled: appConfigRepo.isRouteBudgetDivertEnabled(),
       routeDivertThreshold: appConfigRepo.getRouteBudgetDivertThresholdPercent(),
-      routeOfflineFallbackEnabled: appConfigRepo.isRouteOfflineFallbackEnabled()
+      routeOfflineFallbackEnabled: appConfigRepo.isRouteOfflineFallbackEnabled(),
+      routePrivacyLocalEnabled: appConfigRepo.isRoutePrivacyLocalEnabled()
     }
   }
 

@@ -13,6 +13,7 @@ import type { ModelCapabilitySnapshot } from './model-capability-cache'
 import type { RouteReasonCode, RouteEstimatedCost, RouteBudgetSnapshot } from '../../shared/model-route-codes'
 import { computeUsageCost, currencySymbolOf, priceKey } from '../../shared/usage-pricing'
 import { DEFAULT_AGENT_OUTPUT_TOKENS } from '../../shared/model-window'
+import { detectPrivacySignal } from '../../shared/privacy-signal'
 
 // ─── 模式 3 分流关键词表（简单任务 → Ollama） ──────────────────────────
 // 中文 + 英文混合，regex.test 不区分大小写
@@ -44,7 +45,20 @@ const COMPLEX_TASK_PATTERNS = [
   /性能.*优化|performance.*optim/,
   /安全.*审计|security.*audit/,
   /代码.*review|code review/,
+  // 路线④深化：补充分析/对比/规划/推导类高推理负担信号，保守走云端
+  /分析|analy[sz]e/,
+  /对比|比较|compare/,
+  /规划|plan(?:ning)?\b/,
+  /推导|证明|prove\b/,
 ]
+
+/** 路线④深化：关键词之外的保守复杂信号（代码块/超长输入/多问句） */
+function hasComplexShape(userInput: string): boolean {
+  if (userInput.includes('```')) return true
+  if (userInput.length > 1500) return true
+  const questions = userInput.match(/[?？]/g)
+  return (questions?.length ?? 0) >= 3
+}
 
 /** 路由判定所需的上下文（engine.ts run() 入口一次性提供） */
 export interface RouteContext {
@@ -73,6 +87,11 @@ export interface RouteContext {
    * 只有云端策略且最终落在云端、本地通过硬禁区与上下文门禁时才分流本地。
    */
   budget?: RouteBudgetSnapshot | null
+  /**
+   * 路线④深化：隐私数据不出机开关（缺省关；调用方读设置页开关后注入）。
+   * 开启时 cloudPrimary 下检测到隐私敏感内容且本地过硬门禁 → 自动分流本地 Ollama。
+   */
+  privacyLocalEnabled?: boolean
 }
 
 /** 该 provider 是否是本地 Ollama（预算分流只许落到本地，绝不切到其他云端） */
@@ -180,8 +199,32 @@ export function decideRoute(
   ctx?: RouteContext,
 ): RouteDecision {
   const core = decideRouteCore(originalCloudTarget, rawStrategy, ctx)
-  const decision = maybeDivertForBudget(core, ctx)
+  // 路线④深化：隐私优先于预算分流（都落本地，但原因码要如实反映先命中的是隐私）
+  const privacy = maybeDivertForPrivacy(core, ctx)
+  const decision = maybeDivertForBudget(privacy, ctx)
   return { ...decision, estimatedCost: estimateDecisionCost(decision.target, ctx) }
+}
+
+/**
+ * 路线④深化：隐私敏感内容自动路由本地。
+ * 只在 cloudPrimary（云端为主、本地为辅）且最终落云端时生效；cloudOnly 是用户显式要求线上模型，不越权改道。
+ * 本地仍须通过与模式 3 相同的硬禁区与上下文门禁；不满足则保持云端（不静默失败）。
+ */
+function maybeDivertForPrivacy(decision: RouteDecision, ctx?: RouteContext): RouteDecision {
+  if (!ctx?.privacyLocalEnabled) return decision
+  if (decision.strategy !== 'cloudPrimary') return decision
+  if (isLocalProvider(decision.target.providerId)) return decision
+  const signal = detectPrivacySignal(ctx.userInput)
+  if (!signal) return decision
+  const local = pickLocalCandidate(ctx)
+  if (!local) return decision
+  return {
+    target: { providerId: local.providerId, model: local.model },
+    reason: `检测到隐私敏感内容（${signal.label}）→ 数据不出机，分流本地 Ollama（${local.model} · tier=${local.tier}）`,
+    strategy: decision.strategy,
+    reasonCode: 'privacy_sensitive_to_local',
+    tier: local.tier
+  }
 }
 
 /**
@@ -498,6 +541,16 @@ function decideCloudPrimary(originalCloudTarget: ChatTarget, ctx?: RouteContext)
     return {
       target: originalCloudTarget,
       reason: '线主本从 · 检测到复杂任务关键词 → 云端',
+      strategy: 'cloudPrimary',
+      reasonCode: 'cloud_primary_complex_task',
+    }
+  }
+  // 路线④深化：关键词之外的保守复杂信号（代码块/长输入/多问句）同样走云端，
+  // 宁可少分流也不把长上下文/多步推理误塞给本地小模型。
+  if (hasComplexShape(ctx.userInput)) {
+    return {
+      target: originalCloudTarget,
+      reason: '线主本从 · 检测到复杂任务信号（代码块/长输入/多问句）→ 云端',
       strategy: 'cloudPrimary',
       reasonCode: 'cloud_primary_complex_task',
     }

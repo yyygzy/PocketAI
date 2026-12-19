@@ -1811,6 +1811,13 @@ class AgentEngine {
       // 让后续所有 setup（文本协议判断、窗口估算、摘要、规划）都用 finalTarget。
       {
         const routeInput = typeof content === 'string' ? content : ''
+        // 路线④深化：隐私敏感内容自动分流本地开关（缺省关；读取异常按关处理）
+        let privacyLocalEnabled = false
+        try {
+          privacyLocalEnabled = appConfigRepo.isRoutePrivacyLocalEnabled()
+        } catch {
+          privacyLocalEnabled = false
+        }
         const routeCtx: RouteContext = {
           userInput: routeInput,
           hasAttachments: !!(payload.attachments && payload.attachments.length > 0),
@@ -1824,7 +1831,8 @@ class AgentEngine {
           }),
           capabilitiesFor: getModelCapabilitiesSync,
           pricing: getUsagePricing(),
-          budget: readRouteBudgetSnapshot()
+          budget: readRouteBudgetSnapshot(),
+          privacyLocalEnabled
         }
         const routeDecision: RouteDecision = decideRoute(target, readStrategyConfig(), routeCtx)
         // 入口预检没有上下文，只能拦「无 Ollama」；带 agentMode/附件的硬禁区在这里才判出来。
@@ -1839,6 +1847,9 @@ class AgentEngine {
         }
         if (routeDecision.budgetDiverted) {
           logger.warn(`[route] 预算压力分流本地：${routeDecision.reason}`)
+        }
+        if (routeDecision.reasonCode === 'privacy_sensitive_to_local') {
+          logger.info(`[route] 隐私敏感内容分流本地：${routeDecision.reason}`)
         }
         target = routeDecision.target
         runStrategy = routeDecision.strategy

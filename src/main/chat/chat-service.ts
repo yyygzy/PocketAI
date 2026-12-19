@@ -1114,6 +1114,13 @@ class ChatService {
     } catch {
       offlineFallbackEnabled = true
     }
+    // 路线④深化：隐私敏感内容自动分流本地开关（缺省关；配置读取异常按关处理，不改变既有行为）
+    let privacyLocalEnabled = false
+    try {
+      privacyLocalEnabled = appConfigRepo.isRoutePrivacyLocalEnabled()
+    } catch {
+      privacyLocalEnabled = false
+    }
     const estTokens = estimateRouteTokens({ userInput, ...estimateInput })
     const pricing = getUsagePricing()
     const budget = readRouteBudgetSnapshot()
@@ -1125,7 +1132,8 @@ class ChatService {
         estTokens,
         capabilitiesFor: getModelCapabilitiesSync,
         pricing,
-        budget
+        budget,
+        privacyLocalEnabled
       }
       const decision = decideRoute(target, strategy, ctx)
       if (decision.hardFail) {
@@ -1133,6 +1141,9 @@ class ChatService {
       }
       if (decision.budgetDiverted) {
         logger.warn(`[route] 预算压力分流本地：${decision.reason}`)
+      }
+      if (decision.reasonCode === 'privacy_sensitive_to_local') {
+        logger.info(`[route] 隐私敏感内容分流本地：${decision.reason}`)
       }
       // 路线④阶段3：只有「云端优先（cloudPrimary）且本轮落在云端」的普通对话，
       // 才预先备好明确网络不可达时的本地回落候选（本地须过硬禁区与上下文门禁）。

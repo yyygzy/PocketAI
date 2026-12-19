@@ -36,6 +36,8 @@ function routeReasonLabel(t: (key: string) => string, code?: ChatRouteMeta['reas
       return t('chat.routeReason.budgetWarn')
     case 'cloud_unreachable_to_local':
       return t('chat.routeReason.cloudUnreachable')
+    case 'privacy_sensitive_to_local':
+      return t('chat.routeReason.privacySensitive')
     case 'cloud_primary_simple_task':
       return t('chat.routeReason.cloudPrimarySimpleTask')
     case 'local_primary_agent_to_cloud':

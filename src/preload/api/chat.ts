@@ -48,8 +48,8 @@ export function createChatApi(IPC: typeof import('../../shared/types').IPC) {
       ipcRenderer.invoke(IPC.USAGE_MODELS),
     getUsageBudget: (): Promise<import('../../shared/types').UsageBudgetStatus> =>
       ipcRenderer.invoke(IPC.USAGE_BUDGET_GET),
-    setUsageBudget: (daily: number | null, monthly: number | null, hardBlock?: boolean, warn?: boolean, routeDivertEnabled?: boolean, routeDivertThreshold?: number, routeOfflineFallbackEnabled?: boolean): Promise<import('../../shared/types').UsageBudgetStatus> =>
-      ipcRenderer.invoke(IPC.USAGE_BUDGET_SET, daily, monthly, hardBlock, warn, routeDivertEnabled, routeDivertThreshold, routeOfflineFallbackEnabled),
+    setUsageBudget: (daily: number | null, monthly: number | null, hardBlock?: boolean, warn?: boolean, routeDivertEnabled?: boolean, routeDivertThreshold?: number, routeOfflineFallbackEnabled?: boolean, routePrivacyLocalEnabled?: boolean): Promise<import('../../shared/types').UsageBudgetStatus> =>
+      ipcRenderer.invoke(IPC.USAGE_BUDGET_SET, daily, monthly, hardBlock, warn, routeDivertEnabled, routeDivertThreshold, routeOfflineFallbackEnabled, routePrivacyLocalEnabled),
     getUsageDetail: (days?: number, limit?: number, conversationId?: string, assistantId?: string | null): Promise<UsageDetailResult> =>
       ipcRenderer.invoke(IPC.USAGE_DETAIL_GET, days, limit, conversationId, assistantId),
     exportUsageCsv: (

@@ -130,6 +130,73 @@ describe('原因码：每个分支都有稳定、可判断的 reasonCode', () =>
   })
 })
 
+describe('路线④深化：隐私自动路由与复杂度增强', () => {
+  it('隐私开关开启 + cloudPrimary + 敏感内容 ⇒ 分流本地并标记原因码', () => {
+    const d = decideRoute(cloudTarget, 'cloudPrimary', {
+      ...simpleCtx,
+      userInput: '我的身份证号是110105199003071234',
+      privacyLocalEnabled: true
+    })
+    expect(d.reasonCode).toBe('privacy_sensitive_to_local')
+    expect(d.target.providerId).toBe(OLLAMA_ID)
+    expect(d.strategy).toBe('cloudPrimary')
+    expect(d.budgetDiverted).toBeFalsy()
+  })
+
+  it('隐私开关缺省/关闭 ⇒ 保持既有云端路由；cloudOnly 不被隐私改道', () => {
+    const sensitiveCtx = { ...simpleCtx, userInput: '我的身份证号是110105199003071234' }
+    expect(decideRoute(cloudTarget, 'cloudPrimary', sensitiveCtx).reasonCode).toBe('cloud_primary_default_cloud')
+    expect(
+      decideRoute(cloudTarget, 'cloudPrimary', { ...sensitiveCtx, privacyLocalEnabled: false }).reasonCode
+    ).toBe('cloud_primary_default_cloud')
+    expect(decideRoute(cloudTarget, 'cloudOnly', { ...sensitiveCtx, privacyLocalEnabled: true }).reasonCode).toBe(
+      'cloud_only'
+    )
+  })
+
+  it('隐私命中但本地不可用/过硬门禁失败 ⇒ 保持云端不静默失败', () => {
+    state.providers = [{ id: CLOUD_ID, type: 'openai-compatible' }]
+    const missing = decideRoute(cloudTarget, 'cloudPrimary', {
+      ...simpleCtx,
+      userInput: '我的手机号是13800138000',
+      privacyLocalEnabled: true
+    })
+    expect(missing.reasonCode).toBe('cloud_primary_ollama_missing')
+    expect(missing.target.providerId).toBe(CLOUD_ID)
+
+    state.providers = [
+      { id: OLLAMA_ID, type: 'ollama' },
+      { id: CLOUD_ID, type: 'openai-compatible' }
+    ]
+    // Agent 模式本地模型未通过 toolsProven 门禁 ⇒ 不分流
+    const agent = decideRoute(cloudTarget, 'cloudPrimary', {
+      ...simpleCtx,
+      userInput: '我的手机号是13800138000',
+      agentMode: true,
+      privacyLocalEnabled: true
+    })
+    expect(agent.reasonCode).toBe('cloud_primary_agent_unsupported')
+    expect(agent.target.providerId).toBe(CLOUD_ID)
+  })
+
+  it('复杂度增强：代码块 / 超长输入 / 多问句 / 分析类关键词均保守走云端', () => {
+    const complex = [
+      '把这段翻译成英文\n```ts\nconst a = 1\n```',
+      `把这段翻译成英文 ${'很长的文本'.repeat(400)}`,
+      '这段怎么翻译？为什么要这样？能不能更简洁？',
+      '分析一下这份销售数据'
+    ]
+    for (const userInput of complex) {
+      expect(decideRoute(cloudTarget, 'cloudPrimary', { ...simpleCtx, userInput }).reasonCode, userInput.slice(0, 20)).toBe(
+        'cloud_primary_complex_task'
+      )
+    }
+    expect(decideRoute(cloudTarget, 'cloudPrimary', { ...simpleCtx, userInput: '把这段翻译成英文' }).reasonCode).toBe(
+      'cloud_primary_simple_task'
+    )
+  })
+})
+
 describe('预估成本快照：只随 pricing 注入计算，不改 target', () => {
   const pricing: UsagePricing = {
     currency: 'USD',
