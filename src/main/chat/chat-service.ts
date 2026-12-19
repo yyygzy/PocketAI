@@ -563,11 +563,13 @@ class ChatService {
 
       // 2. 会话标题与模型标签
       // 首轮消息：先落截断标题，后台用模型生成短标题（开关可控、失败静默降级）
+      // 标题模型必须跟路由后的实际目标：隐私分流/预算分流到本地的轮次，若仍拿用户手选的云端
+      // 提供商去生成标题，首条敏感消息会被再次发给云端——「数据不出机」就漏在这里。
       runFirstMessageTitle({
         conversationId,
         userContent: content,
-        providerId: targets[0]!.providerId,
-        model: targets[0]!.model
+        providerId: routedTargets[0]!.providerId,
+        model: routedTargets[0]!.model
       })
       conversationRepo.touch(conversationId, {
         // 和 Agent 一样：modelLabel 记路由后的实际模型，selectedModelLabel 保留用户手选值。

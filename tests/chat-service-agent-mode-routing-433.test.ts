@@ -42,7 +42,9 @@ const state = vi.hoisted(() => ({
   // 路线④阶段4补充：云端不可达回落本地开关（缺省开）
   offlineFallbackEnabled: true,
   // 路线④深化：隐私敏感内容自动分流本地开关（缺省关）
-  privacyLocalEnabled: false
+  privacyLocalEnabled: false,
+  // 路线④深化：会话标题实际用的 provider/model（隐私分流后不得再拿手选云端去生成标题）
+  titleCalls: [] as Array<Record<string, unknown>>
 }))
 
 // chat-service 现经 conversation-run.repo→database→portable 顶层读 app.isPackaged；
@@ -79,7 +81,11 @@ vi.mock('../src/main/db/repositories/assistant.repo', () => ({
     get: () => ({ id: 'a1', systemPrompt: '', knowledgeBaseIds: [], skillIds: [] })
   }
 }))
-vi.mock('../src/main/conversation/title-gen', () => ({ runFirstMessageTitle: () => {} }))
+vi.mock('../src/main/conversation/title-gen', () => ({
+  runFirstMessageTitle: (args: Record<string, unknown>) => {
+    state.titleCalls.push(args)
+  }
+}))
 vi.mock('../src/main/assistant/prompt-template', () => ({ renderPrompt: (tpl: string) => tpl }))
 vi.mock('../src/main/assistant/skills', () => ({ buildSkillsContext: () => '' }))
 vi.mock('../src/main/knowledge/rag', () => ({
@@ -208,6 +214,8 @@ beforeEach(() => {
   state.routeDivertEnabled = true
   state.routeDivertThreshold = 80
   state.offlineFallbackEnabled = true
+  state.privacyLocalEnabled = false
+  state.titleCalls.length = 0
 })
 
 describe('chat:send agentMode 动态路由', () => {
@@ -467,6 +475,56 @@ describe('chat:send 云端不可达回落本地', () => {
     expect(state.emitted).not.toContain(IPC.CHAT_DONE_EVENT)
     expect(state.providerUpdates).toHaveLength(0)
     expect(state.updateContents).toContainEqual({ id: 'm-assistant', status: 'error' })
+  })
+})
+
+// 路线④深化：隐私敏感内容自动分流本地（数据不出机）
+describe('chat:send 隐私敏感内容自动分流', () => {
+  const sensitivePayload = () => ({ ...basePayload(), content: '我的手机号是13800138000，帮我核对一下' })
+
+  it('cloudPrimary + 开关开启 + 敏感内容 ⇒ 分流本地，且标题模型也用本地目标（不把首条敏感内容再发云端）', async () => {
+    state.strategy = 'cloudPrimary'
+    state.privacyLocalEnabled = true
+
+    await chatService.send(sensitivePayload(), emit)
+
+    expect(state.adapterTargets, '敏感内容不得发往云端').toEqual(['ollama-id'])
+    expect(state.adapterModels).toEqual(['local-model'])
+    expect(state.insertRows.find((r) => r.role === 'assistant')).toMatchObject({
+      provider: 'ollama-id',
+      model: 'local-model'
+    })
+    expect(state.titleCalls[0], '标题模型必须跟路由后的实际目标').toMatchObject({
+      providerId: 'ollama-id',
+      model: 'local-model'
+    })
+    const done = state.events.find((e) => e.channel === IPC.CHAT_DONE_EVENT)!.data as {
+      routeMeta?: Record<string, unknown>
+    }
+    expect(done.routeMeta).toMatchObject({
+      providerId: 'ollama-id',
+      strategy: 'cloudPrimary',
+      local: true,
+      reasonCode: 'privacy_sensitive_to_local'
+    })
+  })
+
+  it('开关缺省关闭 ⇒ 敏感内容维持既有云端路由（不惊扰现有行为）', async () => {
+    state.strategy = 'cloudPrimary'
+
+    await chatService.send(sensitivePayload(), emit)
+
+    expect(state.adapterTargets).toEqual(['p1'])
+    expect(state.titleCalls[0]).toMatchObject({ providerId: 'p1', model: 'm1' })
+  })
+
+  it('cloudOnly + 开关开启 ⇒ 不越权改道，仍是用户显式要求的云端', async () => {
+    state.strategy = 'cloudOnly'
+    state.privacyLocalEnabled = true
+
+    await chatService.send(sensitivePayload(), emit)
+
+    expect(state.adapterTargets).toEqual(['p1'])
   })
 })
 
