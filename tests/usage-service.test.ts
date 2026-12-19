@@ -65,7 +65,7 @@ vi.mock('../src/main/db/repositories/app-config.repo', () => ({
   }
 }))
 
-import { parseUsageJson, localDateKey, aggregateUsage, aggregateConversationUsage, aggregateAssistantUsage, aggregateUsageDetail, aggregateSideUsageDetail, buildUsageDetailScope, usageService, type UsageRow, type UsageConversationRow, type UsageAssistantRow, type UsageDetailRow } from '../src/main/usage/usage-service'
+import { parseUsageJson, localDateKey, aggregateUsage, aggregateConversationUsage, aggregateAssistantUsage, aggregateUsageDetail, aggregateSideUsageDetail, buildUsageDetailScope, usageService, pickRouteBudgetPressure, type UsageRow, type UsageConversationRow, type UsageAssistantRow, type UsageDetailRow } from '../src/main/usage/usage-service'
 import { USAGE_UNKNOWN_ASSISTANT_ID } from '../src/shared/types'
 import type { UsageEventDetailRow, UsageEventRow } from '../src/main/db/repositories/usage-event.repo'
 
@@ -670,5 +670,49 @@ describe('旁路调用计量（usage_events）', () => {
       { ...evRow({ id: 'ev2' }), ...asstEvents[1]! }
     ])
     expect(asst.reduce((n, a) => n + a.cost, 0)).toBeCloseTo(total.totals.cost, 6)
+  })
+})
+
+// 路线④阶段2：预算状态 → 路由压力快照的纯判定
+describe('pickRouteBudgetPressure（路由前预算压力快照）', () => {
+  const base = {
+    hardBlock: false,
+    warn: true,
+    daily: null as number | null,
+    monthly: null as number | null,
+    todayCost: 0,
+    monthCost: 0
+  }
+
+  it('未开开关或未达阈值 ⇒ null（无压力，路由行为不变）', () => {
+    expect(pickRouteBudgetPressure({ ...base, hardBlock: false, warn: false, daily: 10, todayCost: 99 })).toBeNull()
+    expect(pickRouteBudgetPressure({ ...base, daily: 10, todayCost: 7.99 })).toBeNull()
+    expect(pickRouteBudgetPressure({ ...base, daily: null, monthly: null })).toBeNull()
+    expect(pickRouteBudgetPressure({ ...base, daily: 0, todayCost: 5 })).toBeNull()
+  })
+
+  it('软预警：达到上限 80%（含等号）⇒ warn，daily 先于 monthly', () => {
+    expect(pickRouteBudgetPressure({ ...base, daily: 10, todayCost: 8 })).toEqual({
+      level: 'warn', scope: 'daily', cost: 8, limit: 10
+    })
+    expect(pickRouteBudgetPressure({ ...base, daily: 10, todayCost: 8.5, monthly: 100, monthCost: 90 })).toEqual({
+      level: 'warn', scope: 'daily', cost: 8.5, limit: 10
+    })
+    expect(pickRouteBudgetPressure({ ...base, daily: null, monthly: 100, monthCost: 80 })).toEqual({
+      level: 'warn', scope: 'monthly', cost: 80, limit: 100
+    })
+  })
+
+  it('硬停优先：开启硬阻断且已花 >= 上限 ⇒ hard_stop（即使软预警也开了）', () => {
+    expect(pickRouteBudgetPressure({ ...base, hardBlock: true, warn: true, daily: 10, todayCost: 12, monthly: 100, monthCost: 30 })).toEqual({
+      level: 'hard_stop', scope: 'daily', cost: 12, limit: 10
+    })
+    expect(pickRouteBudgetPressure({ ...base, hardBlock: true, warn: true, daily: 10, todayCost: 5, monthly: 100, monthCost: 120 })).toEqual({
+      level: 'hard_stop', scope: 'monthly', cost: 120, limit: 100
+    })
+    // 硬阻断开着但未达上限 → 不产生硬停，交给软预警判定
+    expect(pickRouteBudgetPressure({ ...base, hardBlock: true, warn: true, daily: 10, todayCost: 8.5 })).toEqual({
+      level: 'warn', scope: 'daily', cost: 8.5, limit: 10
+    })
   })
 })

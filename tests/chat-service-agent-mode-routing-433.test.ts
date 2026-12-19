@@ -16,6 +16,18 @@ const state = vi.hoisted(() => ({
   adapterModels: [] as string[],
   strategy: 'cloudOnly' as string | null,
   providerList: [] as Array<{ id: string; type: string }>,
+  // 路线④阶段2：预算相关可操控状态
+  currency: 'CNY' as 'CNY' | 'USD',
+  hardBlockEnabled: false,
+  exceeded: null as { scope: 'daily' | 'monthly'; cost: number; limit: number } | null,
+  budgetStatus: null as {
+    hardBlock: boolean
+    warn: boolean
+    daily: number | null
+    monthly: number | null
+    todayCost: number
+    monthCost: number
+  } | null,
   insertRows: [] as Array<Record<string, unknown>>,
   updateContents: [] as Array<{ id: string; status: string }>,
   emitted: [] as string[]
@@ -92,14 +104,19 @@ vi.mock('../src/main/agent/engine', () => ({
   }
 }))
 vi.mock('../src/main/error', () => ({ errMsg: (e: unknown) => String(e), isAbortError: () => false }))
-vi.mock('../src/main/usage/usage-service', () => ({ usageService: { checkBudgetExceeded: () => null } }))
+vi.mock('../src/main/usage/usage-service', () => ({
+  usageService: {
+    checkBudgetExceeded: () => state.exceeded,
+    getBudgetStatus: () => state.budgetStatus
+  }
+}))
 vi.mock('../src/main/usage/pricing-config', () => ({
-  getUsagePricing: () => ({ prices: {} as Record<string, unknown> })
+  getUsagePricing: () => ({ currency: state.currency, prices: {} as Record<string, unknown> })
 }))
 vi.mock('../src/main/usage/budget-warn', () => ({ checkAndBroadcastBudgetWarnings: () => {} }))
 vi.mock('../src/main/db/repositories/app-config.repo', () => ({
   appConfigRepo: {
-    isUsageBudgetHardBlockEnabled: () => false,
+    isUsageBudgetHardBlockEnabled: () => state.hardBlockEnabled,
     getEffective: () => state.strategy
   }
 }))
@@ -152,6 +169,10 @@ beforeEach(() => {
   state.adapterModels.length = 0
   state.strategy = 'cloudOnly'
   state.providerList = [{ id: 'ollama-id', type: 'ollama' }]
+  state.currency = 'CNY'
+  state.hardBlockEnabled = false
+  state.exceeded = null
+  state.budgetStatus = null
   state.insertRows.length = 0
   state.updateContents.length = 0
   state.emitted.length = 0
@@ -218,5 +239,84 @@ describe('chat:send 普通对话模型策略线路', () => {
 
     expect(state.adapterTargets).toEqual(['p1'])
     expect(state.adapterModels).toEqual(['m1'])
+  })
+})
+
+// 路线④阶段2：预算压力感知分流（普通对话与 agentMode 入口）
+describe('chat:send 预算感知分流', () => {
+  const hardStopStatus = {
+    hardBlock: true,
+    warn: true,
+    daily: 10,
+    monthly: null,
+    todayCost: 12,
+    monthCost: 0
+  }
+
+  it('cloudOnly + 预算硬停 + 本地可用 ⇒ 分流本地 Ollama，不抛 BUDGET_EXCEEDED、正常落库', async () => {
+    state.hardBlockEnabled = true
+    state.exceeded = { scope: 'daily', cost: 12, limit: 10 }
+    state.budgetStatus = hardStopStatus
+
+    await chatService.send(basePayload(), emit)
+
+    expect(state.adapterTargets).toEqual(['ollama-id'])
+    expect(state.adapterModels).toEqual(['local-model'])
+    expect(state.insertRows.find((r) => r.role === 'assistant')).toMatchObject({
+      provider: 'ollama-id',
+      model: 'local-model'
+    })
+    expect(state.updateContents).toContainEqual({ id: 'm-assistant', status: 'done' })
+    expect(state.emitted).toContain(IPC.CHAT_DONE_EVENT)
+  })
+
+  it('cloudOnly + 预算预警（未开硬停）⇒ 也分流本地 Ollama', async () => {
+    state.budgetStatus = {
+      hardBlock: false,
+      warn: true,
+      daily: null,
+      monthly: 100,
+      todayCost: 0,
+      monthCost: 85
+    }
+
+    await chatService.send(basePayload(), emit)
+
+    expect(state.adapterTargets).toEqual(['ollama-id'])
+    expect(state.adapterModels).toEqual(['local-model'])
+  })
+
+  it('预算硬停 + 无 Ollama ⇒ 保持云端并按 BUDGET_EXCEEDED 拦截，不落消息不拉适配器', async () => {
+    state.hardBlockEnabled = true
+    state.exceeded = { scope: 'daily', cost: 12, limit: 10 }
+    state.budgetStatus = hardStopStatus
+    state.providerList = []
+
+    await expect(chatService.send(basePayload(), emit)).rejects.toThrow('BUDGET_EXCEEDED:daily:10:CNY')
+    expect(state.adapterCalls).toBe(0)
+    expect(state.insertRows).toHaveLength(0)
+  })
+
+  it('localOnly + 硬停 + 本地可用 ⇒ 仍走本地且不被预算拦截', async () => {
+    state.strategy = 'localOnly'
+    state.hardBlockEnabled = true
+    state.exceeded = { scope: 'daily', cost: 12, limit: 10 }
+    state.budgetStatus = hardStopStatus
+
+    await chatService.send(basePayload(), emit)
+
+    expect(state.adapterTargets).toEqual(['ollama-id'])
+    expect(state.adapterModels).toEqual(['local-model'])
+  })
+
+  it('agentMode:true + 硬停 ⇒ 不在 chat-service 预拦，交给引擎先路由再决定', async () => {
+    state.hardBlockEnabled = true
+    state.exceeded = { scope: 'daily', cost: 12, limit: 10 }
+    state.budgetStatus = hardStopStatus
+
+    await chatService.send({ ...basePayload(), agentMode: true }, emit)
+
+    expect(state.runCalls).toHaveLength(1)
+    expect(state.adapterCalls).toBe(0)
   })
 })

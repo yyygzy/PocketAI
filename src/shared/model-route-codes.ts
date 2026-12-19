@@ -21,7 +21,10 @@ export const ROUTE_REASON_CODES = [
   'cloud_primary_context_overflow',
   'cloud_primary_complex_task',
   'cloud_primary_simple_task',
-  'cloud_primary_default_cloud'
+  'cloud_primary_default_cloud',
+  // 路线④阶段2：云端预算压力（预警/硬停）→ 分流本地 Ollama
+  'budget_warn_to_local',
+  'budget_hard_stop_to_local'
 ] as const
 
 export type RouteReasonCode = (typeof ROUTE_REASON_CODES)[number]
@@ -40,4 +43,23 @@ export interface RouteEstimatedCost {
   amount: number
   /** 是否命中计价表（false = 未配价或本地模型，amount 恒为 0） */
   priced: boolean
+}
+
+/**
+ * 路由前的预算压力快照（路线④阶段2）。
+ * 调用方在路由前同步读好注入 RouteContext；decideRoute 本身仍然无 IO。
+ * level：
+ *  - hard_stop：用户开启金额硬停且当前周期已达上限（优先）
+ *  - warn：开启软预警且当前周期已达 80% 阈值（或硬停未开启但已超限）
+ */
+export interface RouteBudgetSnapshot {
+  level: 'hard_stop' | 'warn'
+  /** 触发压力的周期（daily 优先于 monthly） */
+  scope: 'daily' | 'monthly'
+  /** 该周期已花费 */
+  cost: number
+  /** 该周期上限 */
+  limit: number
+  /** 金额币种（与计价配置同源） */
+  currency: 'CNY' | 'USD'
 }

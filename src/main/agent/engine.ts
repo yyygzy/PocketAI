@@ -39,6 +39,7 @@ import { recordChatStreamPerf } from '../steward/perf-probe'
 import { checkAndBroadcastBudgetWarnings, broadcastBudgetStop } from '../usage/budget-warn'
 import { usageService } from '../usage/usage-service'
 import { getUsagePricing } from '../usage/pricing-config'
+import { readRouteBudgetSnapshot } from '../usage/route-budget'
 import { usageEventRepo } from '../db/repositories/usage-event.repo'
 import { ProviderError } from '../providers/types'
 import { conversationRepo } from '../db/repositories/conversation.repo'
@@ -144,7 +145,7 @@ import { isPostEditValidationEnabled } from './post-edit-validation-prefs'
 import { collectEditedPaths, runPostEditValidation } from './post-edit-validation'
 import { providerRepo } from '../db/repositories/provider.repo'
 import { appConfigRepo } from '../db/repositories/app-config.repo'
-import { decideRoute, readStrategyConfig, isDefiniteFail, type RouteDecision, type RouteContext } from './model-router'
+import { decideRoute, readStrategyConfig, isDefiniteFail, isLocalProvider, type RouteDecision, type RouteContext } from './model-router'
 import type { ModelStrategy } from '../../shared/types'
 import { DEFAULT_AGENT_OUTPUT_TOKENS, DEFAULT_MESSAGES_WHEN_WINDOW_UNSET, resolveAgentOutputTokens } from '../../shared/model-window'
 import { isContextOverflowError, trimOldestConversationTurn } from './context-overflow'
@@ -1510,6 +1511,7 @@ class AgentEngine {
     let runRouteReasonCode: RouteDecision['reasonCode'] | undefined
     let runRouteReason: string | undefined
     let runRouteCost: RouteDecision['estimatedCost']
+    let runBudgetDiverted = false
     // 本地模型模式（localOnly）硬失败：数据不出本机是硬约束。Ollama 未配置/不可用时明确拒绝，
     // 绝不静默降级云端。放在 busy guard 与任何状态登记之前——被拒的 run 不动会话状态
     // （见下方 §307 的顺序注释），且错误经 safeHandle 回渲染层换四语话术。
@@ -1821,7 +1823,8 @@ class AgentEngine {
             toolSchemas: tools
           }),
           capabilitiesFor: getModelCapabilitiesSync,
-          pricing: getUsagePricing()
+          pricing: getUsagePricing(),
+          budget: readRouteBudgetSnapshot()
         }
         const routeDecision: RouteDecision = decideRoute(target, readStrategyConfig(), routeCtx)
         // 入口预检没有上下文，只能拦「无 Ollama」；带 agentMode/附件的硬禁区在这里才判出来。
@@ -1834,12 +1837,16 @@ class AgentEngine {
         } else if (routeDecision.strategy !== 'cloudOnly') {
           logger.debug(`[route] strategy=${routeDecision.strategy} kept original: ${target.providerId}/${target.model}`)
         }
+        if (routeDecision.budgetDiverted) {
+          logger.warn(`[route] 预算压力分流本地：${routeDecision.reason}`)
+        }
         target = routeDecision.target
         runStrategy = routeDecision.strategy
         runFromFallback = routeDecision.fromFallback === true
         runRouteReasonCode = routeDecision.reasonCode
         runRouteReason = routeDecision.reason
         runRouteCost = routeDecision.estimatedCost
+        runBudgetDiverted = routeDecision.budgetDiverted === true
         // 模式 4 降级目标也要尽早存好：后面 ctx 创建时直接引用
         runCloudFallback = routeDecision.cloudFallbackTarget
       }
@@ -2433,7 +2440,8 @@ class AgentEngine {
               // 路线④阶段1：决策原因码/理由/预估成本快照
               reasonCode: runRouteReasonCode,
               reason: runRouteReason,
-              estimatedCost: runRouteCost
+              estimatedCost: runRouteCost,
+              budgetDiverted: runBudgetDiverted || undefined
             }
           })(),
           // 阶段 4：脚手架自适应快照——这台模型判成哪档、吃到多长的脚手架模板、拿到多大预算。
@@ -3870,6 +3878,8 @@ class AgentEngine {
     ctx: AgentRunContext,
     checkpoint: (stage: ChatRunStage, stepsDone: number) => void
   ): boolean {
+    // 路线④阶段2：金额硬停管的是「云端花钱」；本轮目标是本地 Ollama（含预算分流到本地）不产生费用，不拦
+    if (isLocalProvider(ctx.target.providerId)) return false
     const overBudget = usageService.getHardBlockExceeded()
     if (!overBudget) return false
     logger.warn(`[agent] 金额预算触顶（${overBudget.scope} ${overBudget.cost}/${overBudget.limit}），本轮收尾停止`)

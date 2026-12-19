@@ -45,7 +45,8 @@ import { getWorkspaceDir } from '../tools/fs-tools'
 import { getUsagePricing } from '../usage/pricing-config'
 import { currencySymbolOf } from '../../shared/usage-pricing'
 import { appConfigRepo } from '../db/repositories/app-config.repo'
-import { decideRoute, readStrategyConfig } from '../agent/model-router'
+import { decideRoute, readStrategyConfig, isLocalProvider } from '../agent/model-router'
+import { readRouteBudgetSnapshot } from '../usage/route-budget'
 import { estimateRouteTokens, type RouteTokenEstimateInput } from '../agent/token-estimate'
 import { getModelCapabilitiesSync } from '../agent/model-capability-cache'
 import { errMsg, isAbortError } from '../error'
@@ -415,7 +416,9 @@ class ChatService {
     const { requestId, conversationId, content, targets, assistantId } = payload
     if (!targets || targets.length === 0) throw new Error('CHAT_NO_TARGET:未选择模型')
 
-    this.assertBudget()
+    // 路线④阶段2：预算闸门不再在这里一刀切：
+    //  - Agent 模式交给引擎（先路由，预算压力可分流本地；目标仍是云端时由 checkHardBudget 收尾）；
+    //  - 普通对话在路由之后按「最终目标是否全本地」决定拦不拦（见 routeChatTargets 之后）。
 
     // P1-5：带 grant 的 Agent 轮次在**建 run 之前**先把渲染端的勾选复核一遍。
     // 越权/不可用直接抛出 `CODE:说明`（经 safeHandle 变成 {ok:false}）：
@@ -526,6 +529,8 @@ class ChatService {
       attachments: payload.attachments,
       systemPrompt: renderedPrompt + (extraSystemPrompt ? `\n${extraSystemPrompt}` : '')
     })
+    // 预算硬停：路由后仍落云端才拦（已分流到本地 Ollama 的轮次免费，不拦）
+    this.assertBudget(routedTargets)
 
     // 主控制器：停止时中断全部目标
     const master = new AbortController()
@@ -1086,6 +1091,8 @@ class ChatService {
   ): ChatTarget[] {
     const strategy = readStrategyConfig()
     const estTokens = estimateRouteTokens({ userInput, ...estimateInput })
+    const pricing = getUsagePricing()
+    const budget = readRouteBudgetSnapshot()
     return targets.map((target) => {
       const decision = decideRoute(target, strategy, {
         userInput,
@@ -1093,10 +1100,14 @@ class ChatService {
         agentMode: false,
         estTokens,
         capabilitiesFor: getModelCapabilitiesSync,
-        pricing: getUsagePricing()
+        pricing,
+        budget
       })
       if (decision.hardFail) {
         throw new Error('LOCAL_MODEL_UNAVAILABLE:本地模型模式要求内容不出本机，但当前场景无法使用本地模型')
+      }
+      if (decision.budgetDiverted) {
+        logger.warn(`[route] 预算压力分流本地：${decision.reason}`)
       }
       return decision.target
     })
@@ -1108,7 +1119,9 @@ class ChatService {
    * （用户可以把币种改成 USD，金额口径与展示符号必须同源）。
    * 未开启或未超限则无操作。
    */
-  private assertBudget(): void {
+  private assertBudget(targets: ChatTarget[] = []): void {
+    // 路线④阶段2：路由后全部目标是本地 Ollama（含预算压力分流到本地）→ 不产生云端花费，不拦
+    if (targets.length > 0 && targets.every((t) => isLocalProvider(t.providerId))) return
     if (!appConfigRepo.isUsageBudgetHardBlockEnabled()) return
     const pricing = getUsagePricing()
     const exceeded = usageService.checkBudgetExceeded(pricing.prices)

@@ -254,3 +254,183 @@ describe('行为基线：快照字段不改变任何既有路由结果', () => {
     })
   })
 })
+
+// ─── 路线④阶段2：成本预算感知分流 ──────────────────────────────────
+describe('阶段2：云端预算压力分流本地（不升云、不跨云端切换、硬禁区不变）', () => {
+  const hardStop = {
+    level: 'hard_stop' as const,
+    scope: 'daily' as const,
+    cost: 12,
+    limit: 10,
+    currency: 'CNY' as const
+  }
+  const warn = {
+    level: 'warn' as const,
+    scope: 'monthly' as const,
+    cost: 85,
+    limit: 100,
+    currency: 'USD' as const
+  }
+  const pricing: UsagePricing = {
+    currency: 'CNY',
+    prices: { [priceKey(CLOUD_ID, 'cloud-model')]: { input: 2, output: 8 } }
+  }
+  const capable = () => ({
+    tools: true,
+    vision: true,
+    capabilitiesDeclared: true,
+    contextTokens: 8192,
+    fetchedAt: 1
+  })
+
+  it('cloudOnly + 预算硬停 ⇒ 分流本地 Ollama，estimatedCost 按本地计 0，reason 写明原因', () => {
+    const d = decideRoute(cloudTarget, 'cloudOnly', {
+      ...simpleCtx,
+      estTokens: 1000,
+      pricing,
+      budget: hardStop
+    })
+    expect(d).toMatchObject({
+      target: { providerId: OLLAMA_ID, model: defaultLocalModel },
+      strategy: 'cloudOnly',
+      reasonCode: 'budget_hard_stop_to_local',
+      tier: 'entry',
+      budgetDiverted: true
+    })
+    expect(d.reason).toContain('云端预算硬停')
+    expect(d.reason).toContain('今日已花 ¥12.00')
+    expect(d.reason).toContain('上限 ¥10.00')
+    expect(d.reason).toContain('分流本地 Ollama')
+    expect(d.estimatedCost).toEqual({
+      currency: 'CNY',
+      inputTokens: 1000,
+      outputTokens: DEFAULT_AGENT_OUTPUT_TOKENS,
+      amount: 0,
+      priced: false
+    })
+    // 绝不能是「从本地降级回云端」方向
+    expect(d.fromFallback).toBeUndefined()
+  })
+
+  it('cloudOnly + 预算预警 ⇒ 分流本地，原因码为 budget_warn_to_local，币种符号与快照同源', () => {
+    const d = decideRoute(cloudTarget, 'cloudOnly', { ...simpleCtx, budget: warn })
+    expect(d).toMatchObject({
+      target: { providerId: OLLAMA_ID, model: defaultLocalModel },
+      reasonCode: 'budget_warn_to_local',
+      budgetDiverted: true
+    })
+    expect(d.reason).toContain('云端预算预警')
+    expect(d.reason).toContain('本月已花 $85.00')
+  })
+
+  it('cloudPrimary 复杂任务 + 硬停 ⇒ 同样分流本地（预算压力覆盖「复杂任务走云端」）', () => {
+    const d = decideRoute(cloudTarget, 'cloudPrimary', {
+      ...simpleCtx,
+      userInput: '帮我重构这个架构模块',
+      budget: hardStop
+    })
+    expect(d).toMatchObject({
+      target: { providerId: OLLAMA_ID, model: defaultLocalModel },
+      strategy: 'cloudPrimary',
+      reasonCode: 'budget_hard_stop_to_local',
+      budgetDiverted: true
+    })
+  })
+
+  it('cloudPrimary 简单任务本就分流本地 ⇒ 保持原原因码，不重复标 budgetDiverted', () => {
+    const d = decideRoute(cloudTarget, 'cloudPrimary', {
+      ...simpleCtx,
+      userInput: '把这段翻译成英文',
+      budget: hardStop
+    })
+    expect(d).toMatchObject({
+      target: { providerId: OLLAMA_ID, model: defaultLocalModel },
+      reasonCode: 'cloud_primary_simple_task'
+    })
+    expect(d.budgetDiverted).toBeUndefined()
+  })
+
+  it('硬禁区不变：Agent 需 toolsProven、附件需 visionProven、超上下文窗口 ⇒ 保持云端', () => {
+    const agentBlocked = decideRoute(cloudTarget, 'cloudOnly', { ...simpleCtx, agentMode: true, budget: hardStop })
+    expect(agentBlocked).toMatchObject({ target: cloudTarget, reasonCode: 'cloud_only' })
+    expect(agentBlocked.budgetDiverted).toBeUndefined()
+
+    const visionBlocked = decideRoute(cloudTarget, 'cloudOnly', { ...simpleCtx, hasAttachments: true, budget: hardStop })
+    expect(visionBlocked.target).toEqual(cloudTarget)
+    expect(visionBlocked.budgetDiverted).toBeUndefined()
+
+    const overflow = decideRoute(cloudTarget, 'cloudOnly', {
+      ...simpleCtx,
+      estTokens: 4000,
+      budget: hardStop,
+      capabilitiesFor: () => ({ ...capable(), contextTokens: 4096 })
+    })
+    expect(overflow.target).toEqual(cloudTarget)
+    expect(overflow.budgetDiverted).toBeUndefined()
+
+    // 能力被证实后放行：toolsProven / visionProven 满足即分流
+    const agentOk = decideRoute(cloudTarget, 'cloudOnly', {
+      ...simpleCtx,
+      agentMode: true,
+      budget: hardStop,
+      capabilitiesFor: capable
+    })
+    expect(agentOk).toMatchObject({
+      target: { providerId: OLLAMA_ID, model: defaultLocalModel },
+      reasonCode: 'budget_hard_stop_to_local',
+      budgetDiverted: true
+    })
+    const visionOk = decideRoute(cloudTarget, 'cloudOnly', {
+      ...simpleCtx,
+      hasAttachments: true,
+      budget: warn,
+      capabilitiesFor: capable
+    })
+    expect(visionOk).toMatchObject({
+      target: { providerId: OLLAMA_ID, model: defaultLocalModel },
+      reasonCode: 'budget_warn_to_local',
+      budgetDiverted: true
+    })
+  })
+
+  it('无 Ollama / 无预算压力 ⇒ 保持云端原决策', () => {
+    expect(decideRoute(cloudTarget, 'cloudOnly', { ...simpleCtx, budget: null }).target).toEqual(cloudTarget)
+    expect(decideRoute(cloudTarget, 'cloudOnly', { ...simpleCtx, budget: null }).budgetDiverted).toBeUndefined()
+
+    state.providers = [{ id: CLOUD_ID, type: 'openai-compatible' }]
+    const noOllama = decideRoute(cloudTarget, 'cloudOnly', { ...simpleCtx, budget: hardStop })
+    expect(noOllama.target).toEqual(cloudTarget)
+    expect(noOllama.budgetDiverted).toBeUndefined()
+  })
+
+  it('localOnly / localPrimary 不升云：有预算压力仍走本地；无 Ollama 时 localOnly 仍硬失败', () => {
+    const localOnly = decideRoute(cloudTarget, 'localOnly', { ...simpleCtx, budget: hardStop })
+    expect(localOnly).toMatchObject({
+      target: { providerId: OLLAMA_ID, model: defaultLocalModel },
+      reasonCode: 'local_selected'
+    })
+    expect(localOnly.budgetDiverted).toBeUndefined()
+
+    const localPrimary = decideRoute(cloudTarget, 'localPrimary', { ...simpleCtx, budget: warn })
+    expect(localPrimary).toMatchObject({
+      target: { providerId: OLLAMA_ID, model: defaultLocalModel },
+      reasonCode: 'local_selected'
+    })
+
+    state.providers = [{ id: CLOUD_ID, type: 'openai-compatible' }]
+    const hardFail = decideRoute(cloudTarget, 'localOnly', { ...simpleCtx, budget: hardStop })
+    expect(hardFail).toMatchObject({ target: cloudTarget, hardFail: true, reasonCode: 'local_only_ollama_missing' })
+  })
+
+  it('绝不切到其他云端：分流目标只能是 Ollama，且不碰用户手选的其他云端 provider', () => {
+    const OTHER_CLOUD = 'other-cloud-uuid'
+    state.providers = [
+      { id: OTHER_CLOUD, type: 'openai-compatible' },
+      { id: CLOUD_ID, type: 'openai-compatible' },
+      { id: OLLAMA_ID, type: 'ollama' }
+    ]
+    const d = decideRoute(cloudTarget, 'cloudOnly', { ...simpleCtx, budget: hardStop })
+    expect(d.target.providerId).toBe(OLLAMA_ID)
+    expect(d.target.providerId).not.toBe(OTHER_CLOUD)
+  })
+})

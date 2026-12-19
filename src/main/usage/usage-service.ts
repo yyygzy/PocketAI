@@ -8,6 +8,8 @@ import type { ModelPrice, UsageAssistantItem, UsageBudgetStatus, UsageConversati
 import { USAGE_UNKNOWN_ASSISTANT_ID } from '../../shared/types'
 import { computeUsageCost, currencySymbolOf, priceKey, roundCost } from '../../shared/usage-pricing'
 import { getUsagePricing } from './pricing-config'
+import { ROUTE_BUDGET_WARN_RATIO } from '../../shared/budget-pressure'
+export { pickRouteBudgetPressure } from '../../shared/budget-pressure'
 
 /** 聚合输入行（SQL 只拉必要列） */
 export interface UsageRow {
@@ -33,7 +35,7 @@ export function localMonthKey(ts: number): string {
 }
 
 /** 预算软预警阈值：花费达到上限 80% 触发 */
-export const BUDGET_WARN_RATIO = 0.8
+export const BUDGET_WARN_RATIO = ROUTE_BUDGET_WARN_RATIO
 
 /**
  * 纯判定：本次检查新跨越 80% 阈值的预算周期（不含任何 IO，供单测）。

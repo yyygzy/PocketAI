@@ -1736,6 +1736,8 @@ export interface AgentDoneEvent {
     reason?: string
     /** 路线④阶段1：路由决策时的预估成本快照（未配价/本地为 0） */
     estimatedCost?: RouteEstimatedCost
+    /** 路线④阶段2：本轮是否因云端预算压力（预警/硬停）分流到本地 Ollama */
+    budgetDiverted?: boolean
   }
   /**
    * 产品路线①阶段 4：本轮脚手架自适应快照（护栏与可观测）。

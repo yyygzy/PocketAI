@@ -10,8 +10,8 @@ import { pickByHardware } from '../steward/model-recommend'
 import { getHardwareInfo } from '../steward/hardware'
 import type { ChatTarget, ModelStrategy, UsagePricing } from '../../shared/types'
 import type { ModelCapabilitySnapshot } from './model-capability-cache'
-import type { RouteReasonCode, RouteEstimatedCost } from '../../shared/model-route-codes'
-import { computeUsageCost, priceKey } from '../../shared/usage-pricing'
+import type { RouteReasonCode, RouteEstimatedCost, RouteBudgetSnapshot } from '../../shared/model-route-codes'
+import { computeUsageCost, currencySymbolOf, priceKey } from '../../shared/usage-pricing'
 import { DEFAULT_AGENT_OUTPUT_TOKENS } from '../../shared/model-window'
 
 // ─── 模式 3 分流关键词表（简单任务 → Ollama） ──────────────────────────
@@ -68,6 +68,16 @@ export interface RouteContext {
    * 让 decideRoute 保持无 IO，同时把「这一轮路由大概花多少钱」写进决策快照。
    */
   pricing?: UsagePricing
+  /**
+   * 路由前的预算压力快照（路线④阶段2；调用方同步读好注入，null/不传=无压力）。
+   * 只有云端策略且最终落在云端、本地通过硬禁区与上下文门禁时才分流本地。
+   */
+  budget?: RouteBudgetSnapshot | null
+}
+
+/** 该 provider 是否是本地 Ollama（预算分流只许落到本地，绝不切到其他云端） */
+export function isLocalProvider(providerId: string): boolean {
+  return providerRepo.list().some((p) => p.id === providerId && p.type === 'ollama')
 }
 
 /** Ollama 模型典型 context window（参数推断，非精确值） */
@@ -145,6 +155,8 @@ export interface RouteDecision {
   reasonCode: RouteReasonCode
   /** 本轮预估成本快照（仅当 RouteContext 带 pricing 时填） */
   estimatedCost?: RouteEstimatedCost
+  /** 路线④阶段2：本轮是否因云端预算压力（预警/硬停）分流到本地 Ollama */
+  budgetDiverted?: boolean
   /** 是否是 Ollama 未配置触发的降级（模式 2/4） */
   fromFallback?: boolean
   /** 硬件档位（模式 2/4 且 Ollama 可选时填） */
@@ -167,8 +179,53 @@ export function decideRoute(
   rawStrategy: string | null,
   ctx?: RouteContext,
 ): RouteDecision {
-  const decision = decideRouteCore(originalCloudTarget, rawStrategy, ctx)
+  const core = decideRouteCore(originalCloudTarget, rawStrategy, ctx)
+  const decision = maybeDivertForBudget(core, ctx)
   return { ...decision, estimatedCost: estimateDecisionCost(decision.target, ctx) }
+}
+
+/**
+ * 路线④阶段2：云端预算压力分流。
+ * 只在「云端策略（cloudOnly/cloudPrimary）且决策最终落在云端」时生效；
+ * 本地必须过与模式 3 相同的硬禁区（Agent 需 tool use 已证实、附件需 vision 已证实）与上下文窗口门禁，
+ * 任何一项不满足都保持原云端目标（硬停仍由原有预算闸门拦）。
+ * 约束：localOnly/localPrimary 不升云；绝不切到其他云端；只分流到 Ollama 本地。
+ */
+function maybeDivertForBudget(decision: RouteDecision, ctx?: RouteContext): RouteDecision {
+  const budget = ctx?.budget
+  if (!ctx || !budget) return decision
+  if (decision.strategy !== 'cloudOnly' && decision.strategy !== 'cloudPrimary') return decision
+  if (isLocalProvider(decision.target.providerId)) return decision
+
+  const ollama = findOllamaProvider()
+  if (!ollama) return decision
+
+  let model = 'qwen2.5:3b-instruct-q4_K_M'
+  let tier: string = 'entry'
+  try {
+    const hw = getHardwareInfo()
+    const rule = pickByHardware(hw)
+    if (rule.picks[0]?.id) model = rule.picks[0].id
+    tier = rule.tier
+  } catch { /* 硬件缓存还没好 → 用保守模型 */ }
+  const cap = capabilityOf(ollama.id, model, ctx)
+
+  // 硬禁区不变：本地没被证实能承接就不分流（宁可按原路走，由预算闸门决定拦不拦）
+  if (ctx.agentMode && !toolsProven(cap)) return decision
+  if (ctx.hasAttachments && !visionProven(cap)) return decision
+  if (ctx.estTokens > ollamaContextWindow(model, cap) * 0.8) return decision
+
+  const levelLabel = budget.level === 'hard_stop' ? '云端预算硬停' : '云端预算预警'
+  const scopeLabel = budget.scope === 'daily' ? '今日' : '本月'
+  const symbol = currencySymbolOf(budget.currency)
+  return {
+    target: { providerId: ollama.id, model },
+    reason: `${levelLabel}（${scopeLabel}已花 ${symbol}${budget.cost.toFixed(2)} / 上限 ${symbol}${budget.limit.toFixed(2)}）→ 分流本地 Ollama（${model} · tier=${tier}）`,
+    strategy: decision.strategy,
+    reasonCode: budget.level === 'hard_stop' ? 'budget_hard_stop_to_local' : 'budget_warn_to_local',
+    tier,
+    budgetDiverted: true
+  }
 }
 
 /**
@@ -182,7 +239,7 @@ function estimateDecisionCost(
   if (!ctx?.pricing) return undefined
   const inputTokens = Math.max(0, Math.round(ctx.estTokens || 0))
   const outputTokens = Math.max(0, Math.round(ctx.estOutputTokens ?? DEFAULT_AGENT_OUTPUT_TOKENS))
-  const local = providerRepo.list().some((p) => p.id === target.providerId && p.type === 'ollama')
+  const local = isLocalProvider(target.providerId)
   const price = local ? undefined : ctx.pricing.prices[priceKey(target.providerId, target.model)]
   const amount = price
     ? computeUsageCost(
