@@ -159,7 +159,7 @@ export function registerMessageHandlers(): void {
   // 用量预算：读取状态（含今日/本月已花估算）；保存后返回最新状态
   safeHandle(IPC.USAGE_BUDGET_GET, () =>
     usageService.getBudgetStatus(getUsagePricing().prices))
-  safeHandle(IPC.USAGE_BUDGET_SET, (_e, daily: number | null, monthly: number | null, hardBlock?: boolean, warn?: boolean, routeDivertEnabled?: boolean, routeDivertThreshold?: number) => {
+  safeHandle(IPC.USAGE_BUDGET_SET, (_e, daily: number | null, monthly: number | null, hardBlock?: boolean, warn?: boolean, routeDivertEnabled?: boolean, routeDivertThreshold?: number, routeOfflineFallbackEnabled?: boolean) => {
     appConfigRepo.setUsageBudgetDaily(daily)
     appConfigRepo.setUsageBudgetMonthly(monthly)
     if (typeof hardBlock === 'boolean') appConfigRepo.setUsageBudgetHardBlock(hardBlock)
@@ -167,8 +167,10 @@ export function registerMessageHandlers(): void {
     // 路线④阶段4：预算压力分流本地开关 + 预警阈值（百分比 1–99）
     if (typeof routeDivertEnabled === 'boolean') appConfigRepo.setRouteBudgetDivertEnabled(routeDivertEnabled)
     if (typeof routeDivertThreshold === 'number') appConfigRepo.setRouteBudgetDivertThresholdPercent(routeDivertThreshold)
+    // 路线④阶段4补充：云端不可达回落本地开关
+    if (typeof routeOfflineFallbackEnabled === 'boolean') appConfigRepo.setRouteOfflineFallbackEnabled(routeOfflineFallbackEnabled)
     return usageService.getBudgetStatus(getUsagePricing().prices)
-  }, argsSchema(z.number().min(0).nullable(), z.number().min(0).nullable(), z.boolean().optional(), z.boolean().optional(), z.boolean().optional(), z.number().int().min(1).max(99).optional()))
+  }, argsSchema(z.number().min(0).nullable(), z.number().min(0).nullable(), z.boolean().optional(), z.boolean().optional(), z.boolean().optional(), z.number().int().min(1).max(99).optional(), z.boolean().optional()))
 
   // 行级用量明细（CSV 导出，最近 N 天；超出 limit 置 truncated 让渲染端提示；
   // conversationId 非空只查该会话；assistantId 非 undefined 按助手过滤（null=自由会话））

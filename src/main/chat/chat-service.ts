@@ -1107,6 +1107,13 @@ class ChatService {
     estimateInput: Omit<RouteTokenEstimateInput, 'userInput'> = {},
   ): RoutedChatTarget[] {
     const strategy = readStrategyConfig()
+    // 路线④阶段4补充：离线回落开关（缺省开；配置读取异常按开处理，保持既有兜底）
+    let offlineFallbackEnabled = true
+    try {
+      offlineFallbackEnabled = appConfigRepo.isRouteOfflineFallbackEnabled()
+    } catch {
+      offlineFallbackEnabled = true
+    }
     const estTokens = estimateRouteTokens({ userInput, ...estimateInput })
     const pricing = getUsagePricing()
     const budget = readRouteBudgetSnapshot()
@@ -1131,7 +1138,7 @@ class ChatService {
       // 才预先备好明确网络不可达时的本地回落候选（本地须过硬禁区与上下文门禁）。
       // cloudOnly/localOnly/localPrimary 以及已分流到本地的轮次一律不回落（null）。
       let offlineFallback: OfflineFallback | null = null
-      if (decision.strategy === 'cloudPrimary' && !isLocalProvider(decision.target.providerId)) {
+      if (offlineFallbackEnabled && decision.strategy === 'cloudPrimary' && !isLocalProvider(decision.target.providerId)) {
         offlineFallback = pickOfflineFallback(ctx)
       }
       return { target: decision.target, offlineFallback, decision }

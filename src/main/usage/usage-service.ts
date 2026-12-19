@@ -513,7 +513,8 @@ class UsageService {
       hardBlock: appConfigRepo.isUsageBudgetHardBlockEnabled(),
       warn: appConfigRepo.isUsageBudgetWarnEnabled(),
       routeDivertEnabled: appConfigRepo.isRouteBudgetDivertEnabled(),
-      routeDivertThreshold: appConfigRepo.getRouteBudgetDivertThresholdPercent()
+      routeDivertThreshold: appConfigRepo.getRouteBudgetDivertThresholdPercent(),
+      routeOfflineFallbackEnabled: appConfigRepo.isRouteOfflineFallbackEnabled()
     }
   }
 

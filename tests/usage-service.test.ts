@@ -18,7 +18,9 @@ const h = vi.hoisted(() => ({
   warn: true as boolean,
   // 路线④阶段4：预算分流开关与阈值（默认开、80%）
   routeDivertEnabled: true as boolean,
-  routeDivertThreshold: 80 as number
+  routeDivertThreshold: 80 as number,
+  // 路线④阶段4补充：云端不可达回落本地开关（默认开）
+  offlineFallbackEnabled: true as boolean
 }))
 
 // mock dbService 所在模块（usage-service 顶部 import 链会加载 database.ts → electron）
@@ -67,6 +69,8 @@ vi.mock('../src/main/db/repositories/app-config.repo', () => ({
     setRouteBudgetDivertEnabled: (v: boolean) => { h.routeDivertEnabled = v },
     getRouteBudgetDivertThresholdPercent: () => h.routeDivertThreshold,
     setRouteBudgetDivertThresholdPercent: (v: number) => { h.routeDivertThreshold = v },
+    isRouteOfflineFallbackEnabled: () => h.offlineFallbackEnabled,
+    setRouteOfflineFallbackEnabled: (v: boolean) => { h.offlineFallbackEnabled = v },
     isBudgetWarned: () => false,
     markBudgetWarned: () => {}
   }

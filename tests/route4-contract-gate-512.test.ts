@@ -37,6 +37,13 @@ const BUDGET_ROUTE_KEYS = [
   'usage.budgetRouteThresholdInvalid'
 ] as const
 
+const OFFLINE_FALLBACK_KEYS = [
+  'usage.routeOfflineFallback',
+  'usage.routeOfflineFallbackHint',
+  'usage.routeOfflineFallbackStateOn',
+  'usage.routeOfflineFallbackStateOff'
+] as const
+
 const dicts: Record<string, Record<string, string>> = {
   zh: zh as unknown as Record<string, string>,
   en: en as unknown as Record<string, string>,
@@ -122,7 +129,22 @@ describe('路线④契约闸门：设置页配置与界面接入（阶段4）', 
     expect(ipc).toContain('setRouteBudgetDivertThresholdPercent(routeDivertThreshold)')
     expect(ipc).toContain('z.boolean().optional(), z.boolean().optional(), z.boolean().optional(), z.number().int().min(1).max(99).optional()')
     const preload = read('src/preload/api/chat.ts')
-    expect(preload).toContain('setUsageBudget: (daily: number | null, monthly: number | null, hardBlock?: boolean, warn?: boolean, routeDivertEnabled?: boolean, routeDivertThreshold?: number)')
+    expect(preload).toContain('setUsageBudget: (daily: number | null, monthly: number | null, hardBlock?: boolean, warn?: boolean, routeDivertEnabled?: boolean, routeDivertThreshold?: number, routeOfflineFallbackEnabled?: boolean)')
+  })
+
+  it('离线回落开关配置：缺省开（仅 "0" 关闭），设置页/服务贯通', () => {
+    const repo = read('src/main/db/repositories/app-config.repo.ts')
+    expect(repo).toContain("ROUTE_OFFLINE_FALLBACK_ENABLED: 'route_offline_fallback_enabled'")
+    expect(repo).toContain('isRouteOfflineFallbackEnabled(): boolean')
+    expect(repo).toContain("return this.get(KEYS.ROUTE_OFFLINE_FALLBACK_ENABLED) !== '0'")
+    expect(repo).toContain('setRouteOfflineFallbackEnabled(enabled: boolean): void')
+    const ipc = read('src/main/ipc/handlers/messages.ts')
+    expect(ipc).toContain('setRouteOfflineFallbackEnabled(routeOfflineFallbackEnabled)')
+    const panel = read('src/renderer/src/modules/settings/UsagePanel.tsx')
+    expect(panel).toContain("data-testid=\"usage-route-offline-fallback-toggle\"")
+    expect(panel).toContain("data-testid=\"usage-route-offline-fallback-state\"")
+    const usage = read('src/main/usage/usage-service.ts')
+    expect(usage).toContain('routeOfflineFallbackEnabled: appConfigRepo.isRouteOfflineFallbackEnabled()')
   })
 
   it('设置页：阈值校验 1–99 整数，开关/阈值/状态各有 testid，关闭开关时阈值输入禁用', () => {
@@ -133,7 +155,7 @@ describe('路线④契约闸门：设置页配置与界面接入（阶段4）', 
     expect(panel).toContain('disabled={!budgetRouteDivertDraft}')
     expect(panel).toContain('Number.isInteger(threshold)')
     expect(panel).toContain("t('usage.budgetRouteThresholdInvalid')")
-    expect(panel).toContain('window.pocketai.setUsageBudget(daily, monthly, budgetHardBlockDraft, budgetWarnDraft, budgetRouteDivertDraft, threshold)')
+    expect(panel).toContain('window.pocketai.setUsageBudget(daily, monthly, budgetHardBlockDraft, budgetWarnDraft, budgetRouteDivertDraft, threshold, budgetOfflineFallbackDraft)')
   })
 
   it('用量服务回传设置：budget 状态带 routeDivertEnabled / routeDivertThreshold', () => {
@@ -193,7 +215,7 @@ describe('路线④契约闸门：路由快照与原因上屏（阶段1/3/4）',
 })
 
 describe('路线④契约闸门：四语文案一致性（阶段4）', () => {
-  const allKeys = [...ROUTE_REASON_KEYS, ...BUDGET_ROUTE_KEYS]
+  const allKeys = [...ROUTE_REASON_KEYS, ...BUDGET_ROUTE_KEYS, ...OFFLINE_FALLBACK_KEYS]
 
   it('新增键在 zh/en/ja/ko 全部存在且非空', () => {
     for (const [lang, dict] of Object.entries(dicts)) {
@@ -211,6 +233,9 @@ describe('路线④契约闸门：四语文案一致性（阶段4）', () => {
     }
     const panel = read('src/renderer/src/modules/settings/UsagePanel.tsx')
     for (const key of BUDGET_ROUTE_KEYS) {
+      expect(panel, `UsagePanel 未引用 ${key}`).toContain(`'${key}'`)
+    }
+    for (const key of OFFLINE_FALLBACK_KEYS) {
       expect(panel, `UsagePanel 未引用 ${key}`).toContain(`'${key}'`)
     }
   })
@@ -233,9 +258,11 @@ describe('路线④契约闸门：离线回落底线（阶段3）', () => {
     expect(isNetworkUnreachableError(timeout)).toBe(false)
   })
 
-  it('回落仅限 cloudPrimary 普通对话、未流式输出且仅尝试一次', () => {
+  it('回落仅限 cloudPrimary 普通对话、未流式输出且仅尝试一次，并受设置页开关控制', () => {
     const src = read('src/main/chat/chat-service.ts')
     expect(src).toContain("decision.strategy === 'cloudPrimary' && !isLocalProvider(decision.target.providerId)")
+    expect(src).toContain('offlineFallbackEnabled && decision.strategy')
+    expect(src).toContain('appConfigRepo.isRouteOfflineFallbackEnabled()')
     expect(src).toContain("accumulated === ''")
     expect(src).toContain('isNetworkUnreachableError(firstErr)')
     expect(src).toContain('result = await attempt(offlineFallback!.target)')

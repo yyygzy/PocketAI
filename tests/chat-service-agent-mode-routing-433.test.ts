@@ -38,7 +38,9 @@ const state = vi.hoisted(() => ({
   providerUpdates: [] as Array<{ id: string; provider: string; model: string }>,
   // 路线④阶段4：设置页预算分流开关与阈值（缺省开、80%）
   routeDivertEnabled: true,
-  routeDivertThreshold: 80
+  routeDivertThreshold: 80,
+  // 路线④阶段4补充：云端不可达回落本地开关（缺省开）
+  offlineFallbackEnabled: true
 }))
 
 // chat-service 现经 conversation-run.repo→database→portable 顶层读 app.isPackaged；
@@ -135,7 +137,8 @@ vi.mock('../src/main/db/repositories/app-config.repo', () => ({
     isUsageBudgetHardBlockEnabled: () => state.hardBlockEnabled,
     getEffective: () => state.strategy,
     isRouteBudgetDivertEnabled: () => state.routeDivertEnabled,
-    getRouteBudgetDivertThresholdPercent: () => state.routeDivertThreshold
+    getRouteBudgetDivertThresholdPercent: () => state.routeDivertThreshold,
+    isRouteOfflineFallbackEnabled: () => state.offlineFallbackEnabled
   }
 }))
 vi.mock('../src/main/db/repositories/provider.repo', () => ({
@@ -201,6 +204,7 @@ beforeEach(() => {
   state.providerUpdates.length = 0
   state.routeDivertEnabled = true
   state.routeDivertThreshold = 80
+  state.offlineFallbackEnabled = true
 })
 
 describe('chat:send agentMode 动态路由', () => {
@@ -446,6 +450,20 @@ describe('chat:send 云端不可达回落本地', () => {
     expect(errEvt.error).toContain('云端不可达')
     expect(errEvt.error).toContain('回落本地也失败')
     expect(state.providerUpdates).toHaveLength(0)
+  })
+
+  it('设置页关闭离线回落开关：cloudPrimary + 网络不可达也不回落，直接报错', async () => {
+    state.strategy = 'cloudPrimary'
+    state.offlineFallbackEnabled = false
+    state.errors = [netErr()]
+
+    await chatService.send(complexPayload(), emit)
+
+    expect(state.adapterTargets).toEqual(['p1'])
+    expect(state.emitted).toContain(IPC.CHAT_ERROR_EVENT)
+    expect(state.emitted).not.toContain(IPC.CHAT_DONE_EVENT)
+    expect(state.providerUpdates).toHaveLength(0)
+    expect(state.updateContents).toContainEqual({ id: 'm-assistant', status: 'error' })
   })
 })
 

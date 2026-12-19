@@ -497,6 +497,8 @@ export interface UsageBudgetStatus {
   routeDivertEnabled?: boolean
   /** 路线④阶段4：预警分流阈值百分比（1–99，缺省 80） */
   routeDivertThreshold?: number
+  /** 路线④阶段4补充：云端不可达时是否自动回落本地（缺省开） */
+  routeOfflineFallbackEnabled?: boolean
 }
 
 /** 预算 80% 软预警事件（同一周期只发一次；纯阈值判定结果，不含展示口径） */
