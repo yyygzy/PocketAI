@@ -15,6 +15,8 @@ import { hashFile } from './sync-check'
 import { recordPerf, logPerfDebug } from '../steward/perf-probe'
 import type { KbDocument, KbIngestDocProgress, KnowledgeBase } from '../../shared/types'
 import { errMsg } from '../error'
+import { tryIsPrivacyLocalEnabled } from '../agent/privacy-divert-lazy'
+import { mustSkipCloudEmbedding, PRIVACY_EMBEDDING_INGEST_ERROR } from '../../shared/kb-privacy'
 import { mustGet } from '../db/must-get'
 import { z } from 'zod'
 
@@ -221,6 +223,10 @@ export class IngestionService {
       sourceMeta?: { etag: string | null; lastModified: string | null; fetchedAt: number }
     }
   ): Promise<IndexTimings> {
+    // 路线④深化：隐私开关开启时，拒绝把文档内容发往云端 embedding（入库/重建/批量重建都走这里）
+    if (mustSkipCloudEmbedding(kb.embeddingProviderId, await tryIsPrivacyLocalEnabled())) {
+      throw new Error(PRIVACY_EMBEDDING_INGEST_ERROR)
+    }
     const startedAt = performance.now()
     setDocProgress(docId, 'chunk')
     const tooSlow = (): Error =>

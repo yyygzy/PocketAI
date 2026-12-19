@@ -221,6 +221,15 @@ describe('路线④契约闸门：设置页配置与界面接入（阶段4）', 
     expect(router, 'localPrimary 下敏感内容不许走云端降级').toContain(
       'enforcePrivacyNoCloudEgress(budgeted, ctx)'
     )
+    // 知识库 embedding：查询侧跳过云端向量路、入库侧拒绝云端 embedding
+    expect(read('src/shared/kb-privacy.ts')).toContain('export function mustSkipCloudEmbedding')
+    expect(read('src/main/knowledge/rag.ts')).toContain(
+      'mustSkipCloudEmbedding(kb.embeddingProviderId, privacyLocalEnabled)'
+    )
+    expect(read('src/main/knowledge/rag.ts')).toContain('PRIVACY_EMBEDDING_SKIP_REASON')
+    expect(read('src/main/knowledge/ingestion.ts')).toContain(
+      'mustSkipCloudEmbedding(kb.embeddingProviderId, await tryIsPrivacyLocalEnabled())'
+    )
     expect(router, '图片附件按整图判定（本地已证明 vision 时同样不出机）').toContain(
       'pickPrivacyImageLocalTarget(ctx)'
     )

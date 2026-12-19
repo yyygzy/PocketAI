@@ -14,6 +14,8 @@ import { assembleChunks } from './chunk-assembly'
 import { recordPerf, logPerfDebug } from '../steward/perf-probe'
 import { noteRetrievalDegradation } from './retrieval-degrade'
 import { errMsg } from '../error'
+import { tryIsPrivacyLocalEnabled } from '../agent/privacy-divert-lazy'
+import { mustSkipCloudEmbedding, PRIVACY_EMBEDDING_SKIP_REASON } from '../../shared/kb-privacy'
 import type { RetrievalDegradation, RetrievedChunk, RetrievalDiagnostics, RetrievalResult } from '../../shared/types'
 
 /** 检索总耗时入慢操作缓冲的阈值 */
@@ -425,9 +427,12 @@ class RAGService {
      * 每命中一次就打一发按 token 计费的远程调用 ⇒ 同一文本只算一次。
      */
     const queryVecCache = new Map<string, Promise<Float32Array>>()
+    // 路线④深化：隐私开关开启时，配了云端 embedding 的库不许把查询发出去 ⇒ 跳过其向量路
+    const privacyLocalEnabled = await tryIsPrivacyLocalEnabled()
     for (const { kb, embedText, queryVariants } of jobs) {
       const kbId = kb.id
       const topK = topKOf(kb)
+      const skipCloudEmbedding = mustSkipCloudEmbedding(kb.embeddingProviderId, privacyLocalEnabled)
 
       // 每个查询变体、每一路都是**独立的 ranked list**：
       // 以前把各变体的结果 push 进同一个数组再算 RRF 名次，变体 2 的第 1 名会被排到
@@ -443,7 +448,11 @@ class RAGService {
         const isVariant = vi > 0
 
         // 1. 向量检索（原 query 在 HyDE 开启时用假设文档 embedding）
-        if (kb.embeddingProviderId && kb.embeddingModel) {
+        //    隐私开关开启且该库用云端 embedding ⇒ 整条向量路跳过（只落一次降级说明，不让它静默消失）
+        if (skipCloudEmbedding && vi === 0) {
+          degrade({ stage: 'vector', kbId, reason: PRIVACY_EMBEDDING_SKIP_REASON }, 0)
+        }
+        if (kb.embeddingProviderId && kb.embeddingModel && !skipCloudEmbedding) {
           const tVec = performance.now()
           try {
             const queryText = useHyde ? embedText : q

@@ -24,6 +24,8 @@ const mocks = vi.hoisted(() => ({
   stageNo: 0,
   stages: {} as Record<string, Record<number, Float32Array>>,
   droppedStages: [] as string[],
+  // 路线④深化：隐私开关（知识库 embedding 门禁）
+  privacyOn: false,
   reset() {
     this.kb = null
     this.doc = null
@@ -40,6 +42,7 @@ const mocks = vi.hoisted(() => ({
     this.stageNo = 0
     this.stages = {}
     this.droppedStages = []
+    this.privacyOn = false
   }
 }))
 
@@ -124,6 +127,12 @@ vi.mock('../src/main/knowledge/embedding', () => ({
 vi.mock('../src/main/providers/manager', () => ({
   providerManager: { getAdapter: () => null }
 }))
+// 路线④深化：隐私开关可操控（真实实现要读 DB 配置）
+vi.mock('../src/main/agent/privacy-divert-lazy', () => ({
+  tryIsPrivacyLocalEnabled: async () => mocks.privacyOn,
+  tryResolvePrivacyLocalTarget: async () => null,
+  tryResolvePrivacyImageLocalTarget: async () => null
+}))
 
 import { IngestionService } from '../src/main/knowledge/ingestion'
 
@@ -195,6 +204,20 @@ describe('IngestionService.ingestDocument — 入库状态机', () => {
     mocks.doc = makeDoc('')
     const svc = new IngestionService()
     await expect(svc.ingestDocument('kb1', 'doc1')).rejects.toThrow('未配置 Embedding')
+  })
+
+  it('隐私开启 + 云端 embedding ⇒ 拒绝入库，不发任何 embedding 请求', async () => {
+    mocks.privacyOn = true
+    mocks.kb = makeKb()
+    mocks.doc = makeDoc(writeTmp('字'.repeat(200), 'doc.md'), 'md')
+    const svc = new IngestionService()
+
+    const result = await svc.ingestDocument('kb1', 'doc1')
+
+    expect(result.status).toBe('error')
+    expect(mocks.embedCalls, '文档内容不得发往云端 embedding').toEqual([])
+    expect(mocks.inserted).toEqual([])
+    expect(String(result.error)).toContain('拒绝把文档内容发往云端 embedding')
   })
 
   it('完整 happy path：parsing→indexing→ready，分块/向量/维度/计数全部落库', async () => {

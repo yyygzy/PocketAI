@@ -30,3 +30,16 @@ export async function tryResolvePrivacyImageLocalTarget(
     return null
   }
 }
+
+/**
+ * 只读隐私开关（知识库 embedding 门禁用）。
+ * 同样是懒加载：拿不到配置就按「关闭」处理，不改变既有检索行为。
+ */
+export async function tryIsPrivacyLocalEnabled(): Promise<boolean> {
+  try {
+    const m = await import('../db/repositories/app-config.repo')
+    return m.appConfigRepo.isRoutePrivacyLocalEnabled() === true
+  } catch {
+    return false
+  }
+}
