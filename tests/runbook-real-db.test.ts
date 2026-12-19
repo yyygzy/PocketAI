@@ -135,7 +135,7 @@ describe('runbook（真库）', () => {
       { requestId: REQ, name: '每日巡检' },
       {
         resolveTool: {
-          toolId: (name) => (name === 'kb_search' ? 'kb.search' : null),
+          toolId: (name) => (name === 'kb_search' ? 'kb.search' : name === 'shell_exec' ? 'shell.exec' : null),
           mcpServerId: (name) => (name === 'mcp_ci_fetch' ? 'srv-ci' : null)
         }
       }
@@ -154,6 +154,16 @@ describe('runbook（真库）', () => {
         { kind: 'path', id: P.workspace, label: P.workspace }
       ])
     )
+    // 路线②阶段 2：从工具步骤抽出的能力引用（MCP 工具已由 mcp 引用表达，不重复产 tool 引用）
+    expect(record.refs).toEqual(
+      expect.arrayContaining([
+        { kind: 'tool', id: 'shell.exec', label: 'shell_exec' },
+        { kind: 'tool_group', id: 'shell', label: 'shell' },
+        { kind: 'tool', id: 'kb.search', label: 'kb_search' },
+        { kind: 'tool_group', id: 'core', label: 'core' }
+      ])
+    )
+    expect(record.refs.some((r) => r.id === 'mcp_ci_fetch')).toBe(false)
     // 落库后可读回（JSON 列没有丢结构）
     expect(runbookRepo.get(record.id)).toEqual(record)
   })

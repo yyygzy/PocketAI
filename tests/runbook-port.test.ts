@@ -11,6 +11,7 @@ import {
   RUNBOOK_EXPORT_VERSION,
   buildRunbookExportPayload,
   evaluateRunbookStart,
+  extractCapabilityRefs,
   extractRunbookSteps,
   isAbsolutePathLike,
   missingRunbookRefs,
@@ -217,6 +218,72 @@ describe('能力引用契约（路线②阶段 1）', () => {
       }
     )
     expect(missing.map((r) => r.label)).toEqual(['本机没有的工具', '本机没有的组'])
+  })
+})
+
+// 产品路线②阶段 2：从 trace 步骤抽能力引用集合——去重、工具组反查、MCP 跳过、上限、稳定顺序。
+describe('能力抽取（路线②阶段 2）', () => {
+  const steps = [
+    { toolName: 'shell_exec', toolId: 'shell.exec', argKeys: ['command'] },
+    { toolName: 'js_eval', toolId: 'js.eval', argKeys: ['code'] },
+    { toolName: 'shell_exec', toolId: 'shell.exec', argKeys: ['command'] }, // 同工具重复步
+    { toolName: 'mcp_ci_fetch', toolId: 'mcp_ci_fetch', argKeys: [] }
+  ]
+  const groupOf = (id: string): string | null =>
+    id === 'shell.exec' ? 'shell' : id === 'js.eval' ? 'core' : null
+
+  it('同一工具多步只产一条 tool 引用，工具组按 groupOf 反查且同样去重', () => {
+    const refs = extractCapabilityRefs(steps, { groupOf })
+    expect(refs).toEqual([
+      { kind: 'tool', id: 'shell.exec', label: 'shell_exec' },
+      { kind: 'tool_group', id: 'shell', label: 'shell' },
+      { kind: 'tool', id: 'js.eval', label: 'js_eval' },
+      { kind: 'tool_group', id: 'core', label: 'core' },
+      { kind: 'tool', id: 'mcp_ci_fetch', label: 'mcp_ci_fetch' }
+    ])
+  })
+
+  it('不同工具属于同一组时，tool_group 引用只产一条（seen 去重）', () => {
+    const sameGroupSteps = [
+      { toolName: 'kb_search', toolId: 'kb.search', argKeys: [] },
+      { toolName: 'calculator', toolId: 'calculator', argKeys: [] },
+      { toolName: 'js_eval', toolId: 'js.eval', argKeys: [] }
+    ]
+    const allCore = (): string | null => 'core'
+    const refs = extractCapabilityRefs(sameGroupSteps, { groupOf: allCore })
+    expect(refs.filter((r) => r.kind === 'tool_group')).toEqual([
+      { kind: 'tool_group', id: 'core', label: 'core' }
+    ])
+    expect(refs.length).toBe(4) // 3 个 tool + 1 个去重后的 group
+  })
+
+  it('skipTool 命中的工具不产 tool 引用，也不产其工具组引用', () => {
+    const refs = extractCapabilityRefs(steps, {
+      groupOf,
+      skipTool: (t) => t.toolName === 'shell_exec'
+    })
+    expect(refs.map((r) => r.id)).toEqual(['js.eval', 'core', 'mcp_ci_fetch'])
+  })
+
+  it('labelOf 自定义展示名；不传 options 时只产 tool 引用（零回归）', () => {
+    const custom = extractCapabilityRefs(steps.slice(0, 1), {
+      labelOf: (t) => `工具:${t.toolId}`
+    })
+    expect(custom).toEqual([{ kind: 'tool', id: 'shell.exec', label: '工具:shell.exec' }])
+    const plain = extractCapabilityRefs(steps.slice(0, 1))
+    expect(plain).toEqual([{ kind: 'tool', id: 'shell.exec', label: 'shell_exec' }])
+  })
+
+  it('稳定顺序＝首次出现顺序，且总量封顶 RUNBOOK_REFS_MAX', () => {
+    const many = Array.from({ length: 80 }, (_, i) => ({
+      toolName: `tool_${i}`,
+      toolId: `tool.${i}`,
+      argKeys: []
+    }))
+    const refs = extractCapabilityRefs(many)
+    expect(refs.length).toBe(50)
+    expect(refs[0]).toEqual({ kind: 'tool', id: 'tool.0', label: 'tool_0' })
+    expect(refs[49]).toEqual({ kind: 'tool', id: 'tool.49', label: 'tool_49' })
   })
 })
 

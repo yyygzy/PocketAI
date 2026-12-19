@@ -17,6 +17,7 @@ import { messageRepo } from '../db/repositories/message.repo'
 import { runbookRepo, type RunbookInsert } from '../db/repositories/runbook.repo'
 import { skillRepo } from '../db/repositories/skill.repo'
 import {
+  extractCapabilityRefs,
   extractRunbookSteps,
   isAbsolutePathLike,
   missingRunbookRefs,
@@ -25,6 +26,7 @@ import {
   type RunbookRecord,
   type RunbookRef
 } from '../../shared/runbook'
+import { TOOL_GROUP_OF } from '../../shared/tool-groups'
 
 /** 工具名 → 授权 id / MCP Server id 的解析器（主进程由 toolRegistry 提供；测试注入假实现） */
 export interface RunbookToolResolver {
@@ -93,6 +95,14 @@ export function createRunbookFromRun(input: CreateRunbookInput, deps: CreateRunb
       if (!serverId) continue
       pushRef({ kind: 'mcp', id: serverId, label: mcpServerRepo.get(serverId)?.name ?? serverId })
     }
+  }
+  // 路线②阶段 2：从用过工具的步骤抽能力引用（tool + tool_group）。
+  // MCP 工具已由上面的 mcp 引用表达，这里跳过，避免同一能力两种 kind 重复计。
+  for (const ref of extractCapabilityRefs(steps, {
+    groupOf: (id) => TOOL_GROUP_OF[id] ?? null,
+    skipTool: (tool) => !!resolver?.mcpServerId(tool.toolName)
+  })) {
+    pushRef(ref)
   }
   if (run?.workspaceDir && isAbsolutePathLike(run.workspaceDir)) {
     pushRef({ kind: 'path', id: run.workspaceDir, label: run.workspaceDir })

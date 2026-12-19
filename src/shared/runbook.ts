@@ -137,6 +137,45 @@ export function uniqueRunbookTools(steps: ReadonlyArray<RunbookStep>): Array<{ t
   return out
 }
 
+/**
+ * 路线②阶段 2：把一次运行用到的工具（来自 trace 的 steps）抽成**能力引用集合**。
+ * 与有序 steps 的区别：这里表达"用了哪些能力"，去重、不记录顺序语义、可跨机比对缺什么。
+ *
+ * 依赖由调用方注入，本文件保持纯数据层：
+ *  · groupOf：工具 id → 工具组 id（主进程传 TOOL_GROUP_OF）；不传则不产出 tool_group 引用；
+ *  · skipTool：返回 true 的工具不产出 tool 引用（如 MCP 工具已由 mcp 引用表达，避免重复）；
+ *  · labelOf：工具 id → 展示名；不传则用工具名兜底。
+ *
+ * 去重按 `kind:id`，稳定按 steps 里首次出现的顺序（不额外排序），上限 RUNBOOK_REFS_MAX。
+ */
+export interface CapabilityExtractOptions {
+  groupOf?: (toolId: string) => string | null
+  skipTool?: (tool: { toolName: string; toolId: string }) => boolean
+  labelOf?: (tool: { toolName: string; toolId: string }) => string
+}
+
+export function extractCapabilityRefs(
+  steps: ReadonlyArray<RunbookStep>,
+  options: CapabilityExtractOptions = {}
+): RunbookRef[] {
+  const refs: RunbookRef[] = []
+  const seen = new Set<string>()
+  const push = (ref: RunbookRef): void => {
+    const key = `${ref.kind}:${ref.id}`
+    if (seen.has(key) || refs.length >= RUNBOOK_REFS_MAX) return
+    seen.add(key)
+    refs.push(ref)
+  }
+  for (const tool of uniqueRunbookTools(steps)) {
+    if (options.skipTool?.(tool)) continue
+    const label = options.labelOf?.(tool) ?? tool.toolName
+    push({ kind: 'tool', id: tool.toolId, label })
+    const group = options.groupOf?.(tool.toolId)
+    if (group) push({ kind: 'tool_group', id: group, label: group })
+  }
+  return refs
+}
+
 // ---------- 导出 ----------
 
 export interface RunbookExportItem {
