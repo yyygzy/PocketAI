@@ -83,7 +83,12 @@ vi.mock('../src/main/knowledge/rag', () => ({
       if (state.retrieveError) throw new Error(state.retrieveError)
       return state.retrieveResult
     },
-    buildContext: (chunks: unknown[]) => chunks.length > 0 ? '[知识库上下文]' : ''
+    buildContext: (chunks: unknown[]) => chunks.length > 0 ? '[知识库上下文]' : '',
+    buildContextWithinBudget: (chunks: unknown[]) => ({
+      text: chunks.length > 0 ? '[知识库上下文]' : '',
+      chunks,
+      truncated: false
+    })
   }
 }))
 vi.mock('../src/main/providers/manager', () => ({

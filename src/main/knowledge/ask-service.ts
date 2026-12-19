@@ -70,8 +70,10 @@ class KbAskService {
 
       try {
         const { chunks } = await ragService.retrieve(kbIds, question)
-        const sources = chunksToSources(chunks)
-        const kbContext = ragService.buildContext(chunks)
+        // 路线③ 阶段3：按字符预算注入，sources 只对实际注入的分块
+        const budgeted = ragService.buildContextWithinBudget(chunks)
+        const sources = chunksToSources(budgeted.chunks)
+        const kbContext = budgeted.text
         const messages = buildAskMessages(question, kbContext, history)
 
         const adapter = providerManager.getAdapter(providerId)

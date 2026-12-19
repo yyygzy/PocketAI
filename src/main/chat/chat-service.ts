@@ -11,7 +11,8 @@ import type {
   ChatDoneEvent,
   ChatErrorEvent,
   MessageSource,
-  MessageRetrieval
+  MessageRetrieval,
+  ChatAttachment
 } from '../../shared/types'
 import { providerManager } from '../providers/manager'
 import { acquireKeepAwake, releaseKeepAwake } from '../keep-awake'
@@ -54,7 +55,10 @@ import { recordChatStreamPerf, logPerfDebug } from '../steward/perf-probe'
 import { checkAndBroadcastBudgetWarnings } from '../usage/budget-warn'
 const logger = createLogger('chat-service')
 import { withProviderLimit } from './concurrency'
-import { agentEngine } from '../agent/engine'
+import { agentEngine, planHistoryWindow, summarizeHistoryWithLLM, buildHistorySummary } from '../agent/engine'
+import { resolveContextWindow } from '../agent/model-window-prefs'
+import { providerEndpointLocal } from '../agent/delegation'
+import { resolveAgentOutputTokens } from '../../shared/model-window'
 import { thinkingParamFor } from '../agent/thinking-prefs'
 import { markRunStarted, markRunFinished, markRunCheckpoint } from './runtime-registry'
 import { injectAttachments, appendTextAttachments, buildImageParts } from './context-attachments'
@@ -264,6 +268,101 @@ function buildContext(history: MessageRecord[], systemPrompt?: string): AdapterC
   return out
 }
 
+/**
+ * 只保留真正会进上下文的记录：done 的 user + 每轮激活分支的首条 done assistant。
+ * 用于上下文预算估算与早期摘要，避免旧分支/失败占位被算进 token 或被摘要。
+ */
+function activeHistoryRecords(history: MessageRecord[]): MessageRecord[] {
+  const activeReplyIds = pickActiveReplyIds(history)
+  const out: MessageRecord[] = []
+  for (const m of history) {
+    if (m.status !== 'done') continue
+    if (m.role === 'user') {
+      out.push(m)
+    } else if (m.role === 'assistant' && activeReplyIds.has(m.id)) {
+      const last = out[out.length - 1]
+      if (last && last.role === 'user') out.push(m)
+    }
+  }
+  return out
+}
+
+/**
+ * 为单个目标组装上下文消息（路线③ 阶段3：普通对话的上下文预算管理）。
+ * - 模型未声明上下文窗口：沿用旧口径，带全部激活历史；
+ * - 声明了窗口（用户配置或内置云端窗口）：按 token 预算从最新一轮往回装，
+ *   被切掉的早期对话压成摘要注入 system；窗口与摘要复用 Agent 侧同一套
+ *   planHistoryWindow / summarizeHistoryWithLLM，不另立第二把尺子。
+ */
+async function buildTargetMessages(opts: {
+  allHistory: MessageRecord[]
+  renderedPrompt: string
+  extraSystemPrompt: string | null
+  attachments?: ChatAttachment[]
+  target: ChatTarget
+  signal: AbortSignal
+  conversationId: string
+  requestId: string
+}): Promise<AdapterChatMessage[]> {
+  const { allHistory, renderedPrompt, extraSystemPrompt, attachments, target, signal, conversationId, requestId } = opts
+  const effectiveHistory = activeHistoryRecords(allHistory)
+  // 配置读取属于系统边界：读取失败按「未声明窗口」处理，退回旧口径带全量历史，不影响正常对话
+  let endpointLocal = false
+  let declaredWindow: number | null = null
+  try {
+    endpointLocal = providerEndpointLocal(target.providerId)
+    declaredWindow = resolveContextWindow(target.providerId, target.model, !endpointLocal)?.tokens ?? null
+  } catch (e) {
+    logger.debug('[chat] 读取模型上下文窗口失败，按未声明处理:', e)
+  }
+
+  let messages: AdapterChatMessage[]
+  if (declaredWindow) {
+    const outputReserveTokens = resolveAgentOutputTokens(target.model, declaredWindow, !endpointLocal)
+    const plan = planHistoryWindow({
+      allHistory: effectiveHistory,
+      systemPrompt: renderedPrompt + (extraSystemPrompt ? `\n${extraSystemPrompt}` : ''),
+      tools: [],
+      declaredTokens: declaredWindow,
+      outputReserveTokens
+    })
+    if (plan.noRoom) {
+      logger.warn(
+        `[chat] 声明窗口 ${declaredWindow} 装不下固定开销，历史只带最近一轮（预算 ${plan.budgetTokens}）`
+      )
+    }
+    let summaryPrefix = ''
+    if (plan.early.length > 0) {
+      let summaryAdapter: ReturnType<typeof providerManager.getAdapter> | null = null
+      try {
+        summaryAdapter = providerManager.getAdapter(target.providerId)
+      } catch (e) {
+        logger.debug('[chat] 取摘要适配器失败，改用规则摘要:', e)
+      }
+      summaryPrefix = summaryAdapter
+        ? await summarizeHistoryWithLLM(plan.early, summaryAdapter, target.model, signal, {
+            conversationId,
+            requestId,
+            providerId: target.providerId
+          })
+        : buildHistorySummary(plan.early)
+    }
+    const promptWithSummary = summaryPrefix
+      ? `${renderedPrompt}\n\n## 对话摘要（早期对话的精简记忆）\n${summaryPrefix}`
+      : renderedPrompt
+    messages = buildContext(plan.windowed, promptWithSummary)
+  } else {
+    messages = buildContext(effectiveHistory, renderedPrompt)
+  }
+
+  // 与旧逻辑顺序保持一致：额外知识 system 在最前，附件注入在最后
+  if (extraSystemPrompt) {
+    messages.unshift({ role: 'system', content: extraSystemPrompt })
+  }
+  injectAttachments(messages, attachments)
+  return messages
+}
+
 class ChatService {
   private controllers = new Map<string, AbortController>()
   /**
@@ -385,9 +484,16 @@ class ChatService {
       const tKb = performance.now()
       try {
         const result = await ragService.retrieve(allKbIds, content)
-        knowledgeContext = ragService.buildContext(result.chunks)
-        sources = chunksToSources(result.chunks)
+        // 路线③ 阶段3：按字符预算注入，超预算的靠后分块不注入，sources 只对实际注入的分块
+        const budgeted = ragService.buildContextWithinBudget(result.chunks)
+        knowledgeContext = budgeted.text
+        sources = chunksToSources(budgeted.chunks)
         retrieval = { searched: true, hits: result.chunks.length, kbCount: allKbIds.length }
+        if (budgeted.truncated) {
+          logger.debug(
+            `[chat] 知识注入超字符预算：命中 ${result.chunks.length} 条，实际注入 ${budgeted.chunks.length} 条`
+          )
+        }
         // 模板不含 {{knowledge}} 但用户显式 @ 引用了知识库 → 追加为独立 system 消息
         if (!effectivePrompt.includes('{{knowledge}}') && knowledgeContext) {
           extraSystemPrompt = `以下是与用户问题相关的知识库内容：\n\n${knowledgeContext}`
@@ -456,17 +562,8 @@ class ChatService {
       // B-2：非 Agent 的普通对话也要进运行态注册表（以前只有渲染端本地知道自己在跑）
       markRunStarted({ conversationId, requestId, mode: 'chat' })
 
-      // 3. 构建共享上下文（此刻历史含刚插入的用户消息，不含占位回复）
-      const messages = buildContext(messageRepo.listByConversation(conversationId), renderedPrompt)
-
       // 3.5 若 effectivePrompt 不含 {{knowledge}} 但有额外知识库内容，追加为独立 system 消息
-      if (extraSystemPrompt) {
-        messages.unshift({ role: 'system', content: extraSystemPrompt })
-      }
-
       // 3.6 注入附件：图片→multimodal 格式，文本→追加到消息内容（kb 类型跳过）
-      injectAttachments(messages, payload.attachments)
-
       // 3.7 附件自动入库到所有关联知识库（文本直接入库，图片需 KB 配 OCR）
       if (payload.attachments && allKbIds.length > 0) {
         void import('../attachment/attachment-ingestion')
@@ -494,6 +591,24 @@ class ChatService {
         })
       )
 
+      // 3. 构建上下文（此刻历史含刚插入的用户消息，不含占位回复）
+      // 路线③ 阶段3：按目标模型分别裁历史窗口（声明了窗口时早期对话进摘要）；额外知识 system 在最前、附件注入在最后
+      const allHistory = messageRepo.listByConversation(conversationId)
+      const messagesPerTarget = await Promise.all(
+        routedTargets.map((target) =>
+          buildTargetMessages({
+            allHistory,
+            renderedPrompt,
+            extraSystemPrompt,
+            attachments: payload.attachments,
+            target,
+            signal: master.signal,
+            conversationId,
+            requestId
+          })
+        )
+      )
+
       // 5. 并发执行（同 Provider 自动限流）
       // v66：普通对话没有多步，进模型调用前记一次检查点（停在"模型调用中"⇒ 无副作用）
       markRunCheckpoint(conversationId, requestId, { stage: 'model', stepsDone: 0, toolStepsDone: 0 })
@@ -503,7 +618,7 @@ class ChatService {
             requestId,
             index,
             target,
-            messages,
+            messages: messagesPerTarget[index]!,
             messageId: placeholders[index]!.id,
             signal: master.signal,
             emit,
@@ -565,9 +680,6 @@ class ChatService {
       }
     )
 
-    // 构建上下文（旧回复保留在历史中，buildContext 只取激活分支）
-    const messages = buildContext(messageRepo.listByConversation(conversationId), renderedPrompt)
-
     // 主控制器
     const master = new AbortController()
     this.controllers.set(requestId, master)
@@ -593,6 +705,23 @@ class ChatService {
 
       markRunStarted({ conversationId, requestId, mode: 'chat' })
 
+      // 构建上下文（旧回复保留在历史中，buildContext 只取激活分支）
+      // 路线③ 阶段3：按目标模型分别裁历史窗口（声明了窗口时早期对话进摘要）
+      const allHistory = messageRepo.listByConversation(conversationId)
+      const messagesPerTarget = await Promise.all(
+        routedTargets.map((target) =>
+          buildTargetMessages({
+            allHistory,
+            renderedPrompt,
+            extraSystemPrompt: null,
+            target,
+            signal: master.signal,
+            conversationId,
+            requestId
+          })
+        )
+      )
+
       // 并发执行
       // v66：同上——发出模型调用前落检查点
       markRunCheckpoint(conversationId, requestId, { stage: 'model', stepsDone: 0, toolStepsDone: 0 })
@@ -602,7 +731,7 @@ class ChatService {
             requestId,
             index,
             target,
-            messages,
+            messages: messagesPerTarget[index]!,
             messageId: placeholders[index]!.id,
             signal: master.signal,
             emit
@@ -662,9 +791,6 @@ class ChatService {
       }
     )
 
-    // 构建上下文（旧回复保留为分支，buildContext 只取激活分支）
-    const messages = buildContext(messageRepo.listByConversation(conversationId), renderedPrompt)
-
     const master = new AbortController()
     this.controllers.set(requestId, master)
     // setup 窗口（含 RAG 检索）里用户可能已经点过停止：登记即消费挂起标记，立即 abort，
@@ -689,6 +815,23 @@ class ChatService {
 
       markRunStarted({ conversationId, requestId, mode: 'chat' })
 
+      // 构建上下文（旧回复保留为分支，buildContext 只取激活分支）
+      // 路线③ 阶段3：按目标模型分别裁历史窗口（声明了窗口时早期对话进摘要）
+      const allHistory = messageRepo.listByConversation(conversationId)
+      const messagesPerTarget = await Promise.all(
+        routedTargets.map((target) =>
+          buildTargetMessages({
+            allHistory,
+            renderedPrompt,
+            extraSystemPrompt: null,
+            target,
+            signal: master.signal,
+            conversationId,
+            requestId
+          })
+        )
+      )
+
       // v66：发出模型调用前落检查点
       markRunCheckpoint(conversationId, requestId, { stage: 'model', stepsDone: 0, toolStepsDone: 0 })
       const results = await Promise.allSettled(
@@ -697,7 +840,7 @@ class ChatService {
             requestId,
             index,
             target,
-            messages,
+            messages: messagesPerTarget[index]!,
             messageId: placeholders[index]!.id,
             signal: master.signal,
             emit

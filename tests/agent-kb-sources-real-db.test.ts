@@ -36,7 +36,9 @@ vi.mock('../src/main/logger', () => ({
 const R = vi.hoisted(() => ({
   queue: [] as unknown[][],
   calls: [] as string[][],
-  throwOnRetrieve: false
+  throwOnRetrieve: false,
+  /** 模拟字符预算：只注入前 N 条（null = 不截断） */
+  budgetKeep: null as number | null
 }))
 
 vi.mock('../src/main/knowledge/rag', () => ({
@@ -47,7 +49,16 @@ vi.mock('../src/main/knowledge/rag', () => ({
       if (R.throwOnRetrieve) throw new Error('embedding 服务商不存在')
       return { query: 'q', chunks: R.queue.shift() ?? [] }
     },
-    buildContext: (chunks: unknown[]) => (chunks.length > 0 ? `[知识上下文 ${chunks.length} 段]` : '')
+    buildContext: (chunks: unknown[]) => (chunks.length > 0 ? `[知识上下文 ${chunks.length} 段]` : ''),
+    buildContextWithinBudget: (chunks: unknown[]) => {
+      const keep = R.budgetKeep === null ? chunks.length : Math.min(R.budgetKeep, chunks.length)
+      const injected = chunks.slice(0, keep)
+      return {
+        text: injected.length > 0 ? `[知识上下文 ${injected.length} 段]` : '',
+        chunks: injected,
+        truncated: keep < chunks.length
+      }
+    }
   }
 }))
 
@@ -213,6 +224,7 @@ beforeEach(() => {
   R.queue = []
   R.calls = []
   R.throwOnRetrieve = false
+  R.budgetKeep = null
   endpointMode = 'answer'
   clearPerfEvents()
 })
@@ -253,6 +265,22 @@ describe('A2：Agent 引用来源带 kbId/seq（跳转原文的前提）', () =>
     const stored = finalSources()
     expect(stored[0]?.seq).toBe(0)
     expect(stored[0]?.kbId).toBe('kb-alpha')
+  })
+
+  it('知识注入超字符预算：只注入预算内分块，sources 与注入分块对齐，hits 保留命中总数', async () => {
+    R.budgetKeep = 1
+    R.queue = [[chunk('c1', 'kb-alpha', 0), chunk('c2', 'kb-beta', 1), chunk('c3', 'kb-beta', 2)]]
+    const done = await run('退款政策是什么')
+    expect(done).not.toBeNull()
+    // 注入的是预算内 1 条，但检索事实仍如实记录命中 3 条
+    expect(done!.retrieval).toEqual({ searched: true, hits: 3, kbCount: 2 })
+    expect(finalSources().map((s) => s.chunkId)).toEqual(['c1'])
+    expect(done!.sources?.map((s) => s.chunkId)).toEqual(['c1'])
+    const allMessages = bodies.flatMap((b) => ((b.messages ?? []) as Array<{ role: string; content: unknown }>))
+    const injected = allMessages.some(
+      (m) => m.role === 'system' && String(m.content).includes('[知识上下文 1 段]')
+    )
+    expect(injected).toBe(true)
   })
 
   it('kb_search 工具命中的片段：并入 sources 后同样带 kbId/seq（SEC-29 的跳转半边）', async () => {

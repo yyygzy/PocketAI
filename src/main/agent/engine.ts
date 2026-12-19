@@ -686,7 +686,7 @@ function recordSideCallUsage(
  * 用 LLM 生成对话历史摘要，失败/超时时降级为规则摘要。
  * 输入限制在 LLM_SUMMARY_INPUT_TOKENS 内避免 token 溢出，输出限制 800 token。
  */
-async function summarizeHistoryWithLLM(
+export async function summarizeHistoryWithLLM(
   earlyMsgs: MessageRecord[],
   adapter: ReturnType<typeof providerManager.getAdapter>,
   model: string,
@@ -1619,9 +1619,16 @@ class AgentEngine {
         const tKb = performance.now()
         try {
           const result = await ragService.retrieve(kbIds, content)
-          knowledgeContext = ragService.buildContext(result.chunks)
-          sources = chunksToSources(result.chunks)
+          // 路线③ 阶段3：按字符预算注入，超预算的靠后分块不注入，sources 只对实际注入的分块
+          const budgeted = ragService.buildContextWithinBudget(result.chunks)
+          knowledgeContext = budgeted.text
+          sources = chunksToSources(budgeted.chunks)
           retrieval = { searched: true, hits: result.chunks.length, kbCount: kbIds.length }
+          if (budgeted.truncated) {
+            logger.debug(
+              `[agent] 知识注入超字符预算：命中 ${result.chunks.length} 条，实际注入 ${budgeted.chunks.length} 条`
+            )
+          }
         } catch (e) {
           retrieval = { searched: true, hits: 0, failed: true, kbCount: kbIds.length }
           // 检索失败不阻断 Agent，但这一轮是「带着空资料库在答题」，必须留痕（A3）
