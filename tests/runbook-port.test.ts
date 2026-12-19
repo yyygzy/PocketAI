@@ -141,6 +141,85 @@ describe('导入解析', () => {
   })
 })
 
+// 产品路线②阶段 1：能力引用契约——tool / tool_group 作为新 kind 进入模板语言，
+// 但老数据（不含这两个 kind、lookup 不传可选集合）逐字保持原行为。
+describe('能力引用契约（路线②阶段 1）', () => {
+  it('导出载荷透传 tool / tool_group 引用（kind + id + label，不含授权）', () => {
+    const rb = record({
+      refs: [
+        { kind: 'tool', id: 'shell.exec', label: '终端' },
+        { kind: 'tool_group', id: 'work', label: '工作类工具' }
+      ]
+    })
+    const payload = buildRunbookExportPayload([rb])
+    expect(payload.runbooks[0]!.refs).toEqual([
+      { kind: 'tool', id: 'shell.exec', label: '终端' },
+      { kind: 'tool_group', id: 'work', label: '工作类工具' }
+    ])
+    expect(JSON.stringify(payload)).not.toContain('toolPermissions')
+  })
+
+  it('导入能识别新 kind，不再当坏引用丢弃', () => {
+    const resolved = resolveRunbookImportItem({
+      name: '能力模板',
+      steps: [],
+      refs: [
+        { kind: 'tool', id: 'shell.exec', label: '终端' },
+        { kind: 'tool_group', id: 'work', label: '工作类' },
+        { kind: 'unknown', id: 'x', label: '未知' }
+      ]
+    })
+    expect(resolved!.draft.refs).toEqual([
+      { kind: 'tool', id: 'shell.exec', label: '终端' },
+      { kind: 'tool_group', id: 'work', label: '工作类' }
+    ])
+    expect(resolved!.droppedRefs).toBe(1)
+  })
+
+  it('老 JSON（无新 kind / 无可选集合）逐字可读且视为全部可解析', () => {
+    const resolved = resolveRunbookImportItem({
+      name: '老模板',
+      steps: [{ toolName: 'shell_exec', toolId: 'shell.exec', argKeys: ['command'] }],
+      refs: [{ kind: 'skill', id: 'skill-1', label: '技能' }]
+    })
+    expect(resolved!.draft.refs).toEqual([{ kind: 'skill', id: 'skill-1', label: '技能' }])
+    // 老 lookup 不传 toolIds/toolGroupIds：新 kind 一律可解析，缺失清单为空
+    const missing = missingRunbookRefs(
+      [
+        { kind: 'tool', id: 'any.tool', label: '工具' },
+        { kind: 'tool_group', id: 'any-group', label: '工具组' }
+      ],
+      {
+        skillIds: new Set(),
+        knowledgeBaseIds: new Set(),
+        mcpServerIds: new Set(),
+        pathExists: () => false
+      }
+    )
+    expect(missing).toEqual([])
+  })
+
+  it('提供可选集合时，tool / tool_group 按集合判缺失', () => {
+    const missing = missingRunbookRefs(
+      [
+        { kind: 'tool', id: 'shell.exec', label: '终端' },
+        { kind: 'tool', id: 'gone.tool', label: '本机没有的工具' },
+        { kind: 'tool_group', id: 'work', label: '工作类' },
+        { kind: 'tool_group', id: 'gone-group', label: '本机没有的组' }
+      ],
+      {
+        skillIds: new Set(),
+        knowledgeBaseIds: new Set(),
+        mcpServerIds: new Set(),
+        pathExists: () => false,
+        toolIds: new Set(['shell.exec']),
+        toolGroupIds: new Set(['work'])
+      }
+    )
+    expect(missing.map((r) => r.label)).toEqual(['本机没有的工具', '本机没有的组'])
+  })
+})
+
 describe('启动前校验', () => {
   const lookup = {
     skillIds: new Set(['skill-1']),

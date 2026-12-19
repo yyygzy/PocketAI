@@ -8,12 +8,16 @@
 // 导出的 JSON 里没有 `toolPermissions`；导入时即使文件里带了也一律丢弃，
 // 由用户在模板面板里逐条重勾。参数只留**键名**，值不进模板（那里可能有密钥/本机路径）。
 
-/** 引用种类：技能 / 知识库 / MCP Server / 绝对路径 */
-export type RunbookRefKind = 'skill' | 'knowledge_base' | 'mcp' | 'path'
+/**
+ * 引用种类：技能 / 知识库 / MCP Server / 绝对路径 / 工具 / 工具组。
+ * 产品路线②（编排从流程退到能力）：tool / tool_group 让模板能表达"用哪组能力"，
+ * 而不只是"当初按什么顺序点了哪些工具"。旧四种保持不变，老模板逐字可读。
+ */
+export type RunbookRefKind = 'skill' | 'knowledge_base' | 'mcp' | 'path' | 'tool' | 'tool_group'
 
 export interface RunbookRef {
   kind: RunbookRefKind
-  /** skill / kb / mcp 的库 id；kind='path' 时是绝对路径 */
+  /** skill / kb / mcp 的库 id；kind='path' 时是绝对路径；kind='tool'/'tool_group' 时是注册表 id */
   id: string
   /** 展示名（导入到别的机器后 id 失效，也要能说清缺的是什么） */
   label: string
@@ -51,7 +55,7 @@ export const RUNBOOK_REFS_MAX = 50
 /** 一次导入最多接受多少条模板（防畸形文件把库撑爆） */
 export const RUNBOOK_IMPORT_MAX = 200
 
-const REF_KINDS: ReadonlyArray<RunbookRef['kind']> = ['skill', 'knowledge_base', 'mcp', 'path']
+const REF_KINDS: ReadonlyArray<RunbookRef['kind']> = ['skill', 'knowledge_base', 'mcp', 'path', 'tool', 'tool_group']
 
 const asStr = (v: unknown, max: number): string => (typeof v === 'string' ? v.slice(0, max) : '')
 const asTrimmed = (v: unknown, max: number): string => asStr(v, max).trim()
@@ -270,6 +274,13 @@ export interface RunbookRefLookup {
   mcpServerIds: ReadonlySet<string>
   /** 绝对路径是否存在（主进程传 fs.existsSync；渲染端不调用本函数） */
   pathExists: (path: string) => boolean
+  /**
+   * 路线②：本机可用的工具 id / 工具组 id。
+   * 可选——老调用方不传时，tool / tool_group 引用一律视为可解析（零回归）；
+   * 传了才按集合判缺失（阶段 2/3 生成这类引用后由上层提供）。
+   */
+  toolIds?: ReadonlySet<string>
+  toolGroupIds?: ReadonlySet<string>
 }
 
 /** 列出当前机器上找不到的引用（空数组＝全部可解析） */
@@ -292,6 +303,12 @@ export function missingRunbookRefs(
         break
       case 'path':
         ok = isAbsolutePathLike(ref.id) && lookup.pathExists(ref.id)
+        break
+      case 'tool':
+        ok = !lookup.toolIds || lookup.toolIds.has(ref.id)
+        break
+      case 'tool_group':
+        ok = !lookup.toolGroupIds || lookup.toolGroupIds.has(ref.id)
         break
       default:
         ok = false
