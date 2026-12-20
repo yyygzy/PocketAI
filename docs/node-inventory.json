@@ -1,0 +1,2037 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-20",
+  "project": {
+    "name": "PocketAI",
+    "root": "."
+  },
+  "conventions": [
+    "本文件是节点清单的唯一事实源；字段含义见 docs/node-inventory.schema.json。",
+    "节点 id 采用 layer.domain 形式（如 main.knowledge、renderer.chat、shared.types）。",
+    "entry.file 必填；entry.symbols 中列出的符号必须真实出现在入口文件中（允许内部符号）。",
+    "ownedPaths 用于覆盖检查与改动影响分析：文件写完整相对路径，目录必须以 / 结尾。",
+    "ipc.handlers/prefixes/channels 必须与源码及 src/shared/types.ts 的 IPC 常量一致；新增 handler 必须登记。",
+    "externalDeps 记录外部环境：env（环境变量）、binary（外部可执行文件）、network（远端服务/主机）、os（OS 能力）、native（原生模块）、data（外部数据目录/文件）。",
+    "status 为 active/beta/deprecated/planned；非 active 必须填写 statusNote。",
+    "agent 改完代码后的固定流程：npm run nodes:affected -> 对照更新本文件 -> npm run nodes:check。",
+    "新增 src/main 顶层文件/目录、IPC handler、preload API、renderer 模块、shared 文件或 scripts 顶层脚本时必须归入某个节点，否则覆盖检查失败。"
+  ],
+  "coverage": {
+    "required": [
+      { "id": "main-top-files", "root": "src/main", "type": "file", "pattern": "*.ts" },
+      { "id": "main-top-dirs", "root": "src/main", "type": "dir", "pattern": "*" },
+      { "id": "ipc-handlers", "root": "src/main/ipc/handlers", "type": "file", "pattern": "*.ts" },
+      { "id": "preload-top", "root": "src/preload", "type": "file", "pattern": "*.ts" },
+      { "id": "preload-api", "root": "src/preload/api", "type": "file", "pattern": "*.ts" },
+      { "id": "renderer-top-ts", "root": "src/renderer/src", "type": "file", "pattern": "*.ts" },
+      { "id": "renderer-top-tsx", "root": "src/renderer/src", "type": "file", "pattern": "*.tsx" },
+      { "id": "renderer-top-css", "root": "src/renderer/src", "type": "file", "pattern": "*.css" },
+      { "id": "renderer-top-dirs", "root": "src/renderer/src", "type": "dir", "pattern": "*" },
+      { "id": "renderer-html", "root": "src/renderer", "type": "file", "pattern": "*.html" },
+      { "id": "renderer-modules", "root": "src/renderer/src/modules", "type": "dir", "pattern": "*" },
+      { "id": "shared-top-ts", "root": "src/shared", "type": "file", "pattern": "*.ts", "exclude": ["types.ts"] },
+      { "id": "shared-top-dirs", "root": "src/shared", "type": "dir", "pattern": "*" },
+      { "id": "scripts-top-files", "root": "scripts", "type": "file", "pattern": "*" },
+      { "id": "scripts-top-dirs", "root": "scripts", "type": "dir", "pattern": "*" }
+    ],
+    "exactApiModules": {
+      "node": "preload.main",
+      "root": "src/preload/api",
+      "pattern": "*.ts"
+    }
+  },
+  "nodes": [
+    {
+      "id": "main.boot",
+      "name": "主进程启动与窗口生命周期",
+      "layer": "main",
+      "kind": "entry",
+      "status": "active",
+      "summary": "Electron 主进程入口：单实例、数据库解锁与迁移窗口、主窗口/弹窗/分离窗/托盘/菜单、截图与退出清理。",
+      "entry": [{ "file": "src/main/index.ts", "symbols": ["boot", "createMainWindow"] }],
+      "ownedPaths": [
+        "src/main/index.ts",
+        "src/main/windows/",
+        "src/main/quit-manager.ts",
+        "src/main/keep-awake.ts",
+        "src/main/menu.ts",
+        "src/main/tray.ts",
+        "src/main/popup.ts",
+        "src/main/window-behavior.ts",
+        "src/main/migration-window.ts",
+        "src/main/screenshot.ts",
+        "src/main/screenshot-host.ts",
+        "src/main/screenshot-macos.ts"
+      ],
+      "inputs": [
+        { "name": "应用启动与第二实例事件", "kind": "event", "detail": "app.whenReady、second-instance、activate、before-quit 等生命周期事件" },
+        { "name": "窗口/托盘/菜单操作", "kind": "ipc", "detail": "启动期与窗口行为相关 IPC、菜单项、托盘点击与快捷键" }
+      ],
+      "outputs": [
+        { "name": "主窗口/解锁窗/弹窗/分离窗", "kind": "ui", "detail": "BrowserWindow 创建、恢复位置、主题与多窗口协调" },
+        { "name": "生命周期日志与退出状态", "kind": "event", "detail": "boot 阶段日志、keep-awake、退出清理与单实例聚焦" }
+      ],
+      "dependsOn": ["main.ipc-core", "main.db", "main.portable", "main.logging", "main.preferences", "main.system", "main.runtime", "main.security", "main.update", "main.lock", "main.reminders", "main.channels", "main.ollama"],
+      "externalDeps": [
+        { "kind": "env", "name": "ELECTRON_RENDERER_URL", "required": false, "detail": "开发模式加载 Vite dev server 的地址" },
+        { "kind": "env", "name": "PORTABLE_EXECUTABLE_DIR", "required": false, "detail": "便携版可执行文件所在目录（electron-builder portable）" },
+        { "kind": "env", "name": "WAYLAND_DISPLAY", "required": false, "detail": "Linux Wayland 会话检测（弹窗定位/窗口行为）" },
+        { "kind": "os", "name": "Electron BrowserWindow/Tray/Menu", "required": true, "detail": "窗口、托盘、菜单与系统主题能力" },
+        { "kind": "binary", "name": "powershell.exe", "required": false, "detail": "Windows 截图宿主（screenshot-host.ts）" },
+        { "kind": "native", "name": "electron", "required": true, "detail": "桌面运行时" }
+      ],
+      "tests": ["tests/boot-guards.test.ts", "tests/migration-window-progress.test.ts", "tests/win-aumid-appid.test.ts"],
+      "docs": ["HANDOVER.md", "模块详细设计.md"]
+    },
+    {
+      "id": "main.ipc-core",
+      "name": "IPC 注册核心与安全封装",
+      "layer": "main",
+      "kind": "ipc",
+      "status": "active",
+      "summary": "集中注册全部 IPC handler，提供 safeHandle 参数校验/错误封装、广播、凭证揭示令牌与对话框路径令牌。",
+      "entry": [
+        { "file": "src/main/ipc/index.ts", "symbols": ["registerIpcHandlers"] },
+        { "file": "src/main/ipc/safe-handle.ts", "symbols": ["safeHandle", "argsSchema", "argFail"] },
+        { "file": "src/main/ipc/broadcast.ts", "symbols": ["broadcast"] }
+      ],
+      "ownedPaths": [
+        "src/main/ipc/index.ts",
+        "src/main/ipc/safe-handle.ts",
+        "src/main/ipc/broadcast.ts",
+        "src/main/ipc/credential-reveal.ts",
+        "src/main/ipc/dialog-path-token.ts",
+        "src/main/error.ts"
+      ],
+      "inputs": [
+        { "name": "renderer 调用 ipcMain.handle", "kind": "ipc", "detail": "按 src/shared/types.ts 的 IPC 常量分发到各域 handler" },
+        { "name": "内部服务广播请求", "kind": "event", "detail": "broadcast 向所有窗口发送事件" }
+      ],
+      "outputs": [
+        { "name": "统一 IPC 响应/错误", "kind": "ipc", "detail": "safeHandle 统一 zod 参数校验与 IpcFail 错误形状" },
+        { "name": "窗口广播事件", "kind": "event", "detail": "webContents.send 通知 renderer 状态变化" }
+      ],
+      "dependsOn": ["main.logging"],
+      "externalDeps": [
+        { "kind": "os", "name": "Electron ipcMain/ipcRenderer", "required": true, "detail": "主进程 IPC 通道注册与广播" },
+        { "kind": "native", "name": "zod", "required": true, "detail": "IPC 参数 schema 校验" }
+      ],
+      "tests": ["tests/ipc-arg-invalid-209.test.ts", "tests/ipc-schema-limits.test.ts", "tests/ipc-judged-takeover-250.test.ts"],
+      "docs": ["模块详细设计.md", "docs/security-audit-ledger.md"],
+      "notes": "handlers/ 子目录下的每个文件都必须在对应域节点登记；新增 handler 还要在 registerIpcHandlers 中接线。"
+    },
+    {
+      "id": "main.db",
+      "name": "SQLite 数据库与迁移",
+      "layer": "main",
+      "kind": "service",
+      "status": "active",
+      "summary": "加密 SQLite 连接、Schema 版本迁移（当前 v100）、仓储层、WAL checkpoint、完整性检查与类型声明。",
+      "entry": [
+        { "file": "src/main/db/database.ts", "symbols": ["DatabaseService", "dbService", "LATEST_SCHEMA_VERSION", "checkpointWal"] }
+      ],
+      "ownedPaths": ["src/main/db/", "src/main/types/"],
+      "inputs": [
+        { "name": "数据目录与主密钥", "kind": "config", "detail": "由 portable 提供 DB_PATH，由 crypto 提供加密参数" },
+        { "name": "迁移/完整性检查请求", "kind": "ipc", "detail": "DB_RUN_MIGRATIONS、DB_INTEGRITY_CHECK 等" }
+      ],
+      "outputs": [
+        { "name": "dbService 单例与仓储", "kind": "db", "detail": "各域 service/handler 通过仓储读写业务表" },
+        { "name": "迁移结果与 checkpoint 状态", "kind": "db", "detail": "启动迁移、WAL 截断与完整性报告" }
+      ],
+      "dependsOn": ["main.portable", "main.logging", "main.security"],
+      "externalDeps": [
+        { "kind": "native", "name": "better-sqlite3-multiple-ciphers", "required": true, "detail": "加密 SQLite 驱动" },
+        { "kind": "native", "name": "sqlite-vec", "required": true, "detail": "向量检索扩展" },
+        { "kind": "data", "name": "SQLite 数据文件", "required": true, "detail": "位于 DATA_DIR 下的数据库与 WAL/SHM 文件" }
+      ],
+      "tests": ["tests/shared-data-migration.test.ts", "tests/fts-chunked-migration.test.ts", "tests/field-encrypt-migration-gate-sec16-07.test.ts"],
+      "docs": ["模块详细设计.md", "docs/security-audit-ledger.md"],
+      "notes": "新增迁移必须在 database.ts 递增 LATEST_SCHEMA_VERSION，并更新依赖该表的节点说明。"
+    },
+    {
+      "id": "main.portable",
+      "name": "便携数据目录与路径解析",
+      "layer": "main",
+      "kind": "service",
+      "status": "active",
+      "summary": "解析安装版/便携版数据根目录、用户配置目录、迁移与共享数据目录校验，提供统一的路径常量。",
+      "entry": [
+        { "file": "src/main/portable.ts", "symbols": ["DATA_DIR", "PROFILE_ROOT", "getUiDataRoot", "validateDataRootSelection"] }
+      ],
+      "ownedPaths": ["src/main/portable.ts", "src/main/portable-paths.ts", "src/main/platform-profile.ts", "src/main/fs-head.ts"],
+      "inputs": [
+        { "name": "环境变量与启动参数", "kind": "config", "detail": "POCKETAI_APP_ROOT、POCKETAI_DATA_DIR、PORTABLE_EXECUTABLE_DIR 等" },
+        { "name": "数据目录选择操作", "kind": "ipc", "detail": "DATA_ROOT_GET/PICK/CLEAR 与 validateDataRootSelection" }
+      ],
+      "outputs": [
+        { "name": "DATA_DIR/PROFILE_ROOT/DB_PATH 等路径", "kind": "file", "detail": "供 db、backup、logs、artifacts 等模块使用" },
+        { "name": "路径合法性校验结果", "kind": "config", "detail": "拒绝网络盘/危险目录，返回错误原因" }
+      ],
+      "dependsOn": ["main.logging"],
+      "externalDeps": [
+        { "kind": "env", "name": "POCKETAI_APP_ROOT", "required": false, "detail": "应用根目录覆盖（测试/便携启动）" },
+        { "kind": "env", "name": "POCKETAI_DATA_DIR", "required": false, "detail": "数据目录覆盖" },
+        { "kind": "env", "name": "PORTABLE_EXECUTABLE_DIR", "required": false, "detail": "便携版可执行文件目录" },
+        { "kind": "env", "name": "APPDATA", "required": false, "detail": "Windows 漫游配置目录定位" },
+        { "kind": "env", "name": "XDG_CONFIG_HOME", "required": false, "detail": "Linux 配置目录定位" },
+        { "kind": "data", "name": "本地数据目录", "required": true, "detail": "数据库、日志、产物、备份等落盘位置" }
+      ],
+      "tests": ["tests/portable-paths.test.ts", "tests/portable-shared-data-root.test.ts", "tests/portable-data-root-pointer.test.ts"],
+      "docs": ["模块详细设计.md", "docs/v4-iteration-ledger.md"]
+    },
+    {
+      "id": "main.logging",
+      "name": "主进程日志与脱敏",
+      "layer": "main",
+      "kind": "service",
+      "status": "active",
+      "summary": "主进程日志目录配置、级别控制、尾部读取与落盘脱敏，供 IPC 错误和审计日志复用。",
+      "entry": [{ "file": "src/main/logger.ts", "symbols": ["createLogger", "configureLogDir", "readLogTail", "setLogLevel"] }],
+      "ownedPaths": ["src/main/logger.ts", "src/main/security/log-redact.ts"],
+      "inputs": [
+        { "name": "日志级别与日志目录配置", "kind": "config", "detail": "MOXIA_LOG_LEVEL 与启动时 configureLogDir" },
+        { "name": "各模块日志写入", "kind": "process", "detail": "createLogger(scope) 产生的结构化日志" }
+      ],
+      "outputs": [
+        { "name": "日志文件与尾部内容", "kind": "file", "detail": "按天/大小落盘的日志，readLogTail 供诊断面板读取" },
+        { "name": "脱敏后的日志行", "kind": "stream", "detail": "密钥/token 等敏感信息在写盘前脱敏" }
+      ],
+      "dependsOn": [],
+      "externalDeps": [
+        { "kind": "env", "name": "MOXIA_LOG_LEVEL", "required": false, "detail": "覆盖日志级别" },
+        { "kind": "data", "name": "日志目录", "required": true, "detail": "由 main.boot 传入数据目录下的 logs 路径" }
+      ],
+      "tests": ["tests/logger-redact-on-disk.test.ts"],
+      "docs": ["模块详细设计.md", "docs/security-audit-ledger.md"]
+    },
+    {
+      "id": "main.preferences",
+      "name": "界面偏好与通用配置",
+      "layer": "main",
+      "kind": "service",
+      "status": "active",
+      "summary": "主窗口 UI 偏好（字体、代码折叠、透明度、侧栏等）与通用 app_config 表读写，提供参数归一化。",
+      "entry": [
+        { "file": "src/main/ui-preferences.ts", "symbols": ["getUiPreferences", "setUiPreferences", "normalizeChatFontSize", "normalizeCodeCollapseLines"] }
+      ],
+      "ownedPaths": ["src/main/ui-preferences.ts", "src/main/ipc/handlers/preferences.ts", "src/main/ipc/handlers/app-config.ts"],
+      "ipc": {
+        "handlers": ["registerPreferenceHandlers", "registerAppConfigHandlers"],
+        "prefixes": ["UI_", "WIZARD_", "SIDEBAR_", "NOTIFY_", "CODE_", "APP_"]
+      },
+      "inputs": [
+        { "name": "偏好读写 IPC", "kind": "ipc", "detail": "UI_/WIZARD_/SIDEBAR_/NOTIFY_/CODE_ 以及 APP_CONFIG_GET/SET" },
+        { "name": "renderer 提交的偏好值", "kind": "config", "detail": "字体大小、代码折叠行数、侧栏顺序等" }
+      ],
+      "outputs": [
+        { "name": "归一化后的偏好对象", "kind": "config", "detail": "clamp 后的 UI 偏好与 app_config 值" },
+        { "name": "偏好变更广播", "kind": "event", "detail": "多窗口同步偏好变更" }
+      ],
+      "dependsOn": ["main.db", "main.logging"],
+      "externalDeps": [
+        { "kind": "native", "name": "electron-store", "required": true, "detail": "部分窗口级偏好的本地存储" },
+        { "kind": "data", "name": "app_config 表/偏好文件", "required": true, "detail": "偏好持久化位置" }
+      ],
+      "tests": ["tests/ui-preferences.test.ts"],
+      "docs": ["模块详细设计.md", "docs/v4-iteration-ledger.md"]
+    },
+    {
+      "id": "main.system",
+      "name": "系统信息、健康检查与菜单/数据通道",
+      "layer": "main",
+      "kind": "ipc",
+      "status": "active",
+      "summary": "系统握手、应用路径、数据库迁移/完整性、菜单语言等系统级 IPC，以及数据库健康检查服务。",
+      "entry": [
+        { "file": "src/main/ipc/handlers/system.ts", "symbols": ["registerSystemHandlers"] },
+        { "file": "src/main/health/health.ts", "symbols": ["HealthService", "healthService"] }
+      ],
+      "ownedPaths": ["src/main/ipc/handlers/system.ts", "src/main/health/"],
+      "ipc": {
+        "handlers": ["registerSystemHandlers"],
+        "prefixes": ["APP_", "DATA_", "DB_", "SYSTEM_", "MENU_"]
+      },
+      "inputs": [
+        { "name": "系统/数据/DB IPC", "kind": "ipc", "detail": "APP_GET_PATHS、APP_HANDSHAKE、DATA_ROOT_*、DB_RUN_MIGRATIONS、DB_INTEGRITY_CHECK、MENU_SET_LANGUAGE 等" },
+        { "name": "健康检查触发", "kind": "ipc", "detail": "HEALTH_* 由 steward handler 调用 healthService" }
+      ],
+      "outputs": [
+        { "name": "系统路径/握手能力清单", "kind": "ipc", "detail": "renderer 启动时据此判断主进程版本与能力" },
+        { "name": "健康检查结果", "kind": "db", "detail": "数据库大小、完整性、WAL 状态等" }
+      ],
+      "dependsOn": ["main.db", "main.portable", "main.logging", "main.security"],
+      "externalDeps": [
+        { "kind": "native", "name": "better-sqlite3-multiple-ciphers", "required": true, "detail": "完整性检查与 VACUUM" },
+        { "kind": "os", "name": "Electron app/menu", "required": true, "detail": "应用路径与菜单语言切换" }
+      ],
+      "tests": ["tests/ollama-stop-system-runtime.test.ts", "tests/data-health-backup-face-382.test.ts"],
+      "docs": ["模块详细设计.md", "docs/v4-iteration-ledger.md"]
+    },
+    {
+      "id": "main.runtime",
+      "name": "便携 Node/Python 运行时",
+      "layer": "main",
+      "kind": "service",
+      "status": "active",
+      "summary": "探测/下载/校验随盘 Node 与 Python 运行时，提供便携二进制目录与哈希校验。",
+      "entry": [
+        { "file": "src/main/node-runtime.ts", "symbols": ["detectSystemNode", "getPortableNodeInfo"] },
+        { "file": "src/main/python-runtime.ts", "symbols": ["detectSystemPython", "getPortablePythonInfo"] }
+      ],
+      "ownedPaths": ["src/main/node-runtime.ts", "src/main/python-runtime.ts"],
+      "inputs": [
+        { "name": "运行时探测/下载请求", "kind": "process", "detail": "检测系统 node/python、下载便携归档并校验 SHA256" }
+      ],
+      "outputs": [
+        { "name": "运行时路径与版本信息", "kind": "file", "detail": "portableNodeBinDir/portablePythonExe 及版本列表" },
+        { "name": "校验后的便携运行时", "kind": "file", "detail": "解压到数据目录的 runtime 目录" }
+      ],
+      "dependsOn": ["main.logging", "main.portable", "main.security"],
+      "externalDeps": [
+        { "kind": "binary", "name": "node", "required": false, "detail": "系统 Node 探测" },
+        { "kind": "binary", "name": "python3/python", "required": false, "detail": "系统 Python 探测" },
+        { "kind": "network", "name": "Node/Python 官方下载源", "required": false, "detail": "下载便携运行时归档（也可离线放置）" }
+      ],
+      "tests": ["tests/node-runtime.test.ts", "tests/portable-python-fallback.test.ts"],
+      "docs": ["docs/MCP便携Python使用手册.md", "docs/v4-iteration-ledger.md"]
+    },
+    {
+      "id": "main.chat",
+      "name": "对话生成与消息编排",
+      "layer": "main",
+      "kind": "service",
+      "status": "active",
+      "summary": "聊天主流程：消息发送、流式生成、失败恢复、上下文装配、用量统计、回复通知与聊天相关 IPC。",
+      "entry": [{ "file": "src/main/chat/chat-service.ts", "symbols": ["chatService", "pickStaleFailedAssistantIds"] }],
+      "ownedPaths": ["src/main/chat/", "src/main/notify/", "src/main/ipc/handlers/chat.ts", "src/main/ipc/handlers/messages.ts"],
+      "ipc": {
+        "handlers": ["registerChatHandlers", "registerMessageHandlers"],
+        "prefixes": ["CHAT_", "MESSAGE_", "USAGE_"]
+      },
+      "inputs": [
+        { "name": "发送消息/停止/重试", "kind": "ipc", "detail": "CHAT_* 与 MESSAGE_* 通道" },
+        { "name": "助手配置与模型路由", "kind": "config", "detail": "来自 assistants/providers/ollama 的模型与工具配置" }
+      ],
+      "outputs": [
+        { "name": "流式回复与工具事件", "kind": "stream", "detail": "通过广播推送给 renderer 的增量文本、思考、工具调用与用量" },
+        { "name": "消息/用量持久化", "kind": "db", "detail": "消息写入 conversations 相关表，用量由 usage 聚合" }
+      ],
+      "dependsOn": ["main.db", "main.providers", "main.ollama", "main.tools", "main.knowledge", "main.mcp", "main.assistants", "main.memory", "main.skills", "main.usage", "main.logging"],
+      "externalDeps": [
+        { "kind": "network", "name": "LLM Provider API", "required": false, "detail": "用户配置的 OpenAI 兼容/Anthropic 等模型接口" },
+        { "kind": "network", "name": "本地 Ollama", "required": false, "detail": "本地模型推理" },
+        { "kind": "os", "name": "Electron Notification", "required": false, "detail": "回复完成系统通知" }
+      ],
+      "tests": ["tests/chat-failure-codes-206.test.ts", "tests/chat-agent-send-payload-433.test.ts", "tests/chat-search.test.ts"],
+      "docs": ["模块详细设计.md", "docs/v4-iteration-ledger.md"]
+    },
+    {
+      "id": "main.conversations",
+      "name": "会话管理与导出",
+      "layer": "main",
+      "kind": "service",
+      "status": "active",
+      "summary": "会话列表/删除/标题生成、置顶消息、会话导入导出与批量导出相关 IPC。",
+      "entry": [
+        { "file": "src/main/ipc/handlers/conversations.ts", "symbols": ["registerConversationHandlers"] },
+        { "file": "src/main/conversation/title-gen.ts" }
+      ],
+      "ownedPaths": ["src/main/conversation/", "src/main/ipc/handlers/conversations.ts"],
+      "ipc": {
+        "handlers": ["registerConversationHandlers"],
+        "prefixes": ["CONVERSATION_", "EXPORT_"]
+      },
+      "inputs": [
+        { "name": "会话 CRUD/导出 IPC", "kind": "ipc", "detail": "CONVERSATION_* 与 EXPORT_* 通道" },
+        { "name": "会话与消息数据", "kind": "db", "detail": "从 db 仓储读取会话、消息、置顶与分支信息" }
+      ],
+      "outputs": [
+        { "name": "会话列表/详情/导出文件", "kind": "file", "detail": "JSON/Markdown/CSV 等导出结果与临时文件" },
+        { "name": "会话状态变更广播", "kind": "event", "detail": "删除/重命名/置顶后通知 renderer 刷新" }
+      ],
+      "dependsOn": ["main.db", "main.chat", "main.export", "main.logging"],
+      "externalDeps": [
+        { "kind": "os", "name": "Electron dialog/shell", "required": true, "detail": "导出路径选择与在文件夹中显示" },
+        { "kind": "data", "name": "导出临时文件", "required": true, "detail": "由 export/drag-temp 管理的临时目录" }
+      ],
+      "tests": ["tests/conversation-cold-delete-real-db.test.ts", "tests/outbound-export.test.ts"],
+      "docs": ["模块详细设计.md", "docs/v4-iteration-ledger.md"]
+    },
+    {
+      "id": "main.assistants",
+      "name": "助手配置与内置助手",
+      "layer": "main",
+      "kind": "service",
+      "status": "active",
+      "summary": "助手 CRUD/复制/置顶/启用/导入导出、内置助手定义、提示词模板与技能绑定配置。",
+      "entry": [
+        { "file": "src/main/ipc/handlers/assistants.ts", "symbols": ["registerAssistantHandlers"] }
+      ],
+      "ownedPaths": ["src/main/assistant/", "src/main/ipc/handlers/assistants.ts"],
+      "ipc": {
+        "handlers": ["registerAssistantHandlers"],
+        "prefixes": ["ASSISTANT_"]
+      },
+      "inputs": [
+        { "name": "助手管理 IPC", "kind": "ipc", "detail": "ASSISTANT_* 通道（列表、保存、删除、复制、置顶、启用、导出/导入）" },
+        { "name": "助手模板与内置助手定义", "kind": "config", "detail": "builtin.ts、prompt-template.ts、skill-routing-config.ts" }
+      ],
+      "outputs": [
+        { "name": "助手记录与配置", "kind": "db", "detail": "写入 assistants 相关表，附带技能/模型绑定" },
+        { "name": "助手导出文件", "kind": "file", "detail": "JSON 导出与导入校验结果" }
+      ],
+      "dependsOn": ["main.db", "main.memory", "main.logging", "main.license"],
+      "externalDeps": [
+        { "kind": "data", "name": "assistants 数据表", "required": true, "detail": "助手配置持久化" }
+      ],
+      "tests": ["tests/assistant-delete-preserves-fields-real-db.test.ts", "tests/assistant-editor-skill-bind-412.test.tsx"],
+      "docs": ["模块详细设计.md", "docs/v4-iteration-ledger.md"],
+      "notes": "src/main/assistant/memory.ts 同时被 main.memory 节点登记，修改记忆逻辑时两个节点都要核对。"
+    },
+    {
+      "id": "main.runbooks",
+      "name": "运行手册（Runbook）",
+      "layer": "main",
+      "kind": "service",
+      "status": "active",
+      "summary": "从运行记录/会话生成 Runbook、引用检查、端口占位与运行手册 CRUD IPC。",
+      "entry": [{ "file": "src/main/runbooks/runbook-service.ts", "symbols": ["createRunbookFromRun", "createRunbookFromConversation", "checkRunbookRefs"] }],
+      "ownedPaths": ["src/main/runbooks/", "src/main/ipc/handlers/runbooks.ts"],
+      "ipc": {
+        "handlers": ["registerRunbookHandlers"],
+        "prefixes": ["RUNBOOK_"]
+      },
+      "inputs": [
+        { "name": "Runbook 管理 IPC", "kind": "ipc", "detail": "RUNBOOK_* 通道" },
+        { "name": "运行记录/会话内容", "kind": "db", "detail": "作为生成 Runbook 的素材" }
+      ],
+      "outputs": [
+        { "name": "Runbook 记录", "kind": "db", "detail": "保存后的步骤、引用与端口信息" },
+        { "name": "引用检查报告", "kind": "db", "detail": "checkRunbookRefs 返回的失效引用列表" }
+      ],
+      "dependsOn": ["main.db", "main.logging"],
+      "externalDeps": [
+        { "kind": "data", "name": "runbooks 数据表", "required": true, "detail": "Runbook 持久化" }
+      ],
+      "tests": ["tests/runbook-port.test.ts", "tests/runbook-real-db.test.ts"],
+      "docs": ["模块详细设计.md"]
+    },
+    {
+      "id": "main.agent",
+      "name": "Agent 引擎与工具循环",
+      "layer": "main",
+      "kind": "service",
+      "status": "active",
+      "summary": "Agent 规划/执行/重规划、上下文裁剪、工具调用循环、MCP 工具回退、委托子任务、编辑后校验与运行追踪。",
+      "entry": [{ "file": "src/main/agent/engine.ts", "symbols": ["ensureProtocolPrompt", "shouldSkipPlanning", "stripToolCallsFromContext"] }],
+      "ownedPaths": ["src/main/agent/", "src/main/ipc/handlers/agent.ts"],
+      "ipc": {
+        "handlers": ["registerAgentHandlers"],
+        "prefixes": ["AGENT_", "TOOL_"]
+      },
+      "inputs": [
+        { "name": "Agent 启动/停止/审批 IPC", "kind": "ipc", "detail": "AGENT_* 与 TOOL_* 通道" },
+        { "name": "模型、工具与技能配置", "kind": "config", "detail": "由 providers/ollama、tools、mcp、skills 提供" }
+      ],
+      "outputs": [
+        { "name": "Agent 事件流与运行结果", "kind": "stream", "detail": "规划、步骤、工具调用、差异与完成状态" },
+        { "name": "运行记录与产物", "kind": "db", "detail": "agent runs/traces、工作区变更与产物引用" }
+      ],
+      "dependsOn": ["main.db", "main.providers", "main.ollama", "main.tools", "main.mcp", "main.skills", "main.knowledge", "main.projects", "main.sandbox", "main.terminal", "main.logging", "main.runtime", "main.search"],
+      "externalDeps": [
+        { "kind": "network", "name": "LLM Provider API", "required": false, "detail": "Agent 推理模型接口" },
+        { "kind": "binary", "name": "taskkill", "required": false, "detail": "Windows 下终止子进程树（校验/工具执行）" },
+        { "kind": "os", "name": "子进程与文件系统", "required": true, "detail": "工具执行、工作区编辑与校验命令" }
+      ],
+      "tests": ["tests/agent-context.test.ts", "tests/agent-budget-stop-468.test.ts", "tests/agent-mcp-held-back.test.ts"],
+      "docs": ["模块详细设计.md", "docs/v4-iteration-ledger.md"]
+    },
+    {
+      "id": "main.providers",
+      "name": "模型供应商管理",
+      "layer": "main",
+      "kind": "service",
+      "status": "active",
+      "summary": "Provider 配置加密存储、模型列表拉取/测试、密钥掩码与按需揭示令牌。",
+      "entry": [{ "file": "src/main/providers/manager.ts", "symbols": ["providerManager"] }],
+      "ownedPaths": ["src/main/providers/", "src/main/ipc/handlers/providers.ts"],
+      "ipc": {
+        "handlers": ["registerProviderHandlers"],
+        "prefixes": ["PROVIDER_"]
+      },
+      "inputs": [
+        { "name": "Provider 配置 IPC", "kind": "ipc", "detail": "PROVIDER_* 通道（保存、删除、拉模型、测试、揭示密钥令牌）" },
+        { "name": "Provider 密钥与地址", "kind": "config", "detail": "API Key、Base URL、代理与模型启用配置" }
+      ],
+      "outputs": [
+        { "name": "Provider 列表（密钥掩码）", "kind": "ipc", "detail": "renderer 获取可用供应商与模型" },
+        { "name": "模型拉取/测试结果", "kind": "network", "detail": "远端模型列表与连通性测试结果" }
+      ],
+      "dependsOn": ["main.db", "main.security", "main.logging"],
+      "externalDeps": [
+        { "kind": "network", "name": "Provider API", "required": false, "detail": "OpenAI 兼容/Anthropic 等远端模型服务" },
+        { "kind": "native", "name": "undici", "required": true, "detail": "HTTP 请求与代理支持" },
+        { "kind": "os", "name": "Electron safeStorage", "required": false, "detail": "密钥系统级加密（由 main.security 封装）" }
+      ],
+      "tests": ["tests/provider-manager.test.ts", "tests/provider-fetch.test.ts", "tests/provider-network-hardening.test.ts"],
+      "docs": ["模块详细设计.md", "docs/security-audit-ledger.md"]
+    },
+    {
+      "id": "main.ollama",
+      "name": "Ollama 本地模型运行时",
+      "layer": "main",
+      "kind": "service",
+      "status": "active",
+      "summary": "探测/启动/停止本机 Ollama，管理模型列表、拉取、上下文与保活，处理 loopback 与 IPv6 地址。",
+      "entry": [{ "file": "src/main/ollama/ollama-runtime.ts", "symbols": ["ollamaRuntime", "stopSystemOllama", "parseListenPid"] }],
+      "ownedPaths": ["src/main/ollama/", "src/main/ipc/handlers/ollama.ts"],
+      "ipc": {
+        "handlers": ["registerOllamaHandlers"],
+        "prefixes": ["OLLAMA_"]
+      },
+      "inputs": [
+        { "name": "Ollama 管理 IPC", "kind": "ipc", "detail": "OLLAMA_* 通道（状态、启动/停止、模型、拉取、设置）" },
+        { "name": "本地 Ollama 服务状态", "kind": "network", "detail": "http://127.0.0.1:11434 等本地端口的探测结果" }
+      ],
+      "outputs": [
+        { "name": "Ollama 状态与模型列表", "kind": "ipc", "detail": "运行状态、版本、已安装/可拉取模型" },
+        { "name": "模型拉取进度", "kind": "stream", "detail": "拉取模型时的进度广播" }
+      ],
+      "dependsOn": ["main.db", "main.logging", "main.runtime", "main.security"],
+      "externalDeps": [
+        { "kind": "binary", "name": "ollama", "required": false, "detail": "本机 Ollama 可执行文件" },
+        { "kind": "network", "name": "Ollama 本地 API", "required": true, "detail": "本地推理与模型管理 HTTP API" }
+      ],
+      "tests": ["tests/ollama-liveness-380.test.ts", "tests/ollama-keepalive.test.ts", "tests/ollama-ipv6-loopback.test.ts"],
+      "docs": ["模块详细设计.md", "docs/v4-iteration-ledger.md"]
+    },
+    {
+      "id": "main.knowledge",
+      "name": "知识库、RAG 与附件入库",
+      "layer": "main",
+      "kind": "service",
+      "status": "active",
+      "summary": "知识库 CRUD、文档解析/切片/嵌入/索引、RAG 检索与重排、知识问答、评估、检索日志与附件入库。",
+      "entry": [
+        { "file": "src/main/knowledge/rag.ts", "symbols": ["ragService", "rrfFuse", "KNOWLEDGE_CONTEXT_MAX_CHARS"] },
+        { "file": "src/main/knowledge/embedding.ts", "symbols": ["embedTexts", "embedQuery", "withBuiltinQueryPrefix"] }
+      ],
+      "ownedPaths": ["src/main/knowledge/", "src/main/attachment/", "src/main/ipc/handlers/knowledge.ts"],
+      "ipc": {
+        "handlers": ["registerKnowledgeHandlers"],
+        "prefixes": ["KB_", "ATTACHMENT_"]
+      },
+      "inputs": [
+        { "name": "知识库管理/问答 IPC", "kind": "ipc", "detail": "KB_* 与 ATTACHMENT_* 通道（建库、导入、检索、问答、评估、检索日志）" },
+        { "name": "文档与附件", "kind": "file", "detail": "PDF/Word/Excel/PPT/Markdown/图片等原始文件" }
+      ],
+      "outputs": [
+        { "name": "切片、向量与检索结果", "kind": "db", "detail": "文档切片、向量索引、检索日志与评估结果" },
+        { "name": "RAG 上下文与问答流", "kind": "stream", "detail": "检索到的上下文片段与流式回答" }
+      ],
+      "dependsOn": ["main.db", "main.providers", "main.ollama", "main.files", "main.logging", "main.security"],
+      "externalDeps": [
+        { "kind": "native", "name": "sqlite-vec", "required": true, "detail": "向量相似度检索" },
+        { "kind": "native", "name": "@huggingface/transformers", "required": false, "detail": "内置本地嵌入模型兜底" },
+        { "kind": "native", "name": "pdf-parse/mammoth/xlsx/pptxgenjs", "required": true, "detail": "多格式文档解析与生成" },
+        { "kind": "network", "name": "Embedding Provider/Ollama", "required": false, "detail": "远端或本地嵌入/重排模型" },
+        { "kind": "data", "name": "知识库索引与检索日志表", "required": true, "detail": "SQLite 中的 KB 数据与 retrieval log" }
+      ],
+      "tests": ["tests/knowledge-ingestion.test.ts", "tests/knowledge-schemas.test.ts", "tests/kb-retrieval-log.test.ts"],
+      "docs": ["模块详细设计.md", "docs/kb-upgrade-plan-2026-11.md", "docs/v4-iteration-ledger.md"]
+    },
+    {
+      "id": "main.mcp",
+      "name": "MCP 客户端与工具桥接",
+      "layer": "main",
+      "kind": "service",
+      "status": "active",
+      "summary": "MCP 服务器配置/导入/导出、stdio/HTTP 传输、工具发现与调用、工具级启停、便携 Python/Node 环境、OAuth 与站点策略。",
+      "entry": [
+        { "file": "src/main/mcp/manager.ts", "symbols": ["MAX_MCP_TOOLS", "normalizeMcpAnnotations"] },
+        { "file": "src/main/mcp/call-summary.ts", "symbols": ["summarizeMcpArgs", "summarizeMcpResult", "summarizeMcpError"] }
+      ],
+      "ownedPaths": ["src/main/mcp/", "src/main/ipc/handlers/mcp.ts"],
+      "ipc": {
+        "handlers": ["registerMcpHandlers"],
+        "prefixes": ["MCP_", "PYTHON_", "NODE_"]
+      },
+      "inputs": [
+        { "name": "MCP 管理/调用 IPC", "kind": "ipc", "detail": "MCP_*、PYTHON_*、NODE_* 通道（配置、连接、工具、OAuth、便携运行时）" },
+        { "name": "MCP 服务器配置", "kind": "config", "detail": "stdio 命令/参数/环境变量或 HTTP 地址与认证" }
+      ],
+      "outputs": [
+        { "name": "MCP 工具列表与调用结果", "kind": "tool", "detail": "注册到 tools registry 的 MCP 工具及结构化结果" },
+        { "name": "服务器连接状态与日志", "kind": "stream", "detail": "启动/停止/错误事件与工具调用摘要" }
+      ],
+      "dependsOn": ["main.db", "main.tools", "main.skills", "main.logging", "main.runtime", "main.security"],
+      "externalDeps": [
+        { "kind": "binary", "name": "npx", "required": false, "detail": "启动 npx 分发的 MCP 服务器" },
+        { "kind": "binary", "name": "python3/python", "required": false, "detail": "启动 Python MCP 服务器" },
+        { "kind": "binary", "name": "node", "required": false, "detail": "启动 Node MCP 服务器" },
+        { "kind": "network", "name": "npm registry / MCP OAuth 站点", "required": false, "detail": "安装/拉取 MCP 包与远程 MCP 服务" },
+        { "kind": "native", "name": "undici", "required": true, "detail": "HTTP MCP 传输" }
+      ],
+      "tests": ["tests/mcp-annotations-236.test.ts", "tests/portable-python-fallback.test.ts", "tests/agent-mcp-tool-real-run.test.ts"],
+      "docs": ["docs/MCP便携Python使用手册.md", "模块详细设计.md", "docs/security-audit-ledger.md"]
+    },
+    {
+      "id": "main.tools",
+      "name": "工具注册表与内置工具",
+      "layer": "main",
+      "kind": "service",
+      "status": "active",
+      "summary": "工具注册/命名去重/策略判定/结果截断、内置文件/Shell/搜索/知识库/记忆/项目/产物等工具实现。",
+      "entry": [{ "file": "src/main/tools/registry.ts", "symbols": ["toolRegistry", "sanitizeFunctionName", "ensureUniqueToolNames", "isToolAllowedBy"] }],
+      "ownedPaths": ["src/main/tools/"],
+      "inputs": [
+        { "name": "工具注册请求", "kind": "tool", "detail": "内置工具与 MCP/技能工具在启动时注册" },
+        { "name": "工具调用参数与策略上下文", "kind": "tool", "detail": "Agent 传入参数、审批状态与允许范围" }
+      ],
+      "outputs": [
+        { "name": "工具定义与执行结果", "kind": "tool", "detail": "给模型的 JSON Schema 与结构化/文本结果" },
+        { "name": "策略拒绝/审批请求", "kind": "event", "detail": "工具被策略拦截或需要用户确认" }
+      ],
+      "dependsOn": ["main.db", "main.logging", "main.runtime", "main.security", "main.projects", "main.artifacts", "main.knowledge", "main.reminders", "main.memory"],
+      "externalDeps": [
+        { "kind": "binary", "name": "taskkill", "required": false, "detail": "Windows 终止测试/Shell 子进程" },
+        { "kind": "binary", "name": "node/npm", "required": false, "detail": "运行测试与脚本类工具" },
+        { "kind": "os", "name": "子进程/文件系统", "required": true, "detail": "文件读写、Shell 执行与工作区操作" }
+      ],
+      "tests": ["tests/builtin-tools.test.ts", "tests/tool-preview.test.ts"],
+      "docs": ["模块详细设计.md", "docs/security-audit-ledger.md"],
+      "notes": "工具策略/审批相关改动同时影响 main.agent、main.security 与 renderer.chat。"
+    },
+    {
+      "id": "main.skills",
+      "name": "技能管理与导入导出",
+      "layer": "main",
+      "kind": "service",
+      "status": "active",
+      "summary": "技能保存/导入/导出/URL 拉取、注册表索引、技能扫描与质量评估、技能文件读取白名单。",
+      "entry": [{ "file": "src/main/skills/skill-io.ts", "symbols": ["saveShapeAsSkill", "exportSkill", "importSkill", "importSkillFromUrl", "fetchRegistryIndex"] }],
+      "ownedPaths": ["src/main/skills/", "src/main/ipc/handlers/skills.ts"],
+      "ipc": {
+        "handlers": ["registerSkillHandlers"],
+        "prefixes": ["SKILL_"]
+      },
+      "inputs": [
+        { "name": "技能管理 IPC", "kind": "ipc", "detail": "SKILL_* 通道（列表、保存、导入、导出、扫描、评测）" },
+        { "name": "技能包/目录/URL", "kind": "file", "detail": "本地技能目录、zip 包或远端注册表条目" }
+      ],
+      "outputs": [
+        { "name": "技能记录与技能文件", "kind": "file", "detail": "技能元数据、SKILL.md 与资源文件" },
+        { "name": "扫描/评估报告", "kind": "ipc", "detail": "技能质量与安全扫描结果" }
+      ],
+      "dependsOn": ["main.db", "main.logging", "main.files"],
+      "externalDeps": [
+        { "kind": "network", "name": "技能注册表/下载源", "required": false, "detail": "fetchRegistryIndex 与 importSkillFromUrl" },
+        { "kind": "native", "name": "unzipper", "required": true, "detail": "技能包解压" },
+        { "kind": "data", "name": "技能目录", "required": true, "detail": "技能与资源落盘位置" }
+      ],
+      "tests": ["tests/assistant-skills.test.ts", "tests/skill-resource-stage4.test.ts"],
+      "docs": ["模块详细设计.md", "docs/skill-upgrade-plan-2026-11.md"]
+    },
+    {
+      "id": "main.channels",
+      "name": "外部渠道接入",
+      "layer": "main",
+      "kind": "service",
+      "status": "active",
+      "summary": "渠道配置与运行时接线（飞书/Telegram/Discord/企业微信等），会话映射、消息收发与渠道工具。",
+      "entry": [{ "file": "src/main/channels/channel-service.ts", "symbols": ["channelService", "ChannelService", "loadConvMap", "saveConvMap"] }],
+      "ownedPaths": ["src/main/channels/", "src/main/ipc/handlers/channels.ts"],
+      "ipc": {
+        "handlers": ["registerChannelHandlers"],
+        "prefixes": ["CHANNEL_"]
+      },
+      "inputs": [
+        { "name": "渠道配置/启停 IPC", "kind": "ipc", "detail": "CHANNEL_* 通道" },
+        { "name": "外部渠道消息", "kind": "network", "detail": "webhook/长连接收到的平台消息与事件" }
+      ],
+      "outputs": [
+        { "name": "渠道回复消息", "kind": "network", "detail": "通过各平台 API 发送回复" },
+        { "name": "渠道会话映射与状态", "kind": "db", "detail": "渠道会话与本地会话映射、连接状态" }
+      ],
+      "dependsOn": ["main.db", "main.chat", "main.providers", "main.logging", "main.security", "main.search"],
+      "externalDeps": [
+        { "kind": "network", "name": "飞书/Telegram/Discord 等平台 API", "required": false, "detail": "渠道消息收发与 webhook 回调" },
+        { "kind": "network", "name": "公网回调地址", "required": false, "detail": "部分渠道需要可被平台访问的回调" }
+      ],
+      "tests": ["tests/channel-service.test.ts", "tests/channel-gateway.test.ts", "tests/channel-config.test.ts"],
+      "docs": ["模块详细设计.md", "docs/v4-iteration-ledger.md"],
+      "notes": "initChannelRuntime 必须在数据库打开后调用（见 src/main/ipc/index.ts 注释）。"
+    },
+    {
+      "id": "main.backup",
+      "name": "备份与恢复",
+      "layer": "main",
+      "kind": "service",
+      "status": "active",
+      "summary": "本地/加密/WebDAV 备份、增量备份探针、备份解密与恢复校验、定时备份策略。",
+      "entry": [{ "file": "src/main/backup/backup-service.ts", "symbols": ["createLocalBackup", "createEncryptedLocalBackup", "createWebDAVBackup", "decryptBackup", "deriveBackupDbKey"] }],
+      "ownedPaths": ["src/main/backup/", "src/main/ipc/handlers/backup.ts"],
+      "ipc": {
+        "handlers": ["registerBackupHandlers"],
+        "prefixes": ["BACKUP_"]
+      },
+      "inputs": [
+        { "name": "备份/恢复 IPC", "kind": "ipc", "detail": "BACKUP_* 通道（创建、列出、恢复、删除、WebDAV 配置、探针）" },
+        { "name": "数据库与备份密码", "kind": "db", "detail": "数据库快照、知识库文件与用户提供的加密口令" }
+      ],
+      "outputs": [
+        { "name": "备份归档文件", "kind": "file", "detail": "本地 zip/加密备份或上传到 WebDAV 的归档" },
+        { "name": "恢复/校验结果", "kind": "ipc", "detail": "备份完整性、解密结果与恢复报告" }
+      ],
+      "dependsOn": ["main.db", "main.portable", "main.security", "main.logging", "main.knowledge"],
+      "externalDeps": [
+        { "kind": "network", "name": "WebDAV 服务", "required": false, "detail": "远端备份存储" },
+        { "kind": "native", "name": "archiver/webdav", "required": true, "detail": "归档打包与 WebDAV 客户端" },
+        { "kind": "data", "name": "备份目录", "required": true, "detail": "本地备份归档存放位置" }
+      ],
+      "tests": ["tests/backup-crypto-v2.test.ts", "tests/backup-cloud-time-327.test.tsx", "tests/backup-incremental-probe-unknown-381.test.ts"],
+      "docs": ["模块详细设计.md", "docs/security-audit-ledger.md", "docs/verify-checklist.md"]
+    },
+    {
+      "id": "main.license",
+      "name": "授权与版本限制",
+      "layer": "main",
+      "kind": "service",
+      "status": "active",
+      "summary": "授权码校验/激活/在线验证、Lite 限制与功能断言、离线宽限期与机器绑定。",
+      "entry": [{ "file": "src/main/license/license.ts", "symbols": ["licenseService", "LicenseService", "LITE_LIMITS", "assertCanCreateAssistant", "assertCanCreateKb"] }],
+      "ownedPaths": ["src/main/license/", "src/main/ipc/handlers/license.ts"],
+      "ipc": {
+        "handlers": ["registerLicenseHandlers"],
+        "prefixes": ["LICENSE_"]
+      },
+      "inputs": [
+        { "name": "授权管理 IPC", "kind": "ipc", "detail": "LICENSE_* 通道（状态、激活、刷新、解绑）" },
+        { "name": "授权码与机器标识", "kind": "config", "detail": "用户输入授权码、本机设备指纹" }
+      ],
+      "outputs": [
+        { "name": "授权状态与限制", "kind": "ipc", "detail": "是否专业版、到期时间、Lite 限制额度" },
+        { "name": "授权记录", "kind": "db", "detail": "授权缓存与激活状态" }
+      ],
+      "dependsOn": ["main.db", "main.security", "main.logging"],
+      "externalDeps": [
+        { "kind": "network", "name": "授权验证服务", "required": false, "detail": "在线验证/激活授权码" },
+        { "kind": "native", "name": "node-forge/Ed25519", "required": true, "detail": "授权签名校验" }
+      ],
+      "tests": ["tests/license-online-state.test.ts", "tests/license-key-version-sec16-15.test.ts", "tests/license-server-online.test.ts"],
+      "docs": ["模块详细设计.md", "docs/security-audit-ledger.md"]
+    },
+    {
+      "id": "main.security",
+      "name": "加密、出站策略与安全基线",
+      "layer": "main",
+      "kind": "service",
+      "status": "active",
+      "summary": "密钥派生与字段加密、CSP/权限/导航加固、出站主机白名单策略、数据锁与文件哈希、凭证揭示令牌。",
+      "entry": [
+        { "file": "src/main/crypto/index.ts", "symbols": ["deriveKeySync", "normalizeKdfParams", "KDF_CURRENT", "KDF_LEGACY"] },
+        { "file": "src/main/net/outbound-policy.ts", "symbols": ["OUTBOUND_POLICY_KEY", "isOutboundHostAllowed", "assertOutboundHostAllowed", "normalizeOutboundHost", "readInjectedOutboundPolicy"] }
+      ],
+      "ownedPaths": [
+        "src/main/crypto/",
+        "src/main/net/",
+        "src/main/security/",
+        "src/main/data-lock.ts",
+        "src/main/hash-file.ts",
+        "src/main/ipc/handlers/encryption.ts",
+        "src/main/ipc/handlers/outbound.ts"
+      ],
+      "ipc": {
+        "handlers": ["registerEncryptionHandlers", "registerOutboundHandlers"],
+        "prefixes": ["ENCRYPTION_", "CLIPBOARD_", "OUTBOUND_"]
+      },
+      "inputs": [
+        { "name": "加密/剪贴板/出站策略 IPC", "kind": "ipc", "detail": "ENCRYPTION_*、CLIPBOARD_*、OUTBOUND_* 通道" },
+        { "name": "主密码与出站策略配置", "kind": "config", "detail": "解锁密码、KDF 参数、注入的出站白名单" }
+      ],
+      "outputs": [
+        { "name": "加密状态与密钥", "kind": "config", "detail": "数据库加密状态、字段加密密钥与迁移结果" },
+        { "name": "出站允许/拒绝判定", "kind": "event", "detail": "网络请求前的策略检查结果" }
+      ],
+      "dependsOn": ["main.db", "main.logging", "main.portable"],
+      "externalDeps": [
+        { "kind": "os", "name": "Electron safeStorage", "required": false, "detail": "系统钥匙串/DPAPI 密钥保护" },
+        { "kind": "native", "name": "better-sqlite3-multiple-ciphers", "required": true, "detail": "SQLCipher 兼容加密数据库" }
+      ],
+      "tests": ["tests/encryption-status-shape-gate-359.test.ts", "tests/outbound-policy.test.ts", "tests/provider-network-hardening.test.ts"],
+      "docs": ["docs/security-audit-ledger.md", "模块详细设计.md"],
+      "notes": "所有新增出站网络请求都必须经过 outbound-policy；新增敏感字段必须登记到字段加密迁移。"
+    },
+    {
+      "id": "main.lock",
+      "name": "应用锁与自动锁定",
+      "layer": "main",
+      "kind": "service",
+      "status": "active",
+      "summary": "锁屏状态机、PIN/密码校验、自动锁定计时、数据锁与解锁协调（含弹窗/分离窗同步）。",
+      "entry": [{ "file": "src/main/lock/lock.ts", "symbols": ["lockService", "LockService"] }],
+      "ownedPaths": ["src/main/lock/", "src/main/ipc/handlers/lock.ts"],
+      "ipc": {
+        "handlers": ["registerLockHandlers"],
+        "prefixes": ["LOCK_"]
+      },
+      "inputs": [
+        { "name": "锁定/解锁 IPC", "kind": "ipc", "detail": "LOCK_* 通道（状态、解锁、设置 PIN、自动锁定配置）" },
+        { "name": "空闲与窗口事件", "kind": "event", "detail": "电源/空闲监测与窗口失焦事件" }
+      ],
+      "outputs": [
+        { "name": "锁定状态广播", "kind": "event", "detail": "通知所有窗口切换锁屏遮罩" },
+        { "name": "锁定配置与失败计数", "kind": "db", "detail": "PIN 哈希、超时设置与限流计数" }
+      ],
+      "dependsOn": ["main.db", "main.security", "main.logging", "main.portable"],
+      "externalDeps": [
+        { "kind": "os", "name": "Electron powerMonitor", "required": true, "detail": "空闲/锁屏/唤醒事件" }
+      ],
+      "tests": ["tests/lock.test.ts", "tests/data-lock.test.ts", "tests/auto-lock-persist-228.test.ts"],
+      "docs": ["模块详细设计.md", "docs/security-audit-ledger.md"]
+    },
+    {
+      "id": "main.steward",
+      "name": "系统管家：诊断、体检与审批",
+      "layer": "main",
+      "kind": "service",
+      "status": "active",
+      "summary": "数据库/运行时/硬件诊断、评分与审计、数据健康体检、清理/备份建议、待审批操作与本地性能指标。",
+      "entry": [{ "file": "src/main/steward/diagnose.ts", "symbols": ["runAudit", "runDiagnose", "levelScore", "scoreOf"] }],
+      "ownedPaths": ["src/main/steward/", "src/main/ipc/handlers/steward.ts"],
+      "ipc": {
+        "handlers": ["registerStewardHandlers"],
+        "prefixes": ["DATA_", "STEWARD_", "HEALTH_", "TASK_", "APPROVALS_", "LOCAL_", "PERF_"]
+      },
+      "inputs": [
+        { "name": "管家诊断/体检 IPC", "kind": "ipc", "detail": "STEWARD_*、HEALTH_*、DATA_*、TASK_*、APPROVALS_*、LOCAL_*、PERF_* 通道" },
+        { "name": "系统与硬件探测", "kind": "process", "detail": "磁盘、内存、GPU、运行时与数据库统计" }
+      ],
+      "outputs": [
+        { "name": "诊断/体检报告", "kind": "ipc", "detail": "分项评分、问题列表与修复建议" },
+        { "name": "审批与任务状态", "kind": "db", "detail": "待审批操作、清理任务与性能采样记录" }
+      ],
+      "dependsOn": ["main.db", "main.portable", "main.security", "main.license", "main.update", "main.usage", "main.logging", "main.runtime"],
+      "externalDeps": [
+        { "kind": "binary", "name": "powershell", "required": false, "detail": "Windows 硬件/磁盘探测" },
+        { "kind": "binary", "name": "nvidia-smi", "required": false, "detail": "NVIDIA GPU 显存/利用率探测" },
+        { "kind": "binary", "name": "df/diskutil/ioreg/lsblk", "required": false, "detail": "跨平台磁盘与硬件信息探测" },
+        { "kind": "env", "name": "POCKETAI_WSL_POWERSHELL", "required": false, "detail": "指定 WSL 场景使用的 PowerShell 路径" }
+      ],
+      "tests": ["tests/steward-dishonest-default-gate-377.test.ts", "tests/data-health-backup-face-382.test.ts", "tests/hardware-nvidia-usage.test.ts"],
+      "docs": ["模块详细设计.md", "docs/v4-iteration-ledger.md", "docs/verify-checklist.md"]
+    },
+    {
+      "id": "main.reminders",
+      "name": "提醒调度",
+      "layer": "main",
+      "kind": "service",
+      "status": "active",
+      "summary": "提醒规则解析（含时区/夏令时）、定时调度、到点触发会话、历史记录与预设。",
+      "entry": [{ "file": "src/main/reminder/scheduler.ts", "symbols": ["initReminderScheduler", "stopReminderScheduler"] }],
+      "ownedPaths": ["src/main/reminder/", "src/main/ipc/handlers/reminders.ts"],
+      "ipc": {
+        "handlers": ["registerReminderHandlers"],
+        "prefixes": ["REMINDER_"]
+      },
+      "inputs": [
+        { "name": "提醒管理 IPC", "kind": "ipc", "detail": "REMINDER_* 通道（创建、暂停、删除、历史、预设）" },
+        { "name": "定时器触发", "kind": "timer", "detail": "调度器按规则计算下一次触发时间" }
+      ],
+      "outputs": [
+        { "name": "提醒触发事件", "kind": "event", "detail": "到点创建会话/发送通知并广播给 renderer" },
+        { "name": "提醒与历史记录", "kind": "db", "detail": "提醒规则、执行历史与错误信息" }
+      ],
+      "dependsOn": ["main.db", "main.chat", "main.logging", "main.portable"],
+      "externalDeps": [
+        { "kind": "os", "name": "系统时间/时区", "required": true, "detail": "按用户时区计算触发时间（含 DST）" }
+      ],
+      "tests": ["tests/reminder-repo.test.ts", "tests/reminder-dst-410.test.ts", "tests/reminder-presets.test.ts"],
+      "docs": ["模块详细设计.md", "docs/v4-iteration-ledger.md"]
+    },
+    {
+      "id": "main.notes",
+      "name": "笔记后端",
+      "layer": "main",
+      "kind": "ipc",
+      "status": "active",
+      "summary": "笔记 CRUD、Markdown 内容保存、置顶/归档与笔记相关 IPC。",
+      "entry": [{ "file": "src/main/ipc/handlers/notes.ts", "symbols": ["registerNoteHandlers"] }],
+      "ownedPaths": ["src/main/ipc/handlers/notes.ts"],
+      "ipc": {
+        "handlers": ["registerNoteHandlers"],
+        "prefixes": ["NOTES_"]
+      },
+      "inputs": [
+        { "name": "笔记管理 IPC", "kind": "ipc", "detail": "NOTES_* 通道（列表、读取、保存、删除、置顶）" },
+        { "name": "笔记内容", "kind": "ui", "detail": "来自 renderer.notes 的 Markdown 文本与元数据" }
+      ],
+      "outputs": [
+        { "name": "笔记列表与详情", "kind": "db", "detail": "notes 表读写结果" },
+        { "name": "笔记变更广播", "kind": "event", "detail": "保存/删除后通知其他窗口刷新" }
+      ],
+      "dependsOn": ["main.db", "main.logging"],
+      "externalDeps": [
+        { "kind": "data", "name": "notes 数据表", "required": true, "detail": "笔记持久化" }
+      ],
+      "tests": ["tests/renderer-notes-332.test.tsx", "tests/renderer-notes-autosave-flush.test.tsx"],
+      "docs": ["模块详细设计.md"]
+    },
+    {
+      "id": "main.snippets",
+      "name": "片段（Snippet）后端",
+      "layer": "main",
+      "kind": "ipc",
+      "status": "active",
+      "summary": "快捷片段 CRUD、分组/排序与片段管理 IPC，供聊天输入与 / 指令复用。",
+      "entry": [{ "file": "src/main/ipc/handlers/snippets.ts", "symbols": ["registerSnippetHandlers"] }],
+      "ownedPaths": ["src/main/ipc/handlers/snippets.ts"],
+      "ipc": {
+        "handlers": ["registerSnippetHandlers"],
+        "prefixes": ["SNIPPETS_"]
+      },
+      "inputs": [
+        { "name": "片段管理 IPC", "kind": "ipc", "detail": "SNIPPETS_* 通道（列表、保存、删除、排序）" },
+        { "name": "片段内容与触发词", "kind": "config", "detail": "标题、内容、分组与排序" }
+      ],
+      "outputs": [
+        { "name": "片段列表", "kind": "db", "detail": "snippets 表读写结果" },
+        { "name": "片段变更广播", "kind": "event", "detail": "保存/删除后通知 renderer 刷新" }
+      ],
+      "dependsOn": ["main.db", "main.logging"],
+      "externalDeps": [
+        { "kind": "data", "name": "snippets 数据表", "required": true, "detail": "片段持久化" }
+      ],
+      "tests": ["tests/snippet-repo.test.ts", "tests/snippet-slash.test.ts"],
+      "docs": ["模块详细设计.md", "docs/v4-iteration-ledger.md"]
+    },
+    {
+      "id": "main.projects",
+      "name": "项目与工作区",
+      "layer": "main",
+      "kind": "service",
+      "status": "active",
+      "summary": "项目目录登记/路径归一化、文件树与内容读取、项目文件数量/体积上限、项目工具与 IPC。",
+      "entry": [{ "file": "src/main/projects/project-service.ts", "symbols": ["PROJECTS_DIR", "normalizeProjectPath", "MAX_PROJECT_FILES", "MAX_PROJECT_TOTAL_BYTES"] }],
+      "ownedPaths": ["src/main/projects/", "src/main/ipc/handlers/projects.ts"],
+      "ipc": {
+        "handlers": ["registerProjectHandlers"],
+        "prefixes": ["PROJECT_"]
+      },
+      "inputs": [
+        { "name": "项目管理 IPC", "kind": "ipc", "detail": "PROJECT_* 通道（列表、添加目录、文件树、读写文件）" },
+        { "name": "项目目录选择", "kind": "file", "detail": "用户通过对话框选择的本地目录" }
+      ],
+      "outputs": [
+        { "name": "项目记录与文件树", "kind": "db", "detail": "项目元数据与受控文件读取结果" },
+        { "name": "项目文件内容/写入结果", "kind": "file", "detail": "经路径校验后的文件读写" }
+      ],
+      "dependsOn": ["main.db", "main.files", "main.logging", "main.portable"],
+      "externalDeps": [
+        { "kind": "os", "name": "本地文件系统", "required": true, "detail": "项目目录枚举与读写" },
+        { "kind": "os", "name": "Electron dialog", "required": true, "detail": "选择项目目录" }
+      ],
+      "tests": ["tests/project-service.test.ts", "tests/ipc-projects-bridge-real-db.test.ts", "tests/project-tool.test.ts"],
+      "docs": ["模块详细设计.md", "docs/security-audit-ledger.md"]
+    },
+    {
+      "id": "main.artifacts",
+      "name": "产物管理",
+      "layer": "main",
+      "kind": "service",
+      "status": "active",
+      "summary": "产物保存/列举/读取/文本预览与产物目录管理，供 Agent 输出文件与导出复用。",
+      "entry": [{ "file": "src/main/artifacts/artifact-service.ts", "symbols": ["ARTIFACTS_DIR", "saveArtifact", "listArtifacts", "getArtifact", "readArtifact", "readArtifactText"] }],
+      "ownedPaths": ["src/main/artifacts/", "src/main/ipc/handlers/artifacts.ts"],
+      "ipc": {
+        "handlers": ["registerArtifactHandlers"],
+        "prefixes": ["ARTIFACT_"]
+      },
+      "inputs": [
+        { "name": "产物管理 IPC", "kind": "ipc", "detail": "ARTIFACT_* 通道（保存、列表、读取、删除、另存为）" },
+        { "name": "Agent/会话生成的产物文件", "kind": "file", "detail": "报告、表格、图片等产物内容" }
+      ],
+      "outputs": [
+        { "name": "产物记录与文件", "kind": "db", "detail": "artifacts 表与 ARTIFACTS_DIR 下的落盘文件" },
+        { "name": "文本预览/下载路径", "kind": "file", "detail": "readArtifactText 与另存为结果" }
+      ],
+      "dependsOn": ["main.db", "main.files", "main.logging", "main.portable"],
+      "externalDeps": [
+        { "kind": "data", "name": "ARTIFACTS_DIR", "required": true, "detail": "产物落盘目录" }
+      ],
+      "tests": ["tests/artifact-service-real-db.test.ts", "tests/ipc-artifacts-bridge-real-db.test.ts", "tests/artifact-tool.test.ts"],
+      "docs": ["模块详细设计.md", "docs/v4-iteration-ledger.md"]
+    },
+    {
+      "id": "main.files",
+      "name": "文件服务与路径安全",
+      "layer": "main",
+      "kind": "service",
+      "status": "active",
+      "summary": "文件读写/导入导出/剪贴板与目录选择的安全封装、路径归一化与文件名清洗、文件相关 IPC。",
+      "entry": [{ "file": "src/main/files/files-service.ts", "symbols": ["filesService", "toAbs", "sanitizeName"] }],
+      "ownedPaths": ["src/main/files/", "src/main/fs/", "src/main/ipc/handlers/files.ts"],
+      "ipc": {
+        "handlers": ["registerFileHandlers"],
+        "prefixes": ["FILE_"]
+      },
+      "inputs": [
+        { "name": "文件操作 IPC", "kind": "ipc", "detail": "FILE_* 通道（读取、写入、另存、选择、拖拽临时文件）" },
+        { "name": "用户选择的文件/目录", "kind": "file", "detail": "对话框或拖拽提供的本地路径" }
+      ],
+      "outputs": [
+        { "name": "受控文件读写结果", "kind": "file", "detail": "路径校验后的内容、元数据或写入确认" },
+        { "name": "临时文件/保存路径", "kind": "file", "detail": "拖拽导出与另存为结果" }
+      ],
+      "dependsOn": ["main.logging", "main.portable", "main.security"],
+      "externalDeps": [
+        { "kind": "os", "name": "Electron dialog/shell/clipboard", "required": true, "detail": "文件选择、在文件夹显示、剪贴板" },
+        { "kind": "os", "name": "本地文件系统", "required": true, "detail": "文件读写与路径校验" }
+      ],
+      "tests": ["tests/files-service.test.ts", "tests/skill-files-236.test.ts"],
+      "docs": ["模块详细设计.md", "docs/security-audit-ledger.md"]
+    },
+    {
+      "id": "main.export",
+      "name": "导出引擎（PDF/审批/外发/拖拽）",
+      "layer": "main",
+      "kind": "service",
+      "status": "active",
+      "summary": "HTML 转 PDF、审批记录 CSV/JSON 导出、外发内容 CSV 导出、拖拽临时文件写入与清理。",
+      "entry": [
+        { "file": "src/main/export/pdf.ts", "symbols": ["htmlToPdf"] },
+        { "file": "src/main/export/approval-export.ts", "symbols": ["collectApprovalExportRows", "buildApprovalCsv", "buildApprovalJson"] },
+        { "file": "src/main/export/outbound-export.ts", "symbols": ["buildOutboundCsv"] },
+        { "file": "src/main/export/drag-temp.ts", "symbols": ["writeDragTempFile", "cleanupDragTempDir"] }
+      ],
+      "ownedPaths": ["src/main/export/"],
+      "inputs": [
+        { "name": "导出请求与数据行", "kind": "db", "detail": "来自 conversations/artifacts/steward 的会话、消息、审批与外发记录" },
+        { "name": "HTML/CSV/JSON 内容", "kind": "process", "detail": "待渲染或写出的文本内容" }
+      ],
+      "outputs": [
+        { "name": "PDF/CSV/JSON 导出文件", "kind": "file", "detail": "写入目标路径或临时目录的导出产物" },
+        { "name": "拖拽临时文件", "kind": "file", "detail": "供 shell.startDrag 使用的临时文件与清理结果" }
+      ],
+      "dependsOn": ["main.logging", "main.portable", "main.files"],
+      "externalDeps": [
+        { "kind": "os", "name": "Electron printToPDF", "required": true, "detail": "HTML 转 PDF 渲染" },
+        { "kind": "native", "name": "pdf-lib/xlsx", "required": true, "detail": "PDF/表格文件处理" },
+        { "kind": "data", "name": "导出临时目录", "required": true, "detail": "drag-temp 与 PDF 渲染临时文件" }
+      ],
+      "tests": ["tests/approval-export.test.ts", "tests/outbound-export.test.ts", "tests/export-pdf-timeout.test.ts"],
+      "docs": ["模块详细设计.md", "docs/v4-iteration-ledger.md"]
+    },
+    {
+      "id": "main.images",
+      "name": "图像生成与管理",
+      "layer": "main",
+      "kind": "service",
+      "status": "active",
+      "summary": "文生图任务执行/中止、图像列表与文件读取、删除与另存为、图像隐私/远端图片策略。",
+      "entry": [{ "file": "src/main/images/image-service.ts", "symbols": ["runImageGenerate", "abortImageGenerate", "listImages", "getImageFile", "deleteImage", "saveImageAs"] }],
+      "ownedPaths": ["src/main/images/", "src/main/ipc/handlers/images.ts"],
+      "ipc": {
+        "handlers": ["registerImageHandlers"],
+        "prefixes": ["IMAGES_", "CLIPBOARD_", "IMAGE_"]
+      },
+      "inputs": [
+        { "name": "图像生成/管理 IPC", "kind": "ipc", "detail": "IMAGES_*、IMAGE_*、CLIPBOARD_* 通道" },
+        { "name": "提示词与生成参数", "kind": "config", "detail": "模型、尺寸、数量与参考图" }
+      ],
+      "outputs": [
+        { "name": "生成图片文件与记录", "kind": "file", "detail": "图像落盘、缩略图与 images 表记录" },
+        { "name": "生成进度/结果事件", "kind": "stream", "detail": "生成开始、进度、完成或中止" }
+      ],
+      "dependsOn": ["main.db", "main.providers", "main.files", "main.security", "main.logging"],
+      "externalDeps": [
+        { "kind": "network", "name": "图像生成 Provider API", "required": false, "detail": "远端文生图接口" },
+        { "kind": "native", "name": "sharp", "required": true, "detail": "图片缩放、格式转换与缩略图" }
+      ],
+      "tests": ["tests/image-service.test.ts", "tests/image-generate-abort.test.ts", "tests/image-privacy-gate-512.test.ts"],
+      "docs": ["模块详细设计.md", "docs/v4-iteration-ledger.md"]
+    },
+    {
+      "id": "main.terminal",
+      "name": "集成终端",
+      "layer": "main",
+      "kind": "service",
+      "status": "active",
+      "summary": "终端会话启动/输入/终止、工作目录解析、命令审计与终端相关 IPC。",
+      "entry": [{ "file": "src/main/terminal/terminal-service.ts", "symbols": ["startTerminal", "inputTerminal", "killTerminal", "killAllTerminals", "resolveTerminalCwd", "auditTerminalCommand"] }],
+      "ownedPaths": ["src/main/terminal/", "src/main/ipc/handlers/terminal.ts"],
+      "ipc": {
+        "handlers": ["registerTerminalHandlers"],
+        "prefixes": ["TERMINAL_"]
+      },
+      "inputs": [
+        { "name": "终端操作 IPC", "kind": "ipc", "detail": "TERMINAL_* 通道（启动、输入、调整尺寸、终止）" },
+        { "name": "用户键盘输入与 cwd", "kind": "ui", "detail": "来自 renderer.terminal 的输入字节与工作目录" }
+      ],
+      "outputs": [
+        { "name": "终端输出流", "kind": "stream", "detail": "子进程 stdout/stderr 与退出事件" },
+        { "name": "命令审计记录", "kind": "db", "detail": "auditTerminalCommand 记录的命令与结果" }
+      ],
+      "dependsOn": ["main.logging", "main.portable", "main.security"],
+      "externalDeps": [
+        { "kind": "env", "name": "SHELL", "required": false, "detail": "Linux/macOS 默认 shell" },
+        { "kind": "binary", "name": "powershell.exe/cmd.exe", "required": false, "detail": "Windows 默认终端 shell" },
+        { "kind": "binary", "name": "bash/zsh", "required": false, "detail": "Unix 默认终端 shell" },
+        { "kind": "os", "name": "PTY/子进程", "required": true, "detail": "伪终端或管道会话与信号控制" }
+      ],
+      "tests": ["tests/terminal-service.test.ts", "tests/terminal-cwd.test.ts"],
+      "docs": ["模块详细设计.md", "docs/security-audit-ledger.md"]
+    },
+    {
+      "id": "main.sandbox",
+      "name": "沙箱文件管理",
+      "layer": "main",
+      "kind": "service",
+      "status": "active",
+      "summary": "沙箱文件创建/读取/元数据更新/删除/列表，作为 Agent 生成与预览代码/页面的隔离区。",
+      "entry": [{ "file": "src/main/sandbox/sandbox-service.ts", "symbols": ["createSandboxFile", "getSandboxFile", "updateSandboxMeta", "deleteSandboxFile", "listSandboxFiles"] }],
+      "ownedPaths": ["src/main/sandbox/", "src/main/ipc/handlers/sandbox.ts"],
+      "ipc": {
+        "handlers": ["registerSandboxHandlers"],
+        "prefixes": ["SANDBOX_"]
+      },
+      "inputs": [
+        { "name": "沙箱文件操作 IPC", "kind": "ipc", "detail": "SANDBOX_* 通道" },
+        { "name": "Agent/用户写入的代码与元数据", "kind": "file", "detail": "HTML/JS/CSS 等沙箱文件与标题/类型元数据" }
+      ],
+      "outputs": [
+        { "name": "沙箱文件与列表", "kind": "file", "detail": "沙箱目录下的文件内容与元数据" },
+        { "name": "预览/打开结果", "kind": "ui", "detail": "renderer 沙箱预览所需文件内容" }
+      ],
+      "dependsOn": ["main.db", "main.files", "main.logging", "main.portable"],
+      "externalDeps": [
+        { "kind": "data", "name": "沙箱目录", "required": true, "detail": "沙箱文件落盘位置" }
+      ],
+      "tests": ["tests/sandbox-service.test.ts", "tests/sandbox-orphan-rollback-326.test.ts"],
+      "docs": ["模块详细设计.md", "docs/security-audit-ledger.md"]
+    },
+    {
+      "id": "main.translate",
+      "name": "翻译与术语表",
+      "layer": "main",
+      "kind": "service",
+      "status": "active",
+      "summary": "文本/文档翻译任务、流式中止、系统提示与用户消息构造、术语表 CRUD 与翻译历史。",
+      "entry": [{ "file": "src/main/translate/translate-service.ts", "symbols": ["runTranslate", "abortTranslate", "buildSystemPrompt", "buildUserMessage"] }],
+      "ownedPaths": ["src/main/translate/", "src/main/ipc/handlers/translate.ts"],
+      "ipc": {
+        "handlers": ["registerTranslateHandlers"],
+        "prefixes": ["TRANSLATE_", "TRANSLATION_", "GLOSSARY_"]
+      },
+      "inputs": [
+        { "name": "翻译/术语表 IPC", "kind": "ipc", "detail": "TRANSLATE_*、TRANSLATION_*、GLOSSARY_* 通道" },
+        { "name": "待翻译文本与语言对", "kind": "ui", "detail": "源语言、目标语言、术语与风格选项" }
+      ],
+      "outputs": [
+        { "name": "翻译结果流", "kind": "stream", "detail": "逐段/流式译文与完成事件" },
+        { "name": "翻译记录与术语表", "kind": "db", "detail": "历史记录与术语持久化" }
+      ],
+      "dependsOn": ["main.providers", "main.logging"],
+      "externalDeps": [
+        { "kind": "network", "name": "LLM Provider API", "required": false, "detail": "翻译模型调用" }
+      ],
+      "tests": ["tests/translate-service.test.ts"],
+      "docs": ["模块详细设计.md"]
+    },
+    {
+      "id": "main.search",
+      "name": "联网搜索",
+      "layer": "main",
+      "kind": "service",
+      "status": "active",
+      "summary": "搜索 Provider 注册/选择、查询归一化、结果归一化与抓取，供聊天与知识库工具使用。",
+      "entry": [{ "file": "src/main/search/registry.ts", "symbols": ["runSearch", "getSearchProvider", "normalizeSearchQuery", "normalizeSearchHits"] }],
+      "ownedPaths": ["src/main/search/"],
+      "inputs": [
+        { "name": "搜索查询与 Provider 配置", "kind": "tool", "detail": "查询文本、条数、语言与启用的搜索服务" }
+      ],
+      "outputs": [
+        { "name": "归一化搜索结果", "kind": "tool", "detail": "标题、链接、摘要与来源列表" },
+        { "name": "抓取页面内容", "kind": "network", "detail": "可选的结果页正文提取" }
+      ],
+      "dependsOn": ["main.security", "main.logging"],
+      "externalDeps": [
+        { "kind": "network", "name": "搜索服务 API", "required": false, "detail": "用户配置的搜索服务" },
+        { "kind": "native", "name": "cheerio", "required": true, "detail": "搜索结果页 HTML 解析" }
+      ],
+      "tests": ["tests/chat-search.test.ts", "tests/kb-search-tool.test.ts"],
+      "docs": ["模块详细设计.md", "docs/v4-iteration-ledger.md"]
+    },
+    {
+      "id": "main.update",
+      "name": "应用更新与便携更新",
+      "layer": "main",
+      "kind": "service",
+      "status": "active",
+      "summary": "自动更新检查/下载/安装、更新源与设置、便携版更新包解析与替换脚本、更新状态事件。",
+      "entry": [{ "file": "src/main/update-manager.ts", "symbols": ["updateManager", "initUpdateManager", "parseTrustedPortableUrl", "parsePortableAsset", "portableUpdateScript"] }],
+      "ownedPaths": ["src/main/update-manager.ts", "src/main/update/"],
+      "ipc": {
+        "prefixes": ["UPDATE_"]
+      },
+      "inputs": [
+        { "name": "更新管理 IPC", "kind": "ipc", "detail": "UPDATE_GET_INFO/CHECK/DOWNLOAD/QUIT_INSTALL/SET_SETTINGS 等" },
+        { "name": "更新源与版本信息", "kind": "network", "detail": "latest.yml 与安装包/便携包下载地址" }
+      ],
+      "outputs": [
+        { "name": "更新状态事件", "kind": "stream", "detail": "IPC.UPDATE_EVENT 推送检查/下载/安装状态" },
+        { "name": "更新包与替换脚本", "kind": "file", "detail": "下载的更新文件与便携版更新脚本" }
+      ],
+      "dependsOn": ["main.logging", "main.portable", "main.security"],
+      "externalDeps": [
+        { "kind": "env", "name": "PORTABLE_EXECUTABLE_FILE", "required": false, "detail": "便携版当前可执行文件路径" },
+        { "kind": "env", "name": "PORTABLE_EXECUTABLE_DIR", "required": false, "detail": "便携版目录（更新替换目标）" },
+        { "kind": "binary", "name": "powershell.exe/cmd.exe/sh", "required": false, "detail": "便携版更新替换脚本执行" },
+        { "kind": "network", "name": "GitHub Releases/更新源", "required": false, "detail": "检查并下载新版本" }
+      ],
+      "tests": ["tests/update-manager.test.ts", "tests/check-update-yml.test.ts"],
+      "docs": ["模块详细设计.md", "docs/release-notes-1.3.0.md"]
+    },
+    {
+      "id": "main.usage",
+      "name": "用量统计与预算",
+      "layer": "main",
+      "kind": "service",
+      "status": "active",
+      "summary": "按会话/助手/模型聚合 token 与费用，预算阈值告警与用量明细导出。",
+      "entry": [{ "file": "src/main/usage/usage-service.ts", "symbols": ["aggregateUsage", "aggregateConversationUsage", "aggregateAssistantUsage", "pickBudgetWarnings", "BUDGET_WARN_RATIO"] }],
+      "ownedPaths": ["src/main/usage/"],
+      "inputs": [
+        { "name": "消息用量记录", "kind": "db", "detail": "每条消息的输入/输出 token、模型与费用字段" },
+        { "name": "预算设置", "kind": "config", "detail": "预算上限与告警比例" }
+      ],
+      "outputs": [
+        { "name": "聚合用量报表", "kind": "db", "detail": "按时间/会话/助手/模型汇总的用量" },
+        { "name": "预算告警", "kind": "event", "detail": "达到阈值时的提醒列表" }
+      ],
+      "dependsOn": ["main.db", "main.logging"],
+      "externalDeps": [
+        { "kind": "data", "name": "usage/messages 数据表", "required": true, "detail": "用量记录来源" }
+      ],
+      "tests": ["tests/usage-csv.test.ts", "tests/usage-detail-race.test.tsx"],
+      "docs": ["模块详细设计.md", "docs/v4-iteration-ledger.md"]
+    },
+    {
+      "id": "main.memory",
+      "name": "长期记忆",
+      "layer": "main",
+      "kind": "service",
+      "status": "active",
+      "summary": "记忆条目存储/检索、注入上下文构造（buildMemoryContext）与记忆管理 IPC。",
+      "entry": [
+        { "file": "src/main/assistant/memory.ts", "symbols": ["buildMemoryContext"] },
+        { "file": "src/main/ipc/handlers/memory.ts", "symbols": ["registerMemoryHandlers"] }
+      ],
+      "ownedPaths": ["src/main/assistant/memory.ts", "src/main/ipc/handlers/memory.ts"],
+      "ipc": {
+        "handlers": ["registerMemoryHandlers"],
+        "prefixes": ["MEMORY_"]
+      },
+      "inputs": [
+        { "name": "记忆管理 IPC", "kind": "ipc", "detail": "MEMORY_* 通道（列表、保存、删除、搜索）" },
+        { "name": "会话上下文与记忆查询", "kind": "db", "detail": "按助手/用户检索相关记忆" }
+      ],
+      "outputs": [
+        { "name": "记忆上下文片段", "kind": "prompt", "detail": "buildMemoryContext 返回注入提示词的记忆文本" },
+        { "name": "记忆记录", "kind": "db", "detail": "记忆表读写结果" }
+      ],
+      "dependsOn": ["main.db", "main.assistants", "main.logging"],
+      "externalDeps": [
+        { "kind": "data", "name": "memory 数据表", "required": true, "detail": "长期记忆持久化" }
+      ],
+      "tests": ["tests/memory-context-injection-379.test.ts", "tests/memory-save-tool.test.ts"],
+      "docs": ["模块详细设计.md", "docs/v4-iteration-ledger.md"]
+    },
+    {
+      "id": "preload.main",
+      "name": "主窗口 Preload 桥",
+      "layer": "preload",
+      "kind": "bridge",
+      "status": "active",
+      "summary": "通过 contextBridge 向主窗口暴露 window.pocketai，聚合 system/conversation/chat/knowledge/mcp/agent/runtime/notes-files/authorization/backup-update/ui-window 等 API 模块。",
+      "entry": [{ "file": "src/preload/index.ts", "symbols": ["createSystemApi", "createChatApi", "createKnowledgeApi", "exposeInMainWorld"] }],
+      "ownedPaths": ["src/preload/index.ts", "src/preload/api/"],
+      "apiModules": ["agent.ts", "authorization.ts", "backup-update.ts", "chat.ts", "conversation.ts", "knowledge.ts", "mcp.ts", "notes-files.ts", "runtime.ts", "system.ts", "ui-window.ts"],
+      "inputs": [
+        { "name": "renderer 调用 window.pocketai.*", "kind": "ipc", "detail": "各 API 模块将方法调用转发到对应 IPC 通道" },
+        { "name": "主进程广播事件", "kind": "event", "detail": "ipcRenderer.on 订阅并转交给 renderer 回调" }
+      ],
+      "outputs": [
+        { "name": "window.pocketai API 对象", "kind": "ui", "detail": "renderer 唯一可用的主进程能力入口（contextIsolation 开启）" },
+        { "name": "IPC 调用结果与事件", "kind": "ipc", "detail": "Promise 结果、错误对象与订阅事件" }
+      ],
+      "dependsOn": ["shared.types"],
+      "externalDeps": [
+        { "kind": "os", "name": "Electron contextBridge/ipcRenderer", "required": true, "detail": "隔离上下文桥接" },
+        { "kind": "native", "name": "electron", "required": true, "detail": "preload 运行环境" }
+      ],
+      "tests": ["tests/ipc-arg-invalid-209.test.ts", "tests/ipc-kb-bridge-real-db.test.ts", "tests/ipc-projects-bridge-real-db.test.ts"],
+      "docs": ["模块详细设计.md", "docs/security-audit-ledger.md"],
+      "notes": "新增 src/preload/api/*.ts 必须同时更新本节点 apiModules，否则 nodes:check 的 exactApiModules 会失败。"
+    },
+    {
+      "id": "preload.popup",
+      "name": "弹窗 Preload 桥",
+      "layer": "preload",
+      "kind": "bridge",
+      "status": "active",
+      "summary": "向弹窗/快捷输入窗口暴露最小化的 PopupAPI（弹窗数据、提交、关闭、尺寸/主题同步）。",
+      "entry": [{ "file": "src/preload/popup.ts", "symbols": ["PopupAPI"] }],
+      "ownedPaths": ["src/preload/popup.ts"],
+      "inputs": [
+        { "name": "弹窗用户输入与操作", "kind": "ui", "detail": "弹窗页面提交文本、选择助手/附件、关闭或置顶" },
+        { "name": "主进程弹窗数据广播", "kind": "event", "detail": "主进程推送的弹窗状态与配置" }
+      ],
+      "outputs": [
+        { "name": "window.popupApi 对象", "kind": "ui", "detail": "弹窗页面可调用的受限 API" },
+        { "name": "弹窗动作 IPC", "kind": "ipc", "detail": "提交/关闭/查询弹窗上下文" }
+      ],
+      "dependsOn": ["shared.types"],
+      "externalDeps": [
+        { "kind": "os", "name": "Electron contextBridge/ipcRenderer", "required": true, "detail": "弹窗窗口隔离桥接" }
+      ],
+      "tests": ["tests/popup-payload-owner-321.test.tsx", "tests/popup-region-state-sec3.test.ts"],
+      "docs": ["模块详细设计.md"]
+    },
+    {
+      "id": "preload.unlock",
+      "name": "解锁窗口 Preload 桥",
+      "layer": "preload",
+      "kind": "bridge",
+      "status": "active",
+      "summary": "向解锁/迁移窗口暴露 UnlockAPI（解锁、重置、迁移进度、退出与重启）。",
+      "entry": [{ "file": "src/preload/unlock.ts", "symbols": ["UnlockAPI"] }],
+      "ownedPaths": ["src/preload/unlock.ts"],
+      "inputs": [
+        { "name": "解锁/迁移界面操作", "kind": "ui", "detail": "输入主密码、确认重置、查看迁移进度" }
+      ],
+      "outputs": [
+        { "name": "window.unlockApi 对象", "kind": "ui", "detail": "解锁窗口可调用的受限 API" },
+        { "name": "解锁/迁移 IPC", "kind": "ipc", "detail": "解锁校验、迁移状态查询与重启应用" }
+      ],
+      "dependsOn": ["shared.types"],
+      "externalDeps": [
+        { "kind": "os", "name": "Electron contextBridge/ipcRenderer", "required": true, "detail": "解锁窗口隔离桥接" }
+      ],
+      "tests": ["tests/unlock-coordinator.test.ts", "tests/unlock-boot-preverify.test.ts"],
+      "docs": ["模块详细设计.md", "docs/security-audit-ledger.md"]
+    },
+    {
+      "id": "renderer.boot",
+      "name": "渲染进程入口与全局基础设施",
+      "layer": "renderer",
+      "kind": "entry",
+      "status": "active",
+      "summary": "主窗口/解锁窗口 HTML 与 React 入口、主题引导、代码块展开态与折叠、聊天字体、高亮语言裁剪、全局样式与资源。",
+      "entry": [
+        { "file": "src/renderer/src/main.tsx" },
+        { "file": "src/renderer/src/App.tsx" },
+        { "file": "src/renderer/src/unlock.tsx" }
+      ],
+      "ownedPaths": [
+        "src/renderer/index.html",
+        "src/renderer/unlock.html",
+        "src/renderer/src/main.tsx",
+        "src/renderer/src/App.tsx",
+        "src/renderer/src/unlock.tsx",
+        "src/renderer/src/theme-boot.ts",
+        "src/renderer/src/code-block-state.ts",
+        "src/renderer/src/code-collapse.ts",
+        "src/renderer/src/chat-font.ts",
+        "src/renderer/src/highlight-languages.ts",
+        "src/renderer/src/rehype-highlight-lite.ts",
+        "src/renderer/src/styles.css",
+        "src/renderer/src/theme.css",
+        "src/renderer/src/vite-env.d.ts",
+        "src/renderer/src/assets/",
+        "src/renderer/src/types/"
+      ],
+      "inputs": [
+        { "name": "DOM 挂载点与启动参数", "kind": "ui", "detail": "index.html/unlock.html 与 URL 查询参数（窗口类型/主题）" },
+        { "name": "全局偏好与解锁状态", "kind": "ipc", "detail": "通过 window.pocketai 读取主题、字体、代码块状态与锁状态" }
+      ],
+      "outputs": [
+        { "name": "React 根节点与全局 Provider", "kind": "ui", "detail": "App/UnlockPage 挂载、主题 class 与 CSS 变量" },
+        { "name": "全局样式与高亮能力", "kind": "ui", "detail": "主题 CSS、聊天字体、代码块折叠与轻量高亮" }
+      ],
+      "dependsOn": ["preload.main", "preload.unlock", "shared.types", "renderer.i18n", "renderer.ui-kit"],
+      "externalDeps": [
+        { "kind": "os", "name": "Electron renderer", "required": true, "detail": "浏览器环境、window.pocketai 与 CSS 变量主题" },
+        { "kind": "native", "name": "react/react-dom", "required": true, "detail": "渲染框架" }
+      ],
+      "tests": ["tests/renderer-theme-backfill.test.ts", "tests/theme-css-vars.test.ts", "tests/renderer-code-block-state.test.tsx"],
+      "docs": ["模块详细设计.md", "docs/v4-iteration-ledger.md"]
+    },
+    {
+      "id": "renderer.chat",
+      "name": "聊天与助手界面",
+      "layer": "renderer",
+      "kind": "ui",
+      "status": "active",
+      "summary": "聊天主界面、消息渲染（Markdown/代码块/数学/图表/图片）、输入框与 / 指令、片段菜单、助手栏/市场/编辑器、分支对比、置顶与搜索、Agent 工具条。",
+      "entry": [
+        { "file": "src/renderer/src/modules/chat/ChatModule.tsx" },
+        { "file": "src/renderer/src/modules/chat/ChatView.tsx" }
+      ],
+      "ownedPaths": ["src/renderer/src/modules/chat/"],
+      "inputs": [
+        { "name": "会话/消息/流式事件", "kind": "ipc", "detail": "通过 window.pocketai.chat/conversation 订阅流式文本、工具事件与用量" },
+        { "name": "用户输入、/ 指令与片段", "kind": "ui", "detail": "输入框、SlashMenu、SnippetManager、附件与快捷键" }
+      ],
+      "outputs": [
+        { "name": "聊天界面与交互", "kind": "ui", "detail": "消息气泡、代码块折叠、分支/对比视图、置顶提示" },
+        { "name": "发送/停止/重试/编辑请求", "kind": "ipc", "detail": "调用 chat API 驱动主进程生成" }
+      ],
+      "dependsOn": ["renderer.boot", "renderer.i18n", "renderer.ui-kit", "renderer.agent", "preload.main", "shared.types", "shared.domain"],
+      "externalDeps": [
+        { "kind": "os", "name": "Electron renderer", "required": true, "detail": "聊天 UI 运行环境与 window.pocketai" },
+        { "kind": "native", "name": "react-markdown/mermaid/katex/highlight.js", "required": true, "detail": "消息富文本渲染（随包打包）" }
+      ],
+      "tests": ["tests/renderer-slash-menu.test.tsx", "tests/chat-agent-run-insights-463.test.tsx", "tests/renderer-code-block-state.test.tsx"],
+      "docs": ["模块详细设计.md", "docs/v4-iteration-ledger.md"],
+      "notes": "聊天输入相关门禁：i18n 动态调用点、truncate 节点计数、await waitFor 禁用，改动后需跑相关 gate 测试。"
+    },
+    {
+      "id": "renderer.knowledge",
+      "name": "知识库界面",
+      "layer": "renderer",
+      "kind": "ui",
+      "status": "active",
+      "summary": "知识库列表/文档导入/切片预览、知识问答、漫游问答、评测面板、检索日志与来源跳转。",
+      "entry": [{ "file": "src/renderer/src/modules/knowledge/KnowledgeModule.tsx" }],
+      "ownedPaths": ["src/renderer/src/modules/knowledge/"],
+      "inputs": [
+        { "name": "知识库/文档/检索日志", "kind": "ipc", "detail": "通过 window.pocketai.knowledge 读取列表、文档、日志与评测结果" },
+        { "name": "导入文件与问答输入", "kind": "ui", "detail": "拖拽/选择文档、输入问题与检索参数" }
+      ],
+      "outputs": [
+        { "name": "知识库界面", "kind": "ui", "detail": "文档列表、切片/评测/日志面板与来源跳转" },
+        { "name": "导入/检索/问答请求", "kind": "ipc", "detail": "调用知识库 API 执行入库、检索、问答与日志查询" }
+      ],
+      "dependsOn": ["renderer.boot", "renderer.i18n", "renderer.ui-kit", "preload.main", "shared.types"],
+      "externalDeps": [
+        { "kind": "os", "name": "Electron renderer", "required": true, "detail": "知识库 UI 运行环境与 window.pocketai" }
+      ],
+      "tests": ["tests/renderer-kb-retrieval-logs.test.tsx", "tests/renderer-kb-ask-search-332.test.tsx"],
+      "docs": ["模块详细设计.md", "docs/v4-iteration-ledger.md"]
+    },
+    {
+      "id": "renderer.agent",
+      "name": "Agent / MCP / 渠道管理界面",
+      "layer": "renderer",
+      "kind": "ui",
+      "status": "active",
+      "summary": "Agent 配置与运行面板、MCP 服务器配置/工具启停/授权、外部渠道配置与状态。",
+      "entry": [
+        { "file": "src/renderer/src/modules/agent/ui.tsx" },
+        { "file": "src/renderer/src/modules/agent/mcp/McpPanel.tsx" },
+        { "file": "src/renderer/src/modules/agent/channels/ChannelsPanel.tsx" }
+      ],
+      "ownedPaths": ["src/renderer/src/modules/agent/"],
+      "inputs": [
+        { "name": "Agent/MCP/渠道配置与状态", "kind": "ipc", "detail": "通过 window.pocketai.agent/mcp 读取配置、工具与连接状态" },
+        { "name": "表单编辑与授权操作", "kind": "ui", "detail": "MCP JSON 导入、工具开关、OAuth 授权、渠道启停" }
+      ],
+      "outputs": [
+        { "name": "Agent/MCP/渠道管理界面", "kind": "ui", "detail": "配置表单、工具列表、状态指示与错误提示" },
+        { "name": "保存/连接/授权请求", "kind": "ipc", "detail": "调用 agent/mcp API 执行配置保存与连接控制" }
+      ],
+      "dependsOn": ["renderer.boot", "renderer.i18n", "renderer.ui-kit", "preload.main", "shared.types"],
+      "externalDeps": [
+        { "kind": "os", "name": "Electron renderer", "required": true, "detail": "管理界面运行环境与 window.pocketai" }
+      ],
+      "tests": ["tests/mcp-form-sandbox-notice.test.tsx", "tests/capability-mcp-stop-429.test.tsx", "tests/assistant-editor-skill-bind-412.test.tsx"],
+      "docs": ["模块详细设计.md", "docs/v4-iteration-ledger.md"]
+    },
+    {
+      "id": "renderer.files",
+      "name": "文件界面",
+      "layer": "renderer",
+      "kind": "ui",
+      "status": "active",
+      "summary": "文件列表/预览/编辑/上传/另存为与拖拽导出界面。",
+      "entry": [{ "file": "src/renderer/src/modules/files/FilesModule.tsx" }],
+      "ownedPaths": ["src/renderer/src/modules/files/"],
+      "inputs": [
+        { "name": "文件列表与内容", "kind": "ipc", "detail": "通过 window.pocketai.notesFiles 读取/保存文件" },
+        { "name": "上传/拖拽文件", "kind": "ui", "detail": "用户选择或拖入的本地文件" }
+      ],
+      "outputs": [
+        { "name": "文件管理界面", "kind": "ui", "detail": "文件树、预览与编辑器" },
+        { "name": "文件读写请求", "kind": "ipc", "detail": "上传、保存、另存、拖拽导出" }
+      ],
+      "dependsOn": ["renderer.boot", "renderer.i18n", "renderer.ui-kit", "preload.main"],
+      "externalDeps": [
+        { "kind": "os", "name": "Electron renderer", "required": true, "detail": "文件 UI 运行环境与 window.pocketai" }
+      ],
+      "tests": ["tests/renderer-files-upload.test.tsx"],
+      "docs": ["模块详细设计.md"]
+    },
+    {
+      "id": "renderer.image",
+      "name": "图像生成界面",
+      "layer": "renderer",
+      "kind": "ui",
+      "status": "active",
+      "summary": "文生图表单、生成进度/中止、图库列表、图片预览/删除/另存与远端图片策略提示。",
+      "entry": [{ "file": "src/renderer/src/modules/image/ImageModule.tsx" }],
+      "ownedPaths": ["src/renderer/src/modules/image/"],
+      "inputs": [
+        { "name": "图像列表与生成事件", "kind": "ipc", "detail": "通过 window.pocketai 订阅生成进度与读取图库" },
+        { "name": "提示词与参数输入", "kind": "ui", "detail": "提示词、尺寸、数量与参考图" }
+      ],
+      "outputs": [
+        { "name": "图像生成界面", "kind": "ui", "detail": "生成表单、进度条与图库网格" },
+        { "name": "生成/中止/删除请求", "kind": "ipc", "detail": "调用图像 API" }
+      ],
+      "dependsOn": ["renderer.boot", "renderer.i18n", "renderer.ui-kit", "preload.main"],
+      "externalDeps": [
+        { "kind": "os", "name": "Electron renderer", "required": true, "detail": "图像 UI 运行环境与 window.pocketai" }
+      ],
+      "tests": ["tests/renderer-image-read-256.test.tsx", "tests/sec-16-13-remote-images.test.tsx"],
+      "docs": ["模块详细设计.md", "docs/security-audit-ledger.md"]
+    },
+    {
+      "id": "renderer.notes",
+      "name": "笔记界面",
+      "layer": "renderer",
+      "kind": "ui",
+      "status": "active",
+      "summary": "笔记列表/编辑/自动保存/置顶/删除与 Markdown 预览。",
+      "entry": [{ "file": "src/renderer/src/modules/notes/NotesModule.tsx" }],
+      "ownedPaths": ["src/renderer/src/modules/notes/"],
+      "inputs": [
+        { "name": "笔记列表与内容", "kind": "ipc", "detail": "通过 window.pocketai.notesFiles 读取笔记" },
+        { "name": "用户编辑内容", "kind": "ui", "detail": "标题/正文输入与自动保存防抖" }
+      ],
+      "outputs": [
+        { "name": "笔记界面", "kind": "ui", "detail": "列表、编辑器与预览" },
+        { "name": "笔记保存/删除请求", "kind": "ipc", "detail": "调用 notes API 持久化" }
+      ],
+      "dependsOn": ["renderer.boot", "renderer.i18n", "renderer.ui-kit", "preload.main"],
+      "externalDeps": [
+        { "kind": "os", "name": "Electron renderer", "required": true, "detail": "笔记 UI 运行环境与 window.pocketai" }
+      ],
+      "tests": ["tests/renderer-notes-332.test.tsx", "tests/renderer-notes-autosave-flush.test.tsx"],
+      "docs": ["模块详细设计.md"]
+    },
+    {
+      "id": "renderer.sandbox",
+      "name": "沙箱预览界面",
+      "layer": "renderer",
+      "kind": "ui",
+      "status": "active",
+      "summary": "沙箱文件列表、代码/页面预览（隔离 iframe）、元数据编辑与删除。",
+      "entry": [{ "file": "src/renderer/src/modules/sandbox/SandboxModule.tsx" }],
+      "ownedPaths": ["src/renderer/src/modules/sandbox/"],
+      "inputs": [
+        { "name": "沙箱文件与元数据", "kind": "ipc", "detail": "通过 window.pocketai 读取沙箱文件内容与列表" },
+        { "name": "预览/编辑操作", "kind": "ui", "detail": "选择文件、刷新预览、修改标题与删除" }
+      ],
+      "outputs": [
+        { "name": "沙箱预览界面", "kind": "ui", "detail": "文件列表、代码视图与隔离预览 iframe" },
+        { "name": "沙箱更新/删除请求", "kind": "ipc", "detail": "调用沙箱 API" }
+      ],
+      "dependsOn": ["renderer.boot", "renderer.i18n", "renderer.ui-kit", "preload.main"],
+      "externalDeps": [
+        { "kind": "os", "name": "Electron renderer", "required": true, "detail": "沙箱 UI 运行环境与隔离 iframe" }
+      ],
+      "tests": ["tests/sandbox-meta-envelope-326.test.tsx"],
+      "docs": ["模块详细设计.md", "docs/security-audit-ledger.md"]
+    },
+    {
+      "id": "renderer.settings",
+      "name": "设置中心",
+      "layer": "renderer",
+      "kind": "ui",
+      "status": "active",
+      "summary": "设置总览：供应商配置、用量与预算、数据健康/体检、出站策略、审批审计、记忆管理、更新面板与通用偏好。",
+      "entry": [{ "file": "src/renderer/src/modules/settings/SettingsModule.tsx" }],
+      "ownedPaths": ["src/renderer/src/modules/settings/"],
+      "inputs": [
+        { "name": "设置数据与系统状态", "kind": "ipc", "detail": "通过 window.pocketai.system/backupUpdate 等读取偏好、更新与诊断数据" },
+        { "name": "设置表单操作", "kind": "ui", "detail": "切换偏好、编辑供应商、触发体检/更新/清理" }
+      ],
+      "outputs": [
+        { "name": "设置界面", "kind": "ui", "detail": "分组设置页、面板与确认对话框" },
+        { "name": "偏好/配置保存请求", "kind": "ipc", "detail": "调用对应 API 持久化设置" }
+      ],
+      "dependsOn": ["renderer.boot", "renderer.i18n", "renderer.ui-kit", "preload.main"],
+      "externalDeps": [
+        { "kind": "os", "name": "Electron renderer", "required": true, "detail": "设置 UI 运行环境与 window.pocketai" }
+      ],
+      "tests": ["tests/update-panel-unavailable-391.test.ts", "tests/ipc-failure-settings-tier-216.test.tsx", "tests/ui-preferences.test.ts"],
+      "docs": ["模块详细设计.md", "docs/v4-iteration-ledger.md"]
+    },
+    {
+      "id": "renderer.skills",
+      "name": "技能与能力中心界面",
+      "layer": "renderer",
+      "kind": "ui",
+      "status": "active",
+      "summary": "技能列表/详情/编辑/导入导出、技能扫描报告与能力中心（工具/技能/MCP 能力总览）。",
+      "entry": [
+        { "file": "src/renderer/src/modules/skills/SkillModule.tsx" },
+        { "file": "src/renderer/src/modules/skills/CapabilityCenter.tsx" }
+      ],
+      "ownedPaths": ["src/renderer/src/modules/skills/"],
+      "inputs": [
+        { "name": "技能与能力数据", "kind": "ipc", "detail": "通过 window.pocketai 读取技能列表、扫描报告与能力模型" },
+        { "name": "技能编辑/导入操作", "kind": "ui", "detail": "表单编辑、导入文件/URL、触发扫描" }
+      ],
+      "outputs": [
+        { "name": "技能管理界面", "kind": "ui", "detail": "技能卡片、编辑面板与扫描报告" },
+        { "name": "保存/导入/导出请求", "kind": "ipc", "detail": "调用技能 API" }
+      ],
+      "dependsOn": ["renderer.boot", "renderer.i18n", "renderer.ui-kit", "preload.main"],
+      "externalDeps": [
+        { "kind": "os", "name": "Electron renderer", "required": true, "detail": "技能 UI 运行环境与 window.pocketai" }
+      ],
+      "tests": ["tests/assistant-editor-skill-bind-412.test.tsx", "tests/assistant-market-linked-skills.test.tsx"],
+      "docs": ["模块详细设计.md", "docs/skill-upgrade-plan-2026-11.md"]
+    },
+    {
+      "id": "renderer.steward",
+      "name": "系统管家界面",
+      "layer": "renderer",
+      "kind": "ui",
+      "status": "active",
+      "summary": "管家诊断/体检报告、评分与问题修复建议、数据库清理/VACUUM、任务与审批面板。",
+      "entry": [{ "file": "src/renderer/src/modules/steward/StewardModule.tsx" }],
+      "ownedPaths": ["src/renderer/src/modules/steward/"],
+      "inputs": [
+        { "name": "诊断/体检/任务数据", "kind": "ipc", "detail": "通过 window.pocketai 读取 steward/health 数据" },
+        { "name": "清理/修复/审批操作", "kind": "ui", "detail": "触发体检、VACUUM、清理与审批确认" }
+      ],
+      "outputs": [
+        { "name": "管家界面", "kind": "ui", "detail": "评分卡、问题列表与操作按钮" },
+        { "name": "诊断/清理请求", "kind": "ipc", "detail": "调用 steward API" }
+      ],
+      "dependsOn": ["renderer.boot", "renderer.i18n", "renderer.ui-kit", "preload.main"],
+      "externalDeps": [
+        { "kind": "os", "name": "Electron renderer", "required": true, "detail": "管家 UI 运行环境与 window.pocketai" }
+      ],
+      "tests": ["tests/renderer-steward-read-255.test.tsx", "tests/renderer-steward-vacuum-377.test.tsx", "tests/data-health-zero-bytes-378.test.tsx"],
+      "docs": ["模块详细设计.md", "docs/v4-iteration-ledger.md"]
+    },
+    {
+      "id": "renderer.terminal",
+      "name": "终端界面",
+      "layer": "renderer",
+      "kind": "ui",
+      "status": "active",
+      "summary": "终端标签页、xterm 渲染、输入输出流、尺寸同步、帧纪元与截断提示。",
+      "entry": [{ "file": "src/renderer/src/modules/terminal/TerminalModule.tsx" }],
+      "ownedPaths": ["src/renderer/src/modules/terminal/"],
+      "inputs": [
+        { "name": "终端输出流与状态", "kind": "stream", "detail": "主进程推送的 stdout/stderr 数据块与退出事件" },
+        { "name": "键盘输入与窗口尺寸", "kind": "ui", "detail": "xterm 输入、resize 与标签切换" }
+      ],
+      "outputs": [
+        { "name": "终端界面", "kind": "ui", "detail": "多标签终端、滚动缓冲与状态提示" },
+        { "name": "输入/启动/终止请求", "kind": "ipc", "detail": "调用终端 API" }
+      ],
+      "dependsOn": ["renderer.boot", "renderer.i18n", "renderer.ui-kit", "preload.main"],
+      "externalDeps": [
+        { "kind": "os", "name": "Electron renderer", "required": true, "detail": "终端 UI 运行环境与 window.pocketai" }
+      ],
+      "tests": ["tests/terminal-frame-epoch-320.test.tsx", "tests/renderer-terminal-truncated-hint.test.tsx"],
+      "docs": ["模块详细设计.md"]
+    },
+    {
+      "id": "renderer.translate",
+      "name": "翻译界面",
+      "layer": "renderer",
+      "kind": "ui",
+      "status": "active",
+      "summary": "翻译工作台：文本/文档输入、语言对选择、流式译文、术语表管理与翻译历史。",
+      "entry": [{ "file": "src/renderer/src/modules/translate/TranslateModule.tsx" }],
+      "ownedPaths": ["src/renderer/src/modules/translate/"],
+      "inputs": [
+        { "name": "翻译结果流与历史", "kind": "stream", "detail": "主进程推送的译文增量与完成事件" },
+        { "name": "待翻译文本与选项", "kind": "ui", "detail": "语言对、术语、风格与文档选择" }
+      ],
+      "outputs": [
+        { "name": "翻译界面", "kind": "ui", "detail": "原文/译文双栏、术语表与历史列表" },
+        { "name": "翻译/中止/术语保存请求", "kind": "ipc", "detail": "调用翻译 API" }
+      ],
+      "dependsOn": ["renderer.boot", "renderer.i18n", "renderer.ui-kit", "preload.main"],
+      "externalDeps": [
+        { "kind": "os", "name": "Electron renderer", "required": true, "detail": "翻译 UI 运行环境与 window.pocketai" }
+      ],
+      "tests": ["tests/ipc-translate-list-read-269.test.tsx", "tests/translate-ack-ok-true.test.tsx"],
+      "docs": ["模块详细设计.md"]
+    },
+    {
+      "id": "renderer.unlock-wizard",
+      "name": "解锁页与首次运行向导",
+      "layer": "renderer",
+      "kind": "ui",
+      "status": "active",
+      "summary": "解锁/重置密码/迁移进度页面，以及首次运行向导（模型、隐私、助手等初始化步骤）。",
+      "entry": [
+        { "file": "src/renderer/src/modules/unlock/UnlockPage.tsx" },
+        { "file": "src/renderer/src/modules/wizard/FirstRunWizard.tsx" }
+      ],
+      "ownedPaths": ["src/renderer/src/modules/unlock/", "src/renderer/src/modules/wizard/"],
+      "inputs": [
+        { "name": "解锁/迁移状态", "kind": "ipc", "detail": "通过 window.unlockApi 查询迁移进度与锁定原因" },
+        { "name": "密码输入与向导选择", "kind": "ui", "detail": "主密码、重置确认、模型/隐私偏好选择" }
+      ],
+      "outputs": [
+        { "name": "解锁/向导界面", "kind": "ui", "detail": "密码表单、进度条与分步向导" },
+        { "name": "解锁/重置/完成向导请求", "kind": "ipc", "detail": "调用 unlock/wizard 相关 API" }
+      ],
+      "dependsOn": ["renderer.boot", "renderer.i18n", "renderer.ui-kit", "preload.unlock", "preload.main"],
+      "externalDeps": [
+        { "kind": "os", "name": "Electron renderer", "required": true, "detail": "解锁/向导 UI 运行环境与 window.unlockApi" }
+      ],
+      "tests": ["tests/renderer-unlock-rate-limit.test.tsx", "tests/renderer-first-run-wizard.test.tsx", "tests/renderer-wizard-328.test.tsx"],
+      "docs": ["模块详细设计.md", "docs/security-audit-ledger.md"]
+    },
+    {
+      "id": "renderer.popup-detached",
+      "name": "快捷弹窗与分离窗口界面",
+      "layer": "renderer",
+      "kind": "ui",
+      "status": "active",
+      "summary": "全局快捷键弹窗（快速提问/截图/剪贴板）与分离聊天窗口的独立 React 入口及锁屏遮罩。",
+      "entry": [
+        { "file": "src/renderer/src/popup/PopupApp.tsx" },
+        { "file": "src/renderer/src/detached/DetachedApp.tsx" }
+      ],
+      "ownedPaths": ["src/renderer/src/popup/", "src/renderer/src/detached/"],
+      "inputs": [
+        { "name": "弹窗/分离窗上下文与锁状态", "kind": "ipc", "detail": "通过 window.popupApi 或 window.pocketai 读取会话、助手与锁定状态" },
+        { "name": "用户输入与快捷操作", "kind": "ui", "detail": "弹窗输入、提交、关闭；分离窗消息操作" }
+      ],
+      "outputs": [
+        { "name": "弹窗/分离窗界面", "kind": "ui", "detail": "轻量输入界面、独立聊天视图与锁屏遮罩" },
+        { "name": "提交/关闭/发送请求", "kind": "ipc", "detail": "调用弹窗/聊天 API" }
+      ],
+      "dependsOn": ["renderer.boot", "renderer.i18n", "renderer.ui-kit", "preload.popup", "preload.main"],
+      "externalDeps": [
+        { "kind": "os", "name": "Electron renderer", "required": true, "detail": "弹窗/分离窗运行环境" }
+      ],
+      "tests": ["tests/renderer-detached-lock-overlay.test.tsx", "tests/popup-payload-owner-321.test.tsx"],
+      "docs": ["模块详细设计.md"]
+    },
+    {
+      "id": "renderer.i18n",
+      "name": "国际化与语言包",
+      "layer": "renderer",
+      "kind": "domain",
+      "status": "active",
+      "summary": "中/英/日/韩四语字典、语言激活、按需分块加载与插值；门禁测试约束 key 齐备与动态调用点数量。",
+      "entry": [{ "file": "src/renderer/src/i18n/index.tsx" }],
+      "ownedPaths": ["src/renderer/src/i18n/"],
+      "inputs": [
+        { "name": "语言偏好", "kind": "config", "detail": "设置页或系统语言决定的当前语言" }
+      ],
+      "outputs": [
+        { "name": "t() 翻译函数与字典分块", "kind": "ui", "detail": "renderer 各模块使用的翻译 key 与插值结果" }
+      ],
+      "dependsOn": ["shared.types"],
+      "externalDeps": [
+        { "kind": "os", "name": "Electron renderer", "required": true, "detail": "语言包随 renderer 打包加载" }
+      ],
+      "tests": ["tests/i18n-parity.test.ts", "tests/i18n-dead-keys.test.ts", "tests/i18n-interpolation-361.test.tsx"],
+      "docs": ["模块详细设计.md", "docs/v4-iteration-ledger.md"],
+      "notes": "新增 key 必须四语齐备（zh/en/ja/ko），且不得增加动态 i18n 调用点（当前门禁 113）。"
+    },
+    {
+      "id": "renderer.ui-kit",
+      "name": "通用 UI 组件、Hooks、状态与工具库",
+      "layer": "renderer",
+      "kind": "module",
+      "status": "active",
+      "summary": "跨模块复用的组件（SlashMenu、SnippetManager、弹窗/提示/图标等）、hooks、zustand store、lib 与 utils。",
+      "entry": [
+        { "file": "src/renderer/src/components/SlashMenu.tsx" },
+        { "file": "src/renderer/src/components/SnippetManager.tsx" }
+      ],
+      "ownedPaths": ["src/renderer/src/components/", "src/renderer/src/hooks/", "src/renderer/src/lib/", "src/renderer/src/store/", "src/renderer/src/utils/"],
+      "inputs": [
+        { "name": "模块传入的 props 与全局状态", "kind": "ui", "detail": "组件 props、store 状态与 i18n 函数" }
+      ],
+      "outputs": [
+        { "name": "可复用组件/Hooks/工具函数", "kind": "ui", "detail": "供 chat/knowledge/settings 等模块复用" }
+      ],
+      "dependsOn": ["renderer.i18n", "shared.types", "shared.domain"],
+      "externalDeps": [
+        { "kind": "native", "name": "react/react-dom/zustand", "required": true, "detail": "组件与状态管理基础库" },
+        { "kind": "os", "name": "Electron renderer", "required": true, "detail": "浏览器 DOM 环境" }
+      ],
+      "tests": ["tests/renderer-slash-menu.test.tsx", "tests/load-fail-read-retry-350.test.tsx"],
+      "docs": ["模块详细设计.md", "docs/v4-iteration-ledger.md"],
+      "notes": "全局 UI 组件改动可能影响多个模块，改后建议跑 npm run nodes:affected 查看受影响节点。"
+    },
+    {
+      "id": "shared.types",
+      "name": "共享类型与 IPC 常量",
+      "layer": "shared",
+      "kind": "types",
+      "status": "active",
+      "summary": "主/预加载/渲染进程共享的领域类型、设置结构、事件载荷与 IPC 通道常量（唯一通道事实源）。",
+      "entry": [{ "file": "src/shared/types.ts", "symbols": ["IPC"] }],
+      "ownedPaths": ["src/shared/types.ts"],
+      "inputs": [
+        { "name": "各域数据结构定义", "kind": "process", "detail": "领域模型、DTO、IPC 通道键值" }
+      ],
+      "outputs": [
+        { "name": "TypeScript 类型与 IPC 常量", "kind": "config", "detail": "供 main/preload/renderer 编译期与运行期引用" }
+      ],
+      "dependsOn": [],
+      "externalDeps": [],
+      "tests": ["tests/ipc-schema-limits.test.ts", "tests/registry-index-parity-29.test.ts"],
+      "docs": ["模块详细设计.md"],
+      "notes": "新增 IPC 通道必须加入 IPC 常量，并同步更新对应节点的 ipc.prefixes/channels；否则 nodes:check 无法发现未登记前缀。"
+    },
+    {
+      "id": "shared.schemas",
+      "name": "共享 Zod Schema",
+      "layer": "shared",
+      "kind": "schema",
+      "status": "active",
+      "summary": "按域拆分的 zod 校验 schema，供 IPC 参数、导入导出与持久化数据校验复用。",
+      "entry": [{ "file": "src/shared/schemas/knowledge.ts" }],
+      "ownedPaths": ["src/shared/schemas/"],
+      "inputs": [
+        { "name": "IPC 参数与导入数据", "kind": "config", "detail": "待校验的原始对象" }
+      ],
+      "outputs": [
+        { "name": "校验后的领域对象/错误", "kind": "config", "detail": "zod parse 结果，供 handler 与 renderer 使用" }
+      ],
+      "dependsOn": ["shared.types"],
+      "externalDeps": [
+        { "kind": "native", "name": "zod", "required": true, "detail": "运行期 schema 校验" }
+      ],
+      "tests": ["tests/knowledge-schemas.test.ts", "tests/provider-save-schema.test.ts", "tests/conversation-import-schema.test.ts"],
+      "docs": ["模块详细设计.md"]
+    },
+    {
+      "id": "shared.domain",
+      "name": "共享领域规则与纯函数",
+      "layer": "shared",
+      "kind": "domain",
+      "status": "active",
+      "summary": "跨进程共享的纯逻辑：工具策略/分组/预览、MCP 注解/导入导出/信任、知识库隐私/评测、提醒规则、用量定价、URL/出站策略、模型窗口与版本比较等。",
+      "entry": [
+        { "file": "src/shared/artifacts.ts" },
+        { "file": "src/shared/reminder-rule.ts" }
+      ],
+      "ownedPaths": [
+        "src/shared/artifacts.ts",
+        "src/shared/assistant-port.ts",
+        "src/shared/backup-latest.ts",
+        "src/shared/budget-pressure.ts",
+        "src/shared/conversation-import-external.ts",
+        "src/shared/data-dirs.ts",
+        "src/shared/delegate-capability.ts",
+        "src/shared/delegation-rules.ts",
+        "src/shared/export-markdown.ts",
+        "src/shared/external-content.ts",
+        "src/shared/fallback-target.ts",
+        "src/shared/fs-diff.ts",
+        "src/shared/ipc-handshake.ts",
+        "src/shared/kb-ask-session.ts",
+        "src/shared/kb-eval.ts",
+        "src/shared/kb-eval-export.ts",
+        "src/shared/kb-eval-template.ts",
+        "src/shared/kb-privacy.ts",
+        "src/shared/kb-sources.ts",
+        "src/shared/local-judgement.ts",
+        "src/shared/mcp-annotations.ts",
+        "src/shared/mcpb.ts",
+        "src/shared/mcpb-signature.ts",
+        "src/shared/mcp-catalog.ts",
+        "src/shared/mcp-catalog-trust.ts",
+        "src/shared/mcp-env-policy.ts",
+        "src/shared/mcp-export.ts",
+        "src/shared/mcp-import.ts",
+        "src/shared/mcp-oauth.ts",
+        "src/shared/mcp-templates.ts",
+        "src/shared/model-rec-codes.ts",
+        "src/shared/model-route-codes.ts",
+        "src/shared/model-window.ts",
+        "src/shared/net-unreachable.ts",
+        "src/shared/ollama-models.ts",
+        "src/shared/ollama-probe.ts",
+        "src/shared/popup-config.ts",
+        "src/shared/privacy-signal.ts",
+        "src/shared/provider-models.ts",
+        "src/shared/reminder-rule.ts",
+        "src/shared/runbook.ts",
+        "src/shared/scaffolding-budget.ts",
+        "src/shared/scaffolding-tier.ts",
+        "src/shared/screenshot.ts",
+        "src/shared/secret-mask.ts",
+        "src/shared/skill-budget.ts",
+        "src/shared/skill-eval.ts",
+        "src/shared/skill-quality.ts",
+        "src/shared/skill-routing.ts",
+        "src/shared/skill-scan.ts",
+        "src/shared/snippet.ts",
+        "src/shared/text-tool-protocol.ts",
+        "src/shared/themes.ts",
+        "src/shared/thinking-models.ts",
+        "src/shared/tool-capability.ts",
+        "src/shared/tool-groups.ts",
+        "src/shared/tool-policy-reasons.ts",
+        "src/shared/tool-preview.ts",
+        "src/shared/tool-surface-fallback.ts",
+        "src/shared/url-policy.ts",
+        "src/shared/usage-pricing.ts",
+        "src/shared/version.ts",
+        "src/shared/workspace-changes.ts"
+      ],
+      "inputs": [
+        { "name": "领域原始数据/配置", "kind": "config", "detail": "各进程传入的策略、模型、知识库、MCP 或用量数据" }
+      ],
+      "outputs": [
+        { "name": "归一化结果与判定", "kind": "config", "detail": "策略允许/拒绝、预览结构、评分、路由与格式化结果" }
+      ],
+      "dependsOn": ["shared.types", "shared.schemas"],
+      "externalDeps": [
+        { "kind": "native", "name": "zod", "required": false, "detail": "部分共享校验复用" }
+      ],
+      "tests": ["tests/reminder-rule.test.ts", "tests/tool-policy-i18n-parity-417.test.ts", "tests/registry-index-parity-29.test.ts"],
+      "docs": ["模块详细设计.md", "docs/v4-iteration-ledger.md"],
+      "notes": "新增 src/shared/*.ts 纯模块必须加入本节点 ownedPaths（覆盖检查会失败提醒）；修改纯函数需同时检查调用方节点。"
+    },
+    {
+      "id": "tooling.build-test",
+      "name": "构建、测试与验证工具链",
+      "layer": "tooling",
+      "kind": "tooling",
+      "status": "active",
+      "summary": "npm scripts、electron-vite/electron-builder 配置、全量测试调度脚本、UI 验证与启动探针、启动性能汇总。",
+      "entry": [
+        { "file": "package.json" },
+        { "file": "scripts/test-full.mjs" },
+        { "file": "scripts/ui-verify-launch.mjs" },
+        { "file": "scripts/boot-perf-summary.mjs" }
+      ],
+      "ownedPaths": [
+        "package.json",
+        "build/",
+        "electron.vite.config.ts",
+        "vitest.config.ts",
+        "electron-builder.linux.yml",
+        "tsconfig.json",
+        "postcss.config.js",
+        "tailwind.config.js",
+        "scripts/test-full.mjs",
+        "scripts/test-full.d.mts",
+        "scripts/ui-verify-launch.mjs",
+        "scripts/ui-verify-launch.d.mts",
+        "scripts/boot-perf-summary.mjs",
+        "scripts/boot-perf-summary.d.mts",
+        "scripts/tests/"
+      ],
+      "inputs": [
+        { "name": "源码与测试文件", "kind": "file", "detail": "src、tests、scripts 与构建配置" },
+        { "name": "命令行参数与环境变量", "kind": "config", "detail": "npm run 子命令、测试过滤与 CI 环境变量" }
+      ],
+      "outputs": [
+        { "name": "构建产物与测试报告", "kind": "process", "detail": "dist/out 产物、vitest 结果、验证日志" },
+        { "name": "退出码与摘要", "kind": "stream", "detail": "stdout/stderr 摘要与成功/失败退出码" }
+      ],
+      "dependsOn": [],
+      "externalDeps": [
+        { "kind": "binary", "name": "node", "required": true, "detail": "运行构建/测试脚本（Node ESM）" },
+        { "kind": "binary", "name": "npm", "required": true, "detail": "执行 package.json scripts" },
+        { "kind": "network", "name": "npm registry", "required": false, "detail": "仅安装/更新依赖时访问" }
+      ],
+      "tests": ["tests/test-full-keep-cap.test.ts", "tests/boot-perf-summary.test.ts", "tests/ui-verify-launch-preflight-239.test.ts"],
+      "docs": ["HANDOVER.md", "docs/verify-checklist.md", "docs/release-notes-1.3.0.md"],
+      "notes": "全量测试须使用 --pool=vmThreads；新增顶层脚本/配置时确认已归入本节点或 tooling.release。"
+    },
+    {
+      "id": "tooling.release",
+      "name": "发布、签名与许可证工具",
+      "layer": "tooling",
+      "kind": "tooling",
+      "status": "active",
+      "summary": "发布检查（quick/full）、update.yml 校验、许可证 URL/私钥检查、安装包收集、模型拉取、签名/公证与许可证签发工具。",
+      "entry": [
+        { "file": "scripts/release-check.mjs" },
+        { "file": "scripts/check-update-yml.cjs" }
+      ],
+      "ownedPaths": [
+        "scripts/check-license-url.cjs",
+        "scripts/check-no-private-key.cjs",
+        "scripts/check-update-yml.cjs",
+        "scripts/collect-installers.cjs",
+        "scripts/fetch-embedding-model.mjs",
+        "scripts/generate-license-key.cjs",
+        "scripts/license-studio.cjs",
+        "scripts/lib/",
+        "scripts/make-asar-patch.cjs",
+        "scripts/mcp_python_lsp_bridge.py",
+        "scripts/notarize.cjs",
+        "scripts/release-check.mjs",
+        "scripts/sign-license.cjs",
+        "scripts/sign-mcpb.mjs",
+        "scripts/smoke-stored-provider.mjs",
+        "scripts/u01-sandbox-probe/",
+        "scripts/u12-embedding-eval.mjs",
+        "scripts/wps-com-probe.ps1"
+      ],
+      "inputs": [
+        { "name": "dist 产物与发布元数据", "kind": "file", "detail": "安装包、latest.yml/update.yml、许可证公钥与模型文件" },
+        { "name": "环境变量与凭据", "kind": "config", "detail": "签名证书、许可证私钥路径等发布环境配置" }
+      ],
+      "outputs": [
+        { "name": "发布检查结果与签名产物", "kind": "process", "detail": "检查报告、签名/公证文件、安装包归档" }
+      ],
+      "dependsOn": ["tooling.build-test"],
+      "externalDeps": [
+        { "kind": "binary", "name": "node", "required": true, "detail": "运行发布检查与许可证脚本" },
+        { "kind": "network", "name": "模型与更新托管站点", "required": false, "detail": "拉取 embedding 模型、校验 update.yml 与许可证 URL" },
+        { "kind": "os", "name": "Windows/macOS 签名工具链", "required": false, "detail": "notarize/make-asar-patch 等平台相关步骤" }
+      ],
+      "tests": ["tests/check-update-yml.test.ts", "tests/update-manager.test.ts"],
+      "docs": ["docs/verify-checklist.md", "docs/release-notes-1.3.0.md", "HANDOVER.md"]
+    },
+    {
+      "id": "tooling.node-inventory",
+      "name": "节点清单与覆盖校验",
+      "layer": "tooling",
+      "kind": "tooling",
+      "status": "active",
+      "summary": "机器可读节点清单（JSON）+ Schema + 零依赖校验/受影响节点查询脚本；用于 agent 改码后对照更新，防止新模块/通道遗漏登记。",
+      "entry": [
+        { "file": "scripts/check-node-inventory.mjs" },
+        { "file": "docs/node-inventory.schema.json" }
+      ],
+      "ownedPaths": [
+        "docs/node-inventory.json",
+        "docs/node-inventory.schema.json",
+        "scripts/check-node-inventory.mjs"
+      ],
+      "inputs": [
+        { "name": "节点清单与源码树", "kind": "file", "detail": "docs/node-inventory.json、src/**、tests/**、docs/**" },
+        { "name": "git 改动列表", "kind": "process", "detail": "npm run nodes:affected 时读取 git status --porcelain" }
+      ],
+      "outputs": [
+        { "name": "校验结果与退出码", "kind": "stream", "detail": "npm run nodes:check 输出统计或错误清单" },
+        { "name": "受影响节点报告", "kind": "stream", "detail": "npm run nodes:affected 输出改动文件映射到的节点与未覆盖文件" }
+      ],
+      "dependsOn": [],
+      "externalDeps": [
+        { "kind": "binary", "name": "node", "required": true, "detail": "运行零依赖 ESM 校验脚本" },
+        { "kind": "binary", "name": "git", "required": false, "detail": "仅 nodes:affected 读取工作区改动时需要" }
+      ],
+      "tests": [],
+      "docs": [],
+      "notes": "维护约定：改代码后先跑 npm run nodes:affected 对照清单，更新 docs/node-inventory.json 后再跑 npm run nodes:check；新增顶层 handler/模块/preload API/shared 文件会被覆盖规则强制要求登记。"
+    }
+  ]
+}

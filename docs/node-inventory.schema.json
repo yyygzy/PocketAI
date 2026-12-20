@@ -1,0 +1,200 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "node-inventory.schema.json",
+  "title": "PocketAI 节点清单",
+  "description": "机器可读、可维护的功能节点清单。每个节点描述一个可独立定位与验证的功能单元：入口、归属路径、IPC、输入输出、内部依赖、外部环境依赖、测试与文档。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "updatedAt", "project", "conventions", "coverage", "nodes"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "updatedAt": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "description": "清单最近一次人工核对日期（YYYY-MM-DD）。"
+    },
+    "project": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "root"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "root": { "type": "string", "minLength": 1 }
+      }
+    },
+    "conventions": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "给 agent 阅读的维护约定（字段含义、更新流程）。"
+    },
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["required"],
+      "properties": {
+        "required": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/coverageRule" }
+        },
+        "exactApiModules": { "$ref": "#/$defs/exactApiModules" }
+      }
+    },
+    "nodes": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/node" }
+    }
+  },
+  "$defs": {
+    "coverageRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "root", "type", "pattern"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "root": { "type": "string", "minLength": 1 },
+        "type": { "enum": ["file", "dir"] },
+        "pattern": { "type": "string", "minLength": 1 },
+        "exclude": { "type": "array", "items": { "type": "string" } },
+        "description": { "type": "string" }
+      }
+    },
+    "exactApiModules": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["node", "root", "pattern"],
+      "properties": {
+        "node": { "type": "string" },
+        "root": { "type": "string" },
+        "pattern": { "type": "string" }
+      }
+    },
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file"],
+      "properties": {
+        "file": { "type": "string", "minLength": 1 },
+        "symbols": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "入口文件中必须存在的关键符号（函数/类/常量，可为内部符号）。"
+        }
+      }
+    },
+    "io": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "kind", "detail"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "kind": {
+          "enum": ["ipc", "event", "file", "db", "network", "ui", "process", "tool", "config", "stream", "timer", "os", "prompt"]
+        },
+        "detail": { "type": "string", "minLength": 1 }
+      }
+    },
+    "externalDep": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "name", "required", "detail"],
+      "properties": {
+        "kind": { "enum": ["env", "binary", "network", "os", "native", "data"] },
+        "name": { "type": "string", "minLength": 1 },
+        "required": { "type": "boolean" },
+        "detail": { "type": "string", "minLength": 1 }
+      }
+    },
+    "ipc": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "handlers": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "本节点拥有的 IPC handler 注册函数名。"
+        },
+        "prefixes": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "本节点 handler 使用的 IPC 枚举前缀（如 AGENT_），必须与源码实际使用一致。"
+        },
+        "channels": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "可选：关键通道锚点（IPC 枚举键名），校验其存在且在本节点源码中被引用。"
+        }
+      }
+    },
+    "node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id", "name", "layer", "kind", "status", "summary", "entry", "ownedPaths",
+        "inputs", "outputs", "dependsOn", "externalDeps", "tests", "docs"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"
+        },
+        "name": { "type": "string", "minLength": 1 },
+        "layer": { "enum": ["main", "preload", "renderer", "shared", "tooling"] },
+        "kind": { "enum": ["entry", "ipc", "service", "domain", "ui", "bridge", "schema", "types", "tooling", "module"] },
+        "status": { "enum": ["active", "beta", "deprecated", "planned"] },
+        "statusNote": { "type": "string", "minLength": 1 },
+        "summary": { "type": "string", "minLength": 1 },
+        "entry": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/entry" }
+        },
+        "ownedPaths": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 },
+          "description": "节点归属的文件或目录；目录以 / 结尾。用于覆盖检查与改动影响分析。"
+        },
+        "ipc": { "$ref": "#/$defs/ipc" },
+        "apiModules": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "preload 节点的 API 模块文件集合（仅文件名），与 src/preload/api/ 精确比对。"
+        },
+        "inputs": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/io" }
+        },
+        "outputs": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/io" }
+        },
+        "dependsOn": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string" }
+        },
+        "externalDeps": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/externalDep" }
+        },
+        "tests": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "docs": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "notes": { "type": "string" }
+      },
+      "if": {
+        "properties": { "status": { "enum": ["beta", "deprecated", "planned"] } },
+        "required": ["status"]
+      },
+      "then": { "required": ["statusNote"] }
+    }
+  }
+}

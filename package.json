@@ -17,6 +17,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:full": "node scripts/test-full.mjs",
+    "nodes:check": "node scripts/check-node-inventory.mjs",
+    "nodes:affected": "node scripts/check-node-inventory.mjs --affected",
     "check:update-yml": "node scripts/check-update-yml.cjs dist",
     "check:release": "node scripts/release-check.mjs",
     "check:release:quick": "node scripts/release-check.mjs --quick",
