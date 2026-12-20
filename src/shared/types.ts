@@ -2110,6 +2110,10 @@ export interface ApprovalPreviewField {
   value: string
   /** true=等宽 pre 块展示（代码/命令/长文本） */
   mono?: boolean
+  /** 来自工具 inputSchema 的字段标题/描述摘要；存在时优先于 i18n/原始 key 作为标签 */
+  label?: string
+  /** 来自工具 inputSchema 的完整描述（悬停提示） */
+  description?: string
 }
 
 /** 工具调用审批请求（主进程 → 渲染端全局弹窗） */

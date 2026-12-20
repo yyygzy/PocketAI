@@ -63,4 +63,38 @@ describe('buildToolPreviewFields', () => {
     const fields = buildToolPreviewFields({ a: null, b: undefined, c: 'ok' })
     expect(fields).toEqual([{ key: 'c', value: 'ok' }])
   })
+
+  it('传入 MCP inputSchema：按 schema 顺序排列并带出 title/description 标签', () => {
+    const schema = {
+      type: 'object',
+      properties: {
+        q: { type: 'string', title: '检索词', description: '要搜索的关键词' },
+        top: { type: 'number', description: '返回条数上限' },
+        extra: { type: 'string' }
+      }
+    }
+    const fields = buildToolPreviewFields({ top: 5, q: 'hello' }, undefined, schema)
+    expect(fields).toEqual([
+      { key: 'q', value: 'hello', label: '检索词', description: '要搜索的关键词' },
+      { key: 'top', value: '5', label: '返回条数上限', description: '返回条数上限' }
+    ])
+  })
+
+  it('schema 未声明的额外参数保持原顺序追加，无 title/description 时不加标签', () => {
+    const schema = { type: 'object', properties: { a: { type: 'string' } } }
+    const fields = buildToolPreviewFields({ b: 'x', a: 'y' }, undefined, schema)
+    expect(fields).toEqual([
+      { key: 'a', value: 'y' },
+      { key: 'b', value: 'x' }
+    ])
+  })
+
+  it('schema description 过长时标签截断，完整描述留在 description', () => {
+    const long = '描'.repeat(60)
+    const schema = { type: 'object', properties: { q: { type: 'string', description: long } } }
+    const fields = buildToolPreviewFields({ q: 'x' }, undefined, schema)
+    expect(fields![0]!.label!.length).toBe(41)
+    expect(fields![0]!.label!.endsWith('…')).toBe(true)
+    expect(fields![0]!.description).toBe(long)
+  })
 })

@@ -1226,9 +1226,11 @@ function buildApprovalDisplay(
     return { command: JSON.stringify(parsed), risk: 'custom', fields: preview.fields }
   }
 
-  // MCP 工具：按参数名启发式生成语义化预览字段（路径解析复用工作目录守卫）
-  if (toolRegistry.getSchema(tc.function.name)?.source === 'mcp') {
-    const fields = buildToolPreviewFields(parsed, resolveWorkspacePath)
+  // MCP 工具：按参数名启发式生成语义化预览字段（路径解析复用工作目录守卫）；
+  // 传入 inputSchema 后按 schema 顺序排列并带出字段标题/描述，参数名不语义化时也能看懂
+  const mcpSchema = toolRegistry.getSchema(tc.function.name)
+  if (mcpSchema?.source === 'mcp') {
+    const fields = buildToolPreviewFields(parsed, resolveWorkspacePath, mcpSchema.parameters)
     return {
       command: JSON.stringify(parsed),
       risk: classification.risk ?? 'custom',

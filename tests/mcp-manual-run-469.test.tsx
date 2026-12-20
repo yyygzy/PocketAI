@@ -10,7 +10,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { mountWithProviders, stubPocketai } from './helpers/renderer'
 import { McpPanel } from '../src/renderer/src/modules/agent/mcp/McpPanel'
-import { buildExampleArgs } from '../src/renderer/src/modules/agent/mcp/tool-args-example'
+import { buildExampleArgs, buildToolArgFields } from '../src/renderer/src/modules/agent/mcp/tool-args-example'
 import { zh } from '../src/renderer/src/i18n/zh'
 
 const L = (key: string): string => (zh as unknown as Record<string, string>)[key]!
@@ -109,6 +109,37 @@ describe('buildExampleArgs — 只取 default / examples[0] / enum[0]', () => {
   })
 })
 
+describe('buildToolArgFields — schema-aware 试运行表单', () => {
+  it('只提取顶层字符串/数字/布尔/枚举字段，嵌套对象与数组留给 JSON 文本框', () => {
+    const fields = buildToolArgFields({
+      type: 'object',
+      required: ['url'],
+      properties: {
+        url: { type: 'string', title: '地址', description: '目标 URL' },
+        mode: { enum: ['fast', 'full'] },
+        limit: { type: 'integer' },
+        flag: { type: 'boolean' },
+        nested: { type: 'object' }
+      }
+    })
+    expect(fields.map((f) => ({ key: f.key, type: f.type, required: f.required }))).toEqual([
+      { key: 'url', type: 'string', required: true },
+      { key: 'mode', type: 'enum', required: false },
+      { key: 'limit', type: 'number', required: false },
+      { key: 'flag', type: 'boolean', required: false }
+    ])
+    expect(fields[0]?.title).toBe('地址')
+    expect(fields[0]?.description).toBe('目标 URL')
+    expect(fields[1]?.enumValues).toEqual(['fast', 'full'])
+  })
+
+  it('非对象 / 无 properties → 空数组', () => {
+    expect(buildToolArgFields(null)).toEqual([])
+    expect(buildToolArgFields({ type: 'object' })).toEqual([])
+    expect(buildToolArgFields([])).toEqual([])
+  })
+})
+
 describe('手工试运行的安全与体验', () => {
   it('forceConfirm 工具先二次确认：取消不调用，确认后才发 IPC', async () => {
     const call = makeCall()
@@ -166,6 +197,42 @@ describe('手工试运行的安全与体验', () => {
       mode: 'fast',
       limit: 10
     }))
+  })
+
+  it('schema-aware 表单：填写字段同步到参数 JSON 并随试运行发出', async () => {
+    const call = makeCall()
+    stubPocketai(stubs({ callMcpServerTool: call }))
+    mountWithProviders(<McpPanel />)
+    await expandTools()
+
+    const box = toolBox('fetch')
+    const urlInput = box.querySelector('input[aria-label="url"]') as HTMLInputElement
+    const limitInput = box.querySelector('input[aria-label="limit"]') as HTMLInputElement
+    expect(urlInput).toBeTruthy()
+    expect(limitInput).toBeTruthy()
+    fireEvent.change(urlInput, { target: { value: 'https://form.test' } })
+    fireEvent.change(limitInput, { target: { value: '2.5' } })
+    const textarea = box.querySelector('textarea') as HTMLTextAreaElement
+    expect(JSON.parse(textarea.value)).toEqual({ url: 'https://form.test', limit: 2.5 })
+
+    fireEvent.click(buttonIn(box, L('agent.toolRun')))
+    await screen.findByText('done')
+    expect(JSON.parse(call.mock.calls[0]![2])).toEqual({ url: 'https://form.test', limit: 2.5 })
+  })
+
+  it('schema-aware 表单：填入示例值后表单同步，清空字段会从 JSON 移除该键', async () => {
+    stubPocketai(stubs({ callMcpServerTool: makeCall() }))
+    mountWithProviders(<McpPanel />)
+    await expandTools()
+
+    const box = toolBox('fetch')
+    fireEvent.click(buttonIn(box, L('agent.toolArgsFillExample')))
+    const urlInput = box.querySelector('input[aria-label="url"]') as HTMLInputElement
+    expect(urlInput.value).toBe('https://example.com')
+
+    fireEvent.change(urlInput, { target: { value: '' } })
+    const textarea = box.querySelector('textarea') as HTMLTextAreaElement
+    expect(JSON.parse(textarea.value)).toEqual({ mode: 'fast', limit: 10 })
   })
 
   it('结果行内展示：带复制按钮与耗时（超时同样走这条）', async () => {

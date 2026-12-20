@@ -136,8 +136,11 @@ export const ToolApprovalDialog: React.FC = () => {
                 const fl = t(fk)
                 return (
                   <div key={`${f.key}-${i}`}>
-                    <div className="text-xs text-[var(--color-text-muted)] mb-1">
-                      {fl === fk ? f.key : fl}
+                    <div
+                      className="text-xs text-[var(--color-text-muted)] mb-1"
+                      title={f.description}
+                    >
+                      {f.label ?? (fl === fk ? f.key : fl)}
                     </div>
                     {f.mono ? (
                       <pre className="m-0 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-md border border-[var(--color-border)] bg-[var(--color-bg)] p-3 font-mono text-xs leading-relaxed">

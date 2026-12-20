@@ -31,7 +31,7 @@ import { hasIpcFailed, ipcFailText, logIpcError, reportIpcError } from '../../..
 import { LoadFailNotice } from '../../../components/LoadFailNotice'
 import { ShowingDefaultsNotice } from '../../../components/ShowingDefaultsNotice'
 import { errText } from '../../../utils/error'
-import { buildExampleArgs } from './tool-args-example'
+import { buildExampleArgs, buildToolArgFields, type ToolArgField } from './tool-args-example'
 
 /** 单个工具的试运行状态（key = `${serverId}:${toolName}`） */
 interface ToolRunState {
@@ -41,6 +41,116 @@ interface ToolRunState {
   isError?: boolean
   /** 本次调用耗时（含超时失败），与调用记录同一口径 */
   durationMs?: number
+}
+
+/** 容错解析试运行参数 JSON：非法/非对象按空对象处理，不打断表单编辑 */
+function parseArgsObject(json: string | undefined): Record<string, unknown> {
+  if (!json || !json.trim()) return {}
+  try {
+    const parsed = JSON.parse(json)
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {}
+  } catch {
+    return {}
+  }
+}
+
+/** 按 inputSchema 渲染的单个试运行参数控件（数值/字符串保留本地草稿，避免输入 1. 时被回写截断） */
+const SchemaArgField: React.FC<{
+  field: ToolArgField
+  value: unknown
+  onCommit: (value: unknown | undefined) => void
+}> = ({ field, value, onCommit }) => {
+  const [text, setText] = useState(value === undefined || value === null ? '' : String(value))
+
+  useEffect(() => {
+    if (value === undefined || value === null) {
+      setText((prev) => (prev.trim() === '' ? prev : ''))
+      return
+    }
+    if (field.type === 'number') {
+      setText((prev) => (prev.trim() !== '' && Number(prev) === value ? prev : String(value)))
+    } else {
+      setText((prev) => (prev === String(value) ? prev : String(value)))
+    }
+  }, [value, field.type])
+
+  const label = `${field.title ?? field.key}${field.required ? ' *' : ''}`
+
+  if (field.type === 'boolean') {
+    return (
+      <label
+        className="flex items-center gap-1 text-[10px] text-[var(--color-text-muted)]"
+        title={field.description}
+      >
+        <input
+          type="checkbox"
+          aria-label={field.key}
+          checked={value === true}
+          onChange={(e) => onCommit(e.target.checked)}
+        />
+        <span>{label}</span>
+      </label>
+    )
+  }
+
+  if (field.type === 'enum') {
+    const current = value === undefined || value === null ? '' : String(value)
+    return (
+      <div className="flex items-center gap-1" title={field.description}>
+        <span className="text-[10px] text-[var(--color-text-muted)] shrink-0">{label}</span>
+        <Select
+          aria-label={field.key}
+          className="chip flex-1"
+          value={current}
+          options={[
+            { value: '', label: '—' },
+            ...(field.enumValues ?? []).map((v) => ({ value: String(v), label: String(v) }))
+          ]}
+          onChange={(next) => {
+            if (next === '') {
+              onCommit(undefined)
+              return
+            }
+            const raw = (field.enumValues ?? []).find((v) => String(v) === next)
+            onCommit(raw ?? next)
+          }}
+        />
+      </div>
+    )
+  }
+
+  return (
+    <label
+      className="flex items-center gap-1 text-[10px] text-[var(--color-text-muted)]"
+      title={field.description}
+    >
+      <span className="shrink-0">{label}</span>
+      <input
+        type={field.type === 'number' ? 'number' : 'text'}
+        step={field.type === 'number' ? 'any' : undefined}
+        aria-label={field.key}
+        className="input flex-1 py-0.5 text-[10px]"
+        placeholder={field.description ?? ''}
+        value={text}
+        onChange={(e) => {
+          const raw = e.target.value
+          setText(raw)
+          if (raw.trim() === '') {
+            onCommit(undefined)
+            return
+          }
+          if (field.type === 'number') {
+            const n = Number(raw)
+            if (Number.isFinite(n)) onCommit(n)
+          } else {
+            onCommit(raw)
+          }
+        }}
+      />
+    </label>
+  )
 }
 
 export const McpPanel: React.FC = () => {
@@ -1019,6 +1129,43 @@ export const McpPanel: React.FC = () => {
                                   </p>
                                 </>
                               )}
+                              {(() => {
+                                const argFields = buildToolArgFields(tool.parameters)
+                                if (argFields.length === 0) return null
+                                const parsedArgs = parseArgsObject(run?.argsJson)
+                                const setArg = (key: string, value: unknown | undefined) => {
+                                  setToolRuns((prev) => {
+                                    const next = { ...parseArgsObject(prev[runKey]?.argsJson) }
+                                    if (value === undefined) delete next[key]
+                                    else next[key] = value
+                                    const argsJson =
+                                      Object.keys(next).length > 0 ? JSON.stringify(next, null, 2) : ''
+                                    return {
+                                      ...prev,
+                                      [runKey]: {
+                                        ...prev[runKey],
+                                        argsJson,
+                                        running: prev[runKey]?.running ?? false
+                                      }
+                                    }
+                                  })
+                                }
+                                return (
+                                  <div
+                                    className="mt-1 space-y-1"
+                                    data-testid={`mcp-arg-form-${tool.name}`}
+                                  >
+                                    {argFields.map((field) => (
+                                      <SchemaArgField
+                                        key={field.key}
+                                        field={field}
+                                        value={parsedArgs[field.key]}
+                                        onCommit={(v) => setArg(field.key, v)}
+                                      />
+                                    ))}
+                                  </div>
+                                )
+                              })()}
                               <textarea
                                 className="input font-mono text-[10px] mt-1 min-h-[36px] py-1"
                                 rows={2}
