@@ -50,6 +50,8 @@ interface Props {
   onChanged?: () => Promise<SkillRecord[]>
   /** 「去试运行」：跳到 MCP 面板并展开该 Server 的工具行（执行 UI 不在这里复制） */
   onTrialRun?: (serverId: string) => void
+  /** 从 MCP 面板的「去授权」进来：直接落到该 Server 详情，逐工具授权就在那里 */
+  initialServerId?: string
 }
 
 /** 默认 registry（与技能市场同一份自建索引） */
@@ -62,7 +64,7 @@ type View =
   | { kind: 'mcpServer'; id: string }
   | { kind: 'mcpTemplate'; id: string }
 
-export const CapabilityCenter: React.FC<Props> = ({ onClose, onChanged, onTrialRun }) => {
+export const CapabilityCenter: React.FC<Props> = ({ onClose, onChanged, onTrialRun, initialServerId }) => {
   const { t } = useI18n()
   const toast = useToast()
   const { confirm, dialog } = useConfirm()
@@ -90,7 +92,9 @@ export const CapabilityCenter: React.FC<Props> = ({ onClose, onChanged, onTrialR
   const policySeqRef = useRef(0)
 
   const [keyword, setKeyword] = useState('')
-  const [view, setView] = useState<View | null>(null)
+  const [view, setView] = useState<View | null>(
+    initialServerId ? { kind: 'mcpServer', id: initialServerId } : null
+  )
   const [urlInput, setUrlInput] = useState('')
   // 导入后的扫描结果（候选与事实）；none 时不弹，避免制造空态
   const [scanReport, setScanReport] = useState<{ skillName: string; scan: SkillScanResult } | null>(null)

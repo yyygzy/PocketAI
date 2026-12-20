@@ -12,6 +12,7 @@ import { CODE_COLLAPSE_THRESHOLD } from '../src/renderer/src/utils/code-block'
 import { codeCollapseLines, setCodeCollapseLines } from '../src/renderer/src/code-collapse'
 
 const INPUT_ID = 'ui-code-collapse-lines'
+const WIDTH_INPUT_ID = 'ui-export-image-width'
 
 let saved: Record<string, unknown>[] = []
 
@@ -24,6 +25,7 @@ function mount(prefs: Record<string, unknown> = {}) {
         opacity: 1,
         chatFontSize: 'medium',
         codeCollapseLines: 5,
+        exportImageWidth: 800,
         ...prefs
       }
     }),
@@ -45,6 +47,10 @@ function mount(prefs: Record<string, unknown> = {}) {
 
 function input(): HTMLInputElement {
   return document.getElementById(INPUT_ID) as HTMLInputElement
+}
+
+function widthInput(): HTMLInputElement {
+  return document.getElementById(WIDTH_INPUT_ID) as HTMLInputElement
 }
 
 beforeEach(() => {
@@ -112,6 +118,29 @@ describe('外观面板 — 代码块折叠阈值', () => {
     // 回滚回到「面板加载到的持久化值」，且输入框与全局阈值不能一个新一一个旧
     expect(input().value).toBe('7')
     expect(codeCollapseLines()).toBe(7)
+  })
+})
+
+describe('外观面板 — 长图导出宽度', () => {
+  it('挂载后显示持久化宽度，而不是默认 800', async () => {
+    mount({ exportImageWidth: 1200 })
+    await screen.findByText('长图导出宽度')
+    expect(widthInput().value).toBe('1200')
+  })
+
+  it('输入 9999 失焦夹到 1600 并写库；清空不写库', async () => {
+    mount({ exportImageWidth: 1200 })
+    await screen.findByText('长图导出宽度')
+    fireEvent.change(widthInput(), { target: { value: '9999' } })
+    fireEvent.blur(widthInput())
+    expect(saved.some((p) => (p as { exportImageWidth?: number }).exportImageWidth === 1600)).toBe(true)
+    expect(widthInput().value).toBe('1600')
+
+    const before = saved.length
+    fireEvent.change(widthInput(), { target: { value: '' } })
+    fireEvent.blur(widthInput())
+    expect(saved.length).toBe(before)
+    expect(widthInput().value).toBe('1600')
   })
 })
 

@@ -24,7 +24,7 @@ const alerts = (): string[] => screen.queryAllByRole('alert').map((e) => (e.text
 const toasts = (): string[] => screen.queryAllByRole('status').map((e) => (e.textContent ?? '').trim())
 const box = (name: string): HTMLInputElement => screen.getByLabelText(name) as HTMLInputElement
 
-const UI_ITEMS = [L('ui.opacity'), L('ui.fontSize'), L('ui.codeCollapse')].join(' / ')
+const UI_ITEMS = [L('ui.opacity'), L('ui.fontSize'), L('ui.codeCollapse'), L('ui.exportImageWidth')].join(' / ')
 const BEHAVIOR_ITEMS = [L('ui.launchAtLogin'), L('ui.closeToTray')].join(' / ')
 
 const prefsOk = { opacity: 0.8, chatFontSize: 'large', codeCollapseLines: 5 }
@@ -74,7 +74,7 @@ describe('② 外观面板：三发读彼此独立，谁没读到才点谁的名
     expect(box(L('set.replyNotify')).checked).toBe(false)
   })
 
-  it('只有界面偏好读不到 ⇒ 点那三项的名；两颗窗口行为开关与回复通知不许被顺带说成默认值', async () => {
+  it('只有界面偏好读不到 ⇒ 点那四项的名；两颗窗口行为开关与回复通知不许被顺带说成默认值', async () => {
     stubPocketai(stubPrefs(['getUiPrefs']))
     mountWithProviders(<AppearancePanel />)
     await waitFor(() => expect(alerts()).toEqual([DEFAULTS(UI_ITEMS, '配置库被占用')]))

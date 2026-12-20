@@ -67,7 +67,7 @@ describe('提醒中心 · 循环徽标', () => {
     })
     await screen.findByText('交周报')
     fireEvent.click(screen.getByText('历史'))
-    await waitFor(() => expect(calledFns().filter((f) => f === 'listReminders')).toHaveLength(2))
+    await waitFor(() => expect(calledFns().filter((f) => f === 'listReminderHistory')).toHaveLength(1))
     expect(await screen.findByText('每 2 天')).toBeTruthy()
   })
 

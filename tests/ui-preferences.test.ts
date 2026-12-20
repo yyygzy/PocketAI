@@ -30,6 +30,7 @@ vi.mock('electron', () => ({
 vi.mock('../src/main/db/repositories/app-config.repo', () => ({ appConfigRepo: mocks.appConfigRepo }))
 
 import { clampOpacity, getUiPreferences, setUiPreferences, MIN_OPACITY, MAX_OPACITY, MAX_PREFERENCE_ID_CHARS, normalizeCodeCollapseLines, DEFAULT_CODE_COLLAPSE_LINES, MAX_CODE_COLLAPSE_LINES, getUiTheme, readStoredUiTheme, windowBackground, setUiTheme, normalizeUiTheme, markThemedWindow, hasStoredUiTheme, awaitRendererTheme, reportRendererTheme } from '../src/main/ui-preferences'
+import { DEFAULT_EXPORT_IMAGE_WIDTH, MAX_EXPORT_IMAGE_WIDTH, MIN_EXPORT_IMAGE_WIDTH, normalizeExportImageWidth } from '../src/shared/types'
 
 beforeEach(() => {
   mocks.store.clear()
@@ -186,6 +187,33 @@ describe('normalizeCodeCollapseLines — 折叠阈值清洗', () => {
     expect(normalizeCodeCollapseLines('0')).toBe(0)
     expect(normalizeCodeCollapseLines('12.9')).toBe(12)
     expect(normalizeCodeCollapseLines(999)).toBe(MAX_CODE_COLLAPSE_LINES)
+  })
+})
+
+describe('长图导出宽度（ui.export_image_width）', () => {
+  it('缺省/空/脏值回默认 800，合法值取整并夹到 480–1600', () => {
+    expect(normalizeExportImageWidth(null)).toBe(DEFAULT_EXPORT_IMAGE_WIDTH)
+    expect(normalizeExportImageWidth('')).toBe(DEFAULT_EXPORT_IMAGE_WIDTH)
+    expect(normalizeExportImageWidth('  ')).toBe(DEFAULT_EXPORT_IMAGE_WIDTH)
+    expect(normalizeExportImageWidth('abc')).toBe(DEFAULT_EXPORT_IMAGE_WIDTH)
+    expect(normalizeExportImageWidth(479)).toBe(DEFAULT_EXPORT_IMAGE_WIDTH)
+    expect(normalizeExportImageWidth(1200.9)).toBe(1200)
+    expect(normalizeExportImageWidth(9999)).toBe(MAX_EXPORT_IMAGE_WIDTH)
+    expect(getUiPreferences().exportImageWidth).toBe(DEFAULT_EXPORT_IMAGE_WIDTH)
+  })
+
+  it('setUiPreferences 写回归一值，读路径脏值不抛', () => {
+    const next = setUiPreferences({ exportImageWidth: 1200 })
+    expect(next.exportImageWidth).toBe(1200)
+    expect(mocks.store.get('ui.export_image_width')).toBe('1200')
+    mocks.store.set('ui.export_image_width', 'bad')
+    expect(getUiPreferences().exportImageWidth).toBe(DEFAULT_EXPORT_IMAGE_WIDTH)
+  })
+
+  it('越界入参被 schema 拒绝，不写库', () => {
+    expect(() => setUiPreferences({ exportImageWidth: MIN_EXPORT_IMAGE_WIDTH - 1 })).toThrow()
+    expect(() => setUiPreferences({ exportImageWidth: MAX_EXPORT_IMAGE_WIDTH + 1 })).toThrow()
+    expect(mocks.store.has('ui.export_image_width')).toBe(false)
   })
 })
 

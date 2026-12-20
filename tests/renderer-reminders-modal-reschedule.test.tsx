@@ -69,8 +69,9 @@ describe('历史行改期', () => {
     expect(document.querySelector('textarea')).toBeNull()
     const dt = document.querySelector('input[type=datetime-local]') as HTMLInputElement
     expect(new Date(dt.value).getTime()).toBeGreaterThan(Date.now() - 120_000)
-    // 规则沿用原值，不用用户再选一遍（自绘下拉：当前值就是触发器的文本）
-    expect(screen.getByRole('combobox').textContent).toBe('每天')
+    // 规则沿用原值，不用用户再选一遍（自绘下拉：当前值就是触发器的文本；
+    // 历史 tab 顶部另有筛选下拉，按 testid 取弹窗里那一颗）
+    expect(screen.getByTestId('reminder-rule-select').textContent).toBe('每天')
   })
 
   it('提交带上原循环规则——不传就会把循环提醒静默改成一次性', async () => {

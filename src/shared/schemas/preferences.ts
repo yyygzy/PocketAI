@@ -1,6 +1,11 @@
 // 偏好设置 IPC 入参 schema
 import { z } from 'zod'
-import { DEFAULT_SIDEBAR_ORDER, MAX_PINNED_SIDEBAR_MODULES } from '../types'
+import {
+  DEFAULT_SIDEBAR_ORDER,
+  MAX_EXPORT_IMAGE_WIDTH,
+  MAX_PINNED_SIDEBAR_MODULES,
+  MIN_EXPORT_IMAGE_WIDTH
+} from '../types'
 import type { SidebarModuleId } from '../types'
 
 /** UI_SET_PREFS 入参：Partial<UiPreferences> */
@@ -9,6 +14,8 @@ export const uiPrefsPatchSchema = z.object({
   chatFontSize: z.enum(['small', 'medium', 'large']).optional(),
   /** 代码块折叠阈值（行）：0 = 永不折叠，上限 200 防误填 */
   codeCollapseLines: z.number().int().min(0).max(200).optional(),
+  /** 长图导出 CSS 宽度：默认 800，缩小/放大都留明确边界 */
+  exportImageWidth: z.number().int().min(MIN_EXPORT_IMAGE_WIDTH).max(MAX_EXPORT_IMAGE_WIDTH).optional(),
   /** Agent 模块「上次用在哪」：空串=清除（渲染端在切换/删除后回写） */
   agentAssistantId: z.string().max(128).optional(),
   agentConversationId: z.string().max(128).optional()

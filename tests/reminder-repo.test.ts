@@ -86,15 +86,18 @@ describe('reminderRepo — CRUD 与状态流转', () => {
     expect(allMock.mock.calls[0]![0]).toBe(100)
   })
 
-  it('markFired / markMissed：状态翻转（markFired 带 pending 条件认领、返回是否认领到）', () => {
-    // 原子认领：SQL 里带 status='pending' 守卫，run 只传 id；changes>0 → true
+  it('markFired / markMissed：状态翻转并写入 30 天 TTL（markFired 带 pending 条件认领）', () => {
+    const now = Date.now()
     expect(reminderRepo.markFired('r1')).toBe(true)
     const firedSql = String(prepareMock.mock.calls[0]![0])
-    expect(firedSql).toContain("SET status='fired'")
+    expect(firedSql).toContain("SET status='fired', history_expires_at=?")
     expect(firedSql).toContain("status='pending'")
-    expect(runMock.mock.calls[0]![0]).toBe('r1')
+    expect(runMock.mock.calls[0]![0]).toBeGreaterThanOrEqual(now + 30 * 24 * 60 * 60 * 1000)
+    expect(runMock.mock.calls[0]![1]).toBe('r1')
     reminderRepo.markMissed('r2')
     expect(runMock.mock.calls[1]![0]).toBe('missed')
+    expect(runMock.mock.calls[1]![1]).toBeGreaterThanOrEqual(now + 30 * 24 * 60 * 60 * 1000)
+    expect(runMock.mock.calls[1]![2]).toBe('r2')
   })
 
   it('markFired：changes=0（已被别的 tick 认领）→ false，调度器据此跳过重复通知', () => {
@@ -102,12 +105,50 @@ describe('reminderRepo — CRUD 与状态流转', () => {
     expect(reminderRepo.markFired('r1')).toBe(false)
   })
 
-  it('cancel：仅 pending 可取消，changes=0 → false', () => {
+  it('cancel：仅 pending 可取消并写入 TTL，changes=0 → false', () => {
+    const now = Date.now()
     runMock.mockImplementation(() => ({ changes: 0 }))
     expect(reminderRepo.cancel('r1')).toBe(false)
     expect(String(prepareMock.mock.calls[0]![0])).toContain("status='pending'")
     runMock.mockImplementation(() => ({ changes: 1 }))
     expect(reminderRepo.cancel('r1')).toBe(true)
+    expect(String(prepareMock.mock.calls[1]![0])).toContain('history_expires_at=?')
+    expect(runMock.mock.calls[1]![0]).toBeGreaterThanOrEqual(now + 30 * 24 * 60 * 60 * 1000)
+  })
+
+  it('listHistoryPage：limit+1 判 hasMore，不查 COUNT；筛选走终态白名单', () => {
+    allMock.mockImplementation(() => [
+      { ...row, status: 'fired' },
+      { ...row, id: 'r2', status: 'fired' }
+    ])
+    const page = reminderRepo.listHistoryPage({ limit: 1, offset: 0, status: 'fired' })
+    expect(page.items).toHaveLength(1)
+    expect(page.hasMore).toBe(true)
+    expect(page).toMatchObject({ limit: 1, offset: 0 })
+    const sql = String(prepareMock.mock.calls[0]![0])
+    expect(sql).toContain("status = ? AND status IN ('fired','missed','cancelled')")
+    expect(sql).toContain('LIMIT ? OFFSET ?')
+    expect(allMock.mock.calls[0]).toEqual(['fired', 2, 0])
+  })
+
+  it('deleteHistory：硬删且只碰终态行，changes=0 → false', () => {
+    runMock.mockImplementation(() => ({ changes: 0 }))
+    expect(reminderRepo.deleteHistory('r1')).toBe(false)
+    const sql = String(prepareMock.mock.calls[0]![0])
+    expect(sql).toContain('DELETE FROM reminders')
+    expect(sql).toContain("status IN ('fired','missed','cancelled')")
+    expect(runMock.mock.calls[0]![0]).toBe('r1')
+  })
+
+  it('purgeExpiredHistory：30 天 TTL 真删，pending 永不进入删除条件', () => {
+    runMock.mockImplementation(() => ({ changes: 3 }))
+    expect(reminderRepo.purgeExpiredHistory(1_000_000)).toBe(3)
+    const sql = String(prepareMock.mock.calls[0]![0])
+    expect(sql).toContain('DELETE FROM reminders')
+    expect(sql).toContain("status IN ('fired','missed','cancelled')")
+    expect(sql).toContain('history_expires_at IS NOT NULL AND history_expires_at <= ?')
+    // 旧行回填前的兜底口径：没有 TTL 列值时按 fire_at + 30 天算
+    expect(runMock.mock.calls[0]).toEqual([1_000_000, 1_000_000 - 30 * 24 * 60 * 60 * 1000])
   })
 
   it('countPending：返回条数', () => {
@@ -182,7 +223,7 @@ describe('reminderRepo.update — 编辑 pending', () => {
 })
 
 describe('reminderRepo.reschedule — 终态行手动改期（历史 tab 的「改期」入口）', () => {
-  const SQL = `UPDATE reminders SET status=?, fire_at=?, repeat_rule=?
+  const SQL = `UPDATE reminders SET status=?, fire_at=?, repeat_rule=?, history_expires_at=NULL
          WHERE id=? AND status IN ('missed','cancelled','fired')`
 
   it('带规则改期：写回 pending + 新时间 + 规则 JSON', () => {

@@ -30,7 +30,7 @@ import { useDeepSearchRunning } from './useDeepSearchRunning'
 import { cumulativeTokensByMessage } from '../../utils/usage-summary'
 import { hasUsableModel } from '../../utils/provider-pick'
 import { daySeparatorLabel, isDifferentDay, fileTimestamp } from '../../utils/time'
-import { exportConversationAsPng } from '../../utils/export-image'
+import { exportConversationAsPng, readExportImageWidth } from '../../utils/export-image'
 import { rangeBetween, mergeRange } from '../../utils/message-select'
 import { hasIpcFailed, ipcFailText, reportIpcError } from '../../utils/ipc'
 import { errText } from '../../utils/error'
@@ -470,7 +470,12 @@ export const ChatView: React.FC<Props> = ({
   /** 导出长图进行中（防重复点击） */
   const [exportingImage, setExportingImage] = useState(false)
   /** 长图拖拽缓存：上次导出的 dataUrl + 文件名（messages 引用变化即失效） */
-  const pngCacheRef = useRef<{ dataUrl: string; fileName: string; messagesRef: MessageRecord[] } | null>(null)
+  const pngCacheRef = useRef<{
+    dataUrl: string
+    fileName: string
+    messagesRef: MessageRecord[]
+    width: number
+  } | null>(null)
   /** 长图按钮那一格：pointerdown 预写、dragstart 同步取用（null=未就绪，本次不可拖） */
   const pngDragRef = useRef<DragSlot>({ gen: 0, path: null })
   /** 多选导出那一格：与长图各一格（共用同一格时长图的迟到响应会覆盖多选刚写好的路径） */
@@ -879,15 +884,17 @@ export const ChatView: React.FC<Props> = ({
     setExportingImage(true)
     try {
       const fileName = `pocketai-${fileTimestamp(Date.now())}.png`
+      const width = await readExportImageWidth()
       const dataUrl = await exportConversationAsPng({
         messages: slice,
         truncated: messages.length > LIMIT,
         assistantName: assistantName ?? null,
         fileName,
-        t
+        t,
+        width
       })
-      // 缓存供导出拖拽复用（messages 引用变化即视为失效）
-      pngCacheRef.current = { dataUrl, fileName, messagesRef: messages }
+      // 缓存供导出拖拽复用（messages 引用变化或导出宽度变化即失效）
+      pngCacheRef.current = { dataUrl, fileName, messagesRef: messages, width }
     } catch (e) {
       // §329：改前只 console.error ⇒ 那颗按钮的 spinner 收回、屏上什么都没变，
       // 用户只会当成「点了没反应」（这一路不走 IPC，失败不会变成 {ok:false}，只能自己说话）
@@ -915,12 +922,14 @@ export const ChatView: React.FC<Props> = ({
     setExportingImage(true)
     try {
       const fileName = `pocketai-selected-${fileTimestamp(Date.now())}.png`
+      const width = await readExportImageWidth()
       await exportConversationAsPng({
         messages: finalSlice,
         truncated,
         assistantName: assistantName ?? null,
         fileName,
-        t
+        t,
+        width
       })
     } catch (e) {
       console.error('export selected image failed', e)
@@ -936,14 +945,18 @@ export const ChatView: React.FC<Props> = ({
     const gen = beginDrag(slot)
     const cache = pngCacheRef.current
     if (!cache || cache.messagesRef !== messages) return
-    const base64 = cache.dataUrl.split(',')[1] ?? ''
-    if (!base64) return
-    void window.pocketai.prepareExportDrag({ defaultName: cache.fileName, ext: 'png', content: base64 })
-      .then((r) => {
-        // 失败/没路径时不 commit：beginDrag 已把这一格清空，未就绪就是「本次不可拖」
-        if (r.ok && r.path) commitDrag(slot, gen, r.path)
-      })
-      .catch(reportIpcError('chat.prepareExportDrag'))
+    void readExportImageWidth().then((width) => {
+      // 宽度已改但还没重新导出：旧图不能拖出去冒充新设置的结果
+      if (cache.width !== width) return
+      const base64 = cache.dataUrl.split(',')[1] ?? ''
+      if (!base64) return
+      void window.pocketai.prepareExportDrag({ defaultName: cache.fileName, ext: 'png', content: base64 })
+        .then((r) => {
+          // 失败/没路径时不 commit：beginDrag 已把这一格清空，未就绪就是「本次不可拖」
+          if (r.ok && r.path) commitDrag(slot, gen, r.path)
+        })
+        .catch(reportIpcError('chat.prepareExportDrag'))
+    }).catch(reportIpcError('chat.getUiPrefs'))
   }, [messages])
 
   /** 长图按钮 dragstart：同步取用本格路径；未就绪（预写未完成/失败）则取消本次拖拽，不影响点击导出 */

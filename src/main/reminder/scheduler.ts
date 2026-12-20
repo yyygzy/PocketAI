@@ -50,6 +50,8 @@ function fireOne(r: ReminderRecord): void {
 function tick(): void {
   let due
   try {
+    // 终态历史 30 天 TTL：应用开着时随 30s tick 真删，不另起一套定时器
+    reminderRepo.purgeExpiredHistory(Date.now())
     due = reminderRepo.listDue(Date.now())
   } catch (e) {
     // DB 关闭（隐私锁 db 模式锁屏时关库）：本轮跳过，解锁后下个 tick 会补触发

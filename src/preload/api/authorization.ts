@@ -1,6 +1,6 @@
 // preload IPC bridge：授权、加密与隐私锁
 import { ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { LicenseStatus, ActivationResult, UnbindOnlineResult, EncryptionStatus, AuthResult, AuthLockState, LockStatus, LockStateEvent, ReminderFiredPayload, ReminderCreatePayload, ReminderRecord, ApprovalAuditWarnEvent, McpDefinitionAlertEvent, McpCallRateAlert, CredentialProtection } from '../../shared/types'
+import type { LicenseStatus, ActivationResult, UnbindOnlineResult, EncryptionStatus, AuthResult, AuthLockState, LockStatus, LockStateEvent, ReminderFiredPayload, ReminderCreatePayload, ReminderRecord, ReminderHistoryPage, ReminderHistoryQuery, ApprovalAuditWarnEvent, McpDefinitionAlertEvent, McpCallRateAlert, CredentialProtection } from '../../shared/types'
 
 export function createAuthorizationApi(IPC: typeof import('../../shared/types').IPC) {
   return {
@@ -139,6 +139,12 @@ export function createAuthorizationApi(IPC: typeof import('../../shared/types').
     /** 提醒列表：scope 缺省/pending=待发（按触发时间升序），history=已触发/错过/取消（倒序），上限 50 */
     listReminders: (scope?: 'pending' | 'history'): Promise<ReminderRecord[]> =>
       ipcRenderer.invoke(IPC.REMINDER_LIST, scope),
+    /** 历史分页：筛选/翻页都走主进程，TTL 清理在那里先做 */
+    listReminderHistory: (query?: ReminderHistoryQuery): Promise<ReminderHistoryPage> =>
+      ipcRenderer.invoke(IPC.REMINDER_HISTORY_LIST, query),
+    /** 硬删一条历史终态行（pending 不支持） */
+    deleteReminderHistory: (id: string): Promise<{ ok: boolean }> =>
+      ipcRenderer.invoke(IPC.REMINDER_HISTORY_DELETE, id),
     /** 取消待发提醒；返回 ok=false 表示已触发/不存在 */
     cancelReminder: (id: string): Promise<{ ok: boolean; error?: string }> =>
       ipcRenderer.invoke(IPC.REMINDER_CANCEL, id),

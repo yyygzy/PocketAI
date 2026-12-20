@@ -7,6 +7,8 @@ import {
   reminderStatusSchema,
 } from '../../../shared/schemas/reminder'
 import type { ReminderRecord, ReminderRepeatRule, ReminderStatus } from '../../../shared/types'
+import type { ReminderHistoryPage, ReminderHistoryQuery } from '../../../shared/types'
+import { REMINDER_HISTORY_TTL_MS, reminderHistoryStatusSchema } from '../../../shared/schemas/reminder'
 
 interface ReminderRow {
   id: string
@@ -15,6 +17,8 @@ interface ReminderRow {
   status: string | null
   conversation_id: string | null
   created_at: number
+  /** 终态行过期时间；NULL = 老库未回填/仍待发，purge 有 fire_at 兜底 */
+  history_expires_at?: number | null
   repeat_rule: string | null
 }
 
@@ -198,6 +202,53 @@ export const reminderRepo = {
     return rows.map(rowToRecord)
   },
 
+  /** 历史分页：筛选下推 SQL，多取一行判 hasMore，不做 COUNT（与审批审计同口径） */
+  listHistoryPage(query: ReminderHistoryQuery = {}): ReminderHistoryPage {
+    const limit = Math.max(1, Math.min(200, Math.floor(query.limit ?? 20)))
+    const offset = Math.max(0, Math.floor(query.offset ?? 0))
+    const status = query.status ? reminderHistoryStatusSchema.parse(query.status) : undefined
+    const where = status
+      ? "status = ? AND status IN ('fired','missed','cancelled')"
+      : "status IN ('fired','missed','cancelled')"
+    const params = status ? [status, limit + 1, offset] : [limit + 1, offset]
+    const db = dbService.getHandle()
+    const rows = db
+      .prepare(
+        `SELECT * FROM reminders WHERE ${where} ORDER BY fire_at DESC, id DESC LIMIT ? OFFSET ?`
+      )
+      .all(...params) as ReminderRow[]
+    return {
+      items: rows.slice(0, limit).map(rowToRecord),
+      hasMore: rows.length > limit,
+      offset,
+      limit
+    }
+  },
+
+  /** 仅硬删历史终态行；pending 仍只能 cancel，不给硬删口子 */
+  deleteHistory(id: string): boolean {
+    const parsed = reminderIdSchema.parse(id)
+    const result = dbService
+      .getHandle()
+      .prepare("DELETE FROM reminders WHERE id=? AND status IN ('fired','missed','cancelled')")
+      .run(parsed)
+    return result.changes > 0
+  },
+
+  /** TTL 真执行：只删过期的终态行；NULL 且过期的老行也兜底，pending 永不删 */
+  purgeExpiredHistory(now = Date.now()): number {
+    const cutoff = now - REMINDER_HISTORY_TTL_MS
+    const result = dbService
+      .getHandle()
+      .prepare(
+        `DELETE FROM reminders WHERE status IN ('fired','missed','cancelled') ` +
+          `AND ((history_expires_at IS NOT NULL AND history_expires_at <= ?) ` +
+          `OR (history_expires_at IS NULL AND fire_at <= ?))`
+      )
+      .run(now, cutoff)
+    return result.changes
+  },
+
   listDue(now: number): ReminderRecord[] {
     const rows = dbService
       .getHandle()
@@ -211,16 +262,16 @@ export const reminderRepo = {
   markFired(id: string): boolean {
     const info = dbService
       .getHandle()
-      .prepare("UPDATE reminders SET status='fired' WHERE id=? AND status='pending'")
-      .run(reminderIdSchema.parse(id))
+      .prepare("UPDATE reminders SET status='fired', history_expires_at=? WHERE id=? AND status='pending'")
+      .run(Date.now() + REMINDER_HISTORY_TTL_MS, reminderIdSchema.parse(id))
     return info.changes > 0
   },
 
   markMissed(id: string): void {
     dbService
       .getHandle()
-      .prepare('UPDATE reminders SET status=? WHERE id=?')
-      .run('missed', reminderIdSchema.parse(id))
+      .prepare('UPDATE reminders SET status=?, history_expires_at=? WHERE id=?')
+      .run('missed', Date.now() + REMINDER_HISTORY_TTL_MS, reminderIdSchema.parse(id))
   },
 
   /** 循环提醒到点重排：UPDATE fire_at 与 repeat_rule，状态保持 pending（不新建记录）。
@@ -228,7 +279,7 @@ export const reminderRepo = {
   scheduleNext(id: string, fireAt: number, rule: ReminderRepeatRule): boolean {
     const info = dbService
       .getHandle()
-      .prepare('UPDATE reminders SET status=?, fire_at=?, repeat_rule=? WHERE id=?')
+      .prepare('UPDATE reminders SET status=?, fire_at=?, repeat_rule=?, history_expires_at=NULL WHERE id=?')
       .run('pending', fireAt, JSON.stringify(rule), reminderIdSchema.parse(id))
     return info.changes > 0
   },
@@ -239,7 +290,7 @@ export const reminderRepo = {
     const info = dbService
       .getHandle()
       .prepare(
-        `UPDATE reminders SET status=?, fire_at=?, repeat_rule=?
+        `UPDATE reminders SET status=?, fire_at=?, repeat_rule=?, history_expires_at=NULL
          WHERE id=? AND status IN ('missed','cancelled','fired')`
       )
       .run(
@@ -298,7 +349,7 @@ export const reminderRepo = {
     const info = dbService
       .getHandle()
       .prepare(
-        `UPDATE reminders SET status=?, fire_at=?, repeat_rule=?
+        `UPDATE reminders SET status=?, fire_at=?, repeat_rule=?, history_expires_at=NULL
          WHERE id=? AND status=? AND fire_at=? AND repeat_rule IS ?`
       )
       .run('pending', next, JSON.stringify(rec.repeatRule), rid, rec.status, rec.fireAt, row.repeat_rule ?? null)
@@ -308,8 +359,8 @@ export const reminderRepo = {
   cancel(id: string): boolean {
     const info = dbService
       .getHandle()
-      .prepare("UPDATE reminders SET status='cancelled' WHERE id=? AND status='pending'")
-      .run(reminderIdSchema.parse(id))
+      .prepare("UPDATE reminders SET status='cancelled', history_expires_at=? WHERE id=? AND status='pending'")
+      .run(Date.now() + REMINDER_HISTORY_TTL_MS, reminderIdSchema.parse(id))
     return info.changes > 0
   },
 

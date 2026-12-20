@@ -84,6 +84,8 @@ export const McpPanel: React.FC = () => {
   const [catalogOpen, setCatalogOpen] = useState(false)
   // 高级控制台只留一个入口；能力中心复用同一份外壳（不另写工具勾选逻辑）
   const [capabilityOpen, setCapabilityOpen] = useState(false)
+  // 从某台 Server 的「去授权」进来时带上的 serverId：能力中心直接落到它的详情（逐工具授权在那里）
+  const [capabilityServerId, setCapabilityServerId] = useState<string | null>(null)
   // 工具面装载模式（全局，不随 Server 变）：grouped=按需 / full=全量
   const [surfaceMode, setSurfaceMode] = useState<'grouped' | 'full'>('grouped')
   // §217：装载模式那两发的失败面。读失败 ⇒ 这格停在默认值（§226 第二形态，与 pip 源同一处上屏）；
@@ -562,7 +564,10 @@ export const McpPanel: React.FC = () => {
           <h3 className="text-sm font-semibold">MCP Servers</h3>
           <div className="flex gap-1">
             <button
-              onClick={() => setCapabilityOpen(true)}
+              onClick={() => {
+                setCapabilityServerId(null)
+                setCapabilityOpen(true)
+              }}
               className="text-xs px-2 py-1 rounded border border-[var(--color-border)] hover:bg-[var(--color-hover-overlay)]"
             >
               {t('cap.title')}
@@ -870,19 +875,34 @@ export const McpPanel: React.FC = () => {
                 </div>
                 {rt && rt.tools.length > 0 && (
                   <div className="mt-1">
-                    <button
-                      className="text-[10px] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
-                      onClick={() =>
-                        setExpandedServers((prev) => ({ ...prev, [r.id]: !prev[r.id] }))
-                      }
-                    >
-                      {expandedServers[r.id] ? '▾' : '▸'} {t('agent.nTools', { n: rt.tools.length })}
-                      {rt.toolsHeldBack > 0 && (
-                        <span className="ml-1 text-[var(--color-warning)]">
-                          · {t('agent.mcpToolsHeldBack', { n: rt.toolsHeldBack, total: rt.toolsTotal })}
-                        </span>
-                      )}
-                    </button>
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        className="text-[10px] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+                        onClick={() =>
+                          setExpandedServers((prev) => ({ ...prev, [r.id]: !prev[r.id] }))
+                        }
+                      >
+                        {expandedServers[r.id] ? '▾' : '▸'} {t('agent.nTools', { n: rt.tools.length })}
+                        {rt.toolsHeldBack > 0 && (
+                          <span className="ml-1 text-[var(--color-warning)]">
+                            · {t('agent.mcpToolsHeldBack', { n: rt.toolsHeldBack, total: rt.toolsTotal })}
+                          </span>
+                        )}
+                      </button>
+                      {/* 工具级启停入口：复用能力中心里那套写 assistant.toolPermissions 的逐工具勾选，
+                          这里不复制状态源；'*' 只覆盖内置工具，MCP 必须逐个勾选。 */}
+                      <button
+                        data-testid="mcp-tool-authorize-entry"
+                        title={t('cap.mcp.authorizeTitle')}
+                        className="text-[10px] text-[var(--color-accent)] hover:underline shrink-0"
+                        onClick={() => {
+                          setCapabilityServerId(r.id)
+                          setCapabilityOpen(true)
+                        }}
+                      >
+                        {t('cap.mcp.authorize')}
+                      </button>
+                    </div>
                     {expandedServers[r.id] && (
                       <div className="mt-1 space-y-1.5">
                         {(rt.tools.some((tool) => tool.definitionChanged) ||
@@ -1221,7 +1241,14 @@ export const McpPanel: React.FC = () => {
       )}
 
       {capabilityOpen && (
-        <CapabilityCenter onClose={() => setCapabilityOpen(false)} onTrialRun={handleGoTrialRun} />
+        <CapabilityCenter
+          onClose={() => {
+            setCapabilityOpen(false)
+            setCapabilityServerId(null)
+          }}
+          onTrialRun={handleGoTrialRun}
+          initialServerId={capabilityServerId ?? undefined}
+        />
       )}
     </div>
   )

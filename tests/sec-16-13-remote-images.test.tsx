@@ -124,10 +124,13 @@ describe('SEC-16-13 — 生产 CSP 与导出图片', () => {
       truncated: false,
       assistantName: null,
       fileName: 'x.png',
-      t: (k: string) => k
+      t: (k: string) => k,
+      width: 1200
     })
 
     expect(toPngMock).toHaveBeenCalledTimes(1)
+    const canvas = toPngMock.mock.calls[0]?.[0] as HTMLElement
+    expect(canvas.style.width).toBe('1200px')
     expect(toPngMock.mock.calls[0]?.[1]).toMatchObject({ cacheBust: false })
     expect(fetchSpy).toHaveBeenCalledWith(dataUrl)
     clickSpy.mockRestore()

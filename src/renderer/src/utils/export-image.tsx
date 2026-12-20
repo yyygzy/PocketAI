@@ -11,6 +11,10 @@ import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { toPng } from 'html-to-image'
 import type { MessageRecord } from '../../../shared/types'
+import {
+  DEFAULT_EXPORT_IMAGE_WIDTH,
+  normalizeExportImageWidth
+} from '../../../shared/types'
 import { Markdown } from '../modules/chat/Markdown'
 import { formatDateTime } from './time'
 
@@ -20,6 +24,22 @@ export interface ExportImageOptions {
   assistantName: string | null
   fileName: string
   t: (k: string, p?: Record<string, string | number>) => string
+  /** CSS 宽度；缺省/脏值回 800，实际 PNG 宽度为其 2 倍 */
+  width?: number
+}
+
+/** 导出现场读一次界面偏好；只读失败不阻断导出，静默回默认宽度 */
+export async function readExportImageWidth(): Promise<number> {
+  try {
+    if (typeof window === 'undefined' || !window.pocketai?.getUiPrefs) {
+      return DEFAULT_EXPORT_IMAGE_WIDTH
+    }
+    const r = await window.pocketai.getUiPrefs()
+    if (!r.ok || !r.data) return DEFAULT_EXPORT_IMAGE_WIDTH
+    return normalizeExportImageWidth(r.data.exportImageWidth)
+  } catch {
+    return DEFAULT_EXPORT_IMAGE_WIDTH
+  }
 }
 
 function getCssVar(name: string, fallback: string): string {
@@ -65,7 +85,7 @@ const ExportMessage: React.FC<{ msg: MessageRecord }> = ({ msg }) => {
 }
 
 const ExportCanvas: React.FC<{ options: ExportImageOptions }> = ({ options }) => {
-  const { messages, truncated, assistantName, t } = options
+  const { messages, truncated, assistantName, t, width } = options
   const bg = getCssVar('--color-bg', '#ffffff')
   const fg = getCssVar('--color-text', '#111')
   const muted = getCssVar('--color-text-muted', '#888')
@@ -76,7 +96,7 @@ const ExportCanvas: React.FC<{ options: ExportImageOptions }> = ({ options }) =>
         position: 'fixed',
         left: -9999,
         top: 0,
-        width: 800,
+        width: normalizeExportImageWidth(width),
         padding: 24,
         background: bg,
         color: fg,

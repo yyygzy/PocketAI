@@ -2793,6 +2793,21 @@ export interface ReminderRecord {
   repeatRule?: ReminderRepeatRule
 }
 
+/** 历史分页查询：终态三选一（省略=全部），offset 游标 + limit 截断 */
+export interface ReminderHistoryQuery {
+  status?: 'fired' | 'missed' | 'cancelled'
+  limit?: number
+  offset?: number
+}
+
+/** 历史分页结果：只回一页 + hasMore，不做 COUNT（与审批审计同口径） */
+export interface ReminderHistoryPage {
+  items: ReminderRecord[]
+  hasMore: boolean
+  offset: number
+  limit: number
+}
+
 /** REMINDER_FIRED 广播载荷；missed>0 表示重启后补发的过期提醒汇总 */
 export interface ReminderFiredPayload {
   id?: string
@@ -3297,6 +3312,21 @@ export function inspectSidebarPinned(
 /** 聊天正文字号档位：small 13px / medium 14px / large 16px */
 export type ChatFontSize = 'small' | 'medium' | 'large'
 
+/** 长图导出宽度（CSS px）：默认保持历史 800；输出 PNG 的 pixelRatio 固定为 2 */
+export const DEFAULT_EXPORT_IMAGE_WIDTH = 800
+export const MIN_EXPORT_IMAGE_WIDTH = 480
+export const MAX_EXPORT_IMAGE_WIDTH = 1600
+
+/** 脏值回默认；合法值向下取整并夹到 480–1600（与 UI 输入、IPC schema 共用） */
+export function normalizeExportImageWidth(v: unknown): number {
+  if (v === null || v === undefined || (typeof v === 'string' && v.trim() === '')) {
+    return DEFAULT_EXPORT_IMAGE_WIDTH
+  }
+  const n = typeof v === 'number' ? v : Number(v)
+  if (!Number.isFinite(n) || n < MIN_EXPORT_IMAGE_WIDTH) return DEFAULT_EXPORT_IMAGE_WIDTH
+  return Math.min(MAX_EXPORT_IMAGE_WIDTH, Math.floor(n))
+}
+
 export interface UiPreferences {
   /** 窗口透明度 0.6–1，1 = 不透明 */
   opacity: number
@@ -3304,6 +3334,8 @@ export interface UiPreferences {
   chatFontSize: ChatFontSize
   /** 长代码块默认折叠阈值（行数）；0 = 永不折叠。旧数据缺省按 20 */
   codeCollapseLines: number
+  /** 长图导出的 CSS 宽度；旧数据缺省 800 */
+  exportImageWidth: number
   /** Agent 模块上次使用的助手 id（'' = 未记/自由会话） */
   agentAssistantId: string
   /** Agent 模块上次打开的会话 id（'' = 未记；恢复时还要校验它属于那个助手） */
@@ -4168,6 +4200,10 @@ export const IPC = {
   REMINDER_UPDATE: 'reminder:update',
   /** 一键重新安排 missed 循环提醒（按原 rule 重算下次触发时间回 pending） */
   REMINDER_RESCHEDULE_NEXT: 'reminder:reschedule-next',
+  /** 历史分页查询（终态筛选 + TTL 清理后返回一页） */
+  REMINDER_HISTORY_LIST: 'reminder:history-list',
+  /** 硬删一条历史终态行（pending 仍只能 cancel，不给硬删） */
+  REMINDER_HISTORY_DELETE: 'reminder:history-delete',
 
   // ---------- 平台管家 ----------
   HEALTH_REPORT: 'health:report',

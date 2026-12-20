@@ -18,6 +18,7 @@ import { errMsg } from '../error'
 import { createLogger } from '../logger'
 import { BUILTIN_ASSISTANT_SKILL_IDS, mergeBuiltinSkillIds } from './builtin-assistant-skills'
 import { cjkSpacedText } from '../knowledge/fts-query'
+import { REMINDER_HISTORY_TTL_MS } from '../../shared/schemas/reminder'
 
 const logger = createLogger('db')
 
@@ -2292,6 +2293,22 @@ const MIGRATIONS: Migration[] = [
         db.exec('ALTER TABLE kb_documents ADD COLUMN source_last_modified TEXT;')
       }
       if (!has('fetched_at')) db.exec('ALTER TABLE kb_documents ADD COLUMN fetched_at INTEGER;')
+    }
+  },
+  {
+    version: 98,
+    name: 'add_reminder_history_ttl',
+    up: (db) => {
+      // 终态提醒 30 天 TTL：列 + 索引 + 老行回填，TTL 真正执行在 scheduler.tick / 历史查询前
+      const cols = db.prepare('PRAGMA table_info(reminders)').all() as Array<{ name: string }>
+      if (!cols.some((c) => c.name === 'history_expires_at')) {
+        db.exec('ALTER TABLE reminders ADD COLUMN history_expires_at INTEGER;')
+      }
+      db.exec('CREATE INDEX IF NOT EXISTS idx_reminders_history_ttl ON reminders(status, history_expires_at);')
+      db.exec(
+        `UPDATE reminders SET history_expires_at = fire_at + ${REMINDER_HISTORY_TTL_MS} ` +
+          `WHERE status IN ('fired','missed','cancelled') AND history_expires_at IS NULL;`
+      )
     }
   }
 ]

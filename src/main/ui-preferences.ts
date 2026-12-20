@@ -8,6 +8,7 @@
 import { BrowserWindow, nativeTheme, type WebContents } from 'electron'
 import { appConfigRepo } from './db/repositories/app-config.repo'
 import type { UiPreferences, ChatFontSize } from '../shared/types'
+import { normalizeExportImageWidth } from '../shared/types'
 import { uiPrefsPatchSchema } from '../shared/schemas/preferences'
 import {
   DEFAULT_UI_THEME,
@@ -24,6 +25,7 @@ export { isUiTheme, normalizeUiTheme }
 const K_OPACITY = 'ui.opacity'
 const K_CHAT_FONT_SIZE = 'ui.chat_font_size'
 const K_CODE_COLLAPSE_LINES = 'ui.code_collapse_lines'
+const K_EXPORT_IMAGE_WIDTH = 'ui.export_image_width'
 const K_THEME = 'ui.theme'
 // Agent 模块「上次用在哪」：助手 + 会话。存这里而不是 localStorage，是因为 app_config 属于
 // 合并时的 LOCAL_KEEP 表——换机合并不会把另一台机器的"上次会话"搬过来（那是会点错人的状态）
@@ -79,6 +81,7 @@ export function getUiPreferences(): UiPreferences {
     opacity: Number.isFinite(raw) && raw > 0 ? clampOpacity(raw) : 1,
     chatFontSize: normalizeChatFontSize(appConfigRepo.get(K_CHAT_FONT_SIZE)),
     codeCollapseLines: normalizeCodeCollapseLines(appConfigRepo.get(K_CODE_COLLAPSE_LINES)),
+    exportImageWidth: normalizeExportImageWidth(appConfigRepo.get(K_EXPORT_IMAGE_WIDTH)),
     agentAssistantId: normalizePreferenceId(appConfigRepo.get(K_AGENT_ASSISTANT_ID)),
     agentConversationId: normalizePreferenceId(appConfigRepo.get(K_AGENT_CONVERSATION_ID))
   }
@@ -95,6 +98,9 @@ export function setUiPreferences(patch: Partial<UiPreferences>): UiPreferences {
   }
   if (patch.codeCollapseLines !== undefined) {
     appConfigRepo.set(K_CODE_COLLAPSE_LINES, String(normalizeCodeCollapseLines(patch.codeCollapseLines)))
+  }
+  if (patch.exportImageWidth !== undefined) {
+    appConfigRepo.set(K_EXPORT_IMAGE_WIDTH, String(normalizeExportImageWidth(patch.exportImageWidth)))
   }
   if (patch.agentAssistantId !== undefined) {
     appConfigRepo.set(K_AGENT_ASSISTANT_ID, normalizePreferenceId(patch.agentAssistantId))

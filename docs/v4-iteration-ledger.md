@@ -5174,15 +5174,15 @@
 - ~~代码块折叠阈值~~ **已解除（V4-Iter-87）**：阈值进设置项（0=永不折叠）；**展开态记忆仍推迟**（`Markdown.tsx` 的 useState 依旧不持久，要新持久化格式才做）——Iter-60。
 - 用户自定义 `/` 指令：`utils/snippet-slash.ts:65 BUILTIN_SLASH_NAMES` 硬编码 6 条——Iter-61。
 - `@` 只扫当前会话附件（`utils/mention.ts:40`），不做全量文件管理器——Iter-61。
-- 置顶无独立查询通道/上限/拖拽；长图导出宽度写死 800（`utils/export-image.tsx:79`）——Iter-64。
-- ~~调用日志持久化与按 server 过滤~~ **已解除（V4-Iter-85）**：v45 表 + 面板「调用记录」区；同一行里的 **MCP 工具级启停、后台心跳退避重连仍推迟**——Iter-65。
+- 置顶无独立查询通道/上限/拖拽；~~长图导出宽度写死 800~~ **已解除（2026-12-20）**：宽度进 `UiPreferences.exportImageWidth`（默认 800、范围 480–1600，落 `app_config` 的 `ui.export_image_width`，越界写入被 schema 拒），设置页外观分区新增输入框，导出与拖拽复用缓存均按宽度校验（缓存绑定宽度，改了宽度不再拿旧 PNG 冒充）；实际 PNG 宽度约 `width×2`，`cacheBust:false` 的 SEC-16-13 口径不动——Iter-64。
+- ~~调用日志持久化与按 server 过滤~~ **已解除（V4-Iter-85）**：v45 表 + 面板「调用记录」区；~~**MCP 工具级启停**~~ **已解除（2026-12-20）**：逐工具授权仍以 `assistant.toolPermissions` 为唯一真源（`'*'` 只覆盖内置工具，MCP 必须显式 ID），不新增 server 级开关或第二状态源；McpPanel 每个 Server 工具行补「去授权」入口，点击复用 `CapabilityCenter` 的逐工具勾选并直接落到该 Server 详情（`initialServerId`）；`tools/list` 与 `mcp_tool_definitions` 保持完整，不破坏定义变更检测。同一行里的 **后台心跳退避重连仍推迟**——Iter-65。
 - 终端 confirm 审批层/多标签/PTY/xterm 渲染（`terminal/terminal-service.ts` 只有 deny 分类；package.json 无 node-pty、xterm）——Iter-66。
 - 模板静默创建（需填占位）、文本协议切换提示的 i18n：`agent/engine.ts` 的「已切换文本协议模式…」是中文硬编码——Iter-67。**V4-Iter-101 核过为什么不是小事**：主进程无 i18n 通道（`MENU_SET_LANGUAGE` 只重建原生菜单、不持久语言，`src/main` 无任何字典/`t()`），而该句还要作为消息正文落库并参与搜索/导出 ⇒ 四语化需要新机制（主进程语言持久化 + 字典，或改传 key 由渲染层翻译），不是"漏翻译"。
 - Agent 后台任务队列/断线重连（src/main/agent 无相关命中）——Iter-68。
 - 跨库附件去重、预算「申请放行」（`chat-service.ts:494` 直接抛 BUDGET_EXCEEDED）、本地 OCR（全仓无 tesseract）——Iter-69。
 - ~~需要 API key 的 MCP 模板~~ **已解除（V4-Iter-86）**：加 `tavily-search`（env 带密钥占位符，共 9 条），同一行里的 **检索日志持久化仍推迟**——Iter-70。
 - worker 隔离（全仓无 worker_threads）、MCP schema-aware 表单（`shared/tool-preview.ts` 键名启发式）、渲染端组件级长任务定位（`utils/longtask.ts:26` 只报 duration）——Iter-71/74。
-- 提醒历史 TTL/删除/筛选分页、cron、删除提醒与历史行编辑（全仓无 `DELETE FROM reminders`；`schemas/reminder.ts` 只有三 kind）——Iter-75/77/79/80。
+- ~~提醒历史 TTL/删除/筛选分页~~ **已解除（2026-12-20）**：v98 给 `reminders` 加 `history_expires_at` + `(status, history_expires_at)` 索引并回填老终态行；TTL 固定 30 天、只删 `fired|missed|cancelled` 终态行（pending 永不硬删、仍只能取消），scheduler tick 与历史查询前真删；历史分页默认 20 条/页、上限 200，用 `limit+1` 判 `hasMore` 不查 COUNT，支持状态筛选；历史 tab 可逐条确认删除。**cron 表达式、终态历史行编辑仍推迟**（循环仍只支持 daily/weekly/monthly）——Iter-75/77/79/80。
 - 「查看原始日志」入口：`readLogTail` 只被 `steward/perf-history.ts` 用，面板无原文出口（刻意为之，见 Iter-79 隐私口径）——Iter-79。
 
 ### 4.4 下一批建议（按 成本 × 体感 排序）

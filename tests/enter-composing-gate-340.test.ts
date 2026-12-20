@@ -113,15 +113,16 @@ describe('② 全仓现数与两桶身份证', () => {
   const freeText = sites.filter((s) => !s.secret)
   const secret = sites.filter((s) => s.secret)
 
-  it(`Enter 提交点总数＝32（口令 11＋自由文本 21）——新增提交点必须先进这张表`, () => {
+  it(`Enter 提交点总数＝33（口令 12＋自由文本 21）——新增提交点必须先进这张表`, () => {
     // 终端工作目录输入框（TerminalModule applyCwd）是新增的自由文本提交点，已判 isComposing。
     // dc0852e9 删除「编辑后重发」⇒ MessageBubble 的 onResend/setEditing 提交点退场，22→21。
-    expect(sites.length).toBe(32)
-    expect(secret.length).toBe(11)
+    // 长图导出宽度（SettingsModule commitExportImageWidth，type=number）新增 1 处口令与数字桶 ⇒ 11→12。
+    expect(sites.length).toBe(33)
+    expect(secret.length).toBe(12)
     expect(freeText.length).toBe(21)
   })
 
-  it('一个不漏（§341 起两桶并一条判据）：32 个提交点每个都得判 isComposing', () => {
+  it('一个不漏（§341 起两桶并一条判据）：33 个提交点每个都得判 isComposing', () => {
     const missing = sites.filter((s) => !s.hasComposing).map((s) => `${s.file} → ${s.calls}`)
     expect(missing, `这些输入框按 Enter 会把输入法组字中的半截句子交出去：\n${missing.join('\n')}`).toEqual([])
   })
@@ -152,7 +153,7 @@ describe('② 全仓现数与两桶身份证', () => {
     ].sort())
   })
 
-  it('口令与数字那 11 处的身份证（§341 真机判定后并入必判桶，名单照钉）', () => {
+  it('口令与数字那 12 处的身份证（§341 真机判定后并入必判桶，名单照钉）', () => {
     expect(secret.map((s) => `${s.file}::${s.calls}`).sort()).toEqual([
       'components/LockOverlay.tsx::onUnlock',
       'components/ReminderMenu.tsx::submitCustom',
@@ -161,6 +162,7 @@ describe('② 全仓现数与两桶身份证', () => {
       'modules/chat/AgentToolBars.tsx::patchWsConfig,setWsKeyDraft',
       'modules/chat/ChatModule.tsx::confirmCrypto,setCryptoPrompt',
       'modules/settings/SettingsModule.tsx::commitCodeCollapse',
+      'modules/settings/SettingsModule.tsx::commitExportImageWidth',
       'modules/settings/SettingsModule.tsx::doMergeRescanWithPwd',
       'modules/settings/SettingsModule.tsx::doRestoreWithPassword',
       'modules/unlock/UnlockPage.tsx::handleSubmit',

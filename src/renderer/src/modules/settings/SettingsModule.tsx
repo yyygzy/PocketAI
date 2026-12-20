@@ -13,6 +13,12 @@ import type {
   WebDAVConfig,
   WebDAVBackupFile
 } from '../../../../shared/types'
+import {
+  DEFAULT_EXPORT_IMAGE_WIDTH,
+  MAX_EXPORT_IMAGE_WIDTH,
+  MIN_EXPORT_IMAGE_WIDTH,
+  normalizeExportImageWidth
+} from '../../../../shared/types'
 import { ProviderSettings, Notice } from './ProviderSettings'
 import { UserMemoryPanel } from './UserMemoryPanel'
 import { UsagePanel } from './UsagePanel'
@@ -2867,6 +2873,9 @@ export const AppearancePanel: React.FC = () => {
   // 长代码块折叠阈值（行；0 = 永不折叠）。input 用字符串，允许中途清空/半截数字
   const [collapseLines, setCollapseLines] = useState(CODE_COLLAPSE_THRESHOLD)
   const [collapseInput, setCollapseInput] = useState(String(CODE_COLLAPSE_THRESHOLD))
+  // 长图导出宽度（CSS px）：输入留字符串，空值不写库；缺省按 800
+  const [exportImageWidth, setExportImageWidth] = useState(DEFAULT_EXPORT_IMAGE_WIDTH)
+  const [exportWidthInput, setExportWidthInput] = useState(String(DEFAULT_EXPORT_IMAGE_WIDTH))
   const [replyNotify, setReplyNotify] = useState(true)
   // 编辑后自动验证：缺省关；读取失败保持关，但必须上屏
   const [postEditValidation, setPostEditValidation] = useState(false)
@@ -2891,6 +2900,9 @@ export const AppearancePanel: React.FC = () => {
         const lines = normalizeCodeCollapseLines(r.data.codeCollapseLines)
         setCollapseLines(lines)
         setCollapseInput(String(lines))
+        const width = normalizeExportImageWidth(r.data.exportImageWidth)
+        setExportImageWidth(width)
+        setExportWidthInput(String(width))
       }
       setLoaded(true)
     }).catch((e) => {
@@ -3030,6 +3042,33 @@ export const AppearancePanel: React.FC = () => {
     }
   }
 
+  // 长图导出宽度：失焦/回车提交，与折叠阈值同口径（空值不写、夹边界、失败回滚）
+  const commitExportImageWidth = async (raw: string): Promise<void> => {
+    const parsed = Number(raw)
+    if (raw.trim() === '' || !Number.isFinite(parsed)) {
+      setExportWidthInput(String(exportImageWidth))
+      return
+    }
+    const next = Math.min(
+      MAX_EXPORT_IMAGE_WIDTH,
+      Math.max(MIN_EXPORT_IMAGE_WIDTH, Math.floor(parsed))
+    )
+    const prev = exportImageWidth
+    setExportImageWidth(next)
+    setExportWidthInput(String(next))
+    try {
+      const r = await window.pocketai.setUiPrefs({ exportImageWidth: next })
+      if (!r.ok) throw new Error(r.error ?? 'failed')
+      const saved = normalizeExportImageWidth(r.data?.exportImageWidth)
+      setExportImageWidth(saved)
+      setExportWidthInput(String(saved))
+    } catch (e) {
+      setExportImageWidth(prev)
+      setExportWidthInput(String(prev))
+      setNotice({ ok: false, text: errText(e, t('common.unknownError')) })
+    }
+  }
+
   const toggleReplyNotify = async (next: boolean) => {
     setReplyNotify(next)
     try {
@@ -3101,7 +3140,7 @@ export const AppearancePanel: React.FC = () => {
   return (
     <div className="space-y-4 text-xs">
       {uiErr && (
-        <ShowingDefaultsNotice what={[t('ui.opacity'), t('ui.fontSize'), t('ui.codeCollapse')].join(' / ')} msg={uiErr} />
+        <ShowingDefaultsNotice what={[t('ui.opacity'), t('ui.fontSize'), t('ui.codeCollapse'), t('ui.exportImageWidth')].join(' / ')} msg={uiErr} />
       )}
       {/* 主题：内置预设选择器（与侧栏共用注册表与状态，切换即写 localStorage + 主进程镜像） */}
       <div>
@@ -3206,6 +3245,30 @@ export const AppearancePanel: React.FC = () => {
           />
         </div>
         <p className="text-[10px] text-[var(--color-text-muted)] mt-1">{t('ui.codeCollapseHint')}</p>
+      </div>
+
+      {/* 长图导出宽度 */}
+      <div>
+        <div className="flex items-center justify-between mb-1">
+          <label htmlFor="ui-export-image-width" className="text-[var(--color-text)]">
+            {t('ui.exportImageWidth')}
+          </label>
+          <input
+            id="ui-export-image-width"
+            type="number"
+            min={MIN_EXPORT_IMAGE_WIDTH}
+            max={MAX_EXPORT_IMAGE_WIDTH}
+            step={1}
+            value={exportWidthInput}
+            onChange={(e) => setExportWidthInput(e.target.value)}
+            onBlur={(e) => void commitExportImageWidth(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) void commitExportImageWidth(e.currentTarget.value)
+            }}
+            className="w-20 rounded border border-[var(--color-border)] bg-[var(--color-sidebar)] px-1.5 py-0.5 text-[11px] text-[var(--color-text)]"
+          />
+        </div>
+        <p className="text-[10px] text-[var(--color-text-muted)] mt-1">{t('ui.exportImageWidthHint')}</p>
       </div>
 
       {/* 回复完成系统通知 */}

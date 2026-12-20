@@ -47,6 +47,20 @@ export const reminderRepeatRuleSchema = z.union([
 ])
 
 /** REMINDER_CREATE（消息右键直建 / Agent 工具）入参 schema；时间范围在主进程二次校验 */
+/** 历史分页 / TTL：终态行保留 30 天；每页 20，上限 200 防一次拉爆 */
+export const REMINDER_HISTORY_TTL_MS = 30 * 24 * 60 * 60 * 1000
+export const REMINDER_HISTORY_DEFAULT_LIMIT = 20
+export const REMINDER_HISTORY_MAX_LIMIT = 200
+
+export const reminderHistoryStatusSchema = z.enum(['fired', 'missed', 'cancelled'])
+export const reminderHistoryListSchema = z
+  .object({
+    status: reminderHistoryStatusSchema.optional(),
+    limit: z.number().int().min(1).max(REMINDER_HISTORY_MAX_LIMIT).default(REMINDER_HISTORY_DEFAULT_LIMIT),
+    offset: z.number().int().min(0).default(0)
+  })
+  .strict()
+
 export const reminderCreateSchema = z.object({
   text: reminderTextSchema,
   fireAt: z.number().int().positive('触发时间非法'),

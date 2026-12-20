@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 const {
   notificationShowMock, notificationCtorMock, broadcastMock,
-  listDueMock, markFiredMock, markMissedMock, scheduleNextMock,
+  listDueMock, markFiredMock, markMissedMock, scheduleNextMock, purgeExpiredHistoryMock,
   logInfoMock, logDebugMock
 } =
   vi.hoisted(() => ({
@@ -14,6 +14,7 @@ const {
     markFiredMock: vi.fn(),
     markMissedMock: vi.fn(),
     scheduleNextMock: vi.fn(),
+    purgeExpiredHistoryMock: vi.fn<(now?: number) => number>(() => 0),
     logInfoMock: vi.fn(),
     logDebugMock: vi.fn()
   }))
@@ -60,7 +61,8 @@ vi.mock('../src/main/db/repositories/reminder.repo', async (importOriginal) => {
       listDue: listDueMock,
       markFired: markFiredMock,
       markMissed: markMissedMock,
-      scheduleNext: scheduleNextMock
+      scheduleNext: scheduleNextMock,
+      purgeExpiredHistory: purgeExpiredHistoryMock
     }
   }
 })
@@ -82,6 +84,7 @@ beforeEach(() => {
   markMissedMock.mockClear()
   scheduleNextMock.mockClear()
   listDueMock.mockClear()
+  purgeExpiredHistoryMock.mockClear()
   logInfoMock.mockClear()
   logDebugMock.mockClear()
   listDueMock.mockImplementation(() => [])
@@ -124,6 +127,13 @@ describe('reminder scheduler', () => {
     expect(notificationShowMock).toHaveBeenCalledTimes(1)
     expect(broadcastMock).toHaveBeenCalledWith('reminder:fired', { id: 'r3', text: '喝水', fireAt: 123 })
     expect(markFiredMock).toHaveBeenCalledWith('r3')
+  })
+
+  it('每个 tick 先清 30 天过期终态历史（TTL 真删），再扫到期项', () => {
+    initReminderScheduler()
+    vi.advanceTimersByTime(30_000)
+    expect(purgeExpiredHistoryMock).toHaveBeenCalledTimes(1)
+    expect(purgeExpiredHistoryMock.mock.calls[0]![0]).toBe(Date.now())
   })
 
   it('tick 扫描抛错（锁屏 DB 关闭）：静默跳过，下个 tick 恢复', () => {

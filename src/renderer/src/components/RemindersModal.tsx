@@ -9,13 +9,15 @@ import { LoadFailNotice } from './LoadFailNotice'
 import { StaleValueNotice } from './StaleValueNotice'
 import { errText } from '../utils/error'
 import { repeatRuleLabel } from '../../../shared/reminder-rule'
-import type { ReminderRecord, ReminderRepeatRule, ReminderStatus } from '../../../shared/types'
+import type { ReminderRecord, ReminderRepeatRule, ReminderStatus, ReminderHistoryPage } from '../../../shared/types'
+import { REMINDER_HISTORY_DEFAULT_LIMIT } from '../../../shared/schemas/reminder'
 
 interface Props {
   onClose: () => void
 }
 
 type Tab = 'pending' | 'history'
+type HistoryFilter = 'all' | Extract<ReminderStatus, 'fired' | 'missed' | 'cancelled'>
 
 /** 改期弹窗的默认时间：终态行的原时间必是过去，预填它等于预填一个必然报错的值 */
 function rescheduleDefaultFireAt(): number {
@@ -109,6 +111,10 @@ export const RemindersModal: React.FC<Props> = ({ onClose }) => {
     record: ReminderRecord
     mode: 'edit' | 'reschedule'
   } | null>(null)
+  // 历史分页：只保留当前页，offset 由上一页/下一页推进；hasMore 用 limit+1 判定，不查 COUNT
+  const [historyFilter, setHistoryFilter] = useState<HistoryFilter>('all')
+  const [historyOffset, setHistoryOffset] = useState(0)
+  const [historyHasMore, setHistoryHasMore] = useState(false)
 
   const reload = useCallback(async (scope: Tab) => {
     // §348：派发前就挡——不是当前 tab 的那一发**根本别发出去**。
@@ -122,17 +128,26 @@ export const RemindersModal: React.FC<Props> = ({ onClose }) => {
       // §223：`setItems(await listReminders())` 把失败对象直接写进列表 state ⇒
       // 下面 `items.length === 0` 为假、`items.map` 当场 TypeError（提醒中心整个打不开）。
       // §222 那个面在这里正好用上：读不到就明说读不到，别顶着「加载中…」
-      const list = await window.pocketai.listReminders(scope)
+      const res =
+        scope === 'history'
+          ? await window.pocketai.listReminderHistory({
+              ...(historyFilter !== 'all' ? { status: historyFilter } : {}),
+              limit: REMINDER_HISTORY_DEFAULT_LIMIT,
+              offset: historyOffset
+            })
+          : await window.pocketai.listReminders('pending')
       // §348：同一块屏上并发两发——只有**最后发出**的那一发能写回，迟到的那份旧清单不许画回来
       if (my !== genRef.current) return
       // §311：切走了就不替那个 tab 写屏，也不替它留一句「读不到」
       if (tabRef.current !== scope) return
-      if (hasIpcFailed(list)) {
-        setLoadErr(ipcFailText(list, t('common.unknownError')))
+      if (hasIpcFailed(res)) {
+        setLoadErr(ipcFailText(res, t('common.unknownError')))
         return
       }
+      const page = scope === 'history' ? (res as ReminderHistoryPage) : null
+      if (page) setHistoryHasMore(page.hasMore)
+      setItems(page ? page.items : (res as ReminderRecord[]))
       // §347：成功那一发必须把上一句「刷新失败」收回——挂着就是拿一份已经刷新的清单说"这是旧值"
-      setItems(list)
       setLoadErr(null)
     } catch (e) {
       // §347：抛出面（桥层 reject，不走 safeHandle 的 `{ok:false}`）以前只进 console，
@@ -142,7 +157,7 @@ export const RemindersModal: React.FC<Props> = ({ onClose }) => {
       setLoadErr(errText(e, t('common.unknownError')))
       reportIpcError('reminder.list')(e)
     }
-  }, [t])
+  }, [t, historyFilter, historyOffset])
 
   useEffect(() => {
     // §347：换 tab 时那份原因是**上一个** tab 那一发的，挂在新一屏的「读不到」位上＝张冠李戴
@@ -204,6 +219,37 @@ export const RemindersModal: React.FC<Props> = ({ onClose }) => {
     }
   }
 
+  // 历史硬删：只删终态行，pending 只能取消；系统通知已发出，确认文案要说清
+  const handleDeleteHistory = async (id: string) => {
+    if (!window.confirm(t('reminder.center.deleteConfirm'))) return
+    markBusy(id, true)
+    try {
+      const r = await window.pocketai.deleteReminderHistory(id)
+      if (r.ok) {
+        toast.success(t('reminder.center.deleteOk'))
+        // 删掉本页最后一条时退回上一页，别留一张空页给用户
+        if (items?.length === 1 && historyOffset > 0) {
+          setHistoryOffset(historyOffset - REMINDER_HISTORY_DEFAULT_LIMIT)
+        } else {
+          await reload(tab)
+        }
+      } else if (hasIpcFailed(r)) {
+        toast.error(ipcFailText(r, t('reminder.center.deleteFail')))
+      } else {
+        toast.error(t('reminder.center.deleteFail'))
+      }
+    } catch (e) {
+      toast.error(errText(e))
+    } finally {
+      markBusy(id, false)
+    }
+  }
+
+  const changeHistoryFilter = (next: string): void => {
+    setHistoryFilter(next as HistoryFilter)
+    setHistoryOffset(0)
+  }
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--color-modal-overlay)]"
@@ -240,6 +286,27 @@ export const RemindersModal: React.FC<Props> = ({ onClose }) => {
             </button>
           ))}
         </div>
+
+        {tab === 'history' && (
+          <div className="px-3 pt-2 flex flex-wrap items-center gap-2">
+            <Select
+              value={historyFilter}
+              onChange={changeHistoryFilter}
+              aria-label={t('reminder.center.filterAll')}
+              data-testid="reminder-history-filter"
+              className="select-mini"
+              options={[
+                { value: 'all', label: t('reminder.center.filterAll') },
+                { value: 'fired', label: t('reminder.center.statusFired') },
+                { value: 'missed', label: t('reminder.center.statusMissed') },
+                { value: 'cancelled', label: t('reminder.center.statusCancelled') }
+              ]}
+            />
+            <span className="text-[10px] text-[var(--color-text-muted)]" data-testid="reminder-history-ttl">
+              {t('reminder.center.historyTtlHint')}
+            </span>
+          </div>
+        )}
 
         <div className="p-3 overflow-y-auto flex-1">
           {/* §347：清单已经在屏上、这一发又没读到时＝§345 那一族的第八处。
@@ -352,6 +419,14 @@ export const RemindersModal: React.FC<Props> = ({ onClose }) => {
                               : 'reminder.center.statusCancelled'
                         )}
                       </span>
+                      <button
+                        data-testid="reminder-history-delete"
+                        onClick={() => void handleDeleteHistory(r.id)}
+                        disabled={!!busyIds[r.id]}
+                        className="btn-ghost text-[11px] text-[var(--color-danger)] disabled:opacity-50"
+                      >
+                        {t('reminder.center.delete')}
+                      </button>
                     </div>
                   )}
                 </div>
@@ -360,6 +435,32 @@ export const RemindersModal: React.FC<Props> = ({ onClose }) => {
             </div>
           )}
         </div>
+
+        {tab === 'history' && items !== null && (
+          <div className="px-3 pb-2 flex items-center justify-end gap-2 text-[11px] text-[var(--color-text-muted)]">
+            <button
+              data-testid="reminder-history-prev"
+              className="btn-ghost disabled:opacity-40"
+              disabled={historyOffset === 0}
+              onClick={() => setHistoryOffset(Math.max(0, historyOffset - REMINDER_HISTORY_DEFAULT_LIMIT))}
+            >
+              {t('reminder.center.prevPage')}
+            </button>
+            <span data-testid="reminder-history-page-info">
+              {t('reminder.center.pageInfo', {
+                page: Math.floor(historyOffset / REMINDER_HISTORY_DEFAULT_LIMIT) + 1
+              })}
+            </span>
+            <button
+              data-testid="reminder-history-next"
+              className="btn-ghost disabled:opacity-40"
+              disabled={!historyHasMore}
+              onClick={() => setHistoryOffset(historyOffset + REMINDER_HISTORY_DEFAULT_LIMIT)}
+            >
+              {t('reminder.center.nextPage')}
+            </button>
+          </div>
+        )}
       </div>
 
       {/* 编辑 pending 提醒：弹层改时间/文本/循环规则 */}
@@ -524,6 +625,7 @@ const EditReminderDialog: React.FC<{
             </label>
             <Select
               className="input w-full"
+              data-testid="reminder-rule-select"
               value={ruleKind}
               onChange={(v) => setRuleKind(v as typeof ruleKind)}
               options={[

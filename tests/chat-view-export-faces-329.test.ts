@@ -29,6 +29,8 @@ interface Face {
   toastsError: boolean
   /** 体内的截断写法（`slice(-LIMIT)` 为合规形状） */
   slices: string[]
+  /** 导出 options 是否显式带上当前宽度（两路都得带，否则设置只对一半生效） */
+  passWidth: boolean
 }
 
 function walk(node: ts.Node, cb: (n: ts.Node) => void): void {
@@ -61,7 +63,21 @@ function inspect(src: string): Face[] {
     expect(node, `找不到 ${handler} 的定义（改名或整段被搬走 ⇒ 闸门要看一眼）`).toBeTruthy()
     const catchCalls: string[] = []
     const slices: string[] = []
+    let passWidth = false
     walk(node!, (n) => {
+      if (
+        ts.isCallExpression(n) &&
+        ts.isIdentifier(n.expression) &&
+        n.expression.text === 'exportConversationAsPng' &&
+        n.arguments[0] &&
+        ts.isObjectLiteralExpression(n.arguments[0])
+      ) {
+        passWidth = n.arguments[0].properties.some(
+          (p) =>
+            (ts.isPropertyAssignment(p) && p.name.getText() === 'width') ||
+            (ts.isShorthandPropertyAssignment(p) && p.name.text === 'width')
+        )
+      }
       if (ts.isCatchClause(n) && n.block) {
         walk(n.block, (m) => {
           if (ts.isCallExpression(m)) catchCalls.push(m.expression.getText())
@@ -75,7 +91,7 @@ function inspect(src: string): Face[] {
         slices.push(sliceShape(n))
       }
     })
-    return { handler, toastsError: catchCalls.includes('toast.error'), slices }
+    return { handler, toastsError: catchCalls.includes('toast.error'), slices, passWidth }
   })
 }
 
@@ -109,6 +125,14 @@ describe('329 导出长图：catch 要说话、截断方向要对', () => {
     })
     expect(shapes.filter((s) => s === '-LIMIT'), `全文件的截断写法：${JSON.stringify(shapes)}`).toHaveLength(2)
     expect(shapes.filter((s) => s === '0, LIMIT')).toHaveLength(0)
+  })
+
+  it('两路导出都显式传入当前宽度（设置不能只对整会话或只对多选生效）', () => {
+    const faces = inspect(src)
+    expect(faces).toHaveLength(2)
+    for (const f of faces) {
+      expect(f.passWidth, `${f.handler} 没把 width 传给 exportConversationAsPng`).toBe(true)
+    }
   })
 
   it('漏杀对照：三份真文件改出来的假源码都得被判红', () => {

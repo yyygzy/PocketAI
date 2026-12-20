@@ -79,6 +79,21 @@ export function stubPocketai(impls: Record<string, Impl> = {}): void {
   // PERF-04：首屏满页后滚到顶会触发「加载更早」；默认空一页避免挂载用例因漏 mock 炸掉，
   // 专门断言分页的用例自行覆盖该键。
   if (!state.impls.has('listMessagePage')) state.impls.set('listMessagePage', () => ({ messages: [], hasMore: false }))
+  // 提醒中心历史分页缺省从既有 listReminders('history') 派生，旧用例只桩旧通道也能继续跑；
+  // 专门断言分页/筛选的用例自己覆盖 listReminderHistory。
+  if (!state.impls.has('listReminderHistory')) {
+    state.impls.set('listReminderHistory', async (query?: { status?: string; limit?: number; offset?: number }) => {
+      const limit = query?.limit ?? 20
+      const offset = query?.offset ?? 0
+      const listImpl = state.impls.get('listReminders')
+      const raw = listImpl ? await listImpl('history') : []
+      const all = (Array.isArray(raw) ? raw : []) as Array<{ status?: string }>
+      const filtered = query?.status ? all.filter((r) => r.status === query.status) : all
+      const items = filtered.slice(offset, offset + limit)
+      return { items, hasMore: offset + items.length < filtered.length, offset, limit }
+    })
+  }
+  if (!state.impls.has('deleteReminderHistory')) state.impls.set('deleteReminderHistory', () => ({ ok: true }))
   // v78：模型级「关闭思考」清单是模型附加菜单挂载即读的固定副作用；默认空清单，
   // 专门断言这条读的用例自己覆盖该键（覆盖后才验证得到"已关闭"那一面）。
   if (!state.impls.has('getAgentThinkingDisabled')) state.impls.set('getAgentThinkingDisabled', () => [])

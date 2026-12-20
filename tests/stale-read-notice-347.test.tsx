@@ -156,7 +156,7 @@ describe('提醒中心：清单已经在屏上、那一发又没读到时，原�
 
     // 切到「历史」：那一发还在飞——此刻屏上该是「加载中」，不是上一个 tab 的失败原因
     fireEvent.click(screen.getByRole('button', { name: L('reminder.center.tabHistory') }))
-    await waitFor(() => expect(callsOf('listReminders')).toBe(2))
+    await waitFor(() => expect(callsOf('listReminderHistory')).toBe(1))
     expect(alerts(), '换 tab 后那句旧原因属于上一发请求').toEqual([])
     expect(screen.getByText(L('common.loading'))).toBeTruthy()
   })

@@ -9,6 +9,7 @@ import {
   reminderUpdateSchema,
   reminderIdSchema,
   reminderListScopeSchema,
+  reminderHistoryListSchema,
   MAX_PENDING_REMINDERS,
   MAX_REMINDER_MINUTES
 } from '../../../shared/schemas/reminder'
@@ -38,6 +39,22 @@ export function registerReminderHandlers(): void {
     async (_e, scope?: 'pending' | 'history') =>
       scope === 'history' ? reminderRepo.listHistory() : reminderRepo.listPending(),
     argsSchema(reminderListScopeSchema.optional())
+  )
+
+  safeHandle(
+    IPC.REMINDER_HISTORY_LIST,
+    async (_e, arg: z.infer<typeof reminderHistoryListSchema> | undefined) => {
+      const query = reminderHistoryListSchema.parse(arg ?? {})
+      reminderRepo.purgeExpiredHistory(Date.now())
+      return reminderRepo.listHistoryPage(query)
+    },
+    argsSchema(reminderHistoryListSchema.optional())
+  )
+
+  safeHandle(
+    IPC.REMINDER_HISTORY_DELETE,
+    async (_e, id: string) => ({ ok: reminderRepo.deleteHistory(id) }),
+    argsSchema(reminderIdSchema)
   )
 
   // 取消提醒：仅 pending 可撤，已触发/已取消返回 ok=false（弹窗侧据此重拉）
