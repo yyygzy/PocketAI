@@ -3,8 +3,10 @@
 //
 // 钉住四件事：
 //  1) resolveScaffoldingBudget 按档映射：strong 收紧（步数/重规划/规划步数全降 + 默认不规划），
-//     standard/small 逐字等于改造前硬编码常量（拐杖不缩水），未知/不传走 standard；
-//  2) 反退化硬规则：standard/small 的四个数字必须精确等于 10/5/12/2——
+//     standard 逐字等于改造前硬编码常量（零回归基线），small 四项上限都高于 standard（拐杖加厚），
+//     未知/不传走 standard；
+//  2) 反退化硬规则：standard 的四个数字必须精确等于 10/5/12/2，
+//     small 必须四项都严格大于 standard 且 skipPlanningByDefault=false——
 //     任何人改动默认值都必须显式改这里，防止"顺手收紧"破坏小模型拐杖；
 //  3) 规划/重规划的步骤上限可选参数：默认不传仍是 12，传 8 时按新上限截断与改提示词。
 // （shouldSkipPlanning 的 tier 用例在 tests/agent-context.test.ts——那里已 mock 掉 engine 的重依赖链）
@@ -45,15 +47,27 @@ describe('resolveScaffoldingBudget — 档位驱动的预算伸缩', () => {
     expect(b.skipPlanningByDefault).toBe(true)
   })
 
-  it('standard / small 档：逐字等于改造前现值（小模型拐杖不缩水）', () => {
-    for (const tier of ['standard', 'small'] as const) {
-      const b = resolveScaffoldingBudget(tier)
-      expect(b.maxSteps).toBe(LEGACY.maxSteps)
-      expect(b.replanExtraSteps).toBe(LEGACY.replanExtraSteps)
-      expect(b.maxPlanSteps).toBe(LEGACY.maxPlanSteps)
-      expect(b.maxLocalReplans).toBe(LEGACY.maxLocalReplans)
-      expect(b.skipPlanningByDefault).toBe(false)
-    }
+  it('standard 档：逐字等于改造前现值（零回归基线）', () => {
+    const b = resolveScaffoldingBudget('standard')
+    expect(b.maxSteps).toBe(LEGACY.maxSteps)
+    expect(b.replanExtraSteps).toBe(LEGACY.replanExtraSteps)
+    expect(b.maxPlanSteps).toBe(LEGACY.maxPlanSteps)
+    expect(b.maxLocalReplans).toBe(LEGACY.maxLocalReplans)
+    expect(b.skipPlanningByDefault).toBe(false)
+  })
+
+  it('small 档：四项预算都高于 standard，保留前置规划（小模型拐杖加厚）', () => {
+    const b = resolveScaffoldingBudget('small')
+    expect(b.maxSteps).toBeGreaterThan(LEGACY.maxSteps)
+    expect(b.replanExtraSteps).toBeGreaterThan(LEGACY.replanExtraSteps)
+    expect(b.maxPlanSteps).toBeGreaterThan(LEGACY.maxPlanSteps)
+    expect(b.maxLocalReplans).toBeGreaterThan(LEGACY.maxLocalReplans)
+    expect(b.skipPlanningByDefault).toBe(false)
+    // 钉死具体值，防止"顺手调走"把小模型拐杖削回去
+    expect(b.maxSteps).toBe(12)
+    expect(b.replanExtraSteps).toBe(6)
+    expect(b.maxPlanSteps).toBe(14)
+    expect(b.maxLocalReplans).toBe(3)
   })
 
   it('未传 / 未知档位一律走 standard 现值（遗漏接线零回归）', () => {
@@ -99,13 +113,18 @@ describe('buildScaffoldingObservation — 阶段 4 可观测快照护栏', () =>
   })
 
   it('standard / small 快照的预算不缩水（拐杖在观测口径上同样可见）', () => {
-    for (const tier of ['standard', 'small'] as const) {
-      const obs = buildScaffoldingObservation(tier, DEFAULT_AGENT_PROMPT)
-      expect(obs.tier).toBe(tier)
-      expect(obs.budget.maxSteps).toBe(LEGACY.maxSteps)
-      expect(obs.budget.maxPlanSteps).toBe(LEGACY.maxPlanSteps)
-      expect(obs.budget.skipPlanningByDefault).toBe(false)
-    }
+    const standard = buildScaffoldingObservation('standard', DEFAULT_AGENT_PROMPT)
+    const small = buildScaffoldingObservation('small', DEFAULT_AGENT_PROMPT)
+    expect(standard.tier).toBe('standard')
+    expect(standard.budget.maxSteps).toBe(LEGACY.maxSteps)
+    expect(standard.budget.maxPlanSteps).toBe(LEGACY.maxPlanSteps)
+    expect(standard.budget.skipPlanningByDefault).toBe(false)
+    expect(small.tier).toBe('small')
+    expect(small.budget.maxSteps).toBe(12)
+    expect(small.budget.maxPlanSteps).toBe(14)
+    expect(small.budget.maxSteps).toBeGreaterThan(standard.budget.maxSteps)
+    expect(small.budget.maxPlanSteps).toBeGreaterThan(standard.budget.maxPlanSteps)
+    expect(small.budget.skipPlanningByDefault).toBe(false)
   })
 
   it('相同入参恒得等价快照（纯函数，无跨 run 状态）', () => {

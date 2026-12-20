@@ -8,10 +8,10 @@
 // 由 engine / planning / replanning 决定。与 scaffolding-tier.ts（判定）配套：
 // tier 先判出来，再查本表拿到预算。
 //
-// 零回归纪律：standard / small 两档的预算**逐字等于改造前的硬编码常量**
+// 零回归纪律：standard 档的预算**逐字等于改造前的硬编码常量**
 // （MAX_STEPS=10、REPLAN_EXTRA_STEPS=5、MAX_PLAN_STEPS=12、MAX_LOCAL_REPLANS=2）。
-// 于是"不传档位 / 中档 / 小档"三条路径行为完全不变；只有明确判为 strong 的运行才收紧。
-// 本地无 B 数、无窗口的测试端点判为 small，因此既有 agent 全量用例零回归。
+// 于是"不传档位 / 中档 / 未知档位"三条路径行为完全不变；明确判为 small 的运行加厚拐杖、
+// 明确判为 strong 的运行收紧。本地无 B 数、无窗口的测试端点判为 small，会得到更宽松的预算。
 //
 // 两套体系不可混：本表管"能力档的执行脚手架"，local-capacity.ts 的容量档管"显存→委派上限"，
 // 两表互不 import（见 agent-bucket-defaults.test.ts 钉住的硬件档表）。
@@ -32,12 +32,25 @@ export interface ScaffoldingBudget {
   skipPlanningByDefault: boolean
 }
 
-/** 中档/小档：改造前现值，逐字不动。冻结防跨 run 误改。 */
+/** 中档：改造前现值，逐字不动。冻结防跨 run 误改。 */
 const STANDARD_BUDGET: ScaffoldingBudget = Object.freeze({
   maxSteps: 10,
   replanExtraSteps: 5,
   maxPlanSteps: 12,
   maxLocalReplans: 2,
+  skipPlanningByDefault: false
+})
+
+/**
+ * 小档：比中档多给步数/重规划预算/规划步数，保留前置规划（拐杖加厚）。
+ * 小模型靠多试几步、多纠偏几轮来补能力，所以四项上限都高于 standard；
+ * 但仍是有界预算，不是无限重试。冻结防跨 run 误改。
+ */
+const SMALL_BUDGET: ScaffoldingBudget = Object.freeze({
+  maxSteps: 12,
+  replanExtraSteps: 6,
+  maxPlanSteps: 14,
+  maxLocalReplans: 3,
   skipPlanningByDefault: false
 })
 
@@ -55,7 +68,9 @@ const STRONG_BUDGET: ScaffoldingBudget = Object.freeze({
  * 未传 / 未知档位一律走 standard（现值），保证任何遗漏接线的调用点零回归。
  */
 export function resolveScaffoldingBudget(tier?: ScaffoldingTier | null): ScaffoldingBudget {
-  return tier === 'strong' ? STRONG_BUDGET : STANDARD_BUDGET
+  if (tier === 'strong') return STRONG_BUDGET
+  if (tier === 'small') return SMALL_BUDGET
+  return STANDARD_BUDGET
 }
 
 /**
