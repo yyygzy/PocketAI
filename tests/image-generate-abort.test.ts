@@ -53,6 +53,10 @@ vi.mock('../src/main/db/repositories/image.repo', () => ({
 }))
 vi.mock('../src/main/net/safe-fetch', () => ({ safeFetch: async () => ({}) }))
 vi.mock('../src/main/error', () => ({ errMsg: (e: unknown) => String(e) }))
+// 图像生成隐私门禁：本用例聚焦中止语义，显式关掉开关确保走正常生成路径
+vi.mock('../src/main/db/repositories/app-config.repo', () => ({
+  appConfigRepo: { isRoutePrivacyLocalEnabled: () => false }
+}))
 
 import { runImageGenerate, abortImageGenerate } from '../src/main/images/image-service'
 

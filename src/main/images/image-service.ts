@@ -20,6 +20,8 @@ import { imageRepo, IMAGE_HISTORY_LIMIT } from '../db/repositories/image.repo'
 import { safeFetch } from '../net/safe-fetch'
 import { IMAGE_SIZES } from '../../shared/types'
 import { errMsg } from '../error'
+import { hasSensitiveContent } from '../../shared/privacy-signal'
+import { appConfigRepo } from '../db/repositories/app-config.repo'
 import type { ImageGeneratePayload, ImageRecord, ImageResult, ImageListItem } from '../../shared/types'
 import { imageGenerateSchema } from '../../shared/schemas/images'
 
@@ -145,6 +147,18 @@ export async function runImageGenerate(payload: ImageGeneratePayload): Promise<I
     if (prompt.length > MAX_PROMPT_CHARS) {
       return { ok: false, error: `提示词超过 ${MAX_PROMPT_CHARS} 字符上限` }
     }
+
+    // 隐私数据不出机：图像生成本地无替代（Ollama 无生图能力），命中敏感内容时不能分流、
+    // 只能阻断，绝不能把含密钥/证件号等敏感信息的 prompt 静默发到云端。开关读不到按关闭处理
+    // （不打扰既有流程），同步读配置避免改变「适配器在 await 之前同步发起」的既有时序。
+    // 与知识库云端 embedding 的拒绝口径一致。
+    if (appConfigRepo.isRoutePrivacyLocalEnabled() && hasSensitiveContent(prompt)) {
+      return {
+        ok: false,
+        error: '隐私模式已开启，提示词含敏感内容（密钥/证件号/手机号等），图像生成需要发送到云端，已阻止本次请求。请改写提示词或关闭「隐私数据不出机」开关后重试。'
+      }
+    }
+
     const model = String(payload.model ?? '').trim()
     if (!model) return { ok: false, error: '请填写模型名称' }
     const size = String(payload.size ?? '')

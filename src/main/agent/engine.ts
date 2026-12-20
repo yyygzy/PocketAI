@@ -2514,6 +2514,12 @@ class AgentEngine {
               if (parsed?.providerId && parsed?.model) sugTarget = parsed
             } catch { /* 坏 JSON 就忽略，跟主 target 走 */ }
           }
+          // 隐私分流轮次：这段 prompt 内联了用户最后一句与助手回答，若被 suggestions_target
+          // 单独配到云端，等于把本轮敏感内容从旁路送出机。复用「隐私本地不许换云端」判据：
+          // 命中就忽略独立配置，强制沿用本轮 ctx.target（隐私轮次下它已经是本地）。
+          if (isPrivacyCloudSwapBlocked(ctx.routeReasonCode, sugTarget.providerId)) {
+            sugTarget = ctx.target
+          }
           void generateSuggestions(
             ctx.messages,
             sugTarget,
@@ -4506,6 +4512,12 @@ class AgentEngine {
      */
     const resolved = resolveChildTarget(ctx.target, parsed.model)
     if (!resolved.ok) return fail(`DELEGATE_BAD_TARGET: ${resolved.error}`)
+
+    // 隐私分流轮次：子任务 prompt 由父基于用户请求/历史/工具结果生成，若被显式 model
+    // 派到云端，等于把本轮敏感内容从委派旁路送出机。复用同一判据，命中就拒绝。
+    if (isPrivacyCloudSwapBlocked(ctx.routeReasonCode, resolved.target.providerId)) {
+      return fail('DELEGATE_PRIVACY_BLOCKED: 本轮因敏感内容分流到本地，子任务不许派到云端（会把敏感内容送出机）。请省略 model 参数、让子任务沿用当前本地模型。')
+    }
 
     /**
      * 跨模型角色：只有**真的**换了模型时才过合取判据，省略 model 就是 144 的同模型形态（`distinct=false`）。

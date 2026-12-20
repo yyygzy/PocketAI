@@ -271,6 +271,15 @@ describe('路线④契约闸门：设置页配置与界面接入（阶段4）', 
     }
     expect(read('src/main/knowledge/ocr.ts')).toContain('tryResolvePrivacyImageLocalTarget(')
     expect(read('src/main/agent/model-router.ts')).toContain('export function pickPrivacyImageLocalTarget')
+    // 隐私本地轮次的两条旁路：跟进建议（suggestions_target 独立配置）与委派子任务（显式 model）
+    // 都内联了用户敏感内容，必须复用「隐私本地不许换云端」判据挡住，否则等于从旁路送出机。
+    const engine = read('src/main/agent/engine.ts')
+    expect(engine, '跟进建议 target 未做隐私云端闸').toContain(
+      'isPrivacyCloudSwapBlocked(ctx.routeReasonCode, sugTarget.providerId)'
+    )
+    expect(engine, '委派子任务 target 未做隐私云端闸').toContain(
+      'isPrivacyCloudSwapBlocked(ctx.routeReasonCode, resolved.target.providerId)'
+    )
   })
 
   it('用量服务回传设置：budget 状态带 routeDivertEnabled / routeDivertThreshold', () => {
