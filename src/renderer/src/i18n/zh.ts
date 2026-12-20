@@ -2330,6 +2330,7 @@ export const zh = {
   'cap.mcp.toolsPending': '权限快照读取中，工具清单暂不可见',
   'cap.mcp.authorizeTitle': '授权给助手',
   'cap.mcp.authorize': '去授权',
+  'cap.mcp.authFailed': '授权保存失败：{msg}',
   'cap.mcp.import': '导入配置',
   'cap.mcp.importDone': '已导入 {n} 个 MCP 配置',
   'cap.mcp.importFailedItems': '{n} 个条目未导入：{detail}',

@@ -2272,6 +2272,7 @@ export const ko = {
   'cap.mcp.toolsPending': '권한 스냅샷을 읽는 중이라 도구 목록을 아직 볼 수 없습니다',
   'cap.mcp.authorizeTitle': '어시스턴트에 권한 부여',
   'cap.mcp.authorize': '권한 부여',
+  'cap.mcp.authFailed': '권한 저장 실패: {msg}',
   'cap.mcp.import': '설정 가져오기',
   'cap.mcp.importDone': 'MCP 설정 {n}개를 가져왔습니다',
   'cap.mcp.importFailedItems': '{n}개 항목을 가져오지 못했습니다: {detail}',

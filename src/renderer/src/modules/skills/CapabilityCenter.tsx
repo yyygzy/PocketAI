@@ -4,8 +4,9 @@
 // - 打开本面板**不联网**；在线技能只在用户主动搜关键词或点「联网加载」时才拉 registry。
 // - MCP 的「已授权 N 个助手」只来自 getToolPolicy(assistantId) 的返回；渲染端不写权限名单/阈值。
 // - MCP 不展示 `enabled`（manager.start() 不读它，画出来就是假状态）；运行与否只看 runtime.status。
-// - 第二段的接线：技能就地绑定（saveAssistant 并集写入）、MCP 先启动后授权（授权仍走 AssistantEditor）。
-//   四种失败各自独立 inline：绑定失败 / 启动失败（附运行时日志）/ 未暴露工具 / 无自定义助手。
+// - 第二段的接线：技能就地绑定（saveAssistant 并集写入）、MCP 先启动后在详情页就地勾选工具授权（同样 saveAssistant，
+//   与 AssistantEditor 同一份 toolPermissions），编辑器入口保留给完整设置。
+//   四种失败各自独立 inline：绑定失败 / 启动失败（附运行时日志）/ 未暴露工具 / 无自定义助手；授权失败也只 inline。
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   AssistantRecord,
@@ -106,6 +107,9 @@ export const CapabilityCenter: React.FC<Props> = ({ onClose, onChanged, onTrialR
   const [stopBusyId, setStopBusyId] = useState<string | null>(null)
   /** 停止失败：只写 inline，**不动**运行态（失败时服务器仍是上一次读到的状态） */
   const [stopError, setStopError] = useState<{ serverId: string; msg: string } | null>(null)
+  /** MCP 就地授权：按 assistantId 记 pending/失败，失败只写 inline，不回退本地勾选 */
+  const [mcpAuthBusyId, setMcpAuthBusyId] = useState<string | null>(null)
+  const [mcpAuthError, setMcpAuthError] = useState<{ assistantId: string; msg: string } | null>(null)
   const [logsOpenId, setLogsOpenId] = useState<string | null>(null)
   /** serverId → 最近 200 行运行时日志（与 McpPanel 同一个广播源） */
   const [logs, setLogs] = useState<Record<string, string[]>>({})
@@ -639,6 +643,43 @@ export const CapabilityCenter: React.FC<Props> = ({ onClose, onChanged, onTrialR
   )
 
   /**
+   * MCP 就地授权：把 toolId 并进/移出 assistant.toolPermissions，整条记录回写 saveAssistant。
+   * 与编辑器同源（都落 toolPermissions）、与技能绑定同形（Set 去重、失败只写 inline 不动本地 assistants）。
+   * 成功后重读 policySnapshot 让「已授权 N 个助手」与勾选态跟着刷新。
+   */
+  const handleToggleMcpTool = useCallback(
+    async (assistant: AssistantRecord, toolId: string, on: boolean) => {
+      setMcpAuthBusyId(assistant.id)
+      setMcpAuthError(null)
+      try {
+        const prev = assistant.toolPermissions ?? []
+        const toolPermissions = on
+          ? [...new Set([...prev, toolId])]
+          : prev.filter((id) => id !== toolId)
+        const saved = await window.pocketai.saveAssistant({ ...assistant, toolPermissions })
+        if (hasIpcFailed(saved)) {
+          setMcpAuthError({
+            assistantId: assistant.id,
+            msg: t('cap.mcp.authFailed', { msg: ipcFailText(saved, t('common.unknownError')) })
+          })
+          return
+        }
+        setAssistants((cur) => cur.map((a) => (a.id === saved.id ? saved : a)))
+        // loadPolicy 只按 id 发 getToolPolicy，用闭包里的旧 assistants 即可（id 不变）
+        loadPolicy(assistants)
+      } catch (e) {
+        setMcpAuthError({
+          assistantId: assistant.id,
+          msg: t('cap.mcp.authFailed', { msg: errText(e, t('common.unknownError')) })
+        })
+      } finally {
+        setMcpAuthBusyId(null)
+      }
+    },
+    [assistants, loadPolicy, t]
+  )
+
+  /**
    * U-04②：内置助手一键复制。无参 = 复制第一个内置助手（旧口径，给「无自建助手」那格的
    * 总按钮）；带 id = 复制指定内置助手（授权区那颗按名字的按钮）。复制成功后直接进编辑器
    * （对齐助手市场 handleDuplicate 的口径：复制完立即可勾 MCP 授权）。
@@ -898,6 +939,9 @@ export const CapabilityCenter: React.FC<Props> = ({ onClose, onChanged, onTrialR
               stopError={stopError}
               logsOpenId={logsOpenId}
               logs={logs}
+              mcpAuthBusyId={mcpAuthBusyId}
+              mcpAuthError={mcpAuthError}
+              onToggleMcpTool={handleToggleMcpTool}
               tplValues={tplValues}
               tplBusyId={tplBusyId}
               tplError={tplError}
@@ -1210,6 +1254,8 @@ const DetailView: React.FC<{
   stopError: { serverId: string; msg: string } | null
   logsOpenId: string | null
   logs: Record<string, string[]>
+  mcpAuthBusyId: string | null
+  mcpAuthError: { assistantId: string; msg: string } | null
   tplValues: Record<string, Record<string, string>>
   tplBusyId: string | null
   tplError: { templateId: string; msg: string } | null
@@ -1223,6 +1269,7 @@ const DetailView: React.FC<{
   onCreateAssistant: () => void
   onCopyBuiltin: (assistantId?: string) => void
   onAuthorize: (a: AssistantRecord) => void
+  onToggleMcpTool: (a: AssistantRecord, toolId: string, on: boolean) => void
   onStart: (s: McpServerRecord) => void
   onStop: (s: McpServerRecord) => void
   onToggleLogs: (serverId: string) => void
@@ -1533,11 +1580,14 @@ const McpServerDetail: React.FC<{
   stopError: { serverId: string; msg: string } | null
   logsOpenId: string | null
   logs: Record<string, string[]>
+  mcpAuthBusyId: string | null
+  mcpAuthError: { assistantId: string; msg: string } | null
   onStart: (s: McpServerRecord) => void
   onStop: (s: McpServerRecord) => void
   onToggleLogs: (serverId: string) => void
   onRetryAssistants: () => void
   onAuthorize: (a: AssistantRecord) => void
+  onToggleMcpTool: (a: AssistantRecord, toolId: string, on: boolean) => void
   onCreateAssistant: () => void
   onCopyBuiltin: (assistantId?: string) => void
   onTrialRun?: (serverId: string) => void
@@ -1557,11 +1607,14 @@ const McpServerDetail: React.FC<{
   stopError,
   logsOpenId,
   logs,
+  mcpAuthBusyId,
+  mcpAuthError,
   onStart,
   onStop,
   onToggleLogs,
   onRetryAssistants,
   onAuthorize,
+  onToggleMcpTool,
   onCreateAssistant,
   onCopyBuiltin,
   onTrialRun
@@ -1717,7 +1770,7 @@ const McpServerDetail: React.FC<{
         </div>
       )}
 
-      {/* 授权：只有运行中且真有工具时才出现；勾选逻辑仍在 AssistantEditor 里 */}
+      {/* 授权：只有运行中且真有工具时才出现；就地勾选与编辑器共用 toolPermissions，编辑器入口保留做完整设置 */}
       {running && registrySnapshot !== null && tools.length > 0 && (
         <div className="rounded-lg border border-[var(--color-border)] p-3 space-y-2">
           <div className="text-xs font-semibold">{t('cap.mcp.authorizeTitle')}</div>
@@ -1750,33 +1803,72 @@ const McpServerDetail: React.FC<{
             </div>
           ) : (
             <>
-              <div className="flex flex-wrap gap-1.5">
-                {customAssistants.map((a) => (
-                  <button
-                    key={a.id}
-                    data-mcp-authorize={a.id}
-                    onClick={() => onAuthorize(a)}
-                    className="text-[11px] px-2 py-1 rounded border border-[var(--color-border)] text-[var(--color-text-muted)] hover:border-[var(--rule-strong)]"
-                  >
-                    {assistantDisplayName(a, t)} · {t('cap.mcp.authorize')}
-                  </button>
-                ))}
-                {builtinAssistants.map((a) => (
-                  <button
-                    key={a.id}
-                    data-mcp-copy-builtin={a.id}
-                    onClick={() => void onCopyBuiltin(a.id)}
-                    title={t('cap.authorizeBuiltinReason')}
-                    className="text-[11px] px-2 py-1 rounded border border-[var(--rule-strong)] text-[var(--color-text)] hover:opacity-80 transition-opacity"
-                  >
-                    {assistantDisplayName(a, t)} · {t('cap.copyBuiltin')}
-                  </button>
-                ))}
+              {/* 就地勾选：与 AssistantEditor 同一份 toolPermissions，写 saveAssistant；编辑器入口保留给完整设置 */}
+              <div className="space-y-3" data-testid="capability-mcp-inline-auth">
+                {customAssistants.map((a) => {
+                  const perms = a.toolPermissions ?? []
+                  const busy = mcpAuthBusyId === a.id
+                  const authErr = mcpAuthError?.assistantId === a.id ? mcpAuthError.msg : null
+                  return (
+                    <div key={a.id} className="rounded-lg border border-[var(--color-border)] p-2.5 space-y-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] font-medium">{assistantDisplayName(a, t)}</span>
+                        <button
+                          className="ml-auto text-[10px] underline text-[var(--color-text-muted)]"
+                          data-mcp-authorize={a.id}
+                          onClick={() => onAuthorize(a)}
+                        >
+                          {t('cap.mcp.authorize')}
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {tools.map((tool) => {
+                          const on = perms.includes(tool.id)
+                          return (
+                            <button
+                              key={tool.id}
+                              data-mcp-tool-toggle={`${a.id}:${tool.id}`}
+                              disabled={busy}
+                              onClick={() => onToggleMcpTool(a, tool.id, !on)}
+                              className={`text-[11px] px-2 py-1 rounded border ${
+                                on
+                                  ? 'bg-[var(--color-surface-hover)] border-[var(--color-text-weak)] text-[var(--color-text)]'
+                                  : 'border-[var(--color-border)] text-[var(--color-text-muted)] hover:border-[var(--rule-strong)]'
+                              } ${busy ? 'opacity-60' : ''}`}
+                            >
+                              🔌 {tool.name}
+                            </button>
+                          )
+                        })}
+                      </div>
+                      {authErr && (
+                        <p className="text-[11px] text-[var(--color-danger)]" data-testid="capability-mcp-auth-error">
+                          {authErr}
+                        </p>
+                      )}
+                    </div>
+                  )
+                })}
               </div>
               {builtinAssistants.length > 0 && (
-                <p className="text-[10px] text-[var(--color-text-muted)] leading-relaxed">
-                  {t('cap.authorizeBuiltinReason')}
-                </p>
+                <>
+                  <div className="flex flex-wrap gap-1.5">
+                    {builtinAssistants.map((a) => (
+                      <button
+                        key={a.id}
+                        data-mcp-copy-builtin={a.id}
+                        onClick={() => void onCopyBuiltin(a.id)}
+                        title={t('cap.authorizeBuiltinReason')}
+                        className="text-[11px] px-2 py-1 rounded border border-[var(--rule-strong)] text-[var(--color-text)] hover:opacity-80 transition-opacity"
+                      >
+                        {assistantDisplayName(a, t)} · {t('cap.copyBuiltin')}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-[10px] text-[var(--color-text-muted)] leading-relaxed">
+                    {t('cap.authorizeBuiltinReason')}
+                  </p>
+                </>
               )}
             </>
           )}

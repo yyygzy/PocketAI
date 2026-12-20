@@ -2334,6 +2334,7 @@ export const en = {
   'cap.mcp.toolsPending': 'Reading the policy snapshot; the tool list is not visible yet',
   'cap.mcp.authorizeTitle': 'Authorize for assistants',
   'cap.mcp.authorize': 'Authorize',
+  'cap.mcp.authFailed': 'Failed to save authorization: {msg}',
   'cap.mcp.import': 'Import config',
   'cap.mcp.importDone': 'Imported {n} MCP server(s)',
   'cap.mcp.importFailedItems': '{n} entr(ies) not imported: {detail}',

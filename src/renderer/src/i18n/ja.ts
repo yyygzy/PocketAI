@@ -2272,6 +2272,7 @@ export const ja = {
   'cap.mcp.toolsPending': '権限スナップショットを読み込み中です。ツール一覧はまだ表示できません',
   'cap.mcp.authorizeTitle': 'アシスタントに許可',
   'cap.mcp.authorize': '許可する',
+  'cap.mcp.authFailed': '許可の保存に失敗しました：{msg}',
   'cap.mcp.import': '設定をインポート',
   'cap.mcp.importDone': '{n} 件の MCP 設定をインポートしました',
   'cap.mcp.importFailedItems': '{n} 件をインポートできませんでした：{detail}',
