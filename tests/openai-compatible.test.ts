@@ -239,7 +239,7 @@ describe('toOpenAIMessages — promptCache 断点', () => {
     expect((result[2] as any).content).toEqual([{ type: 'text', text: '第二问', cache_control: CC }])
   })
 
-  it('assistant(tool_calls) 与 tool 消息不受影响', () => {
+  it('Agent 循环：最后一条是工具结果时在 tool 消息上打尾断点，assistant(tool_calls) 不受影响', () => {
     const msgs: AdapterChatMessage[] = [
       {
         role: 'assistant',
@@ -250,7 +250,40 @@ describe('toOpenAIMessages — promptCache 断点', () => {
     ]
     const result = toOpenAIMessages(msgs, true)
     expect((result[0] as any).content).toBeNull()
-    expect(result[1]).toEqual({ role: 'tool', content: '结果', tool_call_id: 'c1', name: 'a' })
+    expect(result[1]).toEqual({
+      role: 'tool',
+      content: [{ type: 'text', text: '结果', cache_control: CC }],
+      tool_call_id: 'c1',
+      name: 'a'
+    })
+  })
+
+  it('多步 Agent：只给最后一条 tool 打尾断点，更早的 tool 与 user 不打', () => {
+    const msgs: AdapterChatMessage[] = [
+      { role: 'system', content: '稳定提示词' },
+      { role: 'user', content: '第一问' },
+      {
+        role: 'assistant',
+        content: '',
+        tool_calls: [{ id: 'c1', type: 'function', function: { name: 'a', arguments: '{}' } }]
+      },
+      { role: 'tool', content: '第一次结果', tool_call_id: 'c1', name: 'a' },
+      {
+        role: 'assistant',
+        content: '',
+        tool_calls: [{ id: 'c2', type: 'function', function: { name: 'b', arguments: '{}' } }]
+      },
+      { role: 'tool', content: '第二次结果', tool_call_id: 'c2', name: 'b' }
+    ]
+    const result = toOpenAIMessages(msgs, true)
+    expect((result[0] as any).content).toEqual([
+      { type: 'text', text: '稳定提示词', cache_control: CC }
+    ])
+    expect((result[1] as any).content).toBe('第一问')
+    expect((result[3] as any).content).toBe('第一次结果')
+    expect((result[5] as any).content).toEqual([
+      { type: 'text', text: '第二次结果', cache_control: CC }
+    ])
   })
 
   it('多模态数组内容：最后一个 part 打标记，原数组不被修改', () => {
@@ -274,14 +307,18 @@ describe('toOpenAIMessages — promptCache 断点', () => {
     expect(toOpenAIMessages(msgs, true)).toEqual([{ role: 'user', content: '' }])
   })
 
-  it('无 system 且无 user（只有 assistant/tool）→ 原样输出', () => {
+  it('无 system 且无 user（只有 assistant/tool）→ 尾断点落在最后一条 tool', () => {
     const msgs: AdapterChatMessage[] = [
       { role: 'assistant', content: '回答' },
       { role: 'tool', content: 'r', tool_call_id: 'c1' }
     ]
     expect(toOpenAIMessages(msgs, true)).toEqual([
       { role: 'assistant', content: '回答' },
-      { role: 'tool', content: 'r', tool_call_id: 'c1' }
+      {
+        role: 'tool',
+        content: [{ type: 'text', text: 'r', cache_control: CC }],
+        tool_call_id: 'c1'
+      }
     ])
   })
 })

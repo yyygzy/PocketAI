@@ -2367,6 +2367,21 @@ const MIGRATIONS: Migration[] = [
         db.exec('ALTER TABLE conversations ADD COLUMN context_summary_updated_at INTEGER;')
       }
     }
+  },
+  {
+    // v102：窗口摘要持久化（P0-3）。以前摘要缓存只在内存 LRU 里，重启即失、多进程/多目标各算各的；
+    // 落到表里后重启仍能命中，增量摘要也有稳定基线。covered_keys 是「消息 id:长度:状态」序列的 JSON，
+    // 与 summary-cache 同口径；键变了（消息被编辑/删除）自然 miss，不需要额外失效逻辑。
+    version: 102,
+    name: 'add_history_summaries',
+    up: `
+      CREATE TABLE IF NOT EXISTS history_summaries (
+        conversation_id TEXT PRIMARY KEY,
+        covered_keys TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+    `
   }
 ]
 

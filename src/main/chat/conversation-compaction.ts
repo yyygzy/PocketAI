@@ -13,6 +13,7 @@ import { createLogger } from '../logger'
 import { errMsg } from '../error'
 import { buildHistorySummary, summarizeHistoryWithLLM } from '../agent/engine'
 import { clearHistorySummaryCache } from '../agent/summary-cache'
+import { historySummaryRepo } from '../db/repositories/history-summary.repo'
 import { getRuntimeSnapshot } from './runtime-registry'
 import {
   CONVERSATION_COMPACT_KEEP_TURNS,
@@ -116,6 +117,7 @@ export function uncompactConversation(conversationId: string): { ok: true } {
   assertConversationIdle(conversationId)
   conversationRepo.clearContextSummary(conversationId)
   clearHistorySummaryCache(conversationId)
+  historySummaryRepo.delete(conversationId)
   return { ok: true }
 }
 
@@ -127,6 +129,7 @@ export function clearConversationMessages(conversationId: string): { ok: true; d
   for (const m of messages) deleteMessageAttachmentDocs(m.id)
   conversationRepo.clearContextSummary(conversationId)
   clearHistorySummaryCache(conversationId)
+  historySummaryRepo.delete(conversationId)
   logger.info(`[clear] 会话 ${conversationId} 已清空 ${deleted} 条消息`)
   return { ok: true, deleted }
 }

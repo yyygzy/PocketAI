@@ -126,7 +126,7 @@
       "layer": "main",
       "kind": "service",
       "status": "active",
-      "summary": "加密 SQLite 连接、Schema 版本迁移（当前 v101）、仓储层、WAL checkpoint、完整性检查与类型声明。",
+      "summary": "加密 SQLite 连接、Schema 版本迁移（当前 v102）、仓储层、WAL checkpoint、完整性检查与类型声明。",
       "entry": [
         { "file": "src/main/db/database.ts", "symbols": ["DatabaseService", "dbService", "LATEST_SCHEMA_VERSION", "checkpointWal"] }
       ],
@@ -385,7 +385,7 @@
       "externalDeps": [
         { "kind": "data", "name": "assistants 数据表", "required": true, "detail": "助手配置持久化" }
       ],
-      "tests": ["tests/assistant-delete-preserves-fields-real-db.test.ts", "tests/assistant-editor-skill-bind-412.test.tsx"],
+      "tests": ["tests/assistant-delete-preserves-fields-real-db.test.ts", "tests/assistant-editor-skill-bind-412.test.tsx", "tests/prompt-datetime-cache.test.ts"],
       "docs": ["模块详细设计.md", "docs/v4-iteration-ledger.md"],
       "notes": "src/main/assistant/memory.ts 同时被 main.memory 节点登记，修改记忆逻辑时两个节点都要核对。"
     },
@@ -444,7 +444,7 @@
         { "kind": "binary", "name": "taskkill", "required": false, "detail": "Windows 下终止子进程树（校验/工具执行）" },
         { "kind": "os", "name": "子进程与文件系统", "required": true, "detail": "工具执行、工作区编辑与校验命令" }
       ],
-      "tests": ["tests/agent-context.test.ts", "tests/agent-budget-stop-468.test.ts", "tests/agent-mcp-held-back.test.ts", "tests/context-compaction.test.ts", "tests/summary-cache.test.ts"],
+      "tests": ["tests/agent-context.test.ts", "tests/agent-budget-stop-468.test.ts", "tests/agent-mcp-held-back.test.ts", "tests/context-compaction.test.ts", "tests/summary-cache.test.ts", "tests/summary-llm-cache.test.ts", "tests/history-summary-persist-real-db.test.ts"],
       "docs": ["模块详细设计.md", "docs/v4-iteration-ledger.md"]
     },
     {
@@ -474,7 +474,7 @@
         { "kind": "native", "name": "undici", "required": true, "detail": "HTTP 请求与代理支持" },
         { "kind": "os", "name": "Electron safeStorage", "required": false, "detail": "密钥系统级加密（由 main.security 封装）" }
       ],
-      "tests": ["tests/provider-manager.test.ts", "tests/provider-fetch.test.ts", "tests/provider-network-hardening.test.ts"],
+      "tests": ["tests/provider-manager.test.ts", "tests/provider-fetch.test.ts", "tests/provider-network-hardening.test.ts", "tests/openai-compatible.test.ts"],
       "docs": ["模块详细设计.md", "docs/security-audit-ledger.md"]
     },
     {

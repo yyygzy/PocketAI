@@ -117,10 +117,12 @@ function toAnthropicMessages(messages: AdapterChatMessage[]): { system?: unknown
     out.push({ role: 'user', content: blocks.length > 0 ? blocks : [{ type: 'text', text: '' }] })
   }
 
-  // P0-3：首条 system 是稳定前缀，只给它打断点；动态 system（摘要/知识/记忆/技能）
-  // 作为后续 block 放在断点之后，避免每轮变化把缓存前缀整体作废。
+  // P0-3：拆成两个缓存断点——首条 system 是跨轮稳定前缀（角色/规则/工具协议），
+  // 末条 system 是动态块（日期时间/摘要/知识/记忆/技能）；动态内容变化只让末断点失效，
+  // 首断点仍命中。两条 system 之间的静态块不额外打断点（Anthropic 最多 4 个断点）。
+  const lastSystemIdx = systemTexts.length - 1
   const systemBlocks = systemTexts.map((text, i) =>
-    i === 0
+    i === 0 || i === lastSystemIdx
       ? { type: 'text', text, cache_control: { type: 'ephemeral' } }
       : { type: 'text', text }
   )

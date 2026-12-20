@@ -156,7 +156,14 @@ import {
   governLiveContext,
   recoverFromContextOverflow
 } from './context-overflow'
-import { getCachedHistorySummary, putCachedHistorySummary } from './summary-cache'
+import {
+  getCachedHistorySummary,
+  matchHistorySummary,
+  putCachedHistorySummary,
+  shareHistorySummaryCall
+} from './summary-cache'
+import { historySummaryRepo } from '../db/repositories/history-summary.repo'
+import { buildDateTimeContext } from '../assistant/prompt-datetime'
 import { applyConversationCompaction, readConversationCompaction } from './context-compaction'
 import { isDelegationEnabledFor } from './delegate-prefs'
 import { recordNativeToolCallObservation, recordToolsRejected } from './tool-capability'
@@ -730,7 +737,57 @@ export async function summarizeHistoryWithLLM(
   // 若本次 early 只是在旧缓存基础上追加，则只总结新增部分做增量合并。
   // key 带上内容长度与状态：同 id 被编辑后不会误命中旧摘要。
   const earlyKeys = earlyMsgs.map((m) => `${m.id}:${m.content.length}:${m.status}`)
-  const cached = getCachedHistorySummary(meta.conversationId, earlyKeys)
+  const cached = lookupHistorySummary(meta.conversationId, earlyKeys)
+  if (cached?.kind === 'exact') return cached.entry.summary
+  // 并发多目标同批 early：单飞共享一次 LLM 调用，避免"都还没写缓存 ⇒ 各调一次"
+  return shareHistorySummaryCall(meta.conversationId, earlyKeys, () =>
+    summarizeHistoryWithLLMInner(earlyMsgs, adapter, model, signal, meta, earlyKeys)
+  )
+}
+
+/** 内存 LRU → 持久化表（P0-3）：命中后回填内存，后续调用不再读库 */
+function lookupHistorySummary(
+  conversationId: string,
+  earlyKeys: string[]
+): ReturnType<typeof getCachedHistorySummary> {
+  const mem = getCachedHistorySummary(conversationId, earlyKeys)
+  if (mem) return mem
+  try {
+    const persisted = historySummaryRepo.get(conversationId)
+    if (!persisted) return null
+    const hit = matchHistorySummary(
+      conversationId,
+      persisted.coveredKeys,
+      persisted.summary,
+      earlyKeys
+    )
+    if (hit) putCachedHistorySummary(conversationId, hit.entry.coveredIds, hit.entry.summary)
+    return hit
+  } catch (e) {
+    // 摘要持久化是加速层：读库失败按未命中处理，不能挡住对话主链路
+    logger.debug('[summarizeHistoryWithLLM] 读取持久化摘要失败（按未命中处理）:', e)
+    return null
+  }
+}
+
+function persistHistorySummary(conversationId: string, coveredKeys: string[], summary: string): void {
+  try {
+    historySummaryRepo.upsert(conversationId, coveredKeys, summary)
+  } catch (e) {
+    logger.debug('[summarizeHistoryWithLLM] 持久化摘要失败（已忽略）:', e)
+  }
+}
+
+async function summarizeHistoryWithLLMInner(
+  earlyMsgs: MessageRecord[],
+  adapter: ReturnType<typeof providerManager.getAdapter>,
+  model: string,
+  signal: AbortSignal,
+  meta: { conversationId: string; requestId: string; providerId: string },
+  earlyKeys: string[]
+): Promise<string> {
+  // 单飞等待期间可能已有别的调用写入缓存，进来先再查一次
+  const cached = lookupHistorySummary(meta.conversationId, earlyKeys)
   if (cached?.kind === 'exact') return cached.entry.summary
   const incremental = cached?.kind === 'prefix'
   const toSummarize = incremental ? earlyMsgs.slice(cached.entry.coveredIds.length) : earlyMsgs
@@ -746,6 +803,7 @@ export async function summarizeHistoryWithLLM(
   const input = cutToTokens(lines.join('\n'), LLM_SUMMARY_INPUT_TOKENS)
   if (incremental && !input.trim()) {
     putCachedHistorySummary(meta.conversationId, earlyKeys, cached.entry.summary)
+    persistHistorySummary(meta.conversationId, earlyKeys, cached.entry.summary)
     return cached.entry.summary
   }
   const prompt = incremental
@@ -766,11 +824,12 @@ export async function summarizeHistoryWithLLM(
     const summary = (result.content || '').trim()
     if (summary) {
       putCachedHistorySummary(meta.conversationId, earlyKeys, summary)
+      persistHistorySummary(meta.conversationId, earlyKeys, summary)
       return summary
     }
     return buildHistorySummary(earlyMsgs)
   } catch (e) {
-    // LLM 摘要失败（网络/离线/超时）：降级为规则摘要
+    // LLM 摘要失败（网络/离线/超时）：降级为规则摘要（不写缓存，下次还可重试 LLM）
     logger.debug('[summarizeHistoryWithLLM] LLM 摘要降级:', e)
     return buildHistorySummary(earlyMsgs)
   }
@@ -1994,15 +2053,18 @@ class AgentEngine {
         routing: configuredSkillRouting(content)
       })
       const memoryContext = buildMemoryContext(content)
-      // P0-3：稳定前缀只留角色/规则/工具协议等跨轮稳定内容；知识、技能、记忆
-      // 这类每轮可能变化的内容移到独立 system 块（首条 system 之后），不破坏缓存前缀。
+      // P0-3：稳定前缀只留角色/规则/工具协议等跨轮稳定内容；日期时间、知识、技能、记忆
+      // 这类每轮/每分钟可能变化的内容移到独立 system 块（首条 system 之后），不破坏缓存前缀。
       const renderedPrompt = renderPrompt(effectivePrompt, {
         knowledge: '',
         tools: toolsText,
         skills: '',
-        memory: ''
+        memory: '',
+        deferDateTime: true
       })
       const dynamicSystemBlocks: string[] = []
+      const dateTimeContext = buildDateTimeContext(effectivePrompt)
+      if (dateTimeContext) dynamicSystemBlocks.push(dateTimeContext)
       if (knowledgeContext && effectivePrompt.includes('{{knowledge}}')) {
         dynamicSystemBlocks.push(knowledgeContext)
       }

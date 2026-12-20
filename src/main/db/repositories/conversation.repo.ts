@@ -471,6 +471,8 @@ export const conversationRepo = {
         db.prepare('DELETE FROM approval_events WHERE conversation_id=?').run(cid)
         // v60：运行态行跟着会话走，否则删完会话还留着「看不见却在跑」的 run 记录
         db.prepare('DELETE FROM conversation_runs WHERE conversation_id=?').run(cid)
+        // v102：窗口摘要缓存跟着会话走，避免残留无主摘要行
+        db.prepare('DELETE FROM history_summaries WHERE conversation_id=?').run(cid)
         db.prepare('DELETE FROM conversations WHERE id=?').run(cid)
       }
     })

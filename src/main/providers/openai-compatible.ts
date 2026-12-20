@@ -139,16 +139,20 @@ function markCacheBreakpoint(content: string | MessageContentPart[]): unknown {
 }
 
 /** 将 AdapterChatMessage 转为 OpenAI messages 格式（带 tool_calls / tool_call_id）。
- *  promptCache=true（Anthropic 型 provider）时只对首条 system（稳定前缀）与最后一条
- *  user 消息打 cache_control 断点；动态 system 块放在首条之后不打断缓存前缀。 */
+ *  promptCache=true（Anthropic 型 provider）时：首条 system（稳定前缀）打断点；
+ *  尾断点落在最后一条可缓存消息（普通对话是 user，Agent 循环里是工具结果 tool），
+ *  动态 system 块放在首条之后不打断缓存前缀。 */
 export function toOpenAIMessages(messages: AdapterChatMessage[], promptCache = false): unknown[] {
-  let lastUserIdx = -1
+  let tailIdx = -1
   let firstSystemIdx = -1
   if (promptCache) {
     firstSystemIdx = messages.findIndex((m) => m.role === 'system')
+    // 尾断点：最后一条 user 或 tool（Agent 多步循环最后一条通常是工具结果）；
+    // 若最后一条是 assistant 等不可打点角色，自然退回更早的最后一条 user/tool。
     for (let i = messages.length - 1; i >= 0; i--) {
-      if (messages[i]!.role === 'user') {
-        lastUserIdx = i
+      const role = messages[i]!.role
+      if (role === 'user' || role === 'tool') {
+        tailIdx = i
         break
       }
     }
@@ -168,14 +172,14 @@ export function toOpenAIMessages(messages: AdapterChatMessage[], promptCache = f
     if (m.role === 'tool') {
       return {
         role: 'tool',
-        content: m.content,
+        content: promptCache && idx === tailIdx ? markCacheBreakpoint(m.content) : m.content,
         tool_call_id: m.tool_call_id,
         name: m.name
       }
     }
     if (
       promptCache &&
-      ((m.role === 'system' && idx === firstSystemIdx) || idx === lastUserIdx)
+      ((m.role === 'system' && idx === firstSystemIdx) || idx === tailIdx)
     ) {
       return { role: m.role, content: markCacheBreakpoint(m.content) }
     }
@@ -196,7 +200,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
   constructor(
     private readonly baseUrl: string,
     private readonly apiKeys: string[] = [],
-    /** Anthropic prompt caching：对 system 与最后一条 user 消息打 cache_control 断点 */
+    /** Anthropic prompt caching：对首条 system 与最后一条消息（user / 工具结果）打 cache_control 断点 */
     private readonly promptCache = false,
     /** Ollama keep_alive：让模型驻留内存以命中 prefix cache；其他端点不下发 */
     private readonly keepAlive?: string

@@ -3,11 +3,7 @@
 // Phase 3: + {{tools}}
 // Skills:  + {{skills}}（模板缺省时自动追加到末尾）
 
-const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
-
-function pad(n: number): string {
-  return n < 10 ? '0' + n : String(n)
-}
+import { formatPromptDateTime } from './prompt-datetime'
 
 export interface PromptContext {
   userName?: string
@@ -15,20 +11,23 @@ export interface PromptContext {
   tools?: string
   skills?: string
   memory?: string
+  /**
+   * P0-3：把 {{date}}/{{time}}/{{weekday}} 渲染为空串，让稳定 system 前缀跨分钟不变。
+   * 实际日期时间改由 buildDateTimeContext(template) 注入动态 system 块。
+   */
+  deferDateTime?: boolean
 }
 
 export function renderPrompt(template: string, ctx: PromptContext = {}): string {
   if (!template) return ''
 
-  const now = new Date()
-  const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
-  const time = `${pad(now.getHours())}:${pad(now.getMinutes())}`
-  const weekday = WEEKDAYS[now.getDay()]!
+  const { date, time, weekday } = formatPromptDateTime()
+  const deferred = ctx.deferDateTime === true
 
   const map: Record<string, string> = {
-    date,
-    time,
-    weekday,
+    date: deferred ? '' : date,
+    time: deferred ? '' : time,
+    weekday: deferred ? '' : weekday,
     user_name: ctx.userName ?? '',
     knowledge: ctx.knowledge ?? '',
     tools: ctx.tools ?? '',

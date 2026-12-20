@@ -93,4 +93,31 @@ describe('P0-3 summarizeHistoryWithLLM 缓存', () => {
     expect(calls[1]).toContain('摘要A')
     expect(calls[1]).toContain('问题3')
   })
+
+  it('并发多目标同批 early：单飞共享一次 LLM 调用', async () => {
+    let calls = 0
+    const adapter = {
+      streamChat: async () => {
+        calls++
+        await new Promise((r) => setTimeout(r, 10))
+        return { content: '并发摘要' }
+      }
+    } as never
+    const early = [
+      { id: 'm1', role: 'user', content: '问题1', status: 'done' },
+      { id: 'm2', role: 'assistant', content: '回答1', status: 'done' }
+    ] as never
+    const meta = (requestId: string) => ({
+      conversationId: 'conv-cache-concurrent',
+      requestId,
+      providerId: 'p1'
+    })
+    const [a, b] = await Promise.all([
+      summarizeHistoryWithLLM(early, adapter, 'modelA', new AbortController().signal, meta('ra')),
+      summarizeHistoryWithLLM(early, adapter, 'modelB', new AbortController().signal, meta('rb'))
+    ])
+    expect(a).toBe('并发摘要')
+    expect(b).toBe('并发摘要')
+    expect(calls).toBe(1)
+  })
 })

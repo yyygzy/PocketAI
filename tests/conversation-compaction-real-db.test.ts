@@ -115,8 +115,15 @@ afterAll(async () => {
   fs.rmSync(P.dir, { recursive: true, force: true })
 })
 
-function seedConversation(turns: number): { convId: string; assistantId: string; ids: string[] } {
-  const asst = assistantRepo.save({ name: `压缩助手-${Date.now()}`, toolPermissions: [] })
+function seedConversation(
+  turns: number,
+  systemPrompt?: string
+): { convId: string; assistantId: string; ids: string[] } {
+  const asst = assistantRepo.save({
+    name: `压缩助手-${Date.now()}-${Math.random()}`,
+    toolPermissions: [],
+    ...(systemPrompt !== undefined ? { systemPrompt } : {})
+  })
   const convId = conversationRepo.create({ assistantId: asst.id, title: '压缩', titleDefault: false }).id
   const ids: string[] = []
   for (let i = 1; i <= turns; i++) {
@@ -209,6 +216,25 @@ describe('② 压缩 → 上下文只带最近两轮 + 摘要', () => {
     expect(text).toContain('老问01')
     expect(text).toContain('老答01')
     expect(text).not.toContain('## 对话摘要（手动压缩）')
+  })
+})
+
+describe('④ P0-3 缓存布局：日期时间移出稳定 system 前缀', () => {
+  it('稳定 system 不含具体日期时间，动态 system 块带当前日期时间', async () => {
+    const { convId, assistantId } = seedConversation(
+      1,
+      '你是测试助手。\n当前日期：{{date}}（{{weekday}}）\n当前时间：{{time}}'
+    )
+    await runEngine(convId, assistantId)
+    const systems = mainBody()
+      .filter((m) => m.role === 'system')
+      .map((m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content)))
+    expect(systems.length).toBeGreaterThanOrEqual(2)
+    expect(systems[0]).not.toMatch(/\d{4}-\d{2}-\d{2}/)
+    expect(systems[0]).not.toMatch(/\d{2}:\d{2}/)
+    const dynamic = systems.slice(1).join('\n')
+    expect(dynamic).toMatch(/当前日期：\d{4}-\d{2}-\d{2}（周[日一二三四五六]）/)
+    expect(dynamic).toMatch(/当前时间：\d{2}:\d{2}/)
   })
 })
 

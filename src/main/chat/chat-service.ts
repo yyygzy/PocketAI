@@ -65,6 +65,7 @@ const logger = createLogger('chat-service')
 import { withProviderLimit } from './concurrency'
 import { agentEngine, planHistoryWindow, summarizeHistoryWithLLM, buildHistorySummary } from '../agent/engine'
 import { applyConversationCompaction, readConversationCompaction } from '../agent/context-compaction'
+import { buildDateTimeContext } from '../assistant/prompt-datetime'
 import { resolveContextWindow } from '../agent/model-window-prefs'
 import { providerEndpointLocal } from '../agent/delegation'
 import { resolveAgentOutputTokens } from '../../shared/model-window'
@@ -593,9 +594,13 @@ class ChatService {
     })
     const renderedPrompt = renderPrompt(effectivePrompt, {
       knowledge: '',
-      skills: ''
+      skills: '',
+      deferDateTime: true
     })
     const dynamicSystemParts: string[] = []
+    // P0-3：日期时间从稳定 system 前缀移到动态块（每分钟变化会击穿缓存前缀）
+    const dateTimeContext = buildDateTimeContext(effectivePrompt)
+    if (dateTimeContext) dynamicSystemParts.push(dateTimeContext)
     if (knowledgeContext && effectivePrompt.includes('{{knowledge}}')) {
       dynamicSystemParts.push(knowledgeContext)
     }
@@ -758,7 +763,8 @@ class ChatService {
       const assistant = assistantRepo.get(assistantId)
       effectivePrompt = assistant?.systemPrompt ?? ''
     }
-    const renderedPrompt = renderPrompt(effectivePrompt, {})
+    const renderedPrompt = renderPrompt(effectivePrompt, { deferDateTime: true })
+    const dateTimeContext = buildDateTimeContext(effectivePrompt)
 
     // 重新生成也要按当前策略路由：用户可能中途切到/切出本地模式
     const routed = this.routeChatTargetsDetailed(
@@ -807,6 +813,7 @@ class ChatService {
           buildTargetMessages({
             allHistory,
             renderedPrompt,
+            dynamicSystemPrompt: dateTimeContext,
             extraSystemPrompt: null,
             target,
             signal: master.signal,
@@ -871,7 +878,8 @@ class ChatService {
       const assistant = assistantRepo.get(assistantId)
       effectivePrompt = assistant?.systemPrompt ?? ''
     }
-    const renderedPrompt = renderPrompt(effectivePrompt, {})
+    const renderedPrompt = renderPrompt(effectivePrompt, { deferDateTime: true })
+    const dateTimeContext = buildDateTimeContext(effectivePrompt)
 
     // 改参重跑按当前策略重新路由，不沿用旧助手消息里的 provider/model
     const routed = this.routeChatTargetsDetailed(
@@ -919,6 +927,7 @@ class ChatService {
           buildTargetMessages({
             allHistory,
             renderedPrompt,
+            dynamicSystemPrompt: dateTimeContext,
             extraSystemPrompt: null,
             target,
             signal: master.signal,
