@@ -34,6 +34,7 @@ import { encryptApiKeys, decryptApiKeys, isCipherText, hasUndecryptableCipher } 
 import type { MaskedWebDAVConfig } from '../../shared/types'
 import { isMaskedSecret, maskSecret } from '../../shared/secret-mask'
 import { appConfigRepo, clearAppConfigCache } from '../db/repositories/app-config.repo'
+import { clearTokenCalibrationCache } from '../agent/token-calibration'
 import {
   testConnection, uploadBuffer, downloadFile, listFiles, deleteFile,
   remoteExists, uploadRemoteBuffer, downloadRemoteFile,
@@ -759,6 +760,7 @@ export async function restoreIncrementalFromWebDAV(
     // 进程级读缓存必须失效，否则 has_master_password / webdav_config / 预算 / workspace_dir
     // 仍读到旧库值，直到重启（曾只在全量路径调用，增量漏掉）。
     clearAppConfigCache()
+    clearTokenCalibrationCache()
   } catch (e) {
     // 换库前失败：原附件 + 原会话密钥 + 原库都要还原；换库后失败：保留与磁盘一致的备份库密钥。
     if (!dbReplaced) {
@@ -1060,6 +1062,7 @@ export async function restoreBackupBlob(
     // DB 文件已被备份内容整体替换（含 app_config 表）：内存读缓存失效，
     // 后续 appConfigRepo.get 重新查库，避免读到替换前的 stale 配置
     clearAppConfigCache()
+    clearTokenCalibrationCache()
 
     // 9. 替换 attachments（如果备份里有）
     const attDir = join(tmp, 'attachments')

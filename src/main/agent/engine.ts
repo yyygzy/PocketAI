@@ -154,8 +154,10 @@ import { DEFAULT_AGENT_OUTPUT_TOKENS, DEFAULT_MESSAGES_WHEN_WINDOW_UNSET, resolv
 import {
   isContextOverflowError,
   governLiveContext,
-  recoverFromContextOverflow
+  recoverFromContextOverflow,
+  estimateContextMessagesTokens
 } from './context-overflow'
+import { getTokenCalibrationFactor, recordTokenCalibrationFromUsage } from './token-calibration'
 import {
   getCachedHistorySummary,
   matchHistorySummary,
@@ -545,6 +547,7 @@ import { isCompactAgentPromptEnabled } from './compact-prompt-prefs'
 import { resolveScaffoldingTier, type ScaffoldingTier } from '../../shared/scaffolding-tier'
 import { resolveScaffoldingBudget, buildScaffoldingObservation, type ScaffoldingBudget } from '../../shared/scaffolding-budget'
 import {
+  calibrateTokens,
   estimateTokens,
   estimateRouteTokens,
   estimateAdapterMessageTokens,
@@ -1104,6 +1107,8 @@ export function planHistoryWindow(opts: {
   extraFixedTokens?: number
   /** 文本附件按字符预算裁剪（与 buildContext 同一口径，避免"估的"与"发的"不一致） */
   textAttachmentMaxChars?: number
+  /** P1-1：按真实 usage 校准出的系数（真实/估算）；缺省/1 时与旧口径逐字一致 */
+  calibrationFactor?: number | null
 }): HistoryWindowPlan {
   const { allHistory, systemPrompt, tools, declaredTokens } = opts
   const outputReserve = opts.outputReserveTokens ?? AGENT_OUTPUT_RESERVE_TOKENS
@@ -1119,10 +1124,15 @@ export function planHistoryWindow(opts: {
       noRoom: false
     }
   }
-  const staticTokens =
+  // P1-1：按真实 usage 校准后的尺子算预算——固定开销与历史组同乘一个系数，
+  // 与窗口比较的量才和模型真实计费口径一致（系数缺省为 1，旧口径不变）。
+  const calibrationFactor = opts.calibrationFactor
+  const staticTokens = calibrateTokens(
     estimateTokens(systemPrompt) +
-    estimateTokens(JSON.stringify(tools ?? [])) +
-    Math.max(0, opts.extraFixedTokens ?? 0)
+      estimateTokens(JSON.stringify(tools ?? [])) +
+      Math.max(0, opts.extraFixedTokens ?? 0),
+    calibrationFactor
+  )
   const budget =
     declaredTokens -
     staticTokens -
@@ -1135,7 +1145,7 @@ export function planHistoryWindow(opts: {
   for (let i = groups.length - 1; i >= 0; i--) {
     if (records >= MAX_CONTEXT_MESSAGES_CEILING) break
     const g = groups[i]!
-    const tokens = estimateGroupTokens(g, opts.textAttachmentMaxChars)
+    const tokens = calibrateTokens(estimateGroupTokens(g, opts.textAttachmentMaxChars), calibrationFactor)
     // 第一组无条件带上：那是用户这一轮的问题，预算再紧也不能把问题本身裁掉
     if (kept.length > 0 && historyTokens + tokens > budget) break
     // 从最近往前收集，末尾追加即可；unshift 每次搬移整个数组是 O(n²)
@@ -1943,13 +1953,16 @@ class AgentEngine {
           agentMode: tools.length > 0 && !asChild,
           // 子运行不再参与策略判定，但仍带工具：本地必须 toolsProven 才允许被隐私/预算/回落分流
           requiresTools: tools.length > 0,
-          estTokens: estimateRouteTokens({
-            userInput: routeInput,
-            history: routeHistory,
-            attachments: payload.attachments,
-            systemPrompt: routeSystemPrompt,
-            toolSchemas: tools
-          }),
+          estTokens: calibrateTokens(
+            estimateRouteTokens({
+              userInput: routeInput,
+              history: routeHistory,
+              attachments: payload.attachments,
+              systemPrompt: routeSystemPrompt,
+              toolSchemas: tools
+            }),
+            getTokenCalibrationFactor(target.providerId, target.model)
+          ),
           capabilitiesFor: getModelCapabilitiesSync,
           pricing: getUsagePricing(),
           budget: readRouteBudgetSnapshot(),
@@ -2171,7 +2184,8 @@ class AgentEngine {
         declaredTokens: declaredWindow,
         outputReserveTokens,
         extraFixedTokens,
-        textAttachmentMaxChars
+        textAttachmentMaxChars,
+        calibrationFactor: getTokenCalibrationFactor(target.providerId, target.model)
       })
       // 装不下时只进日志（口径与停止/卸载类同档，界面那一句写在设置数的当下说，见模型栏）
       if (windowPlan.noRoom) {
@@ -2767,12 +2781,15 @@ class AgentEngine {
       ? 0
       : estimateTokens(JSON.stringify(ctx.tools ?? []))
     ctx.fixedTokens = liveToolTokens
+    // P1-1：水位治理与历史规划共用同一台模型的真实 usage 校准系数
+    const calibrationFactor = getTokenCalibrationFactor(ctx.target.providerId, ctx.target.model)
     const governor = governLiveContext(ctx.messages, {
       declaredWindow: currentWindow,
       outputReserveTokens: ctx.outputReserveTokens,
       fixedTokens: liveToolTokens,
       toolColdRefs: ctx.toolColdRefs,
-      currentTurnUserMessage: ctx.currentTurnUserMessage
+      currentTurnUserMessage: ctx.currentTurnUserMessage,
+      calibrationFactor
     })
     if (
       governor.triggered &&
@@ -2990,7 +3007,8 @@ class AgentEngine {
             outputReserveTokens: ctx.outputReserveTokens,
             fixedTokens: liveToolTokens,
             toolColdRefs: ctx.toolColdRefs,
-            currentTurnUserMessage: ctx.currentTurnUserMessage
+            currentTurnUserMessage: ctx.currentTurnUserMessage,
+            calibrationFactor
           })
           if (recovered.changed) {
             ctx.contextOverflowRetried = true
@@ -3142,6 +3160,16 @@ class AgentEngine {
       })
       throw e
     }
+
+    // P1-1：用这一步服务端返回的真实 prompt usage 校准估算系数（估算取本步实际发出的
+    // messages + tools，未校准原值；无 usage 或样本太小时内部自动跳过）。
+    const sentToolTokens = tools.length > 0 && !ctx.textProtocolMode ? liveToolTokens : 0
+    recordTokenCalibrationFromUsage(
+      ctx.target.providerId,
+      ctx.target.model,
+      estimateContextMessagesTokens(messages) + sentToolTokens,
+      result.usage
+    )
 
     // 写入本步 assistant 文本
     let toolCalls = result.toolCalls

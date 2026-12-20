@@ -22,6 +22,71 @@ export function estimateTokens(text: string): number {
   return Math.ceil(cjk * CJK_TOKEN_RATIO) + Math.ceil(other / 4)
 }
 
+// ─── P1-1：真实 usage 校准（纯数学部分，持久化在 token-calibration.ts）──────────
+// estimateTokens 是一把固定尺子，但各家分词器、chat template、工具 schema 序列化开销
+// 各不相同。这里按 provider::model 维护 factor = 真实 prompt tokens / 估算 prompt tokens：
+//   - 样本太小时不记（避免固定开销噪声带偏系数）；
+//   - EWMA 平滑，抗单次异常（例如一次超长工具结果把比例拉歪）；
+//   - 系数夹在 [0.5, 2.0]，冷启动/无样本为 1（与旧口径逐字一致）。
+export const TOKEN_CALIBRATION_MIN_SAMPLE_TOKENS = 256
+export const TOKEN_CALIBRATION_ALPHA = 0.3
+export const TOKEN_CALIBRATION_MIN_FACTOR = 0.5
+export const TOKEN_CALIBRATION_MAX_FACTOR = 2
+
+export interface TokenCalibrationEntry {
+  factor: number
+  samples: number
+  updatedAt: number
+}
+
+function roundCalibration(n: number): number {
+  return Math.round(n * 10000) / 10000
+}
+
+function clampCalibrationFactor(n: number): number {
+  return Math.min(TOKEN_CALIBRATION_MAX_FACTOR, Math.max(TOKEN_CALIBRATION_MIN_FACTOR, n))
+}
+
+/** 无效/缺省系数回落到 1；合法系数夹到 [0.5, 2.0]。 */
+export function normalizeCalibrationFactor(factor: number | null | undefined): number {
+  if (typeof factor !== 'number' || !Number.isFinite(factor) || factor <= 0) return 1
+  return clampCalibrationFactor(factor)
+}
+
+/** 把估算 token 按校准系数换算成「更接近真实计数」的值；缺省/1 时原样返回。 */
+export function calibrateTokens(estimatedTokens: number, factor?: number | null): number {
+  const n =
+    typeof estimatedTokens === 'number' && Number.isFinite(estimatedTokens)
+      ? Math.max(0, estimatedTokens)
+      : 0
+  if (typeof factor !== 'number' || !Number.isFinite(factor) || factor <= 0) return Math.round(n)
+  const f = normalizeCalibrationFactor(factor)
+  if (f === 1) return Math.round(n)
+  return Math.ceil(n * f)
+}
+
+/** 记一次样本后的新系数；估算量太小或真实计数无效时返回 null（不更新）。 */
+export function nextTokenCalibration(
+  prev: TokenCalibrationEntry | undefined,
+  estimatedTokens: number,
+  actualPromptTokens: number,
+  now = Date.now()
+): TokenCalibrationEntry | null {
+  if (!Number.isFinite(estimatedTokens) || estimatedTokens < TOKEN_CALIBRATION_MIN_SAMPLE_TOKENS) {
+    return null
+  }
+  if (!Number.isFinite(actualPromptTokens) || actualPromptTokens <= 0) return null
+  const ratio = clampCalibrationFactor(actualPromptTokens / estimatedTokens)
+  const hasPrev = !!prev && prev.samples > 0 && Number.isFinite(prev.factor) && prev.factor > 0
+  const base = hasPrev ? normalizeCalibrationFactor(prev!.factor) : ratio
+  const factor = hasPrev ? clampCalibrationFactor(base + (ratio - base) * TOKEN_CALIBRATION_ALPHA) : ratio
+  return {
+    factor: roundCalibration(factor),
+    samples: hasPrev ? Math.floor(prev!.samples) + 1 : 1,
+    updatedAt: now
+  }
+}
+
 /** 知识上下文默认字符上限（路线③ 阶段3）；声明窗口时用 resolveKnowledgeContextMaxChars 动态收紧 */
 export const KNOWLEDGE_CONTEXT_MAX_CHARS = 6000
 /** 声明窗口时知识上下文最多占可用窗口的比例；小窗口不再硬塞 6000 字 */
@@ -111,6 +176,8 @@ export interface RouteTokenEstimateInput {
   systemPrompt?: string
   /** 本轮随请求下发的工具 schema；传数组时按 JSON wire 口径估 */
   toolSchemas?: unknown[] | string
+  /** P1-1：该目标模型按真实 usage 校准出的系数；缺省/1 时与旧口径一致 */
+  calibrationFactor?: number | null
 }
 
 function estimateRouteAttachment(a: RouteAttachmentLike): number {
@@ -159,5 +226,5 @@ export function estimateRouteTokens(input: RouteTokenEstimateInput): number {
   } else if (tools) {
     total += estimateTokens(tools)
   }
-  return total
+  return calibrateTokens(total, input.calibrationFactor)
 }

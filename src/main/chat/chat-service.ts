@@ -50,11 +50,14 @@ import { readRouteBudgetSnapshot } from '../usage/route-budget'
 import { isNetworkUnreachableError } from '../../shared/net-unreachable'
 import { buildPrivacyScanText } from '../../shared/privacy-signal'
 import {
+  calibrateTokens,
   estimateRouteTokens,
   resolveKnowledgeContextMaxChars,
   resolveTextAttachmentMaxChars,
   type RouteTokenEstimateInput
 } from '../agent/token-estimate'
+import { getTokenCalibrationFactor, recordTokenCalibrationFromUsage } from '../agent/token-calibration'
+import { estimateContextMessagesTokens } from '../agent/context-overflow'
 import { getModelCapabilitiesSync } from '../agent/model-capability-cache'
 import { errMsg, isAbortError } from '../error'
 import { redactSecretsInText } from '../security/audit-redact'
@@ -382,7 +385,9 @@ async function buildTargetMessages(opts: {
       tools: [],
       declaredTokens: declaredWindow,
       outputReserveTokens,
-      textAttachmentMaxChars
+      textAttachmentMaxChars,
+      // P1-1：该目标模型按真实 usage 校准出的系数（无样本时为 undefined ⇒ 旧口径）
+      calibrationFactor: getTokenCalibrationFactor(target.providerId, target.model)
     })
     if (plan.noRoom) {
       logger.warn(
@@ -1207,13 +1212,18 @@ class ChatService {
     } catch {
       privacyLocalEnabled = false
     }
-    const estTokens = estimateRouteTokens({ userInput, ...estimateInput })
+    // P1-1：先算未校准的原始估算，再按每个目标模型自己的校准系数换算（多目标各自分词器不同）
+    const baseEstTokens = estimateRouteTokens({ userInput, ...estimateInput })
     // 路线④深化：隐私扫描把文本型附件正文一并纳入（图片 base64/知识库引用不扫）
     const privacyScanText = buildPrivacyScanText(userInput, estimateInput.attachments)
     const hasImageAttachments = !!estimateInput.attachments?.some((a) => a.type === 'image')
     const pricing = getUsagePricing()
     const budget = readRouteBudgetSnapshot()
     return targets.map((target) => {
+      const estTokens = calibrateTokens(
+        baseEstTokens,
+        getTokenCalibrationFactor(target.providerId, target.model)
+      )
       const ctx = {
         userInput,
         hasAttachments,
@@ -1350,6 +1360,13 @@ class ChatService {
       if (usedFallback) {
         messageRepo.updateProviderModel(messageId, effective.providerId, effective.model)
       }
+      // P1-1：用真实 prompt usage 校准该模型的估算系数（估算取实际发出的 messages，未校准原值）
+      recordTokenCalibrationFromUsage(
+        effective.providerId,
+        effective.model,
+        estimateContextMessagesTokens(messages),
+        result.usage
+      )
 
       recordChatStreamPerf({
         kind: 'chat',

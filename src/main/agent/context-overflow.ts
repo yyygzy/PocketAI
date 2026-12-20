@@ -11,7 +11,11 @@
 // ④ 最后压缩非首条 system（知识/capabilityHint）。只在跨过水位时成批处理，避免每步
 // 小修小补反复击穿 prompt cache。
 import type { AdapterChatMessage } from '../providers/types'
-import { estimateAdapterMessageTokens } from './token-estimate'
+import {
+  calibrateTokens,
+  estimateAdapterMessageTokens,
+  normalizeCalibrationFactor
+} from './token-estimate'
 
 /** 每步调用前的治理水位：可用输入预算的 72% */
 export const CONTEXT_GOVERNOR_THRESHOLD_RATIO = 0.72
@@ -179,6 +183,8 @@ export interface ContextGovernorOptions {
   toolColdRefs?: Map<string, string>
   /** 当前轮用户消息对象引用；裁剪只发生在它之前 */
   currentTurnUserMessage?: AdapterChatMessage | null
+  /** P1-1：真实 usage 校准系数（真实/估算）；缺省/1 与旧口径一致 */
+  calibrationFactor?: number | null
 }
 
 export interface ContextGovernorResult {
@@ -202,7 +208,10 @@ export function governLiveContext(
   opts: ContextGovernorOptions
 ): ContextGovernorResult {
   const fixedTokens = Math.max(0, opts.fixedTokens ?? 0)
-  const tokensBefore = estimateContextMessagesTokens(messages, fixedTokens)
+  const factor = normalizeCalibrationFactor(opts.calibrationFactor)
+  const measure = (): number =>
+    calibrateTokens(estimateContextMessagesTokens(messages, fixedTokens), factor)
+  const tokensBefore = measure()
   const declaredWindow = opts.declaredWindow
   if (!declaredWindow) {
     return {
@@ -246,26 +255,26 @@ export function governLiveContext(
     opts.keepRecentToolCalls ?? CONTEXT_GOVERNOR_KEEP_RECENT_TOOL_CALLS,
     opts.toolColdRefs
   ).cleared
-  total = estimateContextMessagesTokens(messages, fixedTokens)
+  total = measure()
 
   // ② 仍超：从最早轮次开始裁，直到回到水位以下或只剩当前轮
   let guard = messages.length + 1
   while (total > threshold && guard-- > 0) {
     if (!trimOldestTurnBefore(messages, opts.currentTurnUserMessage)) break
     trimmedTurns++
-    total = estimateContextMessagesTokens(messages, fixedTokens)
+    total = measure()
   }
 
   // ③ 仍超（当前轮工具步太多）：把旧工具结果清到只剩最近 1 条
   if (total > threshold) {
     clearedToolResults += clearOldToolResults(messages, 1, opts.toolColdRefs).cleared
-    total = estimateContextMessagesTokens(messages, fixedTokens)
+    total = measure()
   }
 
   // ④ 仍超：压缩非首条 system（知识注入 / capabilityHint）
   if (total > threshold) {
     compressedSystems += compressSecondarySystemMessages(messages).compressed
-    total = estimateContextMessagesTokens(messages, fixedTokens)
+    total = measure()
   }
 
   return {
