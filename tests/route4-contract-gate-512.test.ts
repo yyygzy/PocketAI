@@ -52,8 +52,8 @@ const PRIVACY_ROUTE_KEYS = [
   'usage.routePrivacyLocalStateOff'
 ] as const
 
-/** 隐私开关下知识库 embedding 的界面提示（知识库设置页） */
-const KB_PRIVACY_KEYS = ['kb.privacyEmbeddingHint'] as const
+/** 隐私开关下知识库 embedding 的界面提示（知识库设置页表单 + 库清单标记） */
+const KB_PRIVACY_KEYS = ['kb.privacyEmbeddingHint', 'kb.privacyEmbeddingBadge'] as const
 
 const ROUTE_DETAIL_KEYS = [
   'chat.routeStrategy.cloudOnly',
@@ -237,6 +237,10 @@ describe('路线④契约闸门：设置页配置与界面接入（阶段4）', 
     const knowledge = read('src/renderer/src/modules/knowledge/KnowledgeModule.tsx')
     expect(knowledge).toContain("t('kb.privacyEmbeddingHint')")
     expect(knowledge).toContain('data-testid="kb-privacy-embedding-hint"')
+    // 库清单也要点出来：不点进表单的用户同样得看见"这个库的向量检索停了"
+    expect(knowledge).toContain('mustSkipCloudEmbedding(k.embeddingProviderId, privacyLocalEnabled)')
+    expect(knowledge).toContain("t('kb.privacyEmbeddingBadge')")
+    expect(knowledge).toContain('data-testid="kb-list-privacy-embedding-badge"')
     expect(router, '图片附件按整图判定（本地已证明 vision 时同样不出机）').toContain(
       'pickPrivacyImageLocalTarget(ctx)'
     )

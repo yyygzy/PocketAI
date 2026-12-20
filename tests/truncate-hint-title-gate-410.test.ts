@@ -284,7 +284,10 @@ describe('§410 闸门：truncate 位上的整句说明必须带 title', () => {
     // 知识库导入进度与文件夹来源（589391dc）：KnowledgeModule 新增 2 颗纯数据 truncate 位——
     //   导入进度条的文档标题（title={label || undefined}）与文件夹来源路径（title={s.path}），
     //   均自带 title 且裁的是数据值 ⇒ 总数 112→114、纯数据 91→93，其余三桶不变。
-    ).toBe('114/7/3/4/14/93')
+    // 知识库库清单隐私标记（路线④深化）：每条受影响库多一句「云端嵌入已停用」短句，挂 truncate
+    //   且 title={t('kb.privacyEmbeddingHint')} 展开完整说明（整句说明 + 同一份量的 title）
+    //   ⇒ 纯句子 7→8（有 title 3→4）、总数 114→115，其余两桶不变。
+    ).toBe('115/8/4/4/14/93')
   })
 
   it('名单等式：4 颗「整句说明挂在 truncate 且没 title」逐颗认身份，多一颗少一颗都红', () => {

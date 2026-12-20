@@ -2116,6 +2116,7 @@ export const en = {
   'kb.rerankHint': 'Optional: use an LLM to rerank retrieval results for better precision (adds one LLM call).',
   'kb.localLlmHint': 'Local models (e.g. Ollama 3B) make HyDE / Multi-Query / rerank much slower, and rerank quality can drop with the default 4k context; keep these off and enable them only for fast remote models.',
   'kb.privacyEmbeddingHint': 'Privacy mode is on: cloud embeddings are refused — vector retrieval is disabled for this KB (keyword recall only), and ingestion/rebuild will fail. Switch to the built-in local embedding and rebuild the index.',
+  'kb.privacyEmbeddingBadge': 'Cloud embedding disabled',
   'kb.localLlmConfirm': '"{name}" is a local model: running HyDE / Multi-Query / rerank makes retrieval much slower (a 3B CPU rerank takes about 30s per query), and rerank quality may drop. Enable anyway?',
   'kb.rerankProvider': 'Rerank Provider',
   'kb.rerankModel': 'Rerank Model',

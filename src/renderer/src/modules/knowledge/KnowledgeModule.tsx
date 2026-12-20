@@ -14,6 +14,7 @@ import type {
   ProviderRecord
 } from '../../../../shared/types'
 import { BUILTIN_EMBED_PROVIDER_ID, BUILTIN_EMBED_MODEL } from '../../../../shared/types'
+import { mustSkipCloudEmbedding } from '../../../../shared/kb-privacy'
 import KbAskPanel from './KbAskPanel'
 import { KbAskRoam } from './KbAskRoam'
 import { consumePendingSourceJump, KB_SOURCE_JUMP_EVENT } from './source-jump'
@@ -50,6 +51,21 @@ export const KnowledgeModule: React.FC = () => {
   const [kbsErr, setKbsErr] = useState<string | null>(null)
   // KB 升级阶段 1：配置变更重建提示（按 kbId 归属，交给详情页显示；切库不串台）
   const [reindexNotice, setReindexNotice] = useState<KbReindexNotice | null>(null)
+  // 路线④深化：隐私开关开着时，配云端 embedding 的库只剩关键词召回、且新文档无法入库。
+  // 这件事原先只在表单里说，用户不点进表单就看不见 ⇒ 在库清单上直接点出来。
+  const [privacyLocalEnabled, setPrivacyLocalEnabled] = useState(false)
+  useEffect(() => {
+    window.pocketai
+      .getUsageBudget()
+      .then((s) => {
+        if (hasIpcFailed(s)) return
+        setPrivacyLocalEnabled(s?.routePrivacyLocalEnabled === true)
+      })
+      .catch((e: unknown) => {
+        // 读不到配置按关闭处理：不点标记，也不谎报"已开启"
+        logIpcError('kb.getUsageBudget', e)
+      })
+  }, [])
 
   // 右侧滚动容器 ref + 可测高度：文档列表窗口化只在行数够多且高度可测时启用。
   // jsdom / 未挂载时 clientHeight=0 ⇒ 走全量渲染，现有按 index 取按钮的用例不受影响。
@@ -187,6 +203,15 @@ export const KnowledgeModule: React.FC = () => {
               }`}
             >
               <div className="truncate" title={k.name}>{k.name}</div>
+              {mustSkipCloudEmbedding(k.embeddingProviderId, privacyLocalEnabled) && (
+                <div
+                  className="text-[11px] text-[var(--color-warning)] mt-0.5 truncate"
+                  data-testid="kb-list-privacy-embedding-badge"
+                  title={t('kb.privacyEmbeddingHint')}
+                >
+                  {t('kb.privacyEmbeddingBadge')}
+                </div>
+              )}
               <div className="text-[11px] text-[var(--color-text-muted)] mt-0.5">
                 {t('kb.counts', { n: k.documentCount, m: k.chunkCount })}
               </div>
