@@ -1710,7 +1710,7 @@ export const en = {
   'usage.routeOfflineFallbackStateOn': 'Cloud-unreachable local fallback: on',
   'usage.routeOfflineFallbackStateOff': 'Cloud-unreachable local fallback: off',
   'usage.routePrivacyLocal': 'Route sensitive content to local automatically',
-  'usage.routePrivacyLocalHint': 'When enabled, chat (cloud-primary), Agent, knowledge-base Q&A and retrieval, translation, and image OCR are auto-routed locally if keys, ID numbers, bank card numbers, phone numbers, or privacy keywords are detected (images are judged as a whole) and local Ollama passes capability and context gates; cloud-only mode is unchanged',
+  'usage.routePrivacyLocalHint': 'When enabled, chat (cloud-primary), Agent, knowledge-base Q&A and retrieval, translation, and image OCR are auto-routed locally if keys, ID numbers, bank card numbers, phone numbers, or privacy keywords are detected (images are judged as a whole) and local Ollama passes capability and context gates; knowledge bases on a cloud embedding lose vector retrieval (keyword recall only) and cannot ingest — switch to the built-in local embedding and rebuild the index; cloud-only mode is unchanged',
   'usage.routePrivacyLocalStateOn': 'Sensitive content to local automatically: on',
   'usage.routePrivacyLocalStateOff': 'Sensitive content to local automatically: off',
   'usage.budgetWarnToast': 'Budget alert: estimated {scope} spend {symbol}{cost} has reached {pct}% of the {symbol}{limit} limit',
