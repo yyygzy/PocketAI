@@ -62,6 +62,18 @@ export const SlashMenu: React.FC<Props> = ({ commands, activeIndex, onHover, onP
   )
 }
 
+function renderToken(c: SlashCommand): string {
+  if (c.kind === 'builtin') return `/${c.name}`
+  if (c.slashName) return `/${c.slashName}`
+  return `#${c.label}`
+}
+
+function shouldShowLabel(c: SlashCommand): boolean {
+  if (c.kind === 'builtin') return true
+  if (!c.slashName) return false
+  return c.label.toLowerCase() !== c.slashName.toLowerCase()
+}
+
 function renderItem(
   c: SlashCommand,
   index: number,
@@ -86,9 +98,9 @@ function renderItem(
     >
       <span className="flex items-center gap-1.5">
         <span className="text-[var(--color-text)] font-mono text-xs">
-          {c.kind === 'builtin' ? `/${c.name}` : `#${c.label}`}
+          {renderToken(c)}
         </span>
-        {c.kind === 'builtin' && <span className="text-[var(--color-text)]">{c.label}</span>}
+        {shouldShowLabel(c) && <span className="text-[var(--color-text)]">{c.label}</span>}
       </span>
       <span className="text-xs text-[var(--color-text-muted)] line-clamp-1">{c.template}</span>
     </button>

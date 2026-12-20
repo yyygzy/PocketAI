@@ -21,6 +21,15 @@ export const uiPrefsPatchSchema = z.object({
   agentConversationId: z.string().max(128).optional()
 })
 
+/** 代码块展开态记忆键：渲染端内容指纹（16 位小写十六进制） */
+export const CODE_BLOCK_KEY_RE = /^[0-9a-f]{16}$/
+
+/** CODE_BLOCK_STATE_SET 入参：单块的手动展开/收起选择 */
+export const codeBlockStateSetSchema = z.object({
+  key: z.string().regex(CODE_BLOCK_KEY_RE),
+  expanded: z.boolean()
+})
+
 /**
  * 模块清单只允许有一份真相：`DEFAULT_SIDEBAR_ORDER`。
  * 这里曾手写 11 项枚举、漏掉 `'terminal'`（当时 12 个模块，现为 11 项，见 `DEFAULT_SIDEBAR_ORDER`），后果是任何合法顺序都被

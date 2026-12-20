@@ -311,6 +311,9 @@ export interface WindowBehaviorSettings {
   launchAtLoginApplied: boolean
 }
 
+/** 单会话置顶消息上限：顶部横幅常驻消息区，条数必须封顶（主进程校验 + 渲染层前置提示共用） */
+export const MAX_PINNED_MESSAGES_PER_CONVERSATION = 20
+
 export interface MessageRecord {
   id: string
   conversationId: string
@@ -1087,6 +1090,56 @@ export interface RetrievalDiagnostics {
   degradations: RetrievalDegradation[]
   /** 各阶段耗时毫秒：hyde/multiQuery/search/rerank/mmr/total */
   timings?: Record<string, number>
+}
+
+/** 检索日志来源（谁触发了这次检索） */
+export type RetrievalLogSource = 'chat' | 'agent' | 'ask' | 'tool' | 'debug' | 'eval' | 'other'
+
+/** 检索日志环形保留上限（全局） */
+export const KEEP_RETRIEVAL_LOGS = 200
+/** 检索日志单次查询返回上限 */
+export const MAX_RETRIEVAL_LOG_LIMIT = 200
+
+/**
+ * 一次检索的持久化摘要（表 kb_retrieval_log）。
+ * 隐私口径：不存查询原文与分块正文，只存查询指纹（sha256 前 12 位）+ 字符数；
+ * 降级原因/错误摘要写入前先脱敏并截断。
+ */
+export interface RetrievalLogRecord {
+  id: number
+  source: RetrievalLogSource
+  /** 本次检索涉及的库 id（不含库名/文档标题等内容信息） */
+  kbIds: string[]
+  /** 查询指纹：sha256(query) 前 12 位 hex；原文不落库也不进 IPC */
+  queryDigest: string
+  queryChars: number
+  ok: boolean
+  durationMs: number
+  chunkCount: number
+  /** 本次命中的最高分（无命中为 null） */
+  topScore: number | null
+  /** 没跑成的路数（与 degradations.length 一致） */
+  degradedCount: number
+  /** 脱敏+截断后的降级摘要 */
+  degradations: RetrievalDegradation[]
+  /** 整次检索失败时的脱敏错误摘要（成功为 null） */
+  error: string | null
+  createdAt: number
+}
+
+/** 写入检索日志的入参（由 rag 服务在每次检索结束时组装） */
+export interface RetrievalLogEvent {
+  source: RetrievalLogSource
+  kbIds: string[]
+  queryDigest: string
+  queryChars: number
+  ok: boolean
+  durationMs: number
+  chunkCount: number
+  topScore: number | null
+  degradedCount: number
+  degradations: RetrievalDegradation[]
+  error: string | null
 }
 
 // ---------- 工具 / Function Calling ----------
@@ -3342,6 +3395,9 @@ export interface UiPreferences {
   agentConversationId: string
 }
 
+/** 代码块展开态记忆：内容指纹 → 用户手动选择（true=展开，false=收起） */
+export type CodeBlockStateMap = Record<string, boolean>
+
 // ---------- WebDAV 增量备份 ----------
 export interface IncrementalBackupResult {
   /** 增量索引文件名（pocketai-inc-*.json[.enc]） */
@@ -3743,7 +3799,9 @@ export const IPC = {
   MESSAGE_SET_STARRED: 'message:set-starred', // 收藏星标：标记/取消重要消息
   MESSAGE_LIST_STARRED: 'message:list-starred', // 收藏列表：跨会话统一查看（时间倒序）
   MESSAGE_FORWARD: 'message:forward', // 跨会话转发：插入一条不触发 AI 的消息（targetConvId=null 新建会话）
-  MESSAGE_SET_PINNED: 'message:set-pinned', // 消息置顶：会话内钉住关键消息
+  MESSAGE_SET_PINNED: 'message:set-pinned', // 消息置顶：会话内钉住关键消息（上限 MAX_PINNED_MESSAGES_PER_CONVERSATION）
+  MESSAGE_LIST_PINNED: 'message:list-pinned', // 置顶列表：按 pin_order 独立查询（不依赖已加载分页）
+  MESSAGE_REORDER_PINNED: 'message:reorder-pinned', // 置顶排序：按给定 id 顺序重写 pin_order
   USAGE_GET: 'usage:get', // 用量聚合汇总（token 用量按日/provider/模型）
   USAGE_CONVERSATIONS: 'usage:conversations', // 会话维度用量排行（标题/次数/token/费用）
   USAGE_ASSISTANTS: 'usage:assistants', // 助手维度用量排行（名称/次数/token/费用）
@@ -3823,6 +3881,8 @@ export const IPC = {
   KB_CHUNK_LIST: 'kb-chunk:list',
   KB_RETRIEVE: 'kb:retrieve',
   KB_RETRIEVE_DEBUG: 'kb:retrieve-debug',
+  KB_RETRIEVAL_LOG_LIST: 'kb:retrieval-log-list', // 最近检索日志（可按库过滤，跨重启可查）
+  KB_RETRIEVAL_LOG_CLEAR: 'kb:retrieval-log-clear', // 清空检索日志（可按库过滤）
   KB_ASK: 'kb:ask',
   KB_ASK_ABORT: 'kb:ask-abort',
   KB_ASK_CHUNK_EVENT: 'kb-ask:chunk-event',
@@ -4093,6 +4153,8 @@ export const IPC = {
   UI_GET_THEME: 'ui:get-theme',
   UI_SET_THEME: 'ui:set-theme',
   UI_REPORT_THEME: 'ui:report-theme', // 渲染端首帧前上报当前生效主题（不改 KV，只让主进程先改窗口底色）
+  CODE_BLOCK_STATE_GET: 'ui:code-block-state-get', // 代码块展开态记忆（用户手动展开/收起的块，按内容指纹）
+  CODE_BLOCK_STATE_SET: 'ui:code-block-state-set',
 
   // ---------- 回复完成系统通知 ----------
   NOTIFY_REPLY_GET: 'notify:reply-get',

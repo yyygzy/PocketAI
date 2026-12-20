@@ -57,3 +57,19 @@ export function previewLines(code: string, n: number): string {
   if (n <= 0) return ''
   return code.split('\n').slice(0, n).join('\n')
 }
+
+/**
+ * 代码块内容指纹（16 位小写十六进制）：语言 + 内容，用于展开态记忆的键。
+ * 双路 FNV-1a 32 位混合（不同乘子）降低碰撞；不依赖 crypto，同步、可复现。
+ */
+export function codeBlockKey(block: Pick<ParsedCodeBlock, 'lang' | 'code'>): string {
+  const s = `${block.lang ?? ''}\u0000${block.code}`
+  let h1 = 0x811c9dc5
+  let h2 = 0x9e3779b9
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i)
+    h1 = Math.imul(h1 ^ c, 0x01000193)
+    h2 = Math.imul(h2 ^ c, 0x85ebca6b)
+  }
+  return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0')
+}

@@ -67,7 +67,7 @@ describe('kb_search 工具', () => {
   it('透传 kbIds 与默认 top_k=4 给 retrieve', async () => {
     retrieveMock.mockResolvedValue({ query: '退款', chunks: [] })
     await kbSearchTool.execute({ query: '退款' }, { kbIds: ['kb1', 'kb2'] })
-    expect(retrieveMock).toHaveBeenCalledWith(['kb1', 'kb2'], '退款', { topN: 4 })
+    expect(retrieveMock).toHaveBeenCalledWith(['kb1', 'kb2'], '退款', { topN: 4, source: 'tool' })
   })
 
   it('top_k 越界 / 非整数 / 非数字 → 明确报错（即使未绑定知识库也先校验）', async () => {
@@ -85,9 +85,9 @@ describe('kb_search 工具', () => {
   it('top_k 边界 1 / 8 正常透传', async () => {
     retrieveMock.mockResolvedValue({ query: 'q', chunks: [] })
     await kbSearchTool.execute({ query: 'q', top_k: 1 }, { kbIds: ['kb1'] })
-    expect(retrieveMock).toHaveBeenLastCalledWith(['kb1'], 'q', { topN: 1 })
+    expect(retrieveMock).toHaveBeenLastCalledWith(['kb1'], 'q', { topN: 1, source: 'tool' })
     await kbSearchTool.execute({ query: 'q', top_k: 8 }, { kbIds: ['kb1'] })
-    expect(retrieveMock).toHaveBeenLastCalledWith(['kb1'], 'q', { topN: 8 })
+    expect(retrieveMock).toHaveBeenLastCalledWith(['kb1'], 'q', { topN: 8, source: 'tool' })
   })
 
   it('结果映射：docTitle/docId/chunkId/kbId/seq 逐个透传，分数四舍五入到 4 位', async () => {

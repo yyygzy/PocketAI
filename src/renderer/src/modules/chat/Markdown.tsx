@@ -9,8 +9,14 @@ import { MermaidBlock } from './MermaidBlock'
 import { remarkCitations } from './remark-citations'
 import { useI18n } from '../../i18n'
 import { useCopyFeedback } from '../../hooks/useCopyFeedback'
-import { parseCodeProps, countCodeLines, isCollapsible, CODE_PREVIEW_LINES, type ParsedCodeBlock } from '../../utils/code-block'
+import { parseCodeProps, countCodeLines, isCollapsible, codeBlockKey, CODE_PREVIEW_LINES, type ParsedCodeBlock } from '../../utils/code-block'
 import { codeCollapseLines, subscribeCodeCollapse } from '../../code-collapse'
+import {
+  codeBlockStateVersion,
+  getCodeBlockOverride,
+  rememberCodeBlockState,
+  subscribeCodeBlockState
+} from '../../code-block-state'
 import { safeHttpHref } from '../../utils/external-url'
 
 // katex 懒加载（主包瘦身 ~280KB）：rehype-katex + katex.min.css 均为动态 import，
@@ -159,8 +165,16 @@ const CodeBlock: React.FC<{ block: ParsedCodeBlock; children: React.ReactNode }>
   // 第三个参数是 SSR 快照：静态导出走 renderToString，缺它会抛 Missing getServerSnapshot
   const threshold = useSyncExternalStore(subscribeCodeCollapse, codeCollapseLines, codeCollapseLines)
   const canCollapse = isCollapsible(block.code, threshold)
+  // 展开态记忆：按「语言+内容」指纹记住用户手动展开/收起的选择；订阅加载完成与同内容块切换
+  const blockKey = codeBlockKey(block)
+  useSyncExternalStore(subscribeCodeBlockState, codeBlockStateVersion, codeBlockStateVersion)
+  const storedExpanded = getCodeBlockOverride(blockKey)
   // 初始折叠态只在挂载时计算：流式生成中越过阈值不打断阅读，历史消息重挂即折叠
-  const [collapsed, setCollapsed] = useState(() => isCollapsible(block.code, codeCollapseLines()))
+  const [defaultCollapsed] = useState(() => isCollapsible(block.code, codeCollapseLines()))
+  // 用户本次会话的手动选择优先于持久化记忆，避免记忆晚到覆盖刚点的操作
+  const [manualExpanded, setManualExpanded] = useState<boolean | null>(null)
+  const expanded = manualExpanded ?? storedExpanded ?? !defaultCollapsed
+  const collapsed = !expanded
   // 行高 20px；预览行数不超过阈值本身（阈值 5 行时不该露出 12 行）
   const previewMaxHeight = Math.min(CODE_PREVIEW_LINES, threshold) * 20
   return (
@@ -199,7 +213,11 @@ const CodeBlock: React.FC<{ block: ParsedCodeBlock; children: React.ReactNode }>
       {canCollapse && (
         <button
           type="button"
-          onClick={() => setCollapsed((v) => !v)}
+          onClick={() => {
+            const next = !expanded
+            setManualExpanded(next)
+            rememberCodeBlockState(blockKey, next)
+          }}
           className="block w-full py-1 text-center text-[11px] text-[var(--color-text-muted)] hover:text-[var(--color-text)] transition-colors"
         >
           {collapsed ? t('chat.codeExpand', { n: lines }) : t('chat.codeCollapse')}

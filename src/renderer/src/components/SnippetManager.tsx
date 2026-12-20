@@ -300,6 +300,7 @@ export const SnippetManager: React.FC<Props> = ({ onInsert }) => {
             className="input text-xs w-full resize-none leading-relaxed"
           />
           <p className="text-[10px] text-[var(--color-text-muted)]">{t('snippet.hint')}</p>
+          <p className="text-[10px] text-[var(--color-text-muted)]">{t('snippet.slashHint')}</p>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setMode('list')} className="btn-ghost text-xs px-2 py-1">
               {t('snippet.cancel')}

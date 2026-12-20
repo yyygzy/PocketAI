@@ -16,6 +16,7 @@ import {
   snippetToCommand,
   filterSnippetCommands,
   buildBuiltinSlashCommands,
+  buildSlashSnippetCommands,
   type SlashCommand
 } from '../../utils/snippet-slash'
 import { getMentionQuery, filterMentionKbs, filterMentionFiles } from '../../utils/mention'
@@ -173,9 +174,9 @@ export const Composer: React.FC<Props> = ({
   const cursor = taRef.current?.selectionStart ?? text.length
   const triggerInfo = slashDismissed ? null : getSnippetTrigger(text, cursor)
   const slashCommands = useMemo<SlashCommand[]>(() => {
-    const snippetCmds = (snippetsRef.current ?? []).map(snippetToCommand)
-    if (triggerInfo?.trigger === '#') return snippetCmds
-    if (triggerInfo?.trigger === '/') return [...builtins, ...snippetCmds]
+    const snippets = snippetsRef.current ?? []
+    if (triggerInfo?.trigger === '#') return snippets.map(snippetToCommand)
+    if (triggerInfo?.trigger === '/') return [...builtins, ...buildSlashSnippetCommands(snippets)]
     return []
     // snippetsReady 变化时重建（snippetsRef.current 已更新）
     // eslint-disable-next-line react-hooks/exhaustive-deps

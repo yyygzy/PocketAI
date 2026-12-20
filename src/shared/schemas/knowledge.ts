@@ -3,6 +3,7 @@
 // 文档摄取的 URL/文本字段需校验，防止恶意 URL 或空内容进入摄取管线。
 // URL 抓取下游走 safeFetch（SSRF 已收口），此处仅补协议白名单与资源上限。
 import { z } from 'zod'
+import { MAX_RETRIEVAL_LOG_LIMIT } from '../types'
 
 // ─── 资源上限（宽松，正常使用不可达） ────────────────────────────
 const KB_MAX_NAME_CHARS = 100
@@ -102,4 +103,15 @@ export const kbDocRenameArgsSchema = z.tuple([
 export const kbRetrieveArgsSchema = z.tuple([
   z.array(z.string().min(1).max(KB_MAX_ID_CHARS)).max(KB_MAX_RETRIEVE_KBS),
   z.string().min(1, '检索 query 不能为空').max(KB_MAX_QUERY_CHARS)
+])
+
+/** KB_RETRIEVAL_LOG_LIST 入参：(kbId?, limit?) —— kbId 为空=全部库；limit 为空=默认条数 */
+export const kbRetrievalLogListArgsSchema = z.tuple([
+  z.string().min(1).max(KB_MAX_ID_CHARS).nullable(),
+  z.number().int().min(1).max(MAX_RETRIEVAL_LOG_LIMIT).nullable()
+])
+
+/** KB_RETRIEVAL_LOG_CLEAR 入参：(kbId?) —— kbId 为空=全部清空 */
+export const kbRetrievalLogClearArgsSchema = z.tuple([
+  z.string().min(1).max(KB_MAX_ID_CHARS).nullable()
 ])

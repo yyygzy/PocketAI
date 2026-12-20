@@ -1,6 +1,6 @@
 // 消息 IPC：列表 / 删除 / 全局搜索（FTS5 trigram + LIKE 兜底）
 import { BrowserWindow, dialog } from 'electron'
-import { IPC } from '../../../shared/types'
+import { IPC, MAX_PINNED_MESSAGES_PER_CONVERSATION } from '../../../shared/types'
 import { SNIPPET_MARK_OPEN, SNIPPET_MARK_CLOSE } from '../../../shared/snippet'
 import { dbService } from '../../db/database'
 import { messageRepo } from '../../db/repositories/message.repo'
@@ -95,11 +95,22 @@ export function registerMessageHandlers(): void {
     messageRepo.listStarred(limit),
     argsSchema(z.number().int().min(1).max(500).optional()))
 
-  // 消息置顶：会话内钉住关键消息（ChatView 顶部横幅从 messages 派生，无需单独查询通道）
+  // 消息置顶：会话内钉住关键消息（上限 MAX_PINNED_MESSAGES_PER_CONVERSATION 由 repo 兜底）
   safeHandle(IPC.MESSAGE_SET_PINNED, (_e, id: string, pinned: boolean) => {
     messageRepo.setPinned(id, pinned)
     return { ok: true }
   }, argsSchema(idSchema, z.boolean()))
+
+  // 置顶列表：独立查询通道（按 pin_order 排，分页之外的老置顶消息也能进横幅）
+  safeHandle(IPC.MESSAGE_LIST_PINNED, (_e, conversationId: string) =>
+    messageRepo.listPinned(conversationId),
+  argsSchema(idSchema))
+
+  // 置顶排序：拖拽后按给定 id 顺序重写 pin_order（id 集合须与该会话当前置顶完全一致，repo 校验）
+  safeHandle(IPC.MESSAGE_REORDER_PINNED, (_e, conversationId: string, ids: string[]) => {
+    messageRepo.reorderPinned(conversationId, ids)
+    return { ok: true }
+  }, argsSchema(idSchema, z.array(idSchema).min(1).max(MAX_PINNED_MESSAGES_PER_CONVERSATION)))
 
   // 跨会话转发：往目标会话插入一条不触发 AI 的消息；targetConvId=null 时先按源会话助手维度新建会话
   safeHandle(IPC.MESSAGE_FORWARD, (_e, input: {

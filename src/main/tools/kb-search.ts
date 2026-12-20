@@ -58,7 +58,7 @@ export const kbSearchTool: BuiltinTool = {
       })
     }
 
-    const { chunks } = await ragService.retrieve(kbIds, query, { topN: topK })
+    const { chunks } = await ragService.retrieve(kbIds, query, { topN: topK, source: 'tool' })
     if (chunks.length === 0) {
       return JSON.stringify({ query, results: [], note: '知识库中未检索到相关内容' })
     }

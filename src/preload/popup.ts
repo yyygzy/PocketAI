@@ -26,6 +26,8 @@ import type { PocketAPI } from './index'
 type PopupApiShape = Pick<
   PocketAPI,
   | 'getUiPrefs'
+  | 'getCodeBlockStates'
+  | 'setCodeBlockState'
   | 'listProviders'
   | 'listAssistants'
   | 'getPopupPayload'
@@ -47,6 +49,11 @@ const api: PopupApiShape = {
   // ── UI 偏好（字号档位等） ──
   getUiPrefs: (): Promise<{ ok: boolean; data?: UiPreferences; error?: string }> =>
     ipcRenderer.invoke(IPC.UI_GET_PREFS),
+  // 浮窗里的 Markdown 也走 CodeBlock：与主窗口共用同一份展开态记忆
+  getCodeBlockStates: (): Promise<{ ok: boolean; data?: Record<string, boolean>; error?: string }> =>
+    ipcRenderer.invoke(IPC.CODE_BLOCK_STATE_GET),
+  setCodeBlockState: (key: string, expanded: boolean): Promise<{ ok: boolean; error?: string }> =>
+    ipcRenderer.invoke(IPC.CODE_BLOCK_STATE_SET, { key, expanded }),
 
   // ── Providers / Assistants ──
   listProviders: (): Promise<ProviderRecord[]> =>

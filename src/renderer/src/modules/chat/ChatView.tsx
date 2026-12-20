@@ -32,6 +32,7 @@ import { hasUsableModel } from '../../utils/provider-pick'
 import { daySeparatorLabel, isDifferentDay, fileTimestamp } from '../../utils/time'
 import { exportConversationAsPng, readExportImageWidth } from '../../utils/export-image'
 import { rangeBetween, mergeRange } from '../../utils/message-select'
+import { movePinnedId } from '../../utils/pinned-order'
 import { hasIpcFailed, ipcFailText, reportIpcError } from '../../utils/ipc'
 import { errText } from '../../utils/error'
 
@@ -314,6 +315,14 @@ interface Props {
   onRemind?: (messageId: string, fireAt: number, repeatRule?: ReminderRepeatRule) => void
   /** 切换消息置顶（IPC 落库由父级负责） */
   onTogglePin?: (id: string, pinned: boolean) => void
+  /** 置顶列表（独立查询通道；缺省回退 messages.filter，兼容未接线的旧调用） */
+  pinnedMessages?: MessageRecord[]
+  /** 置顶列表读取失败提示（独立通道失败时在横幅内显示一句 + 重试） */
+  pinnedReadErr?: string | null
+  /** 重试读取置顶列表 */
+  onRetryPinned?: () => void
+  /** 拖拽重排置顶消息（传完整 id 顺序） */
+  onReorderPinned?: (ids: string[]) => void
   /** 模式 4 降级提示：这些 messageId 是 Ollama 明确失败后自动切云端的，要在气泡上显示灰色提示 */
   fromFallbackIds?: Set<string>
   /** 路线②阶段 4：messageId → 本轮模板能力引用（仅套用轮次有，气泡上显示灰色核验） */
@@ -395,6 +404,10 @@ export const ChatView: React.FC<Props> = ({
   onSetSystemPromptOverride,
   onRemind,
   onTogglePin,
+  pinnedMessages,
+  pinnedReadErr,
+  onRetryPinned,
+  onReorderPinned,
   fromFallbackIds,
   capabilityRefsById,
   routeMetaById
@@ -729,8 +742,11 @@ export const ChatView: React.FC<Props> = ({
 
   /** 置顶横幅展开态（默认最多展示 3 条，超出折叠） */
   const [pinsExpanded, setPinsExpanded] = useState(false)
-  /** 置顶列表从 messages 派生（与星标同源，本地 map 更新即同步） */
-  const pinnedList = useMemo(() => messages.filter((m) => m.pinned), [messages])
+  /** 置顶列表：优先独立查询通道（分页外老置顶也能进横幅），缺省回退已加载消息派生 */
+  const pinnedList = useMemo(
+    () => pinnedMessages ?? messages.filter((m) => m.pinned),
+    [pinnedMessages, messages]
+  )
   /** 置顶横幅点击定位：与搜索跳转同口径（滚动居中 + 高亮 2s） */
   const jumpToPinned = useCallback(
     (id: string) => {
@@ -744,6 +760,20 @@ export const ChatView: React.FC<Props> = ({
     },
     [renderedTurns, virtualizer, trackTimer]
   )
+  /** 置顶横幅拖拽排序：仅非只读且父级提供回调时启用 */
+  const canReorderPins = !readonly && !!onReorderPinned
+  const [pinDragId, setPinDragId] = useState<string | null>(null)
+  const [pinOverId, setPinOverId] = useState<string | null>(null)
+  const dropPinnedOn = (targetId: string) => {
+    const dragId = pinDragId
+    setPinDragId(null)
+    setPinOverId(null)
+    if (!dragId || !onReorderPinned) return
+    const ids = pinnedList.map((m) => m.id)
+    const next = movePinnedId(ids, dragId, targetId)
+    if (next === ids) return
+    onReorderPinned(next)
+  }
 
   /** 批次标识：有 batchId 用 batchId，旧数据退化为下标 */
   const batchKeyOf = (batch: MessageRecord[], idx: number): string => batch[0]?.batchId ?? `legacy:${idx}`
@@ -1262,12 +1292,84 @@ export const ChatView: React.FC<Props> = ({
         </div>
       )}
 
-      {/* 置顶横幅：会话内钉住的关键消息（固定不随滚动，最多 3 条超出折叠） */}
-      {pinnedList && pinnedList.length > 0 && (
+      {/* 置顶横幅：会话内钉住的关键消息（固定不随滚动，最多 3 条超出折叠；非只读可拖拽排序） */}
+      {(pinnedList.length > 0 || pinnedReadErr) && (
         <div className="shrink-0 border-b border-[var(--color-border)] bg-[var(--color-sidebar)] px-4 py-1.5">
           <div className="max-w-5xl mx-auto flex flex-col gap-1">
+            {pinnedReadErr && (
+              <div role="alert" className="flex items-center gap-2 text-[11px] text-[var(--color-danger)]">
+                <span className="min-w-0 break-words">{t('chat.pinnedLoadFail', { msg: pinnedReadErr })}</span>
+                {onRetryPinned && (
+                  <button
+                    onClick={onRetryPinned}
+                    className="shrink-0 underline text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+                  >
+                    {t('chat.pinRetry')}
+                  </button>
+                )}
+              </div>
+            )}
             {(pinsExpanded ? pinnedList : pinnedList.slice(0, 3)).map((m) => (
-              <div key={m.id} className="flex items-center gap-2 text-[11px] group/pin">
+              <div
+                key={m.id}
+                data-pin-id={m.id}
+                className={`flex items-center gap-2 text-[11px] group/pin rounded ${
+                  canReorderPins ? 'cursor-grab active:cursor-grabbing' : ''
+                } ${pinDragId === m.id ? 'opacity-50' : ''} ${
+                  pinOverId === m.id && pinDragId && pinDragId !== m.id
+                    ? 'ring-1 ring-[var(--color-accent)]'
+                    : ''
+                }`}
+                draggable={canReorderPins}
+                onDragStart={
+                  canReorderPins
+                    ? (e) => {
+                        e.dataTransfer.effectAllowed = 'move'
+                        e.dataTransfer.setData('text/plain', m.id)
+                        setPinDragId(m.id)
+                      }
+                    : undefined
+                }
+                onDragOver={
+                  canReorderPins
+                    ? (e) => {
+                        e.preventDefault()
+                        e.dataTransfer.dropEffect = 'move'
+                        setPinOverId((prev) => (prev === m.id ? prev : m.id))
+                      }
+                    : undefined
+                }
+                onDragLeave={
+                  canReorderPins
+                    ? () => setPinOverId((prev) => (prev === m.id ? null : prev))
+                    : undefined
+                }
+                onDrop={
+                  canReorderPins
+                    ? (e) => {
+                        e.preventDefault()
+                        dropPinnedOn(m.id)
+                      }
+                    : undefined
+                }
+                onDragEnd={
+                  canReorderPins
+                    ? () => {
+                        setPinDragId(null)
+                        setPinOverId(null)
+                      }
+                    : undefined
+                }
+              >
+                {canReorderPins && (
+                  <span
+                    aria-hidden
+                    title={t('chat.pinDragHint')}
+                    className="shrink-0 text-[var(--color-text-muted)] select-none"
+                  >
+                    ⋮⋮
+                  </span>
+                )}
                 <button
                   onClick={() => jumpToPinned(m.id)}
                   className="flex-1 min-w-0 text-left flex items-center gap-1.5 text-[var(--color-text-muted)] hover:text-[var(--color-text)] transition-colors"

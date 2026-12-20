@@ -10,11 +10,11 @@ import {
 import { isPortableRuntime } from '../../portable'
 import { getMachineId } from '../../steward/machine'
 import { appConfigRepo } from '../../db/repositories/app-config.repo'
-import { getUiPreferences, readStoredUiTheme, reportRendererTheme, setUiPreferences, setUiTheme, type UiTheme } from '../../ui-preferences'
+import { getUiPreferences, readStoredUiTheme, reportRendererTheme, setUiPreferences, setUiTheme, getCodeBlockStates, setCodeBlockState, type UiTheme } from '../../ui-preferences'
 import { isReplyNotifyEnabled, setReplyNotifyEnabled, showReplyNotification } from '../../notify/reply-notify'
 import { safeHandle, argsSchema, z } from '../safe-handle'
 import { UI_THEME_IDS } from '../../../shared/themes'
-import { uiPrefsPatchSchema, sidebarOrderSchema, sidebarPinnedSchema } from '../../../shared/schemas/preferences'
+import { uiPrefsPatchSchema, sidebarOrderSchema, sidebarPinnedSchema, codeBlockStateSetSchema } from '../../../shared/schemas/preferences'
 
 const K_SIDEBAR_ORDER = 'sidebar.order'
 const K_SIDEBAR_PINNED = 'sidebar.pinned'
@@ -111,6 +111,15 @@ export function registerPreferenceHandlers(): void {
     reportRendererTheme(e.sender, theme)
     return { ok: true as const }
   }, argsSchema(z.enum(UI_THEME_IDS)))
+  // 代码块展开态记忆：按内容指纹读写用户手动展开/收起的选择（默认折叠仍由阈值决定）
+  safeHandle(IPC.CODE_BLOCK_STATE_GET, () => ({
+    ok: true as const,
+    data: getCodeBlockStates()
+  }))
+  safeHandle(IPC.CODE_BLOCK_STATE_SET, (_e, payload: { key: string; expanded: boolean }) => {
+    setCodeBlockState(payload.key, payload.expanded)
+    return { ok: true as const }
+  }, argsSchema(codeBlockStateSetSchema))
 
   // ---------- 回复完成系统通知 ----------
   safeHandle(IPC.NOTIFY_REPLY_GET, () => isReplyNotifyEnabled())

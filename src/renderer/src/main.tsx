@@ -16,6 +16,7 @@ import { ToastProvider } from './components/ToastProvider'
 import { AppErrorBoundary } from './components/AppErrorBoundary'
 import { loadAndApplyChatFontSize } from './chat-font'
 import { loadCodeCollapseLines } from './code-collapse'
+import { loadCodeBlockStates } from './code-block-state'
 import { backfillThemeIfUnset } from './theme-boot'
 import {
   parseModuleDeepLink,
@@ -81,6 +82,7 @@ markRendererBoot('renderer:module-loaded')
 // 先应用聊天字号档位，再渲染（异步，可能有极短暂闪烁）
 loadAndApplyChatFontSize()
 loadCodeCollapseLines()
+loadCodeBlockStates()
 
 function renderApp(): void {
   ReactDOM.createRoot(document.getElementById('root')!).render(

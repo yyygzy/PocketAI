@@ -2310,6 +2310,45 @@ const MIGRATIONS: Migration[] = [
           `WHERE status IN ('fired','missed','cancelled') AND history_expires_at IS NULL;`
       )
     }
+  },
+  {
+    version: 99,
+    name: 'add_message_pin_order',
+    up: (db) => {
+      // Iter-64 置顶增强：pin_order 决定顶部横幅里的展示/拖拽顺序；老置顶行默认 0 ⇒ 回退按 created_at 排
+      const cols = db.prepare('PRAGMA table_info(messages)').all() as Array<{ name: string }>
+      if (!cols.some((c) => c.name === 'pin_order')) {
+        db.exec('ALTER TABLE messages ADD COLUMN pin_order INTEGER NOT NULL DEFAULT 0;')
+      }
+      db.exec(
+        'CREATE INDEX IF NOT EXISTS idx_messages_pinned_order ON messages(conversation_id, pinned, pin_order, created_at);'
+      )
+    }
+  },
+  {
+    version: 100,
+    name: 'add_kb_retrieval_log',
+    up: (db) => {
+      // 检索日志持久化（闭环 Iter-70 推迟项）：只存摘要/指纹，不存查询原文与分块正文
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS kb_retrieval_log (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          source TEXT NOT NULL DEFAULT 'other',
+          kb_ids TEXT NOT NULL DEFAULT '[]',
+          query_digest TEXT NOT NULL,
+          query_chars INTEGER NOT NULL DEFAULT 0,
+          ok INTEGER NOT NULL DEFAULT 1,
+          duration_ms INTEGER NOT NULL DEFAULT 0,
+          chunk_count INTEGER NOT NULL DEFAULT 0,
+          top_score REAL,
+          degraded_count INTEGER NOT NULL DEFAULT 0,
+          degradations TEXT NOT NULL DEFAULT '[]',
+          error TEXT,
+          created_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_kb_retrieval_log_created ON kb_retrieval_log(created_at DESC, id DESC);
+      `)
+    }
   }
 ]
 

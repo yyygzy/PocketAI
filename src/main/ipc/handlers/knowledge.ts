@@ -10,6 +10,8 @@ import { kbDocRepo } from '../../db/repositories/kb-doc.repo'
 import { kbChunkRepo } from '../../db/repositories/kb-chunk.repo'
 import { kbAskSessionRepo } from '../../db/repositories/kb-ask-session.repo'
 import { kbSourceRepo } from '../../db/repositories/kb-source.repo'
+import { kbRetrievalLogRepo } from '../../db/repositories/kb-retrieval-log.repo'
+import { setRetrievalLogSink } from '../../knowledge/retrieval-log'
 import { ingestionService } from '../../knowledge/ingestion'
 import { indexQueue } from '../../knowledge/index-queue'
 import { ragService } from '../../knowledge/rag'
@@ -34,7 +36,9 @@ import {
   kbDocGetTextArgsSchema,
   kbDocUpdateTextArgsSchema,
   kbDocRenameArgsSchema,
-  kbRetrieveArgsSchema
+  kbRetrieveArgsSchema,
+  kbRetrievalLogListArgsSchema,
+  kbRetrievalLogClearArgsSchema
 } from '../../../shared/schemas/knowledge'
 import { idSchema } from '../../../shared/schemas/providers'
 import { buildKbAskSessionMarkdown, safeFileName } from '../../../shared/export-markdown'
@@ -112,6 +116,9 @@ async function confirmImportEstimate(
 }
 
 export function registerKnowledgeHandlers(): void {
+  // 检索日志落库 sink：rag 只组装摘要不碰数据库，在这里接上写库（检索日志是旁路，写失败不影响检索）
+  setRetrievalLogSink((evt) => kbRetrievalLogRepo.append(evt))
+
   safeHandle(IPC.KB_LIST, () => kbRepo.list())
   safeHandle(IPC.KB_GET, (_e, id: string) => kbRepo.get(id), argsSchema(idSchema))
   safeHandle(IPC.KB_SAVE, (_e, record: Partial<KnowledgeBase> & { name: string }) => {
@@ -354,12 +361,27 @@ export function registerKnowledgeHandlers(): void {
 
   // ---------- 知识库检索测试 ----------
   safeHandle(IPC.KB_RETRIEVE, async (_e, kbIds: string[], query: string) =>
-    ragService.retrieve(kbIds, query),
+    ragService.retrieve(kbIds, query, { source: 'debug' }),
   kbRetrieveArgsSchema)
   // 检索诊断版：附带来源路/查询变体/命中数（检索测试面板用）
   safeHandle(IPC.KB_RETRIEVE_DEBUG, async (_e, kbIds: string[], query: string) =>
-    ragService.retrieveWithDiagnostics(kbIds, query),
+    ragService.retrieveWithDiagnostics(kbIds, query, { source: 'debug' }),
   kbRetrieveArgsSchema)
+
+  // ---------- 检索日志（跨重启可查；kbId 省略或 null = 全部库） ----------
+  safeHandle(
+    IPC.KB_RETRIEVAL_LOG_LIST,
+    (_e, kbId?: string | null, limit?: number | null) => ({
+      ok: true as const,
+      logs: kbRetrievalLogRepo.list(kbId ?? null, limit ?? undefined)
+    }),
+    argsSchema(kbRetrievalLogListArgsSchema)
+  )
+  safeHandle(
+    IPC.KB_RETRIEVAL_LOG_CLEAR,
+    (_e, kbId?: string | null) => ({ ok: true as const, removed: kbRetrievalLogRepo.clear(kbId ?? null) }),
+    argsSchema(kbRetrievalLogClearArgsSchema)
+  )
 
   // ---------- KB 问答模式（选库即聊，流式生成） ----------
   const kbAskArgsSchema = z.object({

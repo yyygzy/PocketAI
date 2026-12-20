@@ -1,7 +1,14 @@
 // Message 数据访问
 import { randomUUID } from 'node:crypto'
 import { dbService } from '../database'
-import type { MessageRecord, MessageRole, MessageStatus, ChatAttachment, StarredMessageItem } from '../../../shared/types'
+import type {
+  MessageRecord,
+  MessageRole,
+  MessageStatus,
+  ChatAttachment,
+  StarredMessageItem
+} from '../../../shared/types'
+import { MAX_PINNED_MESSAGES_PER_CONVERSATION } from '../../../shared/types'
 
 interface MessageRow {
   id: string
@@ -22,6 +29,8 @@ interface MessageRow {
   starred: number
   /** v40 新增；旧库迁移后必有列，NOT NULL DEFAULT 0 */
   pinned: number
+  /** v99 新增；置顶展示顺序（未置顶为 0；老置顶行为 0 ⇒ 回退按 created_at 排） */
+  pin_order?: number
 }
 
 /** 单条消息正文落库上限：模型/工具/KDF 异常输出不能无限灌进 app.db 与 IPC。 */
@@ -80,6 +89,16 @@ export function rowToRecord(row: MessageRow): MessageRecord {
     starred: !!row.starred,
     pinned: !!row.pinned
   }
+}
+
+/** 置顶列表查询（pin_order 优先；同序老数据按创建时间/插入序兜底） */
+function queryPinnedRows(conversationId: string): MessageRow[] {
+  return dbService
+    .getHandle()
+    .prepare(
+      'SELECT * FROM messages WHERE conversation_id=? AND pinned=1 ORDER BY pin_order ASC, created_at ASC, rowid ASC'
+    )
+    .all(conversationId) as MessageRow[]
 }
 
 export const messageRepo = {
@@ -288,12 +307,56 @@ export const messageRepo = {
       .run(starred ? 1 : 0, id)
   },
 
-  /** 置顶：会话内钉住关键消息（顶部横幅展示） */
+  /**
+   * 置顶：会话内钉住关键消息（顶部横幅展示）。
+   * 上限 MAX_PINNED_MESSAGES_PER_CONVERSATION 条/会话；新置顶追加到末尾（pin_order = 当前最大 + 1）。
+   * 已置顶再置顶幂等（不占新序号、不触发上限）；目标消息不存在时抛错（不再静默成功）。
+   */
   setPinned(id: string, pinned: boolean): void {
-    dbService
-      .getHandle()
-      .prepare('UPDATE messages SET pinned=? WHERE id=?')
-      .run(pinned ? 1 : 0, id)
+    const db = dbService.getHandle()
+    const row = db.prepare('SELECT conversation_id, pinned FROM messages WHERE id=?').get(id) as
+      | { conversation_id: string; pinned: number }
+      | undefined
+    if (!row) throw new Error('消息不存在')
+    if (!pinned) {
+      db.prepare('UPDATE messages SET pinned=0, pin_order=0 WHERE id=?').run(id)
+      return
+    }
+    if (row.pinned) return
+    const count = db
+      .prepare('SELECT COUNT(*) AS c FROM messages WHERE conversation_id=? AND pinned=1')
+      .get(row.conversation_id) as { c: number }
+    if (count.c >= MAX_PINNED_MESSAGES_PER_CONVERSATION) {
+      throw new Error(`置顶消息已达上限（${MAX_PINNED_MESSAGES_PER_CONVERSATION} 条）`)
+    }
+    const max = db
+      .prepare('SELECT COALESCE(MAX(pin_order), 0) AS m FROM messages WHERE conversation_id=? AND pinned=1')
+      .get(row.conversation_id) as { m: number }
+    db.prepare('UPDATE messages SET pinned=1, pin_order=? WHERE id=?').run(max.m + 1, id)
+  },
+
+  /** 置顶列表：按 pin_order 独立查询（不受消息分页影响），同序老数据按创建时间/插入序兜底 */
+  listPinned(conversationId: string): MessageRecord[] {
+    return queryPinnedRows(conversationId).map(rowToRecord)
+  },
+
+  /**
+   * 置顶排序：orderedIds 必须是该会话当前全部置顶消息 id 的一个排列（无重复、不缺项、不越会话）。
+   * 集合不一致直接抛错，不写半截顺序；校验通过后在一个事务内重写 1..n。
+   */
+  reorderPinned(conversationId: string, orderedIds: string[]): void {
+    const currentIds = queryPinnedRows(conversationId).map((r) => r.id)
+    const unique = Array.from(new Set(orderedIds))
+    if (unique.length !== orderedIds.length) throw new Error('置顶排序参数含重复消息')
+    if (unique.length !== currentIds.length || unique.some((id) => !currentIds.includes(id))) {
+      throw new Error('置顶列表已变化，请刷新后重试')
+    }
+    const db = dbService.getHandle()
+    const tx = db.transaction(() => {
+      const stmt = db.prepare('UPDATE messages SET pin_order=? WHERE id=? AND conversation_id=? AND pinned=1')
+      unique.forEach((id, i) => stmt.run(i + 1, id, conversationId))
+    })
+    tx()
   },
 
   /** 收藏列表：跨会话统一查看，时间倒序；会话已删除时标题兜底空串 */

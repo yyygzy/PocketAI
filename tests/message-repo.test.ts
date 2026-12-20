@@ -11,7 +11,11 @@ const { state } = vi.hoisted(() => ({
   state: {
     lastSql: '',
     lastParams: [] as unknown[],
-    rows: [] as unknown[]
+    rows: [] as unknown[],
+    runLog: [] as Array<{ sql: string; params: unknown[] }>,
+    getRow: undefined as unknown,
+    countRow: undefined as unknown,
+    maxRow: undefined as unknown
   }
 }))
 
@@ -28,7 +32,16 @@ vi.mock('../src/main/db/database', () => ({
           run: (...params: unknown[]) => {
             state.lastSql = sql
             state.lastParams = params
+            state.runLog.push({ sql, params })
             return { changes: 1 }
+          },
+          get: (...params: unknown[]) => {
+            state.lastSql = sql
+            state.lastParams = params
+            if (sql.includes('SELECT conversation_id, pinned')) return state.getRow
+            if (sql.includes('COUNT(*)')) return state.countRow
+            if (sql.includes('COALESCE(MAX')) return state.maxRow
+            return undefined
           }
         }
       },
@@ -38,11 +51,16 @@ vi.mock('../src/main/db/database', () => ({
 }))
 
 import { rowToRecord, messageRepo, MAX_MESSAGE_CONTENT_CHARS } from '../src/main/db/repositories/message.repo'
+import { MAX_PINNED_MESSAGES_PER_CONVERSATION } from '../src/shared/types'
 
 beforeEach(() => {
   state.lastSql = ''
   state.lastParams = []
   state.rows = []
+  state.runLog = []
+  state.getRow = undefined
+  state.countRow = undefined
+  state.maxRow = undefined
 })
 
 const baseRow = {
@@ -286,16 +304,91 @@ describe('setStarred — 收藏标记写入', () => {
   })
 })
 
-describe('setPinned — 置顶标记写入', () => {
-  it('pinned=true → UPDATE pinned=1', () => {
+describe('setPinned — 置顶标记写入（上限 + pin_order 追加）', () => {
+  it('pinned=true → 校验存在/未置顶/未达上限后写 pinned=1, pin_order=max+1', () => {
+    state.getRow = { conversation_id: 'c1', pinned: 0 }
+    state.countRow = { c: 2 }
+    state.maxRow = { m: 2 }
     messageRepo.setPinned('m1', true)
-    expect(state.lastSql).toContain('UPDATE messages SET pinned=?')
-    expect(state.lastParams).toEqual([1, 'm1'])
+    expect(state.lastSql).toContain('UPDATE messages SET pinned=1, pin_order=? WHERE id=?')
+    expect(state.lastParams).toEqual([3, 'm1'])
   })
 
-  it('pinned=false → UPDATE pinned=0', () => {
+  it('pinned=false → UPDATE pinned=0, pin_order=0', () => {
+    state.getRow = { conversation_id: 'c1', pinned: 1 }
     messageRepo.setPinned('m2', false)
-    expect(state.lastParams).toEqual([0, 'm2'])
+    expect(state.lastSql).toContain('UPDATE messages SET pinned=0, pin_order=0 WHERE id=?')
+    expect(state.lastParams).toEqual(['m2'])
+  })
+
+  it('已置顶再置顶幂等：不占新 pin_order、不触发上限检查', () => {
+    state.getRow = { conversation_id: 'c1', pinned: 1 }
+    state.countRow = { c: MAX_PINNED_MESSAGES_PER_CONVERSATION }
+    messageRepo.setPinned('m1', true)
+    expect(state.lastSql).not.toContain('UPDATE messages')
+    expect(state.runLog).toHaveLength(0)
+  })
+
+  it('同会话置顶已达上限 → 抛错且不写库', () => {
+    state.getRow = { conversation_id: 'c1', pinned: 0 }
+    state.countRow = { c: MAX_PINNED_MESSAGES_PER_CONVERSATION }
+    expect(() => messageRepo.setPinned('m1', true)).toThrow(
+      `置顶消息已达上限（${MAX_PINNED_MESSAGES_PER_CONVERSATION} 条）`
+    )
+    expect(state.runLog).toHaveLength(0)
+  })
+
+  it('消息不存在 → 抛错（不再静默成功）', () => {
+    state.getRow = undefined
+    expect(() => messageRepo.setPinned('missing', true)).toThrow('消息不存在')
+    expect(state.runLog).toHaveLength(0)
+  })
+})
+
+describe('listPinned — 置顶列表独立查询', () => {
+  it('按会话过滤 pinned=1 且按 pin_order/created_at/rowid 排序', () => {
+    state.rows = [
+      { ...baseRow, id: 'p1', pinned: 1, pin_order: 1 },
+      { ...baseRow, id: 'p2', pinned: 1, pin_order: 2 }
+    ]
+    const list = messageRepo.listPinned('c1')
+    expect(state.lastSql).toContain('conversation_id=? AND pinned=1')
+    expect(state.lastSql).toContain('ORDER BY pin_order ASC, created_at ASC, rowid ASC')
+    expect(state.lastParams).toEqual(['c1'])
+    expect(list.map((m) => m.id)).toEqual(['p1', 'p2'])
+    expect(list.every((m) => m.pinned)).toBe(true)
+  })
+})
+
+describe('reorderPinned — 置顶拖拽排序', () => {
+  it('id 集合与当前置顶一致 → 事务内按顺序重写 1..n', () => {
+    state.rows = [
+      { ...baseRow, id: 'p1', pinned: 1, pin_order: 1 },
+      { ...baseRow, id: 'p2', pinned: 1, pin_order: 2 }
+    ]
+    messageRepo.reorderPinned('c1', ['p2', 'p1'])
+    expect(state.runLog).toHaveLength(2)
+    expect(state.runLog[0]!.sql).toContain(
+      'UPDATE messages SET pin_order=? WHERE id=? AND conversation_id=? AND pinned=1'
+    )
+    expect(state.runLog[0]!.params).toEqual([1, 'p2', 'c1'])
+    expect(state.runLog[1]!.params).toEqual([2, 'p1', 'c1'])
+  })
+
+  it('含重复 id → 抛错且不写库', () => {
+    state.rows = [
+      { ...baseRow, id: 'p1', pinned: 1, pin_order: 1 },
+      { ...baseRow, id: 'p2', pinned: 1, pin_order: 2 }
+    ]
+    expect(() => messageRepo.reorderPinned('c1', ['p1', 'p1'])).toThrow('置顶排序参数含重复消息')
+    expect(state.runLog).toHaveLength(0)
+  })
+
+  it('缺项/多项/跨会话 id → 抛错且不写库', () => {
+    state.rows = [{ ...baseRow, id: 'p1', pinned: 1, pin_order: 1 }]
+    expect(() => messageRepo.reorderPinned('c1', ['p1', 'other'])).toThrow('置顶列表已变化，请刷新后重试')
+    expect(() => messageRepo.reorderPinned('c1', [])).toThrow('置顶列表已变化，请刷新后重试')
+    expect(state.runLog).toHaveLength(0)
   })
 })
 

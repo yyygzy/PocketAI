@@ -9,6 +9,7 @@ import { mountWithProviders, stubPocketai } from './helpers/renderer'
 import { Markdown } from '../src/renderer/src/modules/chat/Markdown'
 import { CODE_COLLAPSE_THRESHOLD } from '../src/renderer/src/utils/code-block'
 import { setCodeCollapseLines as setThresholdRaw } from '../src/renderer/src/code-collapse'
+import { resetCodeBlockStates } from '../src/renderer/src/code-block-state'
 
 /** 改阈值要走 act：订阅者通知在 React 批量更新之外，不包一层 DOM 不会重渲染 */
 function setCodeCollapseLines(v: unknown): void {
@@ -32,6 +33,8 @@ function mountCode(lines: number): void {
 
 beforeEach(() => {
   setCodeCollapseLines(CODE_COLLAPSE_THRESHOLD)
+  // 展开态记忆是模块级快照，会跨用例残留（同内容 30 行块）；每个用例从空记忆开始
+  resetCodeBlockStates()
 })
 
 describe('Markdown 代码块折叠阈值', () => {

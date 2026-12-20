@@ -9,6 +9,7 @@ import type {
   KbIngestStatus,
   KbSource,
   KbSourceRefreshResult,
+  RetrievalLogRecord,
   RetrievalResult
 } from '../../shared/types'
 
@@ -98,5 +99,16 @@ export function createKnowledgeApi(IPC: typeof import('../../shared/types').IPC)
       ipcRenderer.invoke(IPC.KB_RETRIEVE, kbIds, query),
     retrieveKbDebug: (kbIds: string[], query: string): Promise<{ result: RetrievalResult; diagnostics: import('../../shared/types').RetrievalDiagnostics }> =>
       ipcRenderer.invoke(IPC.KB_RETRIEVE_DEBUG, kbIds, query),
+    /** 最近检索日志（跨重启可查）；kbId 为空=全部库，limit 为空=默认条数 */
+    listRetrievalLogs: (
+      kbId?: string | null,
+      limit?: number | null
+    ): Promise<{ ok: true; logs: RetrievalLogRecord[] } | { ok: false; error: string }> =>
+      ipcRenderer.invoke(IPC.KB_RETRIEVAL_LOG_LIST, kbId ?? null, limit ?? null),
+    /** 清空检索日志；kbId 为空=全部清空 */
+    clearRetrievalLogs: (
+      kbId?: string | null
+    ): Promise<{ ok: true; removed: number } | { ok: false; error: string }> =>
+      ipcRenderer.invoke(IPC.KB_RETRIEVAL_LOG_CLEAR, kbId ?? null),
   }
 }

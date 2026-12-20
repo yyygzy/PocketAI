@@ -13,10 +13,17 @@ import { lexicalRerank } from './lexical-rerank'
 import { assembleChunks } from './chunk-assembly'
 import { recordPerf, logPerfDebug } from '../steward/perf-probe'
 import { noteRetrievalDegradation } from './retrieval-degrade'
+import { recordRetrievalLog } from './retrieval-log'
 import { errMsg } from '../error'
 import { tryIsPrivacyLocalEnabled } from '../agent/privacy-divert-lazy'
 import { mustSkipCloudEmbedding, PRIVACY_EMBEDDING_SKIP_REASON } from '../../shared/kb-privacy'
-import type { RetrievalDegradation, RetrievedChunk, RetrievalDiagnostics, RetrievalResult } from '../../shared/types'
+import type {
+  RetrievalDegradation,
+  RetrievalDiagnostics,
+  RetrievalLogSource,
+  RetrievalResult,
+  RetrievedChunk
+} from '../../shared/types'
 
 /** 检索总耗时入慢操作缓冲的阈值 */
 const SLOW_RETRIEVE_MS = 800
@@ -27,6 +34,8 @@ export interface RetrieveOptions {
   topK?: number
   /** 显式指定最终注入条数；不传则取各库 topN 的最大值 */
   topN?: number
+  /** 本次检索的触发来源（写检索日志用）；不传按 other 记 */
+  source?: RetrievalLogSource
 }
 
 /** 兜底值：仅用于「一个库都没选」或库记录缺字段时，正常路径下每库都有自己的配置 */
@@ -195,7 +204,37 @@ class RAGService {
     query: string,
     opts: RetrieveOptions = {}
   ): Promise<RetrievalResult> {
-    return this.retrieveInternal(kbIds, query, opts, null)
+    const t0 = performance.now()
+    const degraded: RetrievalDegradation[] = []
+    const source = opts.source ?? 'other'
+    try {
+      const result = await this.retrieveInternal(kbIds, query, opts, null, degraded)
+      recordRetrievalLog({
+        source,
+        kbIds,
+        query,
+        ok: true,
+        durationMs: performance.now() - t0,
+        chunkCount: result.chunks.length,
+        topScore: result.chunks.length ? Math.max(...result.chunks.map((c) => c.score)) : null,
+        degradations: degraded,
+        error: null
+      })
+      return result
+    } catch (e) {
+      recordRetrievalLog({
+        source,
+        kbIds,
+        query,
+        ok: false,
+        durationMs: performance.now() - t0,
+        chunkCount: 0,
+        topScore: null,
+        degradations: degraded,
+        error: errMsg(e, '未知错误')
+      })
+      throw e
+    }
   }
 
   /**
@@ -220,12 +259,42 @@ class RAGService {
       dedupedChunks: 0,
       degradations: []
     }
-    const result = await this.retrieveInternal(kbIds, query, opts, diagnostics)
+    const t0 = performance.now()
+    const degraded: RetrievalDegradation[] = []
+    const source = opts.source ?? 'debug'
+    let result: RetrievalResult
+    try {
+      result = await this.retrieveInternal(kbIds, query, opts, diagnostics, degraded)
+    } catch (e) {
+      recordRetrievalLog({
+        source,
+        kbIds,
+        query,
+        ok: false,
+        durationMs: performance.now() - t0,
+        chunkCount: 0,
+        topScore: null,
+        degradations: degraded,
+        error: errMsg(e, '未知错误')
+      })
+      throw e
+    }
     // 路线③阶段3：诊断里补上「按默认预算装配后实际注入多少」，命中数不等于最终注入数
     const budgeted = this.buildContextWithinBudget(result.chunks)
     diagnostics.contextTruncated = budgeted.truncated
     diagnostics.contextChars = budgeted.text.length
     diagnostics.contextInjectedChunks = budgeted.chunks.length
+    recordRetrievalLog({
+      source,
+      kbIds,
+      query,
+      ok: true,
+      durationMs: performance.now() - t0,
+      chunkCount: result.chunks.length,
+      topScore: result.chunks.length ? Math.max(...result.chunks.map((c) => c.score)) : null,
+      degradations: degraded,
+      error: null
+    })
     return { result, diagnostics }
   }
 
@@ -234,7 +303,8 @@ class RAGService {
     kbIds: string[],
     query: string,
     opts: RetrieveOptions,
-    diag: RetrievalDiagnostics | null
+    diag: RetrievalDiagnostics | null,
+    degradedOut: RetrievalDegradation[]
   ): Promise<RetrievalResult> {
     const tTotal = performance.now()
     let hydeMs = 0
@@ -289,6 +359,7 @@ class RAGService {
       const key = `${d.stage}|${d.kbId ?? ''}|${d.reason}`
       if (degradedKeys.has(key)) return
       degradedKeys.add(key)
+      degradedOut.push(d)
       diag?.degradations.push(d)
       noteRetrievalDegradation(d, ms)
     }

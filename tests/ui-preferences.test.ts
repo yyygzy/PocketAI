@@ -29,7 +29,7 @@ vi.mock('electron', () => ({
 }))
 vi.mock('../src/main/db/repositories/app-config.repo', () => ({ appConfigRepo: mocks.appConfigRepo }))
 
-import { clampOpacity, getUiPreferences, setUiPreferences, MIN_OPACITY, MAX_OPACITY, MAX_PREFERENCE_ID_CHARS, normalizeCodeCollapseLines, DEFAULT_CODE_COLLAPSE_LINES, MAX_CODE_COLLAPSE_LINES, getUiTheme, readStoredUiTheme, windowBackground, setUiTheme, normalizeUiTheme, markThemedWindow, hasStoredUiTheme, awaitRendererTheme, reportRendererTheme } from '../src/main/ui-preferences'
+import { clampOpacity, getUiPreferences, setUiPreferences, MIN_OPACITY, MAX_OPACITY, MAX_PREFERENCE_ID_CHARS, normalizeCodeCollapseLines, DEFAULT_CODE_COLLAPSE_LINES, MAX_CODE_COLLAPSE_LINES, getUiTheme, readStoredUiTheme, windowBackground, setUiTheme, normalizeUiTheme, markThemedWindow, hasStoredUiTheme, awaitRendererTheme, reportRendererTheme, getCodeBlockStates, setCodeBlockState, MAX_CODE_BLOCK_STATE_ENTRIES } from '../src/main/ui-preferences'
 import { DEFAULT_EXPORT_IMAGE_WIDTH, MAX_EXPORT_IMAGE_WIDTH, MIN_EXPORT_IMAGE_WIDTH, normalizeExportImageWidth } from '../src/shared/types'
 
 beforeEach(() => {
@@ -325,6 +325,63 @@ describe('代码块折叠阈值持久化', () => {
   it('KV 被外部写脏 → 读回默认', () => {
     mocks.store.set('ui.code_collapse_lines', 'not-a-number')
     expect(getUiPreferences().codeCollapseLines).toBe(DEFAULT_CODE_COLLAPSE_LINES)
+  })
+})
+
+describe('代码块展开态记忆（ui.code_block_state）', () => {
+  const keyOf = (i: number): string => i.toString(16).padStart(16, '0')
+
+  it('未配置 → 空表（默认折叠规则不受影响）', () => {
+    expect(getCodeBlockStates()).toEqual({})
+  })
+
+  it('写入后读回原值；同一指纹再次写入覆盖且不重复', () => {
+    setCodeBlockState(keyOf(1), true)
+    setCodeBlockState(keyOf(2), false)
+    expect(getCodeBlockStates()).toEqual({ [keyOf(1)]: true, [keyOf(2)]: false })
+
+    setCodeBlockState(keyOf(1), false)
+    expect(getCodeBlockStates()).toEqual({ [keyOf(1)]: false, [keyOf(2)]: false })
+    const raw = JSON.parse(mocks.store.get('ui.code_block_state') ?? '{}') as { entries: unknown[] }
+    expect(raw.entries).toHaveLength(2)
+  })
+
+  it('非法指纹直接拒绝，不写库', () => {
+    expect(() => setCodeBlockState('not-a-key', true)).toThrow()
+    expect(() => setCodeBlockState('ABCDEF0123456789', true)).toThrow()
+    expect(mocks.store.has('ui.code_block_state')).toBe(false)
+  })
+
+  it('坏 JSON / 非法条目一律清洗，不抛错', () => {
+    mocks.store.set('ui.code_block_state', '{oops')
+    expect(getCodeBlockStates()).toEqual({})
+    mocks.store.set(
+      'ui.code_block_state',
+      JSON.stringify({
+        v: 1,
+        entries: [
+          [keyOf(1), true],
+          ['bad-key', false],
+          [keyOf(2), 'yes'],
+          [keyOf(3), false],
+          [keyOf(1), false]
+        ]
+      })
+    )
+    // 重复键以靠后的为准
+    expect(getCodeBlockStates()).toEqual({ [keyOf(1)]: false, [keyOf(3)]: false })
+  })
+
+  it('超过上限按最近使用裁剪：只保留最后写入的 MAX 条', () => {
+    for (let i = 0; i < MAX_CODE_BLOCK_STATE_ENTRIES + 5; i++) {
+      setCodeBlockState(keyOf(i), i % 2 === 0)
+    }
+    const states = getCodeBlockStates()
+    expect(Object.keys(states)).toHaveLength(MAX_CODE_BLOCK_STATE_ENTRIES)
+    expect(states[keyOf(0)]).toBeUndefined()
+    expect(states[keyOf(4)]).toBeUndefined()
+    expect(states[keyOf(5)]).toBe(false)
+    expect(states[keyOf(MAX_CODE_BLOCK_STATE_ENTRIES + 4)]).toBe(true)
   })
 })
 

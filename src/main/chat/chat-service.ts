@@ -496,7 +496,7 @@ class ChatService {
     if (shouldRetrieve && allKbIds.length > 0) {
       const tKb = performance.now()
       try {
-        const result = await ragService.retrieve(allKbIds, content)
+        const result = await ragService.retrieve(allKbIds, content, { source: 'chat' })
         // 路线③ 阶段3：按字符预算注入，超预算的靠后分块不注入，sources 只对实际注入的分块
         const budgeted = ragService.buildContextWithinBudget(result.chunks)
         knowledgeContext = budgeted.text

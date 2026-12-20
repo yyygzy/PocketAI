@@ -133,6 +133,12 @@ export function createUiWindowApi(IPC: typeof import('../../shared/types').IPC) 
     /** 首帧主题上报：theme-init.js 在绘制前调用，主进程据此先改窗口底色再显示（首启不闪深色） */
     reportWindowTheme: (theme: UiTheme): Promise<{ ok: boolean }> =>
       ipcRenderer.invoke(IPC.UI_REPORT_THEME, theme),
+    /** 代码块展开态记忆：读取用户手动展开/收起过的块（内容指纹 → 是否展开） */
+    getCodeBlockStates: (): Promise<{ ok: boolean; data?: import('../../shared/types').CodeBlockStateMap; error?: string }> =>
+      ipcRenderer.invoke(IPC.CODE_BLOCK_STATE_GET),
+    /** 代码块展开态记忆：记住单块的手动展开/收起选择 */
+    setCodeBlockState: (key: string, expanded: boolean): Promise<{ ok: boolean; error?: string }> =>
+      ipcRenderer.invoke(IPC.CODE_BLOCK_STATE_SET, { key, expanded }),
 
     // ---------- 回复完成系统通知 ----------
     getReplyNotifyEnabled: (): Promise<boolean> =>

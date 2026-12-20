@@ -70,7 +70,7 @@ class KbAskService {
         err instanceof Error && (err.name === 'AbortError' || /abort/i.test(err.message))
 
       try {
-        const { chunks } = await ragService.retrieve(kbIds, question)
+        const { chunks } = await ragService.retrieve(kbIds, question, { source: 'ask' })
         // 路线③ 阶段3：按字符预算注入，sources 只对实际注入的分块
         const budgeted = ragService.buildContextWithinBudget(chunks)
         const sources = chunksToSources(budgeted.chunks)

@@ -1636,7 +1636,7 @@ class AgentEngine {
       if (shouldRetrieve && kbIds.length > 0) {
         const tKb = performance.now()
         try {
-          const result = await ragService.retrieve(kbIds, content)
+          const result = await ragService.retrieve(kbIds, content, { source: 'agent' })
           // 路线③ 阶段3：按字符预算注入，超预算的靠后分块不注入，sources 只对实际注入的分块
           const budgeted = ragService.buildContextWithinBudget(result.chunks)
           knowledgeContext = budgeted.text

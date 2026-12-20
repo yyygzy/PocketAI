@@ -7,9 +7,9 @@
 
 import { BrowserWindow, nativeTheme, type WebContents } from 'electron'
 import { appConfigRepo } from './db/repositories/app-config.repo'
-import type { UiPreferences, ChatFontSize } from '../shared/types'
+import type { UiPreferences, ChatFontSize, CodeBlockStateMap } from '../shared/types'
 import { normalizeExportImageWidth } from '../shared/types'
-import { uiPrefsPatchSchema } from '../shared/schemas/preferences'
+import { CODE_BLOCK_KEY_RE, uiPrefsPatchSchema } from '../shared/schemas/preferences'
 import {
   DEFAULT_UI_THEME,
   isUiTheme,
@@ -111,6 +111,57 @@ export function setUiPreferences(patch: Partial<UiPreferences>): UiPreferences {
   const next = getUiPreferences()
   applyOpacityToMainWindows(next.opacity)
   return next
+}
+
+// ─── 代码块展开态记忆 ─────────────────────────────────────────
+//
+// ui.code_block_state：用户手动展开/收起过的代码块，按「语言+内容」指纹记忆。
+// 只记显式选择；默认折叠仍由阈值决定（重启/重挂后保持用户的选择）。
+// 存数组（旧→新）以便按最近使用裁剪到 MAX_CODE_BLOCK_STATE_ENTRIES。
+
+const K_CODE_BLOCK_STATE = 'ui.code_block_state'
+export const MAX_CODE_BLOCK_STATE_ENTRIES = 500
+
+type CodeBlockStateEntry = [string, boolean]
+
+/** 读 KV 并清洗：坏 JSON/非法键/非布尔值/重复键（后者覆盖前者）一律过滤，超限保留最近的 */
+function readCodeBlockStateEntries(): CodeBlockStateEntry[] {
+  const raw = appConfigRepo.get(K_CODE_BLOCK_STATE)
+  if (!raw) return []
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return []
+  }
+  if (!parsed || typeof parsed !== 'object') return []
+  const entries = (parsed as { entries?: unknown }).entries
+  if (!Array.isArray(entries)) return []
+  const dedup = new Map<string, boolean>()
+  for (const item of entries) {
+    if (!Array.isArray(item) || item.length < 2) continue
+    const [k, v] = item
+    if (typeof k !== 'string' || !CODE_BLOCK_KEY_RE.test(k) || typeof v !== 'boolean') continue
+    dedup.delete(k)
+    dedup.set(k, v)
+  }
+  return Array.from(dedup.entries()).slice(-MAX_CODE_BLOCK_STATE_ENTRIES)
+}
+
+/** 读取代码块展开态记忆（坏数据一律清洗，不抛错） */
+export function getCodeBlockStates(): CodeBlockStateMap {
+  const out: CodeBlockStateMap = {}
+  for (const [k, expanded] of readCodeBlockStateEntries()) out[k] = expanded
+  return out
+}
+
+/** 记住某个代码块的手动展开/收起选择；按最近使用裁剪到上限 */
+export function setCodeBlockState(key: string, expanded: boolean): void {
+  if (!CODE_BLOCK_KEY_RE.test(key)) throw new Error('代码块指纹非法')
+  const entries = readCodeBlockStateEntries().filter(([k]) => k !== key)
+  entries.push([key, expanded])
+  const trimmed = entries.slice(-MAX_CODE_BLOCK_STATE_ENTRIES)
+  appConfigRepo.set(K_CODE_BLOCK_STATE, JSON.stringify({ v: 1, entries: trimmed }))
 }
 
 /** 对所有主窗口应用透明度（排除浮窗 / 解锁窗） */

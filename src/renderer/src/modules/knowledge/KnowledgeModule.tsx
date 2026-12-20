@@ -11,6 +11,8 @@ import type {
   KbSource,
   RetrievedChunk,
   RetrievalDiagnostics,
+  RetrievalLogRecord,
+  RetrievalLogSource,
   ProviderRecord
 } from '../../../../shared/types'
 import { BUILTIN_EMBED_PROVIDER_ID, BUILTIN_EMBED_MODEL } from '../../../../shared/types'
@@ -1915,15 +1917,88 @@ function highlightQuery(content: string, query: string): React.ReactNode[] {
   return nodes
 }
 
+/** 检索记录区一次取最近多少条 */
+const RETRIEVAL_LOG_LIMIT = 20
+
 // 导出仅为可测：整模块没有挂载先例（依赖太多），而这个子组件只吃 kbId/topN + 一条 IPC，
 // 挂得起——界面断言（降级徽标、阈值滤掉条数、sim 数值）就靠它搬进 CI。
 export const RetrievalTest: React.FC<{ kbId: string; topN: number }> = ({ kbId, topN }) => {
   const { t } = useI18n()
+  const { confirm, dialog } = useConfirm()
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<RetrievedChunk[] | null>(null)
   const [diag, setDiag] = useState<RetrievalDiagnostics | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  // 最近检索记录（跨重启可查）：只存摘要/指纹，不存查询原文与分块正文
+  const [logs, setLogs] = useState<RetrievalLogRecord[]>([])
+  const [logsErr, setLogsErr] = useState<{ kind: 'load' | 'clear'; msg: string } | null>(null)
+  const [logsLoading, setLogsLoading] = useState(false)
+  const [clearingLogs, setClearingLogs] = useState(false)
+  const logsSeqRef = useRef(0)
+
+  // 来源标签：逐项字面量 t() 调用，供 i18n 死键扫描识别，也不新增动态 key 调用点
+  const sourceLabel = (source: RetrievalLogSource): string => {
+    switch (source) {
+      case 'chat': return t('kb.logSrcChat')
+      case 'agent': return t('kb.logSrcAgent')
+      case 'ask': return t('kb.logSrcAsk')
+      case 'tool': return t('kb.logSrcTool')
+      case 'debug': return t('kb.logSrcDebug')
+      case 'eval': return t('kb.logSrcEval')
+      default: return t('kb.logSrcOther')
+    }
+  }
+
+  const loadLogs = useCallback(async () => {
+    const seq = ++logsSeqRef.current
+    setLogsLoading(true)
+    setLogsErr(null)
+    try {
+      const r = await window.pocketai.listRetrievalLogs(kbId, RETRIEVAL_LOG_LIMIT)
+      if (seq !== logsSeqRef.current) return
+      if (hasIpcFailed(r)) {
+        setLogsErr({ kind: 'load', msg: ipcFailText(r, t('common.unknownError')) })
+        return
+      }
+      setLogs(r.logs)
+    } catch (e) {
+      if (seq !== logsSeqRef.current) return
+      setLogsErr({ kind: 'load', msg: errText(e) })
+    } finally {
+      if (seq === logsSeqRef.current) setLogsLoading(false)
+    }
+  }, [kbId, t])
+
+  useEffect(() => {
+    setLogs([])
+    setLogsErr(null)
+    void loadLogs()
+    return () => {
+      // 卸载/切库后让在飞请求的回包失效，避免把上一个库的记录画到当前库
+      logsSeqRef.current++
+    }
+  }, [loadLogs])
+
+  const handleClearLogs = async () => {
+    if (clearingLogs) return
+    const ok = await confirm({ message: t('kb.logsClearConfirm'), danger: true })
+    if (!ok) return
+    setClearingLogs(true)
+    setLogsErr(null)
+    try {
+      const r = await window.pocketai.clearRetrievalLogs(kbId)
+      if (hasIpcFailed(r)) {
+        setLogsErr({ kind: 'clear', msg: ipcFailText(r, t('common.unknownError')) })
+        return
+      }
+      await loadLogs()
+    } catch (e) {
+      setLogsErr({ kind: 'clear', msg: errText(e) })
+    } finally {
+      setClearingLogs(false)
+    }
+  }
 
   const handleSearch = async () => {
     // `disabled` 只管得住浏览器真点；Enter 与程序化派发不走它 ⇒ 守卫要在这一层也有一份
@@ -1945,6 +2020,8 @@ export const RetrievalTest: React.FC<{ kbId: string; topN: number }> = ({ kbId, 
       setError(errText(e))
     } finally {
       setLoading(false)
+      // 这次检索已经落库（成功/失败都记），刷新最近记录区
+      void loadLogs()
     }
   }
 
@@ -2091,6 +2168,70 @@ export const RetrievalTest: React.FC<{ kbId: string; topN: number }> = ({ kbId, 
           </p>
         </div>
       )}
+      {/* 最近检索记录：关掉面板/重启后仍能回看每次检索的摘要（查询只显示指纹，不显示原文） */}
+      <div className="mt-3 pt-3 border-t border-[var(--color-border)]">
+        <div className="flex items-center justify-between mb-1">
+          <span className="text-xs font-medium text-[var(--color-text)]">{t('kb.logsTitle')}</span>
+          {logs.length > 0 && (
+            <button
+              onClick={handleClearLogs}
+              disabled={clearingLogs}
+              className="text-[10px] text-[var(--color-text-muted)] hover:text-[var(--color-danger)] disabled:opacity-50"
+            >
+              {t('kb.logsClear')}
+            </button>
+          )}
+        </div>
+        {logsErr && (
+          <p className="text-[10px] text-[var(--color-danger)]">
+            {logsErr.kind === 'clear'
+              ? t('kb.logsClearFail', { msg: logsErr.msg })
+              : t('kb.logsLoadFail', { msg: logsErr.msg })}
+            <button onClick={() => void loadLogs()} className="ml-1 underline">
+              {t('kb.logsRetry')}
+            </button>
+          </p>
+        )}
+        {!logsErr && !logsLoading && logs.length === 0 && (
+          <p className="text-[10px] text-[var(--color-text-muted)]">{t('kb.logsEmpty')}</p>
+        )}
+        {logs.length > 0 && (
+          <ul className="space-y-1">
+            {logs.map((rec) => (
+              <li
+                key={rec.id}
+                className="flex flex-wrap items-center gap-1.5 text-[10px] text-[var(--color-text-muted)]"
+              >
+                <span>{fmtTime(rec.createdAt)}</span>
+                <span className="px-1 py-px rounded bg-[var(--color-text-weak)]/15 text-[var(--color-text-weak)]">
+                  {sourceLabel(rec.source)}
+                </span>
+                <span className="text-[var(--color-text)]" title={rec.queryDigest}>
+                  {t('kb.logsQueryDigest', { digest: rec.queryDigest, n: rec.queryChars })}
+                </span>
+                <span>{t('kb.logsMeta', { ms: rec.durationMs, c: rec.chunkCount })}</span>
+                {!rec.ok && (
+                  <span className="px-1 py-px rounded bg-[var(--color-danger)]/15 text-[var(--color-danger)]">
+                    {t('kb.logsFailed')}
+                    {rec.error ? `：${rec.error}` : ''}
+                  </span>
+                )}
+                {rec.degradedCount > 0 && (
+                  <span
+                    className="px-1 py-px rounded bg-[var(--color-danger)]/15 text-[var(--color-danger)]"
+                    title={rec.degradations
+                      .map((d) => `${d.stage}${d.kbId ? `(${d.kbId})` : ''}：${d.reason}`)
+                      .join('\n')}
+                  >
+                    {t('kb.logsDegraded', { n: rec.degradedCount })}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {dialog}
     </div>
   )
 }

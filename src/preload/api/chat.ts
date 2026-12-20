@@ -34,6 +34,11 @@ export function createChatApi(IPC: typeof import('../../shared/types').IPC) {
       ipcRenderer.invoke(IPC.MESSAGE_LIST_STARRED, limit),
     setMessagePinned: (id: string, pinned: boolean): Promise<{ ok: boolean }> =>
       ipcRenderer.invoke(IPC.MESSAGE_SET_PINNED, id, pinned),
+    // 置顶列表独立查询（分页之外的老置顶也能读到）；失败信封写进返回类型，调用侧用 hasIpcFailed 判
+    listPinnedMessages: (conversationId: string): Promise<MessageRecord[] | { ok: false; error: string }> =>
+      ipcRenderer.invoke(IPC.MESSAGE_LIST_PINNED, conversationId),
+    reorderPinnedMessages: (conversationId: string, ids: string[]): Promise<{ ok: boolean; error?: string }> =>
+      ipcRenderer.invoke(IPC.MESSAGE_REORDER_PINNED, conversationId, ids),
     getUsageSummary: (days?: number): Promise<UsageSummary> =>
       ipcRenderer.invoke(IPC.USAGE_GET, days),
     getUsageConversations: (days?: number, limit?: number): Promise<UsageConversationItem[]> =>

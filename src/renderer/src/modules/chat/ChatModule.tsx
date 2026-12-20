@@ -11,6 +11,7 @@ import type {
   RunToolGrant,
   ChatRouteMeta
 } from '../../../../shared/types'
+import { MAX_PINNED_MESSAGES_PER_CONVERSATION } from '../../../../shared/types'
 import type { RunbookRef } from '../../../../shared/runbook'
 import { AssistantRail } from './AssistantRail'
 import { AssistantMarket } from './AssistantMarket'
@@ -131,6 +132,13 @@ export const ChatModule: React.FC = () => {
   const [messagesConvId, setMessagesConvId] = useState<string | null>(null)
   const messagesConvIdRef = useRef<string | null>(null)
   const [messagesState, setMessagesState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
+  /**
+   * Iter-64：置顶消息独立查询通道（不依赖已加载分页）。
+   * 状态带 convId：切换/新建会话后旧会话的置顶列表立刻失效，不靠各条清空路径记得清。
+   */
+  const [pinnedState, setPinnedState] = useState<{ convId: string; list: MessageRecord[] } | null>(null)
+  const [pinnedErrState, setPinnedErrState] = useState<{ convId: string; msg: string } | null>(null)
+  const pinnedSeqRef = useRef(0)
   /**
    * PERF-04：首屏仍走 MESSAGE_LIST（保持 §309 闸门与全部挂载用例的桩不变），
    * 「加载更早」才走游标分页。hasOlder 由首屏条数是否触顶决定，loadOlder 返回是否还有更早。
@@ -274,6 +282,11 @@ export const ChatModule: React.FC = () => {
     messagesConvId === currentConvId && messagesState === 'ready' ? messages : []
   const messagesLoading =
     currentConvId !== null && messagesConvId === currentConvId && messagesState === 'loading'
+  // 置顶列表只认当前会话的独立查询结果；未到/失败时交给 ChatView 回退到已加载消息派生
+  const pinnedMessagesForView =
+    pinnedState && pinnedState.convId === currentConvId ? pinnedState.list : undefined
+  const pinnedReadErrForView =
+    pinnedErrState && pinnedErrState.convId === currentConvId ? pinnedErrState.msg : null
   // 标记用户是否在切换会话后手动改了模型；若改过则回填不再覆盖
   const userEditedTargetsRef = useRef(false)
   // 草稿防抖句柄 + 最新文本镜像（卸载/关闭时尽力落库）
@@ -338,6 +351,29 @@ export const ChatModule: React.FC = () => {
   }, [currentConvId])
 
   const loadSeqRef = useRef(0)
+  /** 置顶列表独立读取（同会话身份守卫 + 代次守卫，口径同 loadMessages）；失败只影响横幅，不挡消息渲染 */
+  const loadPinnedMessages = useCallback(
+    (convId: string) => {
+      const seq = ++pinnedSeqRef.current
+      return window.pocketai
+        .listPinnedMessages(convId)
+        .then((v) => {
+          if (currentConvRef.current !== convId || seq !== pinnedSeqRef.current) return
+          if (hasIpcFailed(v)) {
+            setPinnedErrState({ convId, msg: ipcFailText(v, t('common.unknownError')) })
+            return
+          }
+          setPinnedErrState(null)
+          setPinnedState({ convId, list: v })
+        })
+        .catch((e) => {
+          if (currentConvRef.current !== convId || seq !== pinnedSeqRef.current) return
+          setPinnedErrState({ convId, msg: errText(e) })
+          reportIpcError('chat.listPinnedMessages')(e)
+        })
+    },
+    [t, currentConvRef]
+  )
   const loadMessages = useCallback(
     (convId: string) => {
       const seq = ++loadSeqRef.current
@@ -348,8 +384,11 @@ export const ChatModule: React.FC = () => {
         setMessagesConvId(convId)
         setMessages([])
         setMsgsReadErr(null)
+        setPinnedErrState(null)
         setMessagesState('loading')
       }
+      // 置顶横幅独立通道随消息加载一起刷新（分页之外的老置顶也能读到）
+      void loadPinnedMessages(convId)
       return window.pocketai
         .listMessages(convId)
         .then((v) => {
@@ -380,7 +419,7 @@ export const ChatModule: React.FC = () => {
           reportIpcError('chat.listMessages')(e)
         })
     },
-    [t, currentConvRef]
+    [t, currentConvRef, loadPinnedMessages]
   )
   loadMessagesRef.current = loadMessages
 
@@ -1807,8 +1846,18 @@ export const ChatModule: React.FC = () => {
     }
   }, [toast, t])
 
-  // 消息置顶：IPC 落库 + 本地 messages 同步（不 reload，零闪烁）
+  // 消息置顶：上限前置检查（主进程 repo 兜底）→ IPC 落库 → 本地 messages 与置顶独立列表同步（不 reload，零闪烁）
   const handleToggleMessagePin = useCallback(async (id: string, pinned: boolean) => {
+    const convId = currentConvRef.current
+    if (
+      pinned &&
+      pinnedState &&
+      pinnedState.convId === convId &&
+      pinnedState.list.length >= MAX_PINNED_MESSAGES_PER_CONVERSATION
+    ) {
+      toast.error(t('chat.pinFull', { n: MAX_PINNED_MESSAGES_PER_CONVERSATION }))
+      return
+    }
     try {
       const r = await window.pocketai.setMessagePinned(id, pinned)
       if (hasIpcFailed(r)) {
@@ -1816,10 +1865,44 @@ export const ChatModule: React.FC = () => {
         return
       }
       setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, pinned } : m)))
+      // 独立列表同步：置顶追加到末尾（与主进程 pin_order = max+1 一致），取消则移除；先作废在途旧读数
+      pinnedSeqRef.current++
+      setPinnedErrState(null)
+      setPinnedState((prev) => {
+        if (!prev || prev.convId !== convId) return prev
+        if (!pinned) return { convId: prev.convId, list: prev.list.filter((m) => m.id !== id) }
+        if (prev.list.some((m) => m.id === id)) return prev
+        const target = messagesRef.current.find((m) => m.id === id)
+        if (!target) return prev
+        return { convId: prev.convId, list: [...prev.list, { ...target, pinned: true }] }
+      })
     } catch (e) {
       toast.error(t('common.opFailed', { msg: errText(e) }))
     }
-  }, [toast, t])
+  }, [toast, t, pinnedState])
+
+  /** 置顶拖拽排序：乐观改写本地顺序 → IPC 重写 pin_order；失败 toast 并重读（以主进程为准） */
+  const handleReorderPinned = useCallback(async (ids: string[]) => {
+    const convId = currentConvRef.current
+    if (!convId) return
+    const prevList = pinnedState && pinnedState.convId === convId ? pinnedState.list : null
+    if (prevList) {
+      const byId = new Map(prevList.map((m) => [m.id, m]))
+      const nextList = ids.map((id) => byId.get(id)).filter((m): m is MessageRecord => !!m)
+      if (nextList.length === prevList.length) setPinnedState({ convId, list: nextList })
+    }
+    try {
+      const r = await window.pocketai.reorderPinnedMessages(convId, ids)
+      if (hasIpcFailed(r)) {
+        toast.error(t('common.opFailed', { msg: ipcFailText(r, t('common.unknownError')) }))
+        void loadPinnedMessages(convId)
+        return
+      }
+    } catch (e) {
+      toast.error(t('common.opFailed', { msg: errText(e) }))
+      void loadPinnedMessages(convId)
+    }
+  }, [toast, t, pinnedState, loadPinnedMessages])
 
   /** 多选消息导出 Markdown：按会话内顺序过滤 → 构建 → 主进程另存为单文件；不清选择 */
   const handleExportMessages = useCallback(async (ids: string[]) => {
@@ -2374,6 +2457,10 @@ export const ChatModule: React.FC = () => {
         onSetSystemPromptOverride={currentConvId ? (text) => handleSetSystemPromptOverride(currentConvId, text) : undefined}
         onRemind={handleRemind}
         onTogglePin={handleToggleMessagePin}
+        pinnedMessages={pinnedMessagesForView}
+        pinnedReadErr={pinnedReadErrForView}
+        onRetryPinned={currentConvId ? () => void loadPinnedMessages(currentConvId) : undefined}
+        onReorderPinned={handleReorderPinned}
         fromFallbackIds={fromFallbackIds}
         capabilityRefsById={capabilityRefsById}
         routeMetaById={routeMetaById}
