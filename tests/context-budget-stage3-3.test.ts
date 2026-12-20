@@ -12,12 +12,32 @@ vi.mock('../src/main/providers/manager', () => ({
 }))
 vi.mock('../src/main/steward/perf-probe', () => ({ recordPerf: vi.fn(), logPerfDebug: vi.fn() }))
 
-import { ragService, KNOWLEDGE_CONTEXT_MAX_CHARS } from '../src/main/knowledge/rag'
+import {
+  ragService,
+  KNOWLEDGE_CONTEXT_MAX_CHARS,
+  KNOWLEDGE_CONTEXT_MIN_CHARS,
+  resolveKnowledgeContextMaxChars
+} from '../src/main/knowledge/rag'
 import type { RetrievedChunk } from '../src/shared/types'
 
 function chunk(id: string, content: string, docTitle = `文档${id}`): RetrievedChunk {
   return { chunkId: id, docId: `doc-${id}`, kbId: 'kb1', seq: 0, docTitle, content, score: 0.5 }
 }
+
+describe('resolveKnowledgeContextMaxChars — P0-1 动态知识预算', () => {
+  it('未声明窗口沿用默认 6000 字（旧行为不变）', () => {
+    expect(resolveKnowledgeContextMaxChars(null)).toBe(KNOWLEDGE_CONTEXT_MAX_CHARS)
+  })
+
+  it('小窗口按可用窗口收紧：8k / 输出预留 4096 ⇒ 约 668 字', () => {
+    expect(resolveKnowledgeContextMaxChars(8000, 4096)).toBe(668)
+  })
+
+  it('大窗口回到 6000 字上限；极小窗口兜底到最小 400 字', () => {
+    expect(resolveKnowledgeContextMaxChars(128_000, 4096)).toBe(KNOWLEDGE_CONTEXT_MAX_CHARS)
+    expect(resolveKnowledgeContextMaxChars(4000, 4096)).toBe(KNOWLEDGE_CONTEXT_MIN_CHARS)
+  })
+})
 
 describe('buildContextWithinBudget — 知识注入字符预算', () => {
   it('空列表返回空串、空分块、未截断', () => {

@@ -81,7 +81,8 @@ import {
 import {
   injectAttachments,
   appendTextAttachments,
-  buildImageParts
+  buildImageParts,
+  capTextAttachments
 } from '../src/main/chat/context-attachments'
 import { badArgsError } from '../src/main/tools/registry'
 import { renderDeepText } from '../src/main/search/deep'
@@ -318,6 +319,17 @@ describe('injectAttachments', () => {
     expect(parts[0]).toEqual({ type: 'text', text: '请描述这张截图\n\n--- a.txt ---\n附件内容' })
     expect(parts.filter((p) => p.type === 'image_url')).toHaveLength(1)
   })
+
+  it('P0-1：buildContext 已还原文本附件时，injectAttachments 不再重复追加（幂等）', () => {
+    const atts: ChatAttachment[] = [
+      { type: 'text', name: 'a.txt', data: '附件内容', mimeType: 'text/plain', size: 12 }
+    ]
+    const messages: AdapterChatMessage[] = [
+      { role: 'user', content: appendTextAttachments('问题', atts) }
+    ]
+    injectAttachments(messages, atts)
+    expect(messages[0]!.content).toBe('问题\n\n--- a.txt ---\n附件内容')
+  })
 })
 
 describe('appendTextAttachments — 文本附件拼接（收口层）', () => {
@@ -332,6 +344,19 @@ describe('appendTextAttachments — 文本附件拼接（收口层）', () => {
     ]
     const out = appendTextAttachments('原文', atts)
     expect(out).toBe('原文\n\n--- a.txt ---\n内容A\n\n--- b.md ---\n内容B')
+  })
+
+  it('P0-1：capTextAttachments 按预算截断正文，预算耗尽后的附件只留省略提示', () => {
+    const atts: ChatAttachment[] = [
+      { type: 'text', name: 'a.txt', data: '甲'.repeat(100), mimeType: 'text/plain', size: 100 },
+      { type: 'text', name: 'b.txt', data: '乙'.repeat(100), mimeType: 'text/plain', size: 100 },
+      { type: 'image', name: 'p.png', data: 'data:image/png;base64,xxx', mimeType: 'image/png', size: 100 }
+    ]
+    const capped = capTextAttachments(atts, 100)
+    expect(capped[0]!.data).toBe('甲'.repeat(100))
+    expect(capped[1]!.data).toContain('省略')
+    expect(capped[2]!.data).toBe('data:image/png;base64,xxx')
+    expect(atts[1]!.data).toBe('乙'.repeat(100)) // 不修改入参
   })
 })
 

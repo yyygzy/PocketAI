@@ -20,8 +20,53 @@ export function estimateTokens(text: string): number {
   return Math.ceil(cjk * CJK_TOKEN_RATIO) + Math.ceil(other / 4)
 }
 
+/** 知识上下文默认字符上限（路线③ 阶段3）；声明窗口时用 resolveKnowledgeContextMaxChars 动态收紧 */
+export const KNOWLEDGE_CONTEXT_MAX_CHARS = 6000
+/** 声明窗口时知识上下文最多占可用窗口的比例；小窗口不再硬塞 6000 字 */
+export const KNOWLEDGE_CONTEXT_BUDGET_RATIO = 0.12
+export const KNOWLEDGE_CONTEXT_MIN_CHARS = 400
+
+/**
+ * 知识上下文字符预算（P0-1）：未声明窗口沿用 6000 字；声明窗口时按可用窗口（扣输出预留）
+ * 的 12% token 预算、再按 CJK 保守换算（0.7 token/字）折成字符，并夹在 [400, 6000]。
+ * 例：8k 窗口/输出预留 4096 ⇒ 约 668 字；32k ⇒ 约 4800 字；≥40k 回到 6000 字。
+ */
+export function resolveKnowledgeContextMaxChars(
+  declaredTokens: number | null,
+  outputReserveTokens = 0
+): number {
+  if (!declaredTokens) return KNOWLEDGE_CONTEXT_MAX_CHARS
+  const usable = Math.max(0, declaredTokens - Math.max(0, outputReserveTokens))
+  const tokenBudget = Math.floor(usable * KNOWLEDGE_CONTEXT_BUDGET_RATIO)
+  const chars = Math.floor(tokenBudget / CJK_TOKEN_RATIO)
+  return Math.max(
+    KNOWLEDGE_CONTEXT_MIN_CHARS,
+    Math.min(KNOWLEDGE_CONTEXT_MAX_CHARS, chars)
+  )
+}
+
 /** 一张图进上下文按固定额度算；base64 原文不能喂给 estimateTokens，否则会把窗口撑爆。 */
 export const IMAGE_ROUTE_TOKEN_ESTIMATE = 1024
+
+/** 文本附件在上下文里最多占可用窗口的比例（P0-1：附件也纳入预算，不能无限撑爆） */
+export const TEXT_ATTACHMENT_BUDGET_RATIO = 0.15
+export const TEXT_ATTACHMENT_MIN_CHARS = 400
+export const TEXT_ATTACHMENT_MAX_CHARS = 20_000
+
+/**
+ * 按声明窗口给本轮文本附件留多少字符。未声明窗口返回 undefined（沿用旧行为，不截断）；
+ * 声明窗口时按 CJK 保守换算（0.7 token/字），并限制在 [400, 20000] 字符内。
+ */
+export function resolveTextAttachmentMaxChars(
+  declaredTokens: number | null,
+  outputReserveTokens = 0
+): number | undefined {
+  if (!declaredTokens) return undefined
+  const usable = Math.max(0, declaredTokens - Math.max(0, outputReserveTokens))
+  const tokenBudget = Math.floor(usable * TEXT_ATTACHMENT_BUDGET_RATIO)
+  const chars = Math.floor(tokenBudget / CJK_TOKEN_RATIO)
+  return Math.max(TEXT_ATTACHMENT_MIN_CHARS, Math.min(TEXT_ATTACHMENT_MAX_CHARS, chars))
+}
 
 /** 路由估算只认这几个字段，避免把 ChatAttachment / MessageRecord 全类型拖进来。 */
 export interface RouteAttachmentLike {

@@ -25,6 +25,7 @@ import type {
   MessageRecord,
   MessageSource,
   MessageRetrieval,
+  RetrievedChunk,
   ApprovalPreviewField,
   WorkspaceChangeSet,
   UsagePricing,
@@ -523,7 +524,12 @@ import { DEFAULT_AGENT_PROMPT, resolveSystemPrompt } from './default-agent-promp
 import { isCompactAgentPromptEnabled } from './compact-prompt-prefs'
 import { resolveScaffoldingTier, type ScaffoldingTier } from '../../shared/scaffolding-tier'
 import { resolveScaffoldingBudget, buildScaffoldingObservation, type ScaffoldingBudget } from '../../shared/scaffolding-budget'
-import { estimateTokens, estimateRouteTokens } from './token-estimate'
+import {
+  estimateTokens,
+  estimateRouteTokens,
+  resolveKnowledgeContextMaxChars,
+  resolveTextAttachmentMaxChars
+} from './token-estimate'
 import { getModelCapabilitiesSync } from './model-capability-cache'
 // 保留从这里导出以兼容既有调用/测试（探针与 agent-prompt-tools.test.ts）
 export { DEFAULT_AGENT_PROMPT, estimateTokens }
@@ -828,7 +834,11 @@ async function generateSuggestions(
   }
 }
 
-export function buildContext(history: MessageRecord[], systemPrompt?: string): AdapterChatMessage[] {
+export function buildContext(
+  history: MessageRecord[],
+  systemPrompt?: string,
+  opts?: { textAttachmentMaxChars?: number }
+): AdapterChatMessage[] {
   const out: AdapterChatMessage[] = []
   if (systemPrompt && systemPrompt.trim()) {
     out.push({ role: 'system', content: systemPrompt })
@@ -865,7 +875,7 @@ export function buildContext(history: MessageRecord[], systemPrompt?: string): A
         const textAttachments = m.attachments.filter(a => a.type === 'text')
         const imageAttachments = m.attachments.filter(a => a.type === 'image')
         // kb 类型附件不进上下文（kbId 已在发送时通过 kbRefs 参与检索）
-        const text = appendTextAttachments(m.content, textAttachments)
+        const text = appendTextAttachments(m.content, textAttachments, opts?.textAttachmentMaxChars)
         // 仅最后一条带图消息携带 base64；更早的图片用占位符引用，避免每轮重复发送
         if (imageAttachments.length > 0 && idx === lastImageUserIdx) {
           out.push({ role: 'user', content: buildImageParts(text, imageAttachments) })
@@ -976,9 +986,11 @@ export function groupHistoryByTurn(history: MessageRecord[]): MessageRecord[][] 
 }
 
 /** 一组（一轮）发出去的估算量：拿 buildContext 的真实产物量，免得"估的"与"发的"两套逻辑。 */
-function estimateGroupTokens(group: MessageRecord[]): number {
+function estimateGroupTokens(group: MessageRecord[], textAttachmentMaxChars?: number): number {
   let n = 0
-  for (const m of buildContext(group)) n += estimateAdapterMessageTokens(m)
+  for (const m of buildContext(group, undefined, { textAttachmentMaxChars })) {
+    n += estimateAdapterMessageTokens(m)
+  }
   return n
 }
 
@@ -993,7 +1005,9 @@ export interface HistoryWindowPlan {
   budgetTokens: number | null
   /** 实际估算的历史量，用于排障时对照预算 */
   historyTokens: number
-  /** 预算 ≤ 0：固定开销（提示词＋工具面＋输出预留＋摘要预留）已经超过声明的窗口 */
+  /** 固定开销（提示词＋工具面＋额外注入）估算，用于排障时对照预算 */
+  fixedTokens: number
+  /** 预算 ≤ 0：固定开销（提示词＋工具面＋额外注入＋输出预留＋摘要预留）已经超过声明的窗口 */
   noRoom: boolean
 }
 
@@ -1009,6 +1023,10 @@ export function planHistoryWindow(opts: {
   declaredTokens: number | null
   /** 本轮主推理步的输出预算（默认沿用旧口径 4096；云模型按能力给更宽） */
   outputReserveTokens?: number
+  /** 规划后才注入的固定开销（独立知识 system、capabilityHint 等）的估算 token，必须一起扣 */
+  extraFixedTokens?: number
+  /** 文本附件按字符预算裁剪（与 buildContext 同一口径，避免"估的"与"发的"不一致） */
+  textAttachmentMaxChars?: number
 }): HistoryWindowPlan {
   const { allHistory, systemPrompt, tools, declaredTokens } = opts
   const outputReserve = opts.outputReserveTokens ?? AGENT_OUTPUT_RESERVE_TOKENS
@@ -1020,10 +1038,14 @@ export function planHistoryWindow(opts: {
       source: 'default',
       budgetTokens: null,
       historyTokens: 0,
+      fixedTokens: 0,
       noRoom: false
     }
   }
-  const staticTokens = estimateTokens(systemPrompt) + estimateTokens(JSON.stringify(tools ?? []))
+  const staticTokens =
+    estimateTokens(systemPrompt) +
+    estimateTokens(JSON.stringify(tools ?? [])) +
+    Math.max(0, opts.extraFixedTokens ?? 0)
   const budget =
     declaredTokens -
     staticTokens -
@@ -1036,7 +1058,7 @@ export function planHistoryWindow(opts: {
   for (let i = groups.length - 1; i >= 0; i--) {
     if (records >= MAX_CONTEXT_MESSAGES_CEILING) break
     const g = groups[i]!
-    const tokens = estimateGroupTokens(g)
+    const tokens = estimateGroupTokens(g, opts.textAttachmentMaxChars)
     // 第一组无条件带上：那是用户这一轮的问题，预算再紧也不能把问题本身裁掉
     if (kept.length > 0 && historyTokens + tokens > budget) break
     // 从最近往前收集，末尾追加即可；unshift 每次搬移整个数组是 O(n²)
@@ -1053,6 +1075,7 @@ export function planHistoryWindow(opts: {
     source: 'declared',
     budgetTokens: budget,
     historyTokens,
+    fixedTokens: staticTokens,
     noRoom: budget <= 0
   }
 }
@@ -1629,6 +1652,8 @@ class AgentEngine {
 
       // 知识库检索注入
       let knowledgeContext = ''
+      /** 检索命中的原始分块；等路由/窗口确定后再按动态预算决定注入多少 */
+      let retrievedChunks: RetrievedChunk[] = []
       let sources: MessageSource[] = []
       // P0-2b：把「有没有检索 / 命中几条 / 是否失败」一起记下来（渲染层只念事实，不靠 sources.length 猜）
       let retrieval: MessageRetrieval = { searched: false, hits: 0 }
@@ -1639,14 +1664,15 @@ class AgentEngine {
         const tKb = performance.now()
         try {
           const result = await ragService.retrieve(kbIds, content, { source: 'agent' })
-          // 路线③ 阶段3：按字符预算注入，超预算的靠后分块不注入，sources 只对实际注入的分块
-          const budgeted = ragService.buildContextWithinBudget(result.chunks)
-          knowledgeContext = budgeted.text
-          sources = chunksToSources(budgeted.chunks)
+          retrievedChunks = result.chunks
+          // 路由估算前先按默认预算拼一版；路由/窗口确定后会按动态预算重算（见下方）
+          const provisional = ragService.buildContextWithinBudget(result.chunks)
+          knowledgeContext = provisional.text
+          sources = chunksToSources(provisional.chunks)
           retrieval = { searched: true, hits: result.chunks.length, kbCount: kbIds.length }
-          if (budgeted.truncated) {
+          if (provisional.truncated) {
             logger.debug(
-              `[agent] 知识注入超字符预算：命中 ${result.chunks.length} 条，实际注入 ${budgeted.chunks.length} 条`
+              `[agent] 知识注入超默认字符预算：命中 ${result.chunks.length} 条，实际注入 ${provisional.chunks.length} 条`
             )
           }
         } catch (e) {
@@ -1895,6 +1921,29 @@ class AgentEngine {
         }
       }
 
+      // 窗口解析提前到知识注入/提示词渲染之前：后续动态预算（知识、附件、历史）都用路由后的最终模型
+      const endpointLocal = providerEndpointLocal(target.providerId)
+      const windowResolution = resolveContextWindow(target.providerId, target.model, !endpointLocal)
+      const declaredWindow = windowResolution?.tokens ?? null
+      const outputReserveTokens = resolveAgentOutputTokens(target.model, declaredWindow, !endpointLocal)
+      if (windowResolution?.source === 'builtin') {
+        logger.info(
+          `[agent] 模型 ${target.model} 未配置窗口，按内置默认 ${declaredWindow} token（输出预算 ${outputReserveTokens}）`
+        )
+      }
+      // P0-1：知识注入从固定 6000 字符改为按声明窗口动态分配；路由后重算，避免小窗口被资料塞爆
+      if (retrievedChunks.length > 0) {
+        const knowledgeMaxChars = resolveKnowledgeContextMaxChars(declaredWindow, outputReserveTokens)
+        const budgeted = ragService.buildContextWithinBudget(retrievedChunks, knowledgeMaxChars)
+        knowledgeContext = budgeted.text
+        sources = chunksToSources(budgeted.chunks)
+        if (budgeted.truncated) {
+          logger.debug(
+            `[agent] 知识注入超动态预算（${knowledgeMaxChars} 字符）：命中 ${retrievedChunks.length} 条，实际注入 ${budgeted.chunks.length} 条`
+          )
+        }
+      }
+
       /**
        * 用户点名为"走文本协议"的模型（§4.4-⑦）：首轮就不传 tools，改由 system prompt 里的协议段
        * 承载工具清单。与"端点报 400 才自动降级"是两条独立入口，共用同一个注入 helper。
@@ -2006,28 +2055,30 @@ class AgentEngine {
       // 不再靠"两个阈值凑巧对齐"。
       // 用户消息已落库，这里必须重新读取：路由估算用的是落库前快照，直接复用会少本轮提问。
       const allHistory = messageRepo.listByConversation(conversationId)
-      // 用户显式配置优先；没配过则按模型名查内置窗口（线上 128k 不再被当成"最近 30 条"）。
-      // 本地端点只认用户配置：本地模型名同样会命中云端模式，但窗口由服务端 num_ctx 决定。
-      const endpointLocal = providerEndpointLocal(target.providerId)
-      const windowResolution = resolveContextWindow(target.providerId, target.model, !endpointLocal)
-      const declaredWindow = windowResolution?.tokens ?? null
-      const outputReserveTokens = resolveAgentOutputTokens(target.model, declaredWindow, !endpointLocal)
-      if (windowResolution?.source === 'builtin') {
-        logger.info(
-          `[agent] 模型 ${target.model} 未配置窗口，按内置默认 ${declaredWindow} token（输出预算 ${outputReserveTokens}）`
-        )
-      }
+      // P0-1：规划前把「规划后才注入的固定开销」也算进预算——
+      // ① 模板不含 {{knowledge}} 时独立注入的知识 system；② capabilityHint。
+      // 附件文本按声明窗口裁剪（与 buildContext 同一口径），避免只按条数/历史预算估完再被附件撑爆。
+      const knowledgeExtraSystem =
+        !effectivePrompt.includes('{{knowledge}}') && knowledgeContext
+          ? `以下是与用户问题相关的知识库内容：\n\n${knowledgeContext}`
+          : ''
+      const capabilityHint = payload.capabilityHint?.trim() ?? ''
+      const extraFixedTokens =
+        estimateTokens(knowledgeExtraSystem) + estimateTokens(capabilityHint)
+      const textAttachmentMaxChars = resolveTextAttachmentMaxChars(declaredWindow, outputReserveTokens)
       const windowPlan = planHistoryWindow({
         allHistory,
         systemPrompt: renderedPromptWithTools,
         tools: catalogTools,
         declaredTokens: declaredWindow,
-        outputReserveTokens
+        outputReserveTokens,
+        extraFixedTokens,
+        textAttachmentMaxChars
       })
       // 装不下时只进日志（口径与停止/卸载类同档，界面那一句写在设置数的当下说，见模型栏）
       if (windowPlan.noRoom) {
         logger.warn(
-          `[agent] 声明窗口 ${declaredWindow} 装不下固定开销，历史只带最近一轮（预算 ${windowPlan.budgetTokens}）`
+          `[agent] 声明窗口 ${declaredWindow} 装不下固定开销（固定 ${windowPlan.fixedTokens} token），历史只带最近一轮（预算 ${windowPlan.budgetTokens}）`
         )
       }
       let summaryPrefix = ''
@@ -2046,31 +2097,32 @@ class AgentEngine {
         windowPlan.windowed,
         summaryPrefix
           ? `${renderedPromptWithTools}\n\n## 对话摘要（早期对话的精简记忆）\n${summaryPrefix}`
-          : renderedPromptWithTools
+          : renderedPromptWithTools,
+        { textAttachmentMaxChars }
       )
 
       // ① kbRefs 触发但模板不含 {{knowledge}} → 检索结果追加为独立 system 消息
       // （口径同 chat-service 的 extraSystemPrompt；模板里没有占位可渲染，只能独立注入）
-      if (!effectivePrompt.includes('{{knowledge}}') && knowledgeContext) {
+      if (knowledgeExtraSystem) {
         const sysIdx = messages.findIndex((m) => m.role === 'system')
         messages.splice(sysIdx + 1, 0, {
           role: 'system',
-          content: `以下是与用户问题相关的知识库内容：\n\n${knowledgeContext}`
+          content: knowledgeExtraSystem
         })
       }
 
       // 路线②阶段 3：模板能力引用的软提示（chat-service 主进程生成，渲染端不传）。
       // 与知识注入同为独立 system 消息；无 hint / 续跑不带 grant 时不注入（零回归）。
-      if (payload.capabilityHint?.trim()) {
+      if (capabilityHint) {
         const sysIdx = messages.findIndex((m) => m.role === 'system')
         messages.splice(sysIdx + 1, 0, {
           role: 'system',
-          content: payload.capabilityHint.trim()
+          content: capabilityHint
         })
       }
 
       // 注入附件：图片→multimodal，文本→追加到用户消息
-      injectAttachments(messages, payload.attachments)
+      injectAttachments(messages, payload.attachments, { textAttachmentMaxChars })
 
       // 附件自动入库到助手关联的所有知识库（文本直接入库，图片需 KB 配 OCR）
       // v73 续跑跳过：入库没有幂等键，重跑会把同一附件再写一遍；"未入库"最多是少一份索引，不能重复。

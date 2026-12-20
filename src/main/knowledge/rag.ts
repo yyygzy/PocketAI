@@ -16,6 +16,17 @@ import { noteRetrievalDegradation } from './retrieval-degrade'
 import { recordRetrievalLog } from './retrieval-log'
 import { errMsg } from '../error'
 import { tryIsPrivacyLocalEnabled } from '../agent/privacy-divert-lazy'
+import {
+  KNOWLEDGE_CONTEXT_MAX_CHARS,
+  KNOWLEDGE_CONTEXT_MIN_CHARS,
+  resolveKnowledgeContextMaxChars
+} from '../agent/token-estimate'
+
+export {
+  KNOWLEDGE_CONTEXT_MAX_CHARS,
+  KNOWLEDGE_CONTEXT_MIN_CHARS,
+  resolveKnowledgeContextMaxChars
+}
 import { mustSkipCloudEmbedding, PRIVACY_EMBEDDING_SKIP_REASON } from '../../shared/kb-privacy'
 import type {
   RetrievalDegradation,
@@ -47,13 +58,6 @@ const RRF_K = 60
 /** RRF 各路权重：原查询命中 1.0；Multi-Query 变体只是补充召回，权重 0.6 避免变体喧宾夺主 */
 export const RRF_QUERY_WEIGHT = 1
 export const RRF_VARIANT_WEIGHT = 0.6
-
-/**
- * 单轮注入 SystemPrompt 的知识上下文字符上限（路线③ 阶段3）。
- * 按排名从高到低装入分块，超出预算的靠后分块不再注入；第一条即使超预算也会保留并截断正文，
- * 避免「预算太小 → 一条资料都不给」或「topN 全塞进去把提示词撑爆」两个极端。
- */
-export const KNOWLEDGE_CONTEXT_MAX_CHARS = 6000
 
 /** 知识上下文固定开头（含引用指令）；单独抽出是为了预算计算与 buildContext 共用同一份文案 */
 const KNOWLEDGE_CONTEXT_HEADER =

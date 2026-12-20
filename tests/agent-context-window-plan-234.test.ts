@@ -130,6 +130,45 @@ describe('② 预算的扣项：少扣一项就会多塞一项', () => {
     })
     expect(long.budgetTokens).toBeLessThan(base.budgetTokens as number)
   })
+
+  it('P0-1：规划后才注入的固定开销（extraFixedTokens）也扣预算，并计入 fixedTokens', () => {
+    const base = planHistoryWindow({ allHistory: turns(3), systemPrompt: SYSTEM, tools: NO_TOOLS, declaredTokens: 9000 })
+    const withExtra = planHistoryWindow({
+      allHistory: turns(3),
+      systemPrompt: SYSTEM,
+      tools: NO_TOOLS,
+      declaredTokens: 9000,
+      extraFixedTokens: 700
+    })
+    expect(withExtra.budgetTokens).toBe((base.budgetTokens as number) - 700)
+    expect(withExtra.fixedTokens).toBe(base.fixedTokens + 700)
+  })
+
+  it('P0-1：文本附件按 textAttachmentMaxChars 估算，避免最新一轮被超大附件撑爆', () => {
+    const huge = [
+      rec('u1', 'user', '问', {
+        attachments: [
+          { type: 'text', name: 'big.txt', data: '甲'.repeat(5000), mimeType: 'text/plain', size: 5000 }
+        ]
+      }),
+      rec('a1', 'assistant', '答')
+    ]
+    const uncapped = planHistoryWindow({
+      allHistory: huge,
+      systemPrompt: SYSTEM,
+      tools: NO_TOOLS,
+      declaredTokens: 50_000
+    })
+    const capped = planHistoryWindow({
+      allHistory: huge,
+      systemPrompt: SYSTEM,
+      tools: NO_TOOLS,
+      declaredTokens: 50_000,
+      textAttachmentMaxChars: 500
+    })
+    expect(capped.historyTokens).toBeLessThan(uncapped.historyTokens)
+    expect(uncapped.historyTokens - capped.historyTokens).toBeGreaterThan(2000)
+  })
 })
 
 describe('③ 按轮装：放开与收紧', () => {

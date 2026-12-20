@@ -49,7 +49,12 @@ import { decideRoute, readStrategyConfig, isLocalProvider, pickOfflineFallback, 
 import { readRouteBudgetSnapshot } from '../usage/route-budget'
 import { isNetworkUnreachableError } from '../../shared/net-unreachable'
 import { buildPrivacyScanText } from '../../shared/privacy-signal'
-import { estimateRouteTokens, type RouteTokenEstimateInput } from '../agent/token-estimate'
+import {
+  estimateRouteTokens,
+  resolveKnowledgeContextMaxChars,
+  resolveTextAttachmentMaxChars,
+  type RouteTokenEstimateInput
+} from '../agent/token-estimate'
 import { getModelCapabilitiesSync } from '../agent/model-capability-cache'
 import { errMsg, isAbortError } from '../error'
 import { redactSecretsInText } from '../security/audit-redact'
@@ -244,7 +249,11 @@ function pickActiveReplyIds(history: MessageRecord[]): Set<string> {
  * 组装上下文：历史中一轮 user 后可能有多条 assistant（分支/对照回复），
  * 只取该轮激活分支（最新批次）的第一条 done 回复进入上下文，保证角色交替合法。
  */
-function buildContext(history: MessageRecord[], systemPrompt?: string): AdapterChatMessage[] {
+function buildContext(
+  history: MessageRecord[],
+  systemPrompt?: string,
+  opts?: { textAttachmentMaxChars?: number }
+): AdapterChatMessage[] {
   const out: AdapterChatMessage[] = []
   if (systemPrompt && systemPrompt.trim()) {
     out.push({ role: 'system', content: systemPrompt })
@@ -259,7 +268,7 @@ function buildContext(history: MessageRecord[], systemPrompt?: string): AdapterC
         const textAttachments = m.attachments.filter(a => a.type === 'text')
         const imageAttachments = m.attachments.filter(a => a.type === 'image')
         // kb 类型附件不进上下文（kbId 已在发送时通过 kbRefs 参与检索）
-        const text = appendTextAttachments(m.content, textAttachments)
+        const text = appendTextAttachments(m.content, textAttachments, opts?.textAttachmentMaxChars)
         if (imageAttachments.length > 0) {
           out.push({ role: 'user', content: buildImageParts(text, imageAttachments) })
         } else {
@@ -299,6 +308,29 @@ function activeHistoryRecords(history: MessageRecord[]): MessageRecord[] {
 }
 
 /**
+ * P0-1：多目标对话里知识注入按「目标里最小的可用窗口」分配预算，
+ * 避免给 8k 本地模型也硬塞 6000 字资料；全部未声明窗口时返回 null（沿用旧默认 6000）。
+ */
+function minDeclaredTargetWindow(
+  targets: Array<{ providerId: string; model: string }>
+): { tokens: number; outputReserve: number } | null {
+  let best: { tokens: number; outputReserve: number } | null = null
+  for (const t of targets) {
+    const local = providerEndpointLocal(t.providerId)
+    const resolved = resolveContextWindow(t.providerId, t.model, !local)
+    if (!resolved) continue
+    const outputReserve = resolveAgentOutputTokens(t.model, resolved.tokens, !local)
+    if (
+      !best ||
+      resolved.tokens - outputReserve < best.tokens - best.outputReserve
+    ) {
+      best = { tokens: resolved.tokens, outputReserve }
+    }
+  }
+  return best
+}
+
+/**
  * 为单个目标组装上下文消息（路线③ 阶段3：普通对话的上下文预算管理）。
  * - 模型未声明上下文窗口：沿用旧口径，带全部激活历史；
  * - 声明了窗口（用户配置或内置云端窗口）：按 token 预算从最新一轮往回装，
@@ -328,18 +360,21 @@ async function buildTargetMessages(opts: {
   }
 
   let messages: AdapterChatMessage[]
+  let textAttachmentMaxChars: number | undefined
   if (declaredWindow) {
     const outputReserveTokens = resolveAgentOutputTokens(target.model, declaredWindow, !endpointLocal)
+    textAttachmentMaxChars = resolveTextAttachmentMaxChars(declaredWindow, outputReserveTokens)
     const plan = planHistoryWindow({
       allHistory: effectiveHistory,
       systemPrompt: renderedPrompt + (extraSystemPrompt ? `\n${extraSystemPrompt}` : ''),
       tools: [],
       declaredTokens: declaredWindow,
-      outputReserveTokens
+      outputReserveTokens,
+      textAttachmentMaxChars
     })
     if (plan.noRoom) {
       logger.warn(
-        `[chat] 声明窗口 ${declaredWindow} 装不下固定开销，历史只带最近一轮（预算 ${plan.budgetTokens}）`
+        `[chat] 声明窗口 ${declaredWindow} 装不下固定开销（固定 ${plan.fixedTokens} token），历史只带最近一轮（预算 ${plan.budgetTokens}）`
       )
     }
     let summaryPrefix = ''
@@ -361,7 +396,7 @@ async function buildTargetMessages(opts: {
     const promptWithSummary = summaryPrefix
       ? `${renderedPrompt}\n\n## 对话摘要（早期对话的精简记忆）\n${summaryPrefix}`
       : renderedPrompt
-    messages = buildContext(plan.windowed, promptWithSummary)
+    messages = buildContext(plan.windowed, promptWithSummary, { textAttachmentMaxChars })
   } else {
     messages = buildContext(effectiveHistory, renderedPrompt)
   }
@@ -370,7 +405,7 @@ async function buildTargetMessages(opts: {
   if (extraSystemPrompt) {
     messages.unshift({ role: 'system', content: extraSystemPrompt })
   }
-  injectAttachments(messages, attachments)
+  injectAttachments(messages, attachments, { textAttachmentMaxChars })
   return messages
 }
 
@@ -496,15 +531,21 @@ class ChatService {
     if (shouldRetrieve && allKbIds.length > 0) {
       const tKb = performance.now()
       try {
+        // P0-1：知识注入按目标模型里最小的可用窗口动态分配字符预算，小窗口不再硬塞 6000 字
+        const knowledgeWindow = minDeclaredTargetWindow(targets)
+        const knowledgeMaxChars = resolveKnowledgeContextMaxChars(
+          knowledgeWindow?.tokens ?? null,
+          knowledgeWindow?.outputReserve ?? 0
+        )
         const result = await ragService.retrieve(allKbIds, content, { source: 'chat' })
         // 路线③ 阶段3：按字符预算注入，超预算的靠后分块不注入，sources 只对实际注入的分块
-        const budgeted = ragService.buildContextWithinBudget(result.chunks)
+        const budgeted = ragService.buildContextWithinBudget(result.chunks, knowledgeMaxChars)
         knowledgeContext = budgeted.text
         sources = chunksToSources(budgeted.chunks)
         retrieval = { searched: true, hits: result.chunks.length, kbCount: allKbIds.length }
         if (budgeted.truncated) {
           logger.debug(
-            `[chat] 知识注入超字符预算：命中 ${result.chunks.length} 条，实际注入 ${budgeted.chunks.length} 条`
+            `[chat] 知识注入超动态预算（${knowledgeMaxChars} 字符）：命中 ${result.chunks.length} 条，实际注入 ${budgeted.chunks.length} 条`
           )
         }
         // 模板不含 {{knowledge}} 但用户显式 @ 引用了知识库 → 追加为独立 system 消息
