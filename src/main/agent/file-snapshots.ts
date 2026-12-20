@@ -163,6 +163,25 @@ export function listSnapshotIds(root: string): string[] {
     .map((x) => x.name.slice(0, -'.json'.length))
 }
 
+/**
+ * 列出本机**尚未还原**的快照（按创建时间从新到旧）。
+ * 给「本轮文件变更」面板用：只回元数据，旧内容/写入内容都不出主进程（面板只需路径与时间）。
+ * 已消费的快照（`consumedAt !== null`）不回——它对应的写入已经退回去，再列出来只会让人以为还能点。
+ * 单份读不出来（损坏）时整份跳过而不让整表失败：一张卡读不了不该让其余能回滚的变更都消失。
+ */
+export function listRestorableSnapshots(root: string = defaultSnapshotRoot()): FileSnapshot[] {
+  const out: FileSnapshot[] = []
+  for (const id of listSnapshotIds(root)) {
+    try {
+      const record = readSnapshot(root, id)
+      if (record && record.consumedAt === null) out.push(record)
+    } catch {
+      // 损坏的那一份不进清单；真正还原时仍会如实报 SNAPSHOT_CORRUPT，这里不替它下结论
+    }
+  }
+  return out.sort((a, b) => b.createdAt - a.createdAt)
+}
+
 /** 超出份数上限时淘汰最旧的若干份（保留最新 MAX_SNAPSHOTS 份） */
 export function prune(root: string): number {
   const ids = listSnapshotIds(root)

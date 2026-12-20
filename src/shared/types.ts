@@ -4006,6 +4006,8 @@ export const IPC = {
   AGENT_SKIP_TOOL_PROBE: 'agent:skip-tool-probe', // P0-4b：用户跳过自动检测（写 unknown/user_skipped，不再重复问）
   AGENT_RESTORE_FILE_WRITE: 'agent:restore-file-write', // §231：把一次 fs_write 还原到写入前（按快照 id）
   AGENT_SNAPSHOTS_EXIST: 'agent:snapshots-exist', // P0-5 第三批：批量判「本机还有没有这几份快照」（只读，供结果卡点击前禁用还原）
+  AGENT_LIST_FILE_CHANGES: 'agent:list-file-changes', // §437：本轮尚未还原的文件变更清单（只读，聚合 fs.write + fs.apply_patch 快照）
+  AGENT_RESTORE_FILE_CHANGES: 'agent:restore-file-changes', // §437：一键回滚本轮文件变更（按一批快照 id，倒序、单笔失败不中断）
   AGENT_GET_MODEL_WINDOWS: 'agent:get-model-windows', // §234：每台模型声明的上下文窗口（token），只读
   AGENT_SET_MODEL_WINDOW: 'agent:set-model-window', // §234：设/清一台模型的上下文窗口，回传最新表
   AGENT_GET_FALLBACKS: 'agent:get-fallbacks', // §237：每台模型的备用 target（`providerId::model` → 一台），只读

@@ -6,8 +6,8 @@ import type { WebSearchDepthSetting, WebSearchProvider } from '../../../shared/t
 import { chatService } from '../../chat/chat-service'
 import { agentEngine } from '../../agent/engine'
 import { toolRegistry } from '../../tools/registry'
-import { getWorkspaceDir, setWorkspaceDir, restoreFileWrite } from '../../tools/fs-tools'
-import { snapshotExists } from '../../agent/file-snapshots'
+import { getWorkspaceDir, setWorkspaceDir, restoreFileWrite, restoreFileWrites } from '../../tools/fs-tools'
+import { snapshotExists, listRestorableSnapshots } from '../../agent/file-snapshots'
 import { getShellConfig, setShellConfig } from '../../tools/shell-config'
 import { getWebSearchConfig, setWebSearchConfig } from '../../tools/websearch-config'
 import {
@@ -504,6 +504,26 @@ export function registerAgentHandlers(): void {
       const unique = [...new Set(ids)]
       return { existing: unique.filter((id) => snapshotExists(id)) }
     },
+    argsSchema(snapshotIdsSchema)
+  )
+
+  // §437「本轮文件变更」聚合清单：fs.write / fs.apply_patch 的快照在本机尚未还原的那几笔。
+  // 只回元数据（id / 路径 / 时间 / 字节），旧内容与写入内容都不出主进程——面板只需要"哪个文件、什么时候"。
+  safeHandle(IPC.AGENT_LIST_FILE_CHANGES, () => ({
+    changes: listRestorableSnapshots().map((s) => ({
+      id: s.id,
+      path: s.relPath,
+      createdAt: s.createdAt,
+      prevExists: s.prevExists,
+      bytes: Buffer.byteLength(s.wroteContent, 'utf-8')
+    }))
+  }))
+
+  // §437 一键回滚：一批 id 交给 restoreFileWrites 倒序逐笔还原，三道守卫在单笔里照旧生效；
+  // 单笔失败不中断整批，成功/失败分开回，界面据此报"退回了几个、哪几个没退"。
+  safeHandle(
+    IPC.AGENT_RESTORE_FILE_CHANGES,
+    (_e, ids: string[]) => ({ ok: true as const, ...restoreFileWrites(ids) }),
     argsSchema(snapshotIdsSchema)
   )
 

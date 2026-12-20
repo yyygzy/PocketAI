@@ -22,6 +22,7 @@ import { writeClipboard } from '../../utils/clipboard'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { isNearBottom, shouldStickToBottom } from '../../components/agent/virtual-list-utils'
 import { AgentMessageCard } from '../../components/agent/AgentMessageCard'
+import { FileChangesPanel } from '../../components/agent/FileChangesPanel'
 import { AgentLiveStepStrip } from '../../components/agent/AgentLiveStepStrip'
 import { AgentRunSummary } from '../../components/agent/AgentRunSummary'
 import { toAgentMessages, type AgentMessage, type LiveStep } from '../../components/agent/agent-shared'
@@ -1356,6 +1357,11 @@ export const ChatView: React.FC<Props> = ({
             <div className="mb-2 text-[11px] text-[var(--color-danger)]" data-testid="chat-run-index-unread">
               {t('agent.runSummaryUnread', { reason: runsUnread })}
             </div>
+          )}
+          {/* §437：本轮文件变更（fs.write / fs.apply_patch 尚未还原的快照），单一实例放在虚拟列表之外；
+              shell / MCP 无快照不可回滚，由面板内文案说明。消息数变化时重新拉清单。 */}
+          {!readonly && !messagesLoading && (
+            <FileChangesPanel reloadKey={`${messages[0]?.conversationId ?? 'none'}:${listCount}`} />
           )}
           {messagesLoading ? (
             <MessagesSkeleton />

@@ -8,6 +8,7 @@ import { extractFirstHtmlBlock, delegateRoleLabel, planStepTodoStatus, type Agen
 import { readDelegateRoleForDisplay, parseDelegationResultChildPrefixes, DELEGATE_TOOL_NAME } from '../../../../shared/delegation-rules'
 import { HtmlBlockActions } from './HtmlBlockActions'
 import { FsWriteActions } from './FsWriteActions'
+import { ApplyPatchActions } from './ApplyPatchActions'
 import { ArtifactActions, readArtifactResult } from './ArtifactActions'
 import { ProjectActions, readProjectResult, readWorkspaceProjectResult } from './ProjectActions'
 import { writeClipboard } from '../../utils/clipboard'
@@ -356,6 +357,16 @@ const AgentMessageCardImpl: React.FC<{
             resultContent={m.toolResult.content}
             snapshotAvailable={snapshotAvailable}
             snapshotUnconfirmed={snapshotUnconfirmed}
+            selfCheck
+          />
+        )}
+        {/* §437：fs_apply_patch 一次提交多份文件，整批快照 id 收齐后倒序还原；没留快照的文件自动跳过 */}
+        {m.toolResult.name === 'fs_apply_patch' && !m.isError && (
+          <ApplyPatchActions
+            resultContent={m.toolResult.content}
+            snapshotsAvailable={snapshotAvailable}
+            snapshotUnconfirmed={snapshotUnconfirmed}
+            selfCheck
           />
         )}
         {/* U-04③：委派返回卡上的子会话入口（前缀唯一命中才渲染；点开走既有只读跳转链） */}

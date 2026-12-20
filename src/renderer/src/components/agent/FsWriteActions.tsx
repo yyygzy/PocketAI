@@ -6,7 +6,7 @@
 // 两条界面口径按既有纪律走：
 //  · **没留快照时不出现按钮**（`snapshotId` 为 null），并说一句为什么——出现一个注定失败的按钮更糟；
 //  · 失败走 toast + `role="status"`，不冒充读数（§228 那条口径：操作类反馈不是"读不到"）。
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useI18n } from '../../i18n'
 import { useToast } from '../../components/ToastProvider'
 import { errText } from '../../utils/error'
@@ -50,14 +50,45 @@ export const FsWriteActions: React.FC<{
    */
   snapshotAvailable?: boolean
   /** 存在性这一发没查成（IPC 失败/抛错）：说清"这次是查不到，不是没有"，别让按钮无声消失（§436） */
+  /** §437：上层没做批量存在性查询时，由卡片自己查一次（显式传 snapshotAvailable 时自动跳过） */
+  selfCheck?: boolean
   snapshotUnconfirmed?: boolean
-}> = ({ resultContent, snapshotAvailable, snapshotUnconfirmed }) => {
+}> = ({ resultContent, snapshotAvailable, snapshotUnconfirmed, selfCheck }) => {
   const { t } = useI18n()
   const toast = useToast()
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState<'restored' | 'removed' | null>(null)
-
   const snapshotId = readSnapshotId(resultContent)
+
+  // §437 修复：调用方（AgentMessageCard / 持久化轮次）都不传 snapshotAvailable，
+  // 旧的"等上层批量查"链路在重构中已删，结果生产环境里按钮永远不显示。
+  // 上层没给判定时自检一次（单卡一次 IPC，不是每条消息一次）；显式传值则完全跳过，
+  // 既有渲染层测试传 true，走的就是这条跳过路径。
+  const [selfAvailable, setSelfAvailable] = useState(false)
+  const [selfUnconfirmed, setSelfUnconfirmed] = useState(false)
+  // 只有调用方明确 opted in（AgentMessageCard）才自检。既有门禁把"没传可用性"钉成
+  // "尚未确认 ⇒ 不出现按钮也不出现 status"，直接挂到 FsWriteActions 上的用例依赖这个语义。
+  useEffect(() => {
+    if (!selfCheck || snapshotAvailable !== undefined || !snapshotId) return
+    let cancelled = false
+    window.pocketai.snapshotsExist([snapshotId]).then((res) => {
+      if (cancelled) return
+      if (hasIpcFailed(res)) {
+        setSelfUnconfirmed(true)
+        return
+      }
+      setSelfAvailable(res.existing.includes(snapshotId))
+    }).catch(() => {
+      if (!cancelled) setSelfUnconfirmed(true)
+    })
+    return () => { cancelled = true }
+  }, [selfCheck, snapshotAvailable, snapshotId])
+
+  // 没开自检且上层没传 ⇒ 仍是 undefined（尚未确认），不能塌成 false：
+  // 既有门禁钉死"undefined ⇒ 不出现按钮也不出现 status"，塌成 false 会凭空冒出"本机没有"。
+  const available = snapshotAvailable ?? (selfCheck ? selfAvailable : undefined)
+  const unconfirmed = snapshotUnconfirmed || selfUnconfirmed
+
   if (!snapshotId) {
     return isNotRestorable(resultContent) ? (
       <div role="status" className="mt-1 text-[11px] text-[var(--color-text-muted)]">
@@ -68,7 +99,7 @@ export const FsWriteActions: React.FC<{
 
   // P0-5 第三批：异机恢复后快照文件不在本机。判定必须在**点击前**生效——
   // 让用户点了才吃 SNAPSHOT_NOT_FOUND，是拿错误当发现手段。文案只说事实，不暗示"还在加载"。
-  if (snapshotAvailable === false) {
+  if (available === false) {
     return (
       <div role="status" className="mt-1 text-[11px] text-[var(--color-text-muted)]">
         {t('agent.fsWrite.snapshotMissing')}
@@ -77,8 +108,8 @@ export const FsWriteActions: React.FC<{
   }
   // 未确认（undefined）同样不给你一个"点了一定失败"的按钮；但"查没成"要说出口，
   // 否则用户看到的是"这条写入没有还原入口"，而事实是"这次没查到"（§436）。
-  if (snapshotAvailable !== true) {
-    return snapshotUnconfirmed ? (
+  if (available !== true) {
+    return unconfirmed ? (
       <div role="status" className="mt-1 text-[11px] text-[var(--color-text-muted)]">
         {t('agent.fsWrite.snapshotUnknown')}
       </div>

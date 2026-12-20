@@ -322,6 +322,59 @@ export function restoreFileWrite(id: string): FileWriteRestoreResult {
   return { path: snap.relPath, bytes: Buffer.byteLength(snap.prevContent, 'utf-8'), removed: false }
 }
 
+export interface FileWriteRestoreItem {
+  id: string
+  ok: true
+  result: FileWriteRestoreResult
+}
+
+export interface FileWriteRestoreFailure {
+  id: string
+  ok: false
+  error: string
+}
+
+export type FileChangesRestoreResult = {
+  restored: FileWriteRestoreItem[]
+  failed: FileWriteRestoreFailure[]
+}
+
+/**
+ * 「一键回滚本轮文件变更」：按传入的快照 id 批量还原，复用单笔 `restoreFileWrite` 的三道守卫。
+ *
+ * 顺序必须按快照创建时间**从新到旧**：同一路径被连续写多次时，最后那一笔的 `wroteContent`
+ * 才和当前磁盘内容对得上，先还原它、再往前退，每一笔的「未分叉」守卫才能逐级通过。
+ * 反过来（先退最旧的）第一笔就会撞 SNAPSHOT_DIVERGED，整批卡死。
+ *
+ * 单笔失败不中断整批：一个文件被别人改过，不该连累其他本来能干净退回的文件。
+ * 失败项单独回传（带 id 与原因），界面据此报"退回了几个、哪几个没退、为什么"。
+ */
+export function restoreFileWrites(ids: string[]): FileChangesRestoreResult {
+  const root = defaultSnapshotRoot()
+  const unique = [...new Set(ids)]
+  // 先按创建时间倒序排好；读不出/损坏的快照交给 restoreFileWrite 逐笔报，不在这里吞掉
+  const ordered = unique
+    .map((id) => {
+      try {
+        return { id, snap: readSnapshot(root, id) }
+      } catch {
+        return { id, snap: null }
+      }
+    })
+    .sort((a, b) => (b.snap?.createdAt ?? 0) - (a.snap?.createdAt ?? 0))
+
+  const restored: FileWriteRestoreItem[] = []
+  const failed: FileWriteRestoreFailure[] = []
+  for (const { id } of ordered) {
+    try {
+      restored.push({ id, ok: true, result: restoreFileWrite(id) })
+    } catch (e) {
+      failed.push({ id, ok: false, error: errMsg(e) })
+    }
+  }
+  return { restored, failed }
+}
+
 /** 审批弹窗上「这一笔会把什么改成什么」的预览（V4-Iter-231）；reason 一律回码，文案在四语字典 */
 export interface FsWritePreview {
   fields: ApprovalPreviewField[]

@@ -195,6 +195,26 @@ export function createAgentApi(IPC: typeof import('../../shared/types').IPC) {
      */
     snapshotsExist: (snapshotIds: string[]): Promise<{ existing: string[] } | { ok: false; error: string }> =>
       ipcRenderer.invoke(IPC.AGENT_SNAPSHOTS_EXIST, snapshotIds),
+    /**
+     * §437「本轮文件变更」：本机尚未还原的 fs.write / fs.apply_patch 快照元数据（不含内容）。
+     */
+    listFileChanges: (): Promise<
+      | { changes: Array<{ id: string; path: string; createdAt: number; prevExists: boolean; bytes: number }> }
+      | { ok: false; error: string }
+    > => ipcRenderer.invoke(IPC.AGENT_LIST_FILE_CHANGES),
+    /**
+     * §437 一键回滚：按一批快照 id 倒序还原；单笔失败不中断，成功/失败分开回。
+     */
+    restoreFileChanges: (
+      snapshotIds: string[]
+    ): Promise<
+      | {
+          ok: true
+          restored: Array<{ id: string; ok: true; result: { path: string; bytes: number; removed: boolean } }>
+          failed: Array<{ id: string; ok: false; error: string }>
+        }
+      | { ok: false; error: string }
+    > => ipcRenderer.invoke(IPC.AGENT_RESTORE_FILE_CHANGES, snapshotIds),
 
     // ---------- 侧栏模块顺序与固定 ----------
     getSidebarOrder: (): Promise<{ ok: boolean; data?: import('../../shared/types').SidebarModuleId[]; error?: string }> =>
