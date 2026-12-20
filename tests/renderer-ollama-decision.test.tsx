@@ -5,7 +5,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { mountWithProviders, stubPocketai, calledFns, pocketaiCalls } from './helpers/renderer'
 import { OllamaPanel } from '../src/renderer/src/components/OllamaPanel'
 import { zh } from '../src/renderer/src/i18n/zh'
-import type { OllamaRuntimeStatus } from '../src/shared/types'
+import type { ModelRecommendation, OllamaRuntimeStatus } from '../src/shared/types'
 
 const L = (key: string): string => (zh as unknown as Record<string, string>)[key]!
 
@@ -39,6 +39,22 @@ const okData = {
     urgency: { type: 'score', score: 0.8 }
   },
   usage: { input_tokens: 10, output_tokens: 4 }
+}
+
+// K6：推荐里混一条 tag='embedding' 的向量模型，真挂载后必须被单独挑出来、不进对话推荐组。
+const recWithEmbedding: ModelRecommendation = {
+  tier: 'mainstream',
+  summary: 'nv_mainstream',
+  summaryParams: { gpu: 'RTX 3060', vram: 12 },
+  localPicks: [
+    { id: 'qwen2.5:7b', tag: 'primary', reason: 'qwen7b_speed_daily', installed: false },
+    { id: 'bge-m3:latest', tag: 'embedding', reason: 'bge_m3_kb', installed: false },
+    { id: 'llama3.1:8b', tag: 'alternate', reason: 'llama31_8b_english', installed: false }
+  ],
+  onlineHint: 'general',
+  ollamaLiveness: 'up',
+  installedModels: [],
+  warnings: []
 }
 
 beforeAll(() => {
@@ -95,5 +111,25 @@ describe('Ollama 面板 Jev 决策区', () => {
     fireEvent.click(box)
     await screen.findByText(/写入失败/)
     expect(box.checked, '服务端没开成功，乐观勾选必须还原').toBe(false)
+  })
+
+  it('K6 推荐挑选：embedding 码模型单独渲染，不混进对话推荐组（改回中文字面必须变红）', async () => {
+    stubPocketai({
+      ...baseStubs(() => ({ ok: true, data: okData })),
+      recommendModels: () => ({ ok: true, data: recWithEmbedding })
+    } as never)
+    mountWithProviders(<OllamaPanel />)
+
+    // findBy* 自带到货等待，不新增 await waitFor 门（§364）
+    const chatPicks = await screen.findAllByTestId('ollama-chat-pick')
+    const embedPick = await screen.findByTestId('ollama-embed-pick')
+
+    expect(chatPicks, '对话组只收 primary/alternate 两条，embedding 不许混进来').toHaveLength(2)
+    const chatText = chatPicks.map((b) => b.textContent).join(' ')
+    expect(chatText).toContain('qwen2.5:7b')
+    expect(chatText).toContain('llama3.1:8b')
+    expect(chatText, 'tag=embedding 的模型不能出现在对话推荐按钮里').not.toContain('bge-m3')
+    expect(embedPick.textContent, 'embedding 模型单独出现在虚线按钮上').toContain('bge-m3')
+    expect(embedPick.className, '单独那条必须是虚线边框，和对话组视觉分开').toContain('border-dashed')
   })
 })

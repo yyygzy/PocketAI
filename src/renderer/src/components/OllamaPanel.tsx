@@ -707,6 +707,8 @@ export const OllamaPanel: React.FC<{ compact?: boolean }> = ({ compact = false }
                 {chatPicks.map((p) => (
                   <button
                     key={p.id}
+                    // K6：给对话推荐按钮稳定 testid，让「tag 码挑错」被真挂载用例守住，而不是只靠类型
+                    data-testid="ollama-chat-pick"
                     disabled={!!pulling || p.installed}
                     title={t(modelRecKey('reason', p.reason))}
                     onClick={() => void doPull(p.id)}
@@ -722,6 +724,8 @@ export const OllamaPanel: React.FC<{ compact?: boolean }> = ({ compact = false }
                 ))}
                 {embedPick && (
                   <button
+                    // K6：embedding 那条要单独渲染，testid 与对话组分开，用例才能断「没混进去」
+                    data-testid="ollama-embed-pick"
                     disabled={!!pulling || embedPick.installed}
                     title={t(modelRecKey('reason', embedPick.reason))}
                     onClick={() => void doPull(embedPick.id)}
