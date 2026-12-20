@@ -11,6 +11,12 @@ import type {
 } from '../../../shared/types'
 import { chatService } from '../../chat/chat-service'
 import {
+  compactConversation,
+  uncompactConversation,
+  clearConversationMessages,
+  type CompactConversationPayload
+} from '../../chat/conversation-compaction'
+import {
   getRuntimeSnapshot,
   clearFailure,
   setRuntimeStateBroadcaster
@@ -26,6 +32,7 @@ import {
   regeneratePayloadSchema,
   resendPayloadSchema,
   resumeChatPayloadSchema,
+  compactContextPayloadSchema,
   requestIdSchema,
   readStateReportSchema
 } from '../../../shared/schemas/chat'
@@ -106,4 +113,9 @@ export function registerChatHandlers(): void {
       if (!sender.isDestroyed()) sender.send(channel, data)
     })
   }, argsSchema(resumeChatPayloadSchema))
+
+  // 上下文管理 P2：手动压缩 / 取消压缩 / 清空对话
+  safeHandle(IPC.CHAT_COMPACT_CONTEXT, (_e, payload: CompactConversationPayload) => compactConversation(payload), argsSchema(compactContextPayloadSchema))
+  safeHandle(IPC.CHAT_UNCOMPACT_CONTEXT, (_e, conversationId: string) => uncompactConversation(conversationId), argsSchema(requestIdSchema))
+  safeHandle(IPC.CHAT_CLEAR_CONVERSATION, (_e, conversationId: string) => clearConversationMessages(conversationId), argsSchema(requestIdSchema))
 }

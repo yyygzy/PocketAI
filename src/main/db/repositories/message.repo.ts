@@ -291,6 +291,15 @@ export const messageRepo = {
     return res.changes
   },
 
+  /** 清空会话消息：删除该会话全部消息（FTS 索引由 messages_ad 触发器联动清理），返回删除行数 */
+  deleteByConversation(conversationId: string): number {
+    const res = dbService
+      .getHandle()
+      .prepare('DELETE FROM messages WHERE conversation_id=?')
+      .run(conversationId)
+    return res.changes
+  },
+
   /** 更新用户消息内容（编辑后重发） */
   updateUserContent(id: string, content: string): void {
     dbService

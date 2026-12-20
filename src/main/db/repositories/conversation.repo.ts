@@ -35,6 +35,12 @@ interface ConversationRow {
   role_key?: string | null
   /** v57：本会话的 Agent 模式开关（0/1；老会话迁移后为 0＝关闭） */
   agent_mode?: number
+  /** v101：手动压缩上下文的摘要正文；NULL=未压缩 */
+  context_summary?: string | null
+  /** v101：被摘要覆盖的消息 id（JSON 数组）；NULL=未压缩 */
+  context_summary_covered_ids?: string | null
+  /** v101：最近一次手动压缩时间；NULL=未压缩 */
+  context_summary_updated_at?: number | null
 }
 
 export function rowToRecord(row: ConversationRow): ConversationRecord {
@@ -58,7 +64,22 @@ export function rowToRecord(row: ConversationRow): ConversationRecord {
     systemPromptOverride: row.system_prompt_override ?? null,
     parentConversationId: row.parent_conversation_id ?? null,
     roleKey: row.role_key ?? null,
-    agentMode: row.agent_mode === 1
+    agentMode: row.agent_mode === 1,
+    contextSummary: row.context_summary ?? null,
+    contextSummaryCoveredIds: parseCoveredIds(row.context_summary_covered_ids),
+    contextSummaryUpdatedAt: row.context_summary_updated_at ?? null
+  }
+}
+
+/** 解析被摘要覆盖的消息 id 列表；坏 JSON/非数组按未压缩处理（不让一条脏数据拖垮会话读取） */
+function parseCoveredIds(raw: string | null | undefined): string[] | null {
+  if (!raw) return null
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return null
+    return parsed.filter((v): v is string => typeof v === 'string' && v.length > 0)
+  } catch {
+    return null
   }
 }
 
@@ -308,6 +329,29 @@ export const conversationRepo = {
       .getHandle()
       .prepare('UPDATE conversations SET note=? WHERE id=?')
       .run(v, id)
+  },
+
+  /**
+   * 手动压缩上下文：写入摘要与被覆盖消息 id 列表（JSON）。
+   * 不动 updated_at：压缩是上下文配置动作，不改变会话活跃排序。
+   */
+  setContextSummary(id: string, summary: string, coveredIds: string[]): void {
+    dbService
+      .getHandle()
+      .prepare(
+        'UPDATE conversations SET context_summary=?, context_summary_covered_ids=?, context_summary_updated_at=? WHERE id=?'
+      )
+      .run(summary, JSON.stringify(coveredIds), Date.now(), id)
+  },
+
+  /** 取消手动压缩 / 清空对话时清掉摘要三列（恢复完整历史进上下文） */
+  clearContextSummary(id: string): void {
+    dbService
+      .getHandle()
+      .prepare(
+        'UPDATE conversations SET context_summary=NULL, context_summary_covered_ids=NULL, context_summary_updated_at=NULL WHERE id=?'
+      )
+      .run(id)
   },
 
   /** 系统提示词覆盖：trim 后空串存 NULL（恢复默认）；不动 updated_at（不改变活跃排序） */

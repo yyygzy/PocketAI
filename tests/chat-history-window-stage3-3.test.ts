@@ -23,7 +23,8 @@ const state = vi.hoisted(() => ({
   ragBudgetCalls: [] as number[],
   ragBudget: null as null | ((chunks: RagChunk[]) => { text: string; chunks: RagChunk[]; truncated: boolean }),
   updateCalls: [] as Array<{ id: string; status: string; sources?: unknown; retrieval?: unknown }>,
-  doneEvents: [] as Array<Record<string, unknown>>
+  doneEvents: [] as Array<Record<string, unknown>>,
+  conv: { id: 'c1', systemPromptOverride: '你是测试助手' } as Record<string, unknown>
 }))
 
 vi.mock('electron', () => ({
@@ -59,7 +60,7 @@ vi.mock('../src/main/db/repositories/message.repo', () => ({
 }))
 vi.mock('../src/main/db/repositories/conversation.repo', () => ({
   conversationRepo: {
-    get: () => ({ id: 'c1', systemPromptOverride: '你是测试助手' }),
+    get: () => state.conv,
     touch: () => {},
     setRunState: () => {}
   }
@@ -223,6 +224,7 @@ beforeEach(() => {
   state.ragBudget = null
   state.updateCalls.length = 0
   state.doneEvents.length = 0
+  state.conv = { id: 'c1', systemPromptOverride: '你是测试助手' }
   seedTurns(3)
 })
 
@@ -317,6 +319,39 @@ describe('普通聊天历史窗口与摘要', () => {
       .map((m) => String(m.content))
       .join('\n')
     expect(system).toContain('规则摘要(4)')
+  })
+
+  it('手动压缩（P2）：被摘要覆盖的早期消息不进上下文，摘要进动态 system 块（未声明窗口也生效）', async () => {
+    state.conv = {
+      id: 'c1',
+      systemPromptOverride: '你是测试助手',
+      contextSummary: '手动摘要正文',
+      contextSummaryCoveredIds: ['m-u-1', 'm-a-1']
+    }
+    await chatService.send(basePayload(), emit)
+
+    expect(state.planCalls).toHaveLength(0)
+    expect(state.summarizeCalls).toHaveLength(0)
+    const messages = state.streamLog[0]!.messages
+    expect(messages.map((m) => m.role)).toEqual([
+      'system',
+      'system',
+      'user',
+      'assistant',
+      'user',
+      'assistant',
+      'user'
+    ])
+    const allSystem = messages
+      .filter((m) => m.role === 'system')
+      .map((m) => String(m.content))
+      .join('\n')
+    expect(allSystem).toContain('## 对话摘要（手动压缩）')
+    expect(allSystem).toContain('手动摘要正文')
+    expect(messages.map((m) => String(m.content))).not.toContain('用户问题1')
+    expect(messages.map((m) => String(m.content))).toContain('用户问题2')
+    expect(messages.map((m) => String(m.content))).toContain('用户问题3')
+    expect(messages.map((m) => String(m.content))).toContain('当前问题')
   })
 
   it('多目标：各自按自己是否声明窗口组装消息', async () => {

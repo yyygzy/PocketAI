@@ -115,6 +115,20 @@ export function createChatApi(IPC: typeof import('../../shared/types').IPC) {
     // 原来标成 `Promise<{ ok: boolean }>` 就是在告诉调用方"不会失败"，于是没人判它，而界面下一句已经改成"已停"。
     abortChat: (requestId: string): Promise<{ ok: boolean; error?: string }> =>
       ipcRenderer.invoke(IPC.CHAT_ABORT, requestId),
+    /** 上下文管理 P2：手动压缩上下文（较早对话合并为摘要，原始消息保留） */
+    compactConversation: (
+      conversationId: string,
+      target?: { providerId: string; model: string }
+    ): Promise<{ ok: true; compressed: boolean; covered: number; total: number } | { ok: false; error: string }> =>
+      ipcRenderer.invoke(IPC.CHAT_COMPACT_CONTEXT, { conversationId, ...(target ?? {}) }),
+    /** 上下文管理 P2：取消手动压缩，恢复完整历史进上下文 */
+    uncompactConversation: (conversationId: string): Promise<{ ok: true } | { ok: false; error: string }> =>
+      ipcRenderer.invoke(IPC.CHAT_UNCOMPACT_CONTEXT, conversationId),
+    /** 上下文管理 P2：清空会话全部消息（保留会话本身） */
+    clearConversationMessages: (
+      conversationId: string
+    ): Promise<{ ok: true; deleted: number } | { ok: false; error: string }> =>
+      ipcRenderer.invoke(IPC.CHAT_CLEAR_CONVERSATION, conversationId),
     /** B-2：运行态快照（挂载/聚焦对齐；增量走 onChatRuntimeState）。
      *  B-4：快照同时带未读投影（`kind='unread'`），与运行态共用这一发。 */
     getChatRuntimeStates: (): Promise<ChatConversationStateEvent[] | { ok: false; error: string }> =>

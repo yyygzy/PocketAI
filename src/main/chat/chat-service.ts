@@ -64,6 +64,7 @@ import { checkAndBroadcastBudgetWarnings } from '../usage/budget-warn'
 const logger = createLogger('chat-service')
 import { withProviderLimit } from './concurrency'
 import { agentEngine, planHistoryWindow, summarizeHistoryWithLLM, buildHistorySummary } from '../agent/engine'
+import { applyConversationCompaction, readConversationCompaction } from '../agent/context-compaction'
 import { resolveContextWindow } from '../agent/model-window-prefs'
 import { providerEndpointLocal } from '../agent/delegation'
 import { resolveAgentOutputTokens } from '../../shared/model-window'
@@ -349,7 +350,12 @@ async function buildTargetMessages(opts: {
   requestId: string
 }): Promise<AdapterChatMessage[]> {
   const { allHistory, renderedPrompt, dynamicSystemPrompt, extraSystemPrompt, attachments, target, signal, conversationId, requestId } = opts
-  const effectiveHistory = activeHistoryRecords(allHistory)
+  // 手动压缩（P2）：被摘要覆盖的早期消息不再进上下文，摘要进下面的动态 system 块
+  const compacted = applyConversationCompaction(
+    allHistory,
+    readConversationCompaction(conversationRepo.get(conversationId))
+  )
+  const effectiveHistory = activeHistoryRecords(compacted.messages)
   // 配置读取属于系统边界：读取失败按「未声明窗口」处理，退回旧口径带全量历史，不影响正常对话
   let endpointLocal = false
   let declaredWindow: number | null = null
@@ -405,6 +411,7 @@ async function buildTargetMessages(opts: {
   // P0-3：稳定 system 留在首位，摘要/知识/技能/额外知识放到其后的独立 system 块，
   // 避免每轮变化的内容反复击穿 prompt cache 的稳定前缀。
   const dynamicParts = [
+    compacted.summary ? `## 对话摘要（手动压缩）\n${compacted.summary}` : '',
     summaryPrefix ? `## 对话摘要（早期对话的精简记忆）\n${summaryPrefix}` : '',
     dynamicSystemPrompt ?? '',
     extraSystemPrompt ?? ''
@@ -541,8 +548,14 @@ class ChatService {
     if (shouldRetrieve && allKbIds.length > 0) {
       const tKb = performance.now()
       try {
-        // P0-1：知识注入按目标模型里最小的可用窗口动态分配字符预算，小窗口不再硬塞 6000 字
-        const knowledgeWindow = minDeclaredTargetWindow(targets)
+        // P0-1：知识注入按目标模型里最小的可用窗口动态分配字符预算，小窗口不再硬塞 6000 字。
+        // 配置读取失败按「未声明窗口」处理（沿用默认预算）——不能让它把整次检索拖进 catch 里吞掉。
+        let knowledgeWindow: { tokens: number; outputReserve: number } | null = null
+        try {
+          knowledgeWindow = minDeclaredTargetWindow(targets)
+        } catch (e) {
+          logger.debug('[chat] 读取知识注入预算失败，按未声明窗口处理:', e)
+        }
         const knowledgeMaxChars = resolveKnowledgeContextMaxChars(
           knowledgeWindow?.tokens ?? null,
           knowledgeWindow?.outputReserve ?? 0

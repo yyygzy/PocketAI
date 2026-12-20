@@ -157,6 +157,7 @@ import {
   recoverFromContextOverflow
 } from './context-overflow'
 import { getCachedHistorySummary, putCachedHistorySummary } from './summary-cache'
+import { applyConversationCompaction, readConversationCompaction } from './context-compaction'
 import { isDelegationEnabledFor } from './delegate-prefs'
 import { recordNativeToolCallObservation, recordToolsRejected } from './tool-capability'
 import {
@@ -2079,7 +2080,13 @@ class AgentEngine {
       // 凡是被窗口切掉的早期消息都要进摘要（SEC-19）——这条规矩由规划器返回的 early 承载，
       // 不再靠"两个阈值凑巧对齐"。
       // 用户消息已落库，这里必须重新读取：路由估算用的是落库前快照，直接复用会少本轮提问。
-      const allHistory = messageRepo.listByConversation(conversationId)
+      const rawHistory = messageRepo.listByConversation(conversationId)
+      // 手动压缩（P2）：被摘要覆盖的早期消息不进上下文，摘要随动态 system 块注入
+      const compactedHistory = applyConversationCompaction(
+        rawHistory,
+        readConversationCompaction(conversationRepo.get(conversationId))
+      )
+      const allHistory = compactedHistory.messages
       // P0-1：规划前把「规划后才注入的固定开销」也算进预算——
       // ① 模板不含 {{knowledge}} 时独立注入的知识 system；② capabilityHint。
       // 附件文本按声明窗口裁剪（与 buildContext 同一口径），避免只按条数/历史预算估完再被附件撑爆。
@@ -2092,7 +2099,8 @@ class AgentEngine {
       const extraFixedTokens =
         estimateTokens(knowledgeExtraSystem) +
         estimateTokens(capabilityHint) +
-        dynamicPromptTokens
+        dynamicPromptTokens +
+        estimateTokens(compactedHistory.summary ?? '')
       const textAttachmentMaxChars = resolveTextAttachmentMaxChars(declaredWindow, outputReserveTokens)
       const windowPlan = planHistoryWindow({
         allHistory,
@@ -2128,6 +2136,7 @@ class AgentEngine {
       // P0-3：摘要、知识、技能、记忆、知识补充与能力提示统一放进首条 system 之后的动态块。
       // 首条 system 保持跨轮稳定，prompt cache 断点才能持续命中。
       const dynamicSystemParts = [
+        compactedHistory.summary ? `## 对话摘要（手动压缩）\n${compactedHistory.summary}` : '',
         summaryPrefix ? `## 对话摘要（早期对话的精简记忆）\n${summaryPrefix}` : '',
         ...dynamicSystemBlocks,
         knowledgeExtraSystem,

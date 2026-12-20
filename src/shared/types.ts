@@ -293,6 +293,15 @@ export interface ConversationRecord {
    * （列是 `NOT NULL DEFAULT 0`，不用 NULL 表达"没设置"）。
    */
   agentMode?: boolean
+  /**
+   * v101：手动压缩上下文的摘要正文；null/缺省=未压缩。
+   * 早于 contextSummaryCoveredIds 的消息不再发给模型，改由这段摘要代表。
+   */
+  contextSummary?: string | null
+  /** v101：被摘要覆盖的消息 id 列表；null/缺省=未压缩 */
+  contextSummaryCoveredIds?: string[] | null
+  /** v101：最近一次手动压缩时间；null/缺省=未压缩 */
+  contextSummaryUpdatedAt?: number | null
 }
 
 /** 会话分组文件夹（按助手维度归集） */
@@ -3836,6 +3845,9 @@ export const IPC = {
   CHAT_ABORT: 'chat:abort',
   CHAT_REGENERATE: 'chat:regenerate',
   CHAT_RESEND: 'chat:resend',
+  CHAT_COMPACT_CONTEXT: 'chat:compact-context', // 手动压缩上下文：较早对话合并为摘要
+  CHAT_UNCOMPACT_CONTEXT: 'chat:uncompact-context', // 取消手动压缩：恢复完整历史进上下文
+  CHAT_CLEAR_CONVERSATION: 'chat:clear-conversation', // 清空会话全部消息（保留会话）
   CHAT_CHUNK_EVENT: 'chat:chunk-event',
   CHAT_DONE_EVENT: 'chat:done-event',
   CHAT_ERROR_EVENT: 'chat:error-event',

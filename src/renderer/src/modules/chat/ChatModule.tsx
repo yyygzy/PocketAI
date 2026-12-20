@@ -126,6 +126,8 @@ export const ChatModule: React.FC = () => {
     modelLabel?: string | null
     /** P2：子代理会话判定要用的那一格（跨助手跳转时只单条读回这几个字段） */
     parentConversationId?: string | null
+    /** 上下文管理 P2：手动压缩覆盖条数（已压缩徽标用） */
+    contextSummaryCoveredIds?: string[] | null
   } | null>(null)
   const [messages, setMessages] = useState<MessageRecord[]>([])
   /** 当前 `messages` 属于哪个会话；与 currentConvId 不一致时一律不渲染（A-1） */
@@ -177,6 +179,9 @@ export const ChatModule: React.FC = () => {
   /** 搜索跳转定位的消息 id（传给 ChatView）；nonce 让同一条消息第二次点击也能重新滚动/高亮 */
   const [focusMessageId, setFocusMessageId] = useState<string | null>(null)
   const [focusMessageNonce, setFocusMessageNonce] = useState(0)
+  /** 上下文管理 P2：手动压缩/清空对话的在飞标记（禁用按钮 + 转圈） */
+  const [compactingContext, setCompactingContext] = useState(false)
+  const [clearingConversation, setClearingConversation] = useState(false)
   /** 当前会话已加载的草稿文本（切会话同步清空，异步加载后回填） */
   const [activeDraft, setActiveDraft] = useState('')
   /**
@@ -332,7 +337,13 @@ export const ChatModule: React.FC = () => {
       .then((v) => {
         if (!alive || currentConvRef.current !== id) return
         if (hasIpcFailed(v) || !v) return
-        setAgentModeRecord({ id, agentMode: v.agentMode, modelLabel: v.modelLabel, parentConversationId: v.parentConversationId })
+        setAgentModeRecord({
+          id,
+          agentMode: v.agentMode,
+          modelLabel: v.modelLabel,
+          parentConversationId: v.parentConversationId,
+          contextSummaryCoveredIds: v.contextSummaryCoveredIds
+        })
       })
       .catch(reportIpcError('chat.getConversation'))
     return () => { alive = false }
@@ -2137,6 +2148,103 @@ export const ChatModule: React.FC = () => {
     }
   }, [currentConvId, loadMessages, toast, t])
 
+  /** 上下文管理 P2：手动压缩上下文（较早对话合并为摘要，原始消息保留在界面里） */
+  const handleCompactContext = useCallback(async () => {
+    const convId = currentConvId
+    if (!convId || compactingContext) return
+    setCompactingContext(true)
+    try {
+      const primary = targets.find((t) => t.providerId && t.model)
+      const r = await window.pocketai.compactConversation(
+        convId,
+        primary ? { providerId: primary.providerId, model: primary.model } : undefined
+      )
+      if (hasIpcFailed(r)) {
+        toast.error(t('common.opFailed', { msg: ipcFailText(r, t('common.unknownError')) }))
+        return
+      }
+      if (!r.compressed) {
+        toast.info(t('chat.compactNothing'))
+        return
+      }
+      toast.success(t('chat.compactDone', { n: r.covered }))
+      await reloadConversations()
+      // 跨助手跳转的会话不在列表里，徽标靠单条读回那份记录，这里同步覆盖 id
+      if (agentModeRecord?.id === convId) {
+        try {
+          const fresh = await window.pocketai.getConversation(convId)
+          if (fresh) {
+            const coveredIds = (fresh as ConversationRecord).contextSummaryCoveredIds ?? null
+            setAgentModeRecord((prev) =>
+              prev && prev.id === convId ? { ...prev, contextSummaryCoveredIds: coveredIds } : prev
+            )
+          }
+        } catch {
+          /* 徽标刷新失败不影响压缩结果 */
+        }
+      }
+    } catch (e) {
+      toast.error(t('common.opFailed', { msg: errText(e) }))
+    } finally {
+      setCompactingContext(false)
+    }
+  }, [currentConvId, compactingContext, targets, toast, t, reloadConversations, agentModeRecord])
+
+  /** 取消手动压缩：恢复完整历史进上下文 */
+  const handleUncompactContext = useCallback(async () => {
+    const convId = currentConvId
+    if (!convId) return
+    try {
+      const r = await window.pocketai.uncompactConversation(convId)
+      if (hasIpcFailed(r)) {
+        toast.error(t('common.opFailed', { msg: ipcFailText(r, t('common.unknownError')) }))
+        return
+      }
+      toast.success(t('chat.uncompactDone'))
+      await reloadConversations()
+      setAgentModeRecord((prev) =>
+        prev && prev.id === convId ? { ...prev, contextSummaryCoveredIds: null } : prev
+      )
+    } catch (e) {
+      toast.error(t('common.opFailed', { msg: errText(e) }))
+    }
+  }, [currentConvId, toast, t, reloadConversations])
+
+  /** 清空对话：删掉本会话全部消息（保留会话），确认后执行 */
+  const handleClearConversation = useCallback(async () => {
+    const convId = currentConvId
+    if (!convId || clearingConversation) return
+    const ok = await confirm({
+      title: t('chat.clearConfirmTitle'),
+      message: t('chat.clearConfirmBody'),
+      confirmText: t('chat.clearConfirmAction'),
+      danger: true
+    })
+    if (!ok) return
+    setClearingConversation(true)
+    try {
+      const r = await window.pocketai.clearConversationMessages(convId)
+      if (hasIpcFailed(r)) {
+        toast.error(t('common.opFailed', { msg: ipcFailText(r, t('common.unknownError')) }))
+        return
+      }
+      setMessages([])
+      setHasOlder(false)
+      setPinnedState(null)
+      setPinnedErrState(null)
+      setAgentModeRecord((prev) =>
+        prev && prev.id === convId ? { ...prev, contextSummaryCoveredIds: null } : prev
+      )
+      loadMessages(convId)
+      await reloadConversations()
+      toast.success(t('chat.clearDone', { n: r.deleted }))
+    } catch (e) {
+      toast.error(t('common.opFailed', { msg: errText(e) }))
+    } finally {
+      setClearingConversation(false)
+    }
+  }, [currentConvId, clearingConversation, confirm, toast, t, loadMessages, reloadConversations])
+
   const handleRegenerate = useCallback(async (messageId: string) => {
     if (isStreaming(currentConvId)) return // 正在流式中
     const validTargets = targets.filter((t) => t.providerId && t.model)
@@ -2464,6 +2572,12 @@ export const ChatModule: React.FC = () => {
         fromFallbackIds={fromFallbackIds}
         capabilityRefsById={capabilityRefsById}
         routeMetaById={routeMetaById}
+        onCompactContext={subSessionReadonly ? undefined : handleCompactContext}
+        onUncompactContext={subSessionReadonly ? undefined : handleUncompactContext}
+        onClearConversation={subSessionReadonly ? undefined : handleClearConversation}
+        compacting={compactingContext}
+        clearing={clearingConversation}
+        compactedCount={currentConvRecord?.contextSummaryCoveredIds?.length ?? 0}
       />
 
       {marketOpen && (

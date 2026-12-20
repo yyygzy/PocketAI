@@ -103,6 +103,13 @@ export const resendPayloadSchema = z.object({
 /** 请求 ID（CHAT_ABORT） */
 export const requestIdSchema = chatId
 
+/** 手动压缩上下文（CHAT_COMPACT_CONTEXT）：目标模型可选，缺省回退会话最近使用的模型 */
+export const compactContextPayloadSchema = z.object({
+  conversationId: chatId,
+  providerId: z.string().min(1).max(CHAT_MAX_TARGET_LABEL_CHARS).optional(),
+  model: z.string().min(1).max(CHAT_MAX_TARGET_LABEL_CHARS).optional()
+})
+
 /** P1-3a：CHAT_RESUME 入参（新 requestId + 被接续的旧 run，两个 id 都必须带） */
 export const resumeChatPayloadSchema = z.object({
   requestId: chatId,

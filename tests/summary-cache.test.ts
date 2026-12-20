@@ -37,4 +37,12 @@ describe('P0-3 历史摘要缓存', () => {
     expect(getCachedHistorySummary('c0', ['m1'])).toBeNull()
     expect(getCachedHistorySummary('c50', ['m1'])?.kind).toBe('exact')
   })
+
+  it('按会话清除只删该会话（清空对话/取消压缩用），其他会话仍命中', () => {
+    putCachedHistorySummary('c1', ['m1'], '摘要A')
+    putCachedHistorySummary('c2', ['m1'], '摘要B')
+    clearHistorySummaryCache('c1')
+    expect(getCachedHistorySummary('c1', ['m1'])).toBeNull()
+    expect(getCachedHistorySummary('c2', ['m1'])?.kind).toBe('exact')
+  })
 })

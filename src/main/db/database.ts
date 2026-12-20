@@ -2349,6 +2349,24 @@ const MIGRATIONS: Migration[] = [
         CREATE INDEX IF NOT EXISTS idx_kb_retrieval_log_created ON kb_retrieval_log(created_at DESC, id DESC);
       `)
     }
+  },
+  {
+    version: 101,
+    name: 'add_conversation_context_summary',
+    up: (db) => {
+      // 手动压缩上下文（上下文管理 P2）：把早期对话合并成摘要存在会话行上。
+      // covered_ids 是 JSON 数组（被摘要覆盖的消息 id）；老行三列为 NULL ⇒ 未压缩，行为不变。
+      // 幂等：先查 PRAGMA，列已在就跳过（SQLite 的 ADD COLUMN 没有 IF NOT EXISTS）。
+      const cols = db.prepare('PRAGMA table_info(conversations)').all() as Array<{ name: string }>
+      const has = (name: string): boolean => cols.some((c) => c.name === name)
+      if (!has('context_summary')) db.exec('ALTER TABLE conversations ADD COLUMN context_summary TEXT;')
+      if (!has('context_summary_covered_ids')) {
+        db.exec('ALTER TABLE conversations ADD COLUMN context_summary_covered_ids TEXT;')
+      }
+      if (!has('context_summary_updated_at')) {
+        db.exec('ALTER TABLE conversations ADD COLUMN context_summary_updated_at INTEGER;')
+      }
+    }
   }
 ]
 

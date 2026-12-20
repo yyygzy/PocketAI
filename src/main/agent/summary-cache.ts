@@ -56,7 +56,8 @@ export function putCachedHistorySummary(
   }
 }
 
-/** 仅测试/切换数据源时使用 */
-export function clearHistorySummaryCache(): void {
-  cache.clear()
+/** 仅测试/切换数据源时使用；传 conversationId 只清该会话（清空对话 / 取消压缩时） */
+export function clearHistorySummaryCache(conversationId?: string): void {
+  if (conversationId) cache.delete(conversationId)
+  else cache.clear()
 }

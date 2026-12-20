@@ -329,6 +329,18 @@ interface Props {
   capabilityRefsById?: Record<string, RunbookRef[]>
   /** 路线④阶段4：messageId → 本轮路由快照（气泡上按 reasonCode 显示路由原因） */
   routeMetaById?: Record<string, ChatRouteMeta>
+  /** 上下文管理 P2：手动压缩上下文（较早对话合并为摘要，原始消息保留） */
+  onCompactContext?: () => void
+  /** 上下文管理 P2：取消手动压缩，恢复完整历史进上下文 */
+  onUncompactContext?: () => void
+  /** 上下文管理 P2：清空当前会话全部消息 */
+  onClearConversation?: () => void
+  /** 压缩进行中（禁用按钮并显示转圈） */
+  compacting?: boolean
+  /** 清空进行中 */
+  clearing?: boolean
+  /** 已被手动压缩覆盖的消息条数；0/缺省=未压缩 */
+  compactedCount?: number
 }
 
 export const ChatView: React.FC<Props> = ({
@@ -410,7 +422,13 @@ export const ChatView: React.FC<Props> = ({
   onReorderPinned,
   fromFallbackIds,
   capabilityRefsById,
-  routeMetaById
+  routeMetaById,
+  onCompactContext,
+  onUncompactContext,
+  onClearConversation,
+  compacting = false,
+  clearing = false,
+  compactedCount = 0
 }) => {
   const { t } = useI18n()
   const toast = useToast()
@@ -1183,6 +1201,67 @@ export const ChatView: React.FC<Props> = ({
             </svg>
           )}
         </button>
+        {/* 上下文管理 P2：手动压缩 / 清空对话（只读子会话不挂） */}
+        {!readonly && (onCompactContext || onClearConversation) && (
+          <>
+            {compactedCount > 0 && onUncompactContext && (
+              <button
+                data-testid="chat-uncompact"
+                onClick={onUncompactContext}
+                disabled={streaming || compacting || clearing}
+                className="ml-1 px-1.5 py-0.5 rounded-full text-[10px] leading-none border border-[var(--color-border)] text-[var(--color-text-muted)] hover:bg-[var(--color-hover-overlay)] hover:text-[var(--color-text)] transition-colors disabled:opacity-40"
+                title={t('chat.compactedHint')}
+              >
+                {t('chat.compactedBadge', { n: compactedCount })}
+              </button>
+            )}
+            {onCompactContext && (
+              <button
+                data-testid="chat-compact-context"
+                onClick={onCompactContext}
+                disabled={streaming || compacting || clearing || messages.length === 0}
+                className="ml-1 p-1.5 rounded text-[var(--color-text-muted)] hover:bg-[var(--color-hover-overlay)] hover:text-[var(--color-text)] transition-colors disabled:opacity-40"
+                title={compacting ? t('chat.compacting') : t('chat.compactHint')}
+                aria-label={t('chat.compactContext')}
+              >
+                {compacting ? (
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="animate-spin">
+                    <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+                  </svg>
+                ) : (
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <polyline points="4 14 10 14 10 20" />
+                    <polyline points="20 10 14 10 14 4" />
+                    <line x1="14" y1="10" x2="21" y2="3" />
+                    <line x1="3" y1="21" x2="10" y2="14" />
+                  </svg>
+                )}
+              </button>
+            )}
+            {onClearConversation && (
+              <button
+                data-testid="chat-clear-conversation"
+                onClick={onClearConversation}
+                disabled={streaming || compacting || clearing || messages.length === 0}
+                className="ml-1 p-1.5 rounded text-[var(--color-text-muted)] hover:bg-[var(--color-hover-overlay)] hover:text-[var(--color-danger)] transition-colors disabled:opacity-40"
+                title={clearing ? t('chat.clearing') : t('chat.clearConversation')}
+                aria-label={t('chat.clearConversation')}
+              >
+                {clearing ? (
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="animate-spin">
+                    <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+                  </svg>
+                ) : (
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M3 6h18" />
+                    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+                    <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                  </svg>
+                )}
+              </button>
+            )}
+          </>
+        )}
       </div>
 
       {/* P1-3a 续跑入口：只认主进程的只读候选（打开会话时 runtime 镜像会被清掉，不能当事实源） */}

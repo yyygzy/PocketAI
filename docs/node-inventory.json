@@ -126,7 +126,7 @@
       "layer": "main",
       "kind": "service",
       "status": "active",
-      "summary": "加密 SQLite 连接、Schema 版本迁移（当前 v100）、仓储层、WAL checkpoint、完整性检查与类型声明。",
+      "summary": "加密 SQLite 连接、Schema 版本迁移（当前 v101）、仓储层、WAL checkpoint、完整性检查与类型声明。",
       "entry": [
         { "file": "src/main/db/database.ts", "symbols": ["DatabaseService", "dbService", "LATEST_SCHEMA_VERSION", "checkpointWal"] }
       ],
@@ -323,7 +323,7 @@
         { "kind": "network", "name": "本地 Ollama", "required": false, "detail": "本地模型推理" },
         { "kind": "os", "name": "Electron Notification", "required": false, "detail": "回复完成系统通知" }
       ],
-      "tests": ["tests/chat-failure-codes-206.test.ts", "tests/chat-agent-send-payload-433.test.ts", "tests/chat-search.test.ts"],
+      "tests": ["tests/chat-failure-codes-206.test.ts", "tests/chat-agent-send-payload-433.test.ts", "tests/chat-search.test.ts", "tests/conversation-compaction-real-db.test.ts", "tests/chat-history-window-stage3-3.test.ts"],
       "docs": ["模块详细设计.md", "docs/v4-iteration-ledger.md"]
     },
     {
@@ -444,7 +444,7 @@
         { "kind": "binary", "name": "taskkill", "required": false, "detail": "Windows 下终止子进程树（校验/工具执行）" },
         { "kind": "os", "name": "子进程与文件系统", "required": true, "detail": "工具执行、工作区编辑与校验命令" }
       ],
-      "tests": ["tests/agent-context.test.ts", "tests/agent-budget-stop-468.test.ts", "tests/agent-mcp-held-back.test.ts"],
+      "tests": ["tests/agent-context.test.ts", "tests/agent-budget-stop-468.test.ts", "tests/agent-mcp-held-back.test.ts", "tests/context-compaction.test.ts", "tests/summary-cache.test.ts"],
       "docs": ["模块详细设计.md", "docs/v4-iteration-ledger.md"]
     },
     {
@@ -1393,7 +1393,7 @@
         { "kind": "os", "name": "Electron renderer", "required": true, "detail": "聊天 UI 运行环境与 window.pocketai" },
         { "kind": "native", "name": "react-markdown/mermaid/katex/highlight.js", "required": true, "detail": "消息富文本渲染（随包打包）" }
       ],
-      "tests": ["tests/renderer-slash-menu.test.tsx", "tests/chat-agent-run-insights-463.test.tsx", "tests/renderer-code-block-state.test.tsx"],
+      "tests": ["tests/renderer-slash-menu.test.tsx", "tests/chat-agent-run-insights-463.test.tsx", "tests/renderer-code-block-state.test.tsx", "tests/chat-context-compaction-ui.test.ts"],
       "docs": ["模块详细设计.md", "docs/v4-iteration-ledger.md"],
       "notes": "聊天输入相关门禁：i18n 动态调用点、truncate 节点计数、await waitFor 禁用，改动后需跑相关 gate 测试。"
     },
