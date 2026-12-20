@@ -340,6 +340,7 @@ function minDeclaredTargetWindow(
 async function buildTargetMessages(opts: {
   allHistory: MessageRecord[]
   renderedPrompt: string
+  dynamicSystemPrompt?: string
   extraSystemPrompt: string | null
   attachments?: ChatAttachment[]
   target: ChatTarget
@@ -347,7 +348,7 @@ async function buildTargetMessages(opts: {
   conversationId: string
   requestId: string
 }): Promise<AdapterChatMessage[]> {
-  const { allHistory, renderedPrompt, extraSystemPrompt, attachments, target, signal, conversationId, requestId } = opts
+  const { allHistory, renderedPrompt, dynamicSystemPrompt, extraSystemPrompt, attachments, target, signal, conversationId, requestId } = opts
   const effectiveHistory = activeHistoryRecords(allHistory)
   // 配置读取属于系统边界：读取失败按「未声明窗口」处理，退回旧口径带全量历史，不影响正常对话
   let endpointLocal = false
@@ -361,12 +362,16 @@ async function buildTargetMessages(opts: {
 
   let messages: AdapterChatMessage[]
   let textAttachmentMaxChars: number | undefined
+  let summaryPrefix = ''
   if (declaredWindow) {
     const outputReserveTokens = resolveAgentOutputTokens(target.model, declaredWindow, !endpointLocal)
     textAttachmentMaxChars = resolveTextAttachmentMaxChars(declaredWindow, outputReserveTokens)
     const plan = planHistoryWindow({
       allHistory: effectiveHistory,
-      systemPrompt: renderedPrompt + (extraSystemPrompt ? `\n${extraSystemPrompt}` : ''),
+      systemPrompt:
+        renderedPrompt +
+        (dynamicSystemPrompt ? `\n${dynamicSystemPrompt}` : '') +
+        (extraSystemPrompt ? `\n${extraSystemPrompt}` : ''),
       tools: [],
       declaredTokens: declaredWindow,
       outputReserveTokens,
@@ -377,7 +382,6 @@ async function buildTargetMessages(opts: {
         `[chat] 声明窗口 ${declaredWindow} 装不下固定开销（固定 ${plan.fixedTokens} token），历史只带最近一轮（预算 ${plan.budgetTokens}）`
       )
     }
-    let summaryPrefix = ''
     if (plan.early.length > 0) {
       let summaryAdapter: ReturnType<typeof providerManager.getAdapter> | null = null
       try {
@@ -393,17 +397,23 @@ async function buildTargetMessages(opts: {
           })
         : buildHistorySummary(plan.early)
     }
-    const promptWithSummary = summaryPrefix
-      ? `${renderedPrompt}\n\n## 对话摘要（早期对话的精简记忆）\n${summaryPrefix}`
-      : renderedPrompt
-    messages = buildContext(plan.windowed, promptWithSummary, { textAttachmentMaxChars })
+    messages = buildContext(plan.windowed, renderedPrompt, { textAttachmentMaxChars })
   } else {
     messages = buildContext(effectiveHistory, renderedPrompt)
   }
 
-  // 与旧逻辑顺序保持一致：额外知识 system 在最前，附件注入在最后
-  if (extraSystemPrompt) {
-    messages.unshift({ role: 'system', content: extraSystemPrompt })
+  // P0-3：稳定 system 留在首位，摘要/知识/技能/额外知识放到其后的独立 system 块，
+  // 避免每轮变化的内容反复击穿 prompt cache 的稳定前缀。
+  const dynamicParts = [
+    summaryPrefix ? `## 对话摘要（早期对话的精简记忆）\n${summaryPrefix}` : '',
+    dynamicSystemPrompt ?? '',
+    extraSystemPrompt ?? ''
+  ].filter(Boolean)
+  if (dynamicParts.length > 0) {
+    const dynamicContent = dynamicParts.join('\n\n')
+    const sysIdx = messages.findIndex((m) => m.role === 'system')
+    if (sysIdx >= 0) messages.splice(sysIdx + 1, 0, { role: 'system', content: dynamicContent })
+    else messages.unshift({ role: 'system', content: dynamicContent })
   }
   injectAttachments(messages, attachments, { textAttachmentMaxChars })
   return messages
@@ -569,16 +579,25 @@ class ChatService {
       routing: configuredSkillRouting(content)
     })
     const renderedPrompt = renderPrompt(effectivePrompt, {
-      knowledge: knowledgeContext,
-      skills: skillsContext
+      knowledge: '',
+      skills: ''
     })
+    const dynamicSystemParts: string[] = []
+    if (knowledgeContext && effectivePrompt.includes('{{knowledge}}')) {
+      dynamicSystemParts.push(knowledgeContext)
+    }
+    if (skillsContext.trim()) dynamicSystemParts.push(skillsContext)
+    const dynamicSystemPrompt = dynamicSystemParts.join('\n\n')
 
     // 普通对话同样受模型策略约束；硬失败必须在任何消息落库前抛出。
     // 放在 prompt 组装之后，估算才能带上系统提示词/知识库注入。
     const routed = this.routeChatTargetsDetailed(targets, content, !!payload.attachments?.length, {
       history: messageRepo.listByConversation(conversationId),
       attachments: payload.attachments,
-      systemPrompt: renderedPrompt + (extraSystemPrompt ? `\n${extraSystemPrompt}` : '')
+      systemPrompt:
+        renderedPrompt +
+        (dynamicSystemPrompt ? `\n${dynamicSystemPrompt}` : '') +
+        (extraSystemPrompt ? `\n${extraSystemPrompt}` : '')
     })
     const routedTargets = routed.map((r) => r.target)
     // 预算硬停：路由后仍落云端才拦（已分流到本地 Ollama 的轮次免费，不拦）
@@ -658,6 +677,7 @@ class ChatService {
           buildTargetMessages({
             allHistory,
             renderedPrompt,
+            dynamicSystemPrompt,
             extraSystemPrompt,
             attachments: payload.attachments,
             target,

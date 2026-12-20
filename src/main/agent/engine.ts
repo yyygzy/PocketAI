@@ -156,6 +156,7 @@ import {
   governLiveContext,
   recoverFromContextOverflow
 } from './context-overflow'
+import { getCachedHistorySummary, putCachedHistorySummary } from './summary-cache'
 import { isDelegationEnabledFor } from './delegate-prefs'
 import { recordNativeToolCallObservation, recordToolsRejected } from './tool-capability'
 import {
@@ -724,16 +725,31 @@ export async function summarizeHistoryWithLLM(
   signal: AbortSignal,
   meta: { conversationId: string; requestId: string; providerId: string }
 ): Promise<string> {
-  // 把早期消息压缩为简短文本（每条按 token 预算截断），作为摘要输入
+  // P0-3：同会话同批 early 命中缓存直接复用（多模型对比不再每个目标各调一次）；
+  // 若本次 early 只是在旧缓存基础上追加，则只总结新增部分做增量合并。
+  // key 带上内容长度与状态：同 id 被编辑后不会误命中旧摘要。
+  const earlyKeys = earlyMsgs.map((m) => `${m.id}:${m.content.length}:${m.status}`)
+  const cached = getCachedHistorySummary(meta.conversationId, earlyKeys)
+  if (cached?.kind === 'exact') return cached.entry.summary
+  const incremental = cached?.kind === 'prefix'
+  const toSummarize = incremental ? earlyMsgs.slice(cached.entry.coveredIds.length) : earlyMsgs
+
+  // 把待摘要消息压缩为简短文本（每条按 token 预算截断），作为摘要输入
   const lines: string[] = []
-  for (const m of earlyMsgs) {
+  for (const m of toSummarize) {
     if (!m || m.status !== 'done') continue
     if (m.role === 'user') lines.push(`用户: ${cutToTokens(m.content, LLM_SUMMARY_LINE_TOKENS)}`)
     else if (m.role === 'assistant') lines.push(`助手: ${cutToTokens(m.content, LLM_SUMMARY_LINE_TOKENS)}`)
     else if (m.role === 'tool') lines.push(`工具结果: ${cutToTokens(m.content, LLM_SUMMARY_TOOL_TOKENS)}`)
   }
   const input = cutToTokens(lines.join('\n'), LLM_SUMMARY_INPUT_TOKENS)
-  const prompt = `请简要总结以下对话历史，保留关键信息：用户的核心需求、已执行的工具调用及重要结果、达成的结论。用简洁的中文，不超过 300 字。\n\n${input}`
+  if (incremental && !input.trim()) {
+    putCachedHistorySummary(meta.conversationId, earlyKeys, cached.entry.summary)
+    return cached.entry.summary
+  }
+  const prompt = incremental
+    ? `已有对话摘要：\n${cached.entry.summary}\n\n请把以下新增对话合并进摘要，保留关键信息：用户的核心需求、已执行的工具调用及重要结果、达成的结论。用简洁的中文，不超过 300 字。\n\n${input}`
+    : `请简要总结以下对话历史，保留关键信息：用户的核心需求、已执行的工具调用及重要结果、达成的结论。用简洁的中文，不超过 300 字。\n\n${input}`
 
   // 金额预算闸：摘要也是一次 LLM 调用。触顶时不再发这一发，直接走规则摘要（不阻塞上下文组装）。
   // 这一发的 usage 计入总用量（usage_events.kind='summary'），与主循环同一单价口径。
@@ -747,7 +763,11 @@ export async function summarizeHistoryWithLLM(
     )
     recordSideCallUsage('summary', meta, meta.providerId, model, result.usage)
     const summary = (result.content || '').trim()
-    return summary || buildHistorySummary(earlyMsgs)
+    if (summary) {
+      putCachedHistorySummary(meta.conversationId, earlyKeys, summary)
+      return summary
+    }
+    return buildHistorySummary(earlyMsgs)
   } catch (e) {
     // LLM 摘要失败（网络/离线/超时）：降级为规则摘要
     logger.debug('[summarizeHistoryWithLLM] LLM 摘要降级:', e)
@@ -1973,12 +1993,20 @@ class AgentEngine {
         routing: configuredSkillRouting(content)
       })
       const memoryContext = buildMemoryContext(content)
+      // P0-3：稳定前缀只留角色/规则/工具协议等跨轮稳定内容；知识、技能、记忆
+      // 这类每轮可能变化的内容移到独立 system 块（首条 system 之后），不破坏缓存前缀。
       const renderedPrompt = renderPrompt(effectivePrompt, {
-        knowledge: knowledgeContext,
+        knowledge: '',
         tools: toolsText,
-        skills: skillsContext,
-        memory: memoryContext
+        skills: '',
+        memory: ''
       })
+      const dynamicSystemBlocks: string[] = []
+      if (knowledgeContext && effectivePrompt.includes('{{knowledge}}')) {
+        dynamicSystemBlocks.push(knowledgeContext)
+      }
+      if (skillsContext.trim()) dynamicSystemBlocks.push(skillsContext)
+      if (memoryContext.trim()) dynamicSystemBlocks.push(memoryContext)
       /**
        * 动态工具面（v78 第 4 批）：默认提示词里那份「工具使用场景」是静态写死的，
        * 而真正下发的 tools 可能因分组裁剪/未配工作目录/MCP 未授权而少几枚——模型照着
@@ -2060,8 +2088,11 @@ class AgentEngine {
           ? `以下是与用户问题相关的知识库内容：\n\n${knowledgeContext}`
           : ''
       const capabilityHint = payload.capabilityHint?.trim() ?? ''
+      const dynamicPromptTokens = estimateTokens(dynamicSystemBlocks.join('\n\n'))
       const extraFixedTokens =
-        estimateTokens(knowledgeExtraSystem) + estimateTokens(capabilityHint)
+        estimateTokens(knowledgeExtraSystem) +
+        estimateTokens(capabilityHint) +
+        dynamicPromptTokens
       const textAttachmentMaxChars = resolveTextAttachmentMaxChars(declaredWindow, outputReserveTokens)
       const windowPlan = planHistoryWindow({
         allHistory,
@@ -2090,31 +2121,23 @@ class AgentEngine {
           { conversationId, requestId, providerId: target.providerId }
         )
       }
-      const messages = buildContext(
-        windowPlan.windowed,
-        summaryPrefix
-          ? `${renderedPromptWithTools}\n\n## 对话摘要（早期对话的精简记忆）\n${summaryPrefix}`
-          : renderedPromptWithTools,
-        { textAttachmentMaxChars }
-      )
+      const messages = buildContext(windowPlan.windowed, renderedPromptWithTools, {
+        textAttachmentMaxChars
+      })
 
-      // ① kbRefs 触发但模板不含 {{knowledge}} → 检索结果追加为独立 system 消息
-      // （口径同 chat-service 的 extraSystemPrompt；模板里没有占位可渲染，只能独立注入）
-      if (knowledgeExtraSystem) {
+      // P0-3：摘要、知识、技能、记忆、知识补充与能力提示统一放进首条 system 之后的动态块。
+      // 首条 system 保持跨轮稳定，prompt cache 断点才能持续命中。
+      const dynamicSystemParts = [
+        summaryPrefix ? `## 对话摘要（早期对话的精简记忆）\n${summaryPrefix}` : '',
+        ...dynamicSystemBlocks,
+        knowledgeExtraSystem,
+        capabilityHint
+      ].filter(Boolean)
+      if (dynamicSystemParts.length > 0) {
         const sysIdx = messages.findIndex((m) => m.role === 'system')
         messages.splice(sysIdx + 1, 0, {
           role: 'system',
-          content: knowledgeExtraSystem
-        })
-      }
-
-      // 路线②阶段 3：模板能力引用的软提示（chat-service 主进程生成，渲染端不传）。
-      // 与知识注入同为独立 system 消息；无 hint / 续跑不带 grant 时不注入（零回归）。
-      if (capabilityHint) {
-        const sysIdx = messages.findIndex((m) => m.role === 'system')
-        messages.splice(sysIdx + 1, 0, {
-          role: 'system',
-          content: capabilityHint
+          content: dynamicSystemParts.join('\n\n')
         })
       }
 

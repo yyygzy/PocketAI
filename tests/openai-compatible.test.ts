@@ -214,6 +214,19 @@ describe('toOpenAIMessages — promptCache 断点', () => {
     })
   })
 
+  it('多条 system：只给首条稳定前缀打断点，动态 system 保持普通字符串', () => {
+    const msgs: AdapterChatMessage[] = [
+      { role: 'system', content: '稳定提示词' },
+      { role: 'system', content: '本轮知识/记忆/摘要' },
+      { role: 'user', content: '你好' }
+    ]
+    const result = toOpenAIMessages(msgs, true)
+    expect((result[0] as any).content).toEqual([
+      { type: 'text', text: '稳定提示词', cache_control: CC }
+    ])
+    expect((result[1] as any).content).toBe('本轮知识/记忆/摘要')
+  })
+
   it('只给最后一条 user 打断点，早期 user 不打', () => {
     const msgs: AdapterChatMessage[] = [
       { role: 'user', content: '第一问' },

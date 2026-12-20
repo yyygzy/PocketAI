@@ -139,11 +139,13 @@ function markCacheBreakpoint(content: string | MessageContentPart[]): unknown {
 }
 
 /** 将 AdapterChatMessage 转为 OpenAI messages 格式（带 tool_calls / tool_call_id）。
- *  promptCache=true（Anthropic 型 provider）时对 system 与最后一条 user 消息打
- *  cache_control 断点；其余消息保持原样，false 时输出与原实现完全一致。 */
+ *  promptCache=true（Anthropic 型 provider）时只对首条 system（稳定前缀）与最后一条
+ *  user 消息打 cache_control 断点；动态 system 块放在首条之后不打断缓存前缀。 */
 export function toOpenAIMessages(messages: AdapterChatMessage[], promptCache = false): unknown[] {
   let lastUserIdx = -1
+  let firstSystemIdx = -1
   if (promptCache) {
+    firstSystemIdx = messages.findIndex((m) => m.role === 'system')
     for (let i = messages.length - 1; i >= 0; i--) {
       if (messages[i]!.role === 'user') {
         lastUserIdx = i
@@ -171,7 +173,10 @@ export function toOpenAIMessages(messages: AdapterChatMessage[], promptCache = f
         name: m.name
       }
     }
-    if (promptCache && (m.role === 'system' || idx === lastUserIdx)) {
+    if (
+      promptCache &&
+      ((m.role === 'system' && idx === firstSystemIdx) || idx === lastUserIdx)
+    ) {
       return { role: m.role, content: markCacheBreakpoint(m.content) }
     }
     return { role: m.role, content: m.content }

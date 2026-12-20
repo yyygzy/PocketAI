@@ -273,10 +273,16 @@ describe('普通聊天历史窗口与摘要', () => {
     ])
 
     const messages = state.streamLog[0]!.messages
-    expect(messages.map((m) => m.role)).toEqual(['system', 'user', 'assistant', 'user'])
+    // P0-3：稳定 system 在首位，摘要放进其后的动态 system 块，不破坏缓存前缀
+    expect(messages.map((m) => m.role)).toEqual(['system', 'system', 'user', 'assistant', 'user'])
     expect(String(messages[0]!.content)).toContain('你是测试助手')
-    expect(String(messages[0]!.content)).toContain('## 对话摘要（早期对话的精简记忆）')
-    expect(String(messages[0]!.content)).toContain('早期摘要正文')
+    expect(String(messages[0]!.content)).not.toContain('## 对话摘要')
+    const allSystem = messages
+      .filter((m) => m.role === 'system')
+      .map((m) => String(m.content))
+      .join('\n')
+    expect(allSystem).toContain('## 对话摘要（早期对话的精简记忆）')
+    expect(allSystem).toContain('早期摘要正文')
     expect(messages.map((m) => String(m.content))).not.toContain('用户问题1')
     expect(messages.map((m) => String(m.content))).toContain('用户问题3')
     expect(messages.map((m) => String(m.content))).toContain('当前问题')
@@ -306,7 +312,10 @@ describe('普通聊天历史窗口与摘要', () => {
 
     expect(state.ruleSummaryCalls).toBe(1)
     expect(state.summarizeCalls).toHaveLength(0)
-    const system = String(state.streamLog[0]!.messages[0]!.content)
+    const system = state.streamLog[0]!.messages
+      .filter((m) => m.role === 'system')
+      .map((m) => String(m.content))
+      .join('\n')
     expect(system).toContain('规则摘要(4)')
   })
 
@@ -325,10 +334,20 @@ describe('普通聊天历史窗口与摘要', () => {
     expect(state.planCalls).toHaveLength(1)
     const winLog = state.streamLog.find((l) => l.model === 'm-win')!
     const plainLog = state.streamLog.find((l) => l.model === 'm-plain')!
-    expect(winLog.messages).toHaveLength(4)
-    expect(String(winLog.messages[0]!.content)).toContain('早期摘要正文')
+    expect(winLog.messages).toHaveLength(5)
+    const winSystem = winLog.messages
+      .filter((m) => m.role === 'system')
+      .map((m) => String(m.content))
+      .join('\n')
+    expect(winSystem).toContain('早期摘要正文')
+    expect(String(winLog.messages[0]!.content)).not.toContain('对话摘要')
     expect(plainLog.messages).toHaveLength(8)
-    expect(String(plainLog.messages[0]!.content)).not.toContain('对话摘要')
+    expect(
+      plainLog.messages
+        .filter((m) => m.role === 'system')
+        .map((m) => String(m.content))
+        .join('\n')
+    ).not.toContain('对话摘要')
   })
 })
 

@@ -117,10 +117,27 @@ function toAnthropicMessages(messages: AdapterChatMessage[]): { system?: unknown
     out.push({ role: 'user', content: blocks.length > 0 ? blocks : [{ type: 'text', text: '' }] })
   }
 
+  // P0-3：首条 system 是稳定前缀，只给它打断点；动态 system（摘要/知识/记忆/技能）
+  // 作为后续 block 放在断点之后，避免每轮变化把缓存前缀整体作废。
+  const systemBlocks = systemTexts.map((text, i) =>
+    i === 0
+      ? { type: 'text', text, cache_control: { type: 'ephemeral' } }
+      : { type: 'text', text }
+  )
+
+  // Agent 多步循环里最后一条通常是工具结果：在最后一条消息的最后一个 block 补尾断点，
+  // 让下一轮新增的工具调用/结果继续命中上一轮写入的缓存。
+  const lastMessage = out[out.length - 1]
+  if (lastMessage && lastMessage.content.length > 0) {
+    const lastIdx = lastMessage.content.length - 1
+    const lastBlock = lastMessage.content[lastIdx] as Record<string, unknown>
+    if (lastBlock && !('cache_control' in lastBlock)) {
+      lastMessage.content[lastIdx] = { ...lastBlock, cache_control: { type: 'ephemeral' } }
+    }
+  }
+
   return {
-    ...(systemTexts.length > 0
-      ? { system: [{ type: 'text', text: systemTexts.join('\n\n'), cache_control: { type: 'ephemeral' } }] }
-      : {}),
+    ...(systemBlocks.length > 0 ? { system: systemBlocks } : {}),
     messages: out
   }
 }
