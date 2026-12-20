@@ -28,6 +28,9 @@ export const OutboundPanel: React.FC = () => {
   const [policyErr, setPolicyErr] = useState('')
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
+  const [exporting, setExporting] = useState(false)
+  const [exportMsg, setExportMsg] = useState('')
+  const [exportErr, setExportErr] = useState('')
   // 挂载初读没有序号：它若在用户点保存之后才回包，会把刚落库的策略整份盖回旧草稿。
   // 用保存次数当序号——初读回包时若序号已变，说明本次读取已过期，丢弃即可。
   const saveSeqRef = useRef(0)
@@ -103,6 +106,29 @@ export const OutboundPanel: React.FC = () => {
     }
   }
 
+  /** 导出当前清单：主进程现量枚举注册表并弹保存框；取消静默，失败如实红字 */
+  const runExport = async (): Promise<void> => {
+    setExporting(true)
+    setExportMsg('')
+    setExportErr('')
+    try {
+      const r = await window.pocketai.exportOutboundEntries()
+      if (hasIpcFailed(r)) {
+        const msg = ipcFailText(r, t('common.unknownError'))
+        setExportErr(t('outbound.export.failed', { msg }))
+        logIpcError('settings.exportOutboundEntries', new Error(msg))
+        return
+      }
+      if (r.canceled) return
+      setExportMsg(t('outbound.export.done', { n: r.exportedRows }))
+    } catch (e) {
+      setExportErr(t('outbound.export.failed', { msg: errText(e, t('common.unknownError')) }))
+      logIpcError('settings.exportOutboundEntries', e)
+    } finally {
+      setExporting(false)
+    }
+  }
+
   if (err) return <LoadFailNotice msg={err} />
   if (!entries) {
     return <div className="text-xs text-[var(--color-text-muted)]">{t('common.loading')}</div>
@@ -133,6 +159,24 @@ export const OutboundPanel: React.FC = () => {
       {hasRuntime && (
         <p className="text-[10px] leading-relaxed text-[var(--color-warning)]">{t('outbound.runtimeNotice')}</p>
       )}
+
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          data-testid="outbound-export-csv"
+          disabled={exporting}
+          onClick={() => void runExport()}
+          className="px-2 py-1 rounded border border-[var(--rule-strong)] text-[var(--color-text)] disabled:opacity-50"
+        >
+          {exporting ? t('common.loading') : t('outbound.export.csv')}
+        </button>
+        {exportMsg && (
+          <span data-testid="outbound-export-done" className="text-[11px] text-[var(--color-success)]">{exportMsg}</span>
+        )}
+        {exportErr && (
+          <span data-testid="outbound-export-error" className="text-[11px] text-[var(--color-danger)]">{exportErr}</span>
+        )}
+      </div>
 
       <div className="space-y-2 rounded-lg border border-[var(--color-border)] p-3">
         <div className="flex items-center gap-2">

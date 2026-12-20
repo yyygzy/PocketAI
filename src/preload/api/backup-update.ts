@@ -13,6 +13,10 @@ export function createBackupUpdateApi(IPC: typeof import('../../shared/types').I
     getOutboundEntries: (): Promise<
       import('../../shared/types').OutboundEntryView[] | { ok: false; error: string }
     > => ipcRenderer.invoke(IPC.OUTBOUND_GET),
+    /** 把当前出网清单导出为本地 CSV（主进程保存；零网络出口） */
+    exportOutboundEntries: (): Promise<
+      import('../../shared/types').OutboundExportResult | { ok: false; error: string }
+    > => ipcRenderer.invoke(IPC.OUTBOUND_EXPORT),
     /** v2 全局出网 allowlist：默认关闭；开启后仅放行名单内 hostname */
     getOutboundPolicy: (): Promise<
       import('../../shared/types').OutboundSitePolicyView | { ok: false; error: string }

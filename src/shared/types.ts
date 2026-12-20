@@ -3577,6 +3577,11 @@ export interface OutboundEntryView {
   resolveError?: string
 }
 
+/** 出网清单 CSV 导出结果；取消与失败分开，失败由 safeHandle 转 {ok:false} */
+export type OutboundExportResult =
+  | { ok: true; canceled: true }
+  | { ok: true; canceled?: false; path: string; exportedRows: number }
+
 // ---------- IPC 通道 ----------
 export const IPC = {
   SYSTEM_HARDWARE_INFO: 'system:hardware-info',
@@ -4066,6 +4071,7 @@ export const IPC = {
   NET_PROXY_GET: 'net:proxy-get', // 读取当前代理 URL（''=直连）
   NET_PROXY_SET: 'net:proxy-set', // 保存并立即应用代理（''=恢复直连）
   OUTBOUND_GET: 'net:outbound-get', // 只读出网清单：注册表 + 各条当前真实地址
+  OUTBOUND_EXPORT: 'outbound:export', // 把当前清单导出为本地 CSV（主进程保存，零网络出口）
 
   // ---------- 侧栏模块顺序与固定 ----------
   SIDEBAR_GET_ORDER: 'sidebar:get-order',

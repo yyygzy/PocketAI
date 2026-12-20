@@ -5,7 +5,7 @@
 //  - 四列表头（类别 / 当前地址 / 固定还是可配置 / 用途）
 //  - 固定/可配置/运行时输入/环回/子进程五类在屏上的明确标注
 //  - 配置型当前地址来自 IPC（不是写死文案），读取失败单独显示
-//  - v1 只读：没有按钮/跳转
+//  - 只读清单 + 本地 CSV 导出按钮（导出走主进程保存，不改清单）
 import { describe, it, expect } from 'vitest'
 import { act, fireEvent, screen } from '@testing-library/react'
 import { mountWithProviders, pocketaiCalls, stubPocketai } from './helpers/renderer'
@@ -105,6 +105,23 @@ describe('OutboundPanel', () => {
     mountWithProviders(<OutboundPanel />)
 
     expect(await screen.findByText(/数据库未就绪/)).toBeTruthy()
+  })
+
+  it('导出 CSV：调用主进程保存，成功后显示行数且不改清单', async () => {
+    stubPocketai({
+      getOutboundEntries: async () => [entries[0]!],
+      exportOutboundEntries: async () => ({ ok: true, canceled: false, path: '/tmp/out.csv', exportedRows: 1 })
+    })
+    mountWithProviders(<OutboundPanel />)
+    await screen.findByText(/gateway\.example\.com/)
+    expect(screen.queryByTestId('outbound-export-done')).toBeNull()
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('outbound-export-csv'))
+    })
+    const done = await screen.findByTestId('outbound-export-done')
+    expect(done.textContent).toContain('1')
+    expect(screen.getAllByText(/gateway\.example\.com/).length).toBeGreaterThan(0)
   })
 
   it('v2：面板提供可关闭的 allowlist 编辑器（默认关闭）', async () => {
