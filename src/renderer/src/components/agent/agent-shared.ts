@@ -1,5 +1,5 @@
 // Agent 模块共享：类型、常量与纯函数（MCP 面板 / 对话壳 / Channels 共用）
-import type { AgentPlanNotice, AgentPlanSummary, AgentReplanNotice, ChatAttachment, MessageRecord, MessageRetrieval, TodoItem, ToolCall, ToolResult, MessageSource } from '../../../../shared/types'
+import type { AgentPlanNotice, AgentPlanSummary, AgentReplanNotice, AgentStepEvent, ChatAttachment, MessageRecord, MessageRetrieval, TodoItem, ToolCall, ToolResult, MessageSource } from '../../../../shared/types'
 import { readDelegateRoleForDisplay, type DelegateRole } from '../../../../shared/delegation-rules'
 import type { SlashCommand } from '../../utils/snippet-slash'
 import { hasIpcFailed } from '../../utils/ipc'
@@ -61,10 +61,29 @@ export interface LiveStep {
    * （配置为 quick/deep 时以配置为准，不看这个字段）。
    */
   deepSearch?: boolean
+  /** 运行中可展开的载荷（只留预览片段；完整明细仍走 run 结束后的 trace） */
+  text?: string
+  args?: string
+  result?: string
+  error?: string
+  replanNote?: string
+  /** tool_result 的执行结果是否标记失败 */
+  isError?: boolean
 }
 
 /** chip 流最大保留长度（防超长运行撑爆 UI；超出丢最旧） */
 export const LIVE_STEPS_MAX = 50
+
+/** 运行中单步载荷的预览上限：完整原文留在 trace，chip 详情只带这一段 */
+export const LIVE_STEP_PAYLOAD_MAX = 2000
+
+/** 空对象/空数组不算可展开内容；长文本截到上限并加省略号，避免把整段工具输出塞进 chip */
+function livePayload(value?: string): string | undefined {
+  if (!value) return undefined
+  const trimmed = value.trim()
+  if (!trimmed || trimmed === '{}' || trimmed === '[]') return undefined
+  return trimmed.length > LIVE_STEP_PAYLOAD_MAX ? `${trimmed.slice(0, LIVE_STEP_PAYLOAD_MAX)}…` : trimmed
+}
 
 /**
  * 角色标签的取词（三条字面量 `t()` 调用，不是查表）。
@@ -114,7 +133,18 @@ function readDeepSearchArg(name?: string, raw?: string): boolean {
  * - 同一 stepIndex 的 thought 占位→正式更新会去重为一条（同 index 同类型同 callId 覆盖）
  * - 超出 LIVE_STEPS_MAX 丢最旧
  */
-export function reduceLiveSteps(prev: LiveStep[], event: { stepIndex: number; type: string; toolCall?: ToolCall }): LiveStep[] {
+export function reduceLiveSteps(
+  prev: LiveStep[],
+  event: {
+    stepIndex: number
+    type: string
+    text?: string
+    toolCall?: AgentStepEvent['toolCall']
+    toolResult?: AgentStepEvent['toolResult']
+    error?: string
+    replan?: AgentStepEvent['replan']
+  }
+): LiveStep[] {
   const t = event.type
   if (t !== 'thought' && t !== 'tool_call' && t !== 'tool_result' && t !== 'replan' && t !== 'error') return prev
   const step: LiveStep = {
@@ -126,6 +156,25 @@ export function reduceLiveSteps(prev: LiveStep[], event: { stepIndex: number; ty
       : undefined,
     callId: t === 'tool_call' ? event.toolCall?.id : undefined,
     deepSearch: t === 'tool_call' ? readDeepSearchArg(event.toolCall?.function?.name, event.toolCall?.function?.arguments) : undefined
+  }
+  if (t === 'thought') {
+    const text = livePayload(event.text)
+    if (text) step.text = text
+  } else if (t === 'tool_call') {
+    const args = livePayload(event.toolCall?.function?.arguments)
+    if (args) step.args = args
+  } else if (t === 'tool_result') {
+    const result = event.toolResult
+    if (result?.name) step.toolName = result.name
+    const content = livePayload(result?.content)
+    if (content) step.result = content
+    if (result?.isError) step.isError = true
+  } else if (t === 'error') {
+    const error = livePayload(event.error)
+    if (error) step.error = error
+  } else if (t === 'replan') {
+    const note = livePayload(event.replan?.note)
+    if (note) step.replanNote = note
   }
   // 同 stepIndex 同类型同 callId 覆盖（thought 先 emit 占位再 emit 正式文本，chip 只留一条）
   const dupIdx = prev.findIndex(

@@ -1,6 +1,6 @@
 // Agent 运行实时步骤条 liveSteps 归约纯函数测试
 import { describe, expect, it } from 'vitest'
-import { reduceLiveSteps, LIVE_STEPS_MAX, type LiveStep } from '../src/renderer/src/components/agent/agent-shared'
+import { reduceLiveSteps, LIVE_STEPS_MAX, LIVE_STEP_PAYLOAD_MAX, type LiveStep } from '../src/renderer/src/components/agent/agent-shared'
 
 const ev = (stepIndex: number, type: string, toolName?: string, args?: string, callId = 'tc1') => ({
   stepIndex,
@@ -70,5 +70,49 @@ describe('reduceLiveSteps', () => {
     expect(broken[0]!.deepSearch).toBe(false)
     const other = reduceLiveSteps([], ev(1, 'tool_call', 'shell_exec', '{"depth":"deep"}'))
     expect(other[0]!.deepSearch).toBe(false)
+  })
+
+  it('保留运行中载荷：思考/入参/结果/错误/重规划都进 chip，完整明细仍留给 trace', () => {
+    let steps: LiveStep[] = []
+    steps = reduceLiveSteps(steps, { stepIndex: 1, type: 'thought', text: '先看看文件' })
+    steps = reduceLiveSteps(steps, {
+      stepIndex: 2,
+      type: 'tool_call',
+      toolCall: { id: 'c1', type: 'function', function: { name: 'fs_read', arguments: '{"path":"a.txt"}' } }
+    })
+    steps = reduceLiveSteps(steps, {
+      stepIndex: 3,
+      type: 'tool_result',
+      toolResult: { toolCallId: 'c1', name: 'fs_read', content: 'hello', isError: false }
+    })
+    steps = reduceLiveSteps(steps, { stepIndex: 4, type: 'error', error: 'boom' })
+    steps = reduceLiveSteps(steps, {
+      stepIndex: 5,
+      type: 'replan',
+      replan: { trigger: 'tool_failures', structured: false, completed: [], remaining: [], note: '换个路子' }
+    })
+
+    expect(steps.map((s) => s.text ?? s.args ?? s.result ?? s.error ?? s.replanNote)).toEqual([
+      '先看看文件',
+      '{"path":"a.txt"}',
+      'hello',
+      'boom',
+      '换个路子'
+    ])
+    expect(steps[2]!.toolName).toBe('fs_read')
+  })
+
+  it('空对象不算载荷；超长载荷只留预览上限并带省略号', () => {
+    const empty = reduceLiveSteps([], {
+      stepIndex: 1,
+      type: 'tool_call',
+      toolCall: { id: 'c', type: 'function', function: { name: 'noop', arguments: '{}' } }
+    })
+    expect(empty[0]!.args).toBeUndefined()
+
+    const long = 'x'.repeat(LIVE_STEP_PAYLOAD_MAX + 10)
+    const capped = reduceLiveSteps([], { stepIndex: 2, type: 'thought', text: long })
+    expect(capped[0]!.text).toHaveLength(LIVE_STEP_PAYLOAD_MAX + 1)
+    expect(capped[0]!.text!.endsWith('…')).toBe(true)
   })
 })

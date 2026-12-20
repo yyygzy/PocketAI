@@ -5,7 +5,7 @@
 // · 零步骤不占位（还没收到 step 事件、或已结束时整条不渲染）；
 // · 同一条实时卡片上步骤推进时，旧 chip 留、新 chip 追加，步号跟着走。
 import { describe, expect, it } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, fireEvent } from '@testing-library/react'
 import { AgentLiveStepStrip } from '../src/renderer/src/components/agent/AgentLiveStepStrip'
 import type { LiveStep } from '../src/renderer/src/components/agent/agent-shared'
 import { HookProviders, mountWithProviders } from './helpers/renderer'
@@ -58,5 +58,24 @@ describe('P2 实时步骤条', () => {
     // 新 chip 追加
     expect(screen.getByTestId('agent-live-step-1').textContent).toContain(zh['agent.liveStep.tool_result'])
     expect(screen.getByTestId('agent-live-step-1').textContent).toContain('#2')
+  })
+
+  it('运行中 chip 可点开载荷预览，再点收起；aria-expanded 同步', () => {
+    const withPayload: LiveStep = { stepIndex: 3, type: 'thought', text: '正在拆解任务' }
+    mountWithProviders(<AgentLiveStepStrip steps={[withPayload]} currentStep={3} />)
+    const chip = screen.getByTestId('agent-live-step-0')
+    expect(chip.tagName).toBe('BUTTON')
+    expect(chip.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByTestId('agent-live-step-detail')).toBeNull()
+
+    fireEvent.click(chip)
+    expect(chip.getAttribute('aria-expanded')).toBe('true')
+    const detail = screen.getByTestId('agent-live-step-detail')
+    expect(detail.textContent).toContain(zh['agent.liveStep.detail'])
+    expect(detail.textContent).toContain('正在拆解任务')
+
+    fireEvent.click(chip)
+    expect(chip.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByTestId('agent-live-step-detail')).toBeNull()
   })
 })
