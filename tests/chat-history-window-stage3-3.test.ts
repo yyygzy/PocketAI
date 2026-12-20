@@ -22,7 +22,7 @@ const state = vi.hoisted(() => ({
   ragChunks: [] as RagChunk[],
   ragBudgetCalls: [] as number[],
   ragBudget: null as null | ((chunks: RagChunk[]) => { text: string; chunks: RagChunk[]; truncated: boolean }),
-  updateCalls: [] as Array<{ id: string; status: string; sources?: unknown; retrieval?: unknown }>,
+  updateCalls: [] as Array<{ id: string; status: string; sources?: unknown; retrieval?: unknown; contextSnapshot?: unknown }>,
   doneEvents: [] as Array<Record<string, unknown>>,
   conv: { id: 'c1', systemPromptOverride: '你是测试助手' } as Record<string, unknown>
 }))
@@ -51,9 +51,10 @@ vi.mock('../src/main/db/repositories/message.repo', () => ({
       status: string,
       sources?: unknown,
       _usage?: unknown,
-      retrieval?: unknown
+      retrieval?: unknown,
+      contextSnapshot?: unknown
     ) => {
-      state.updateCalls.push({ id, status, sources, retrieval })
+      state.updateCalls.push({ id, status, sources, retrieval, contextSnapshot })
     },
     updateUserContent: () => {}
   }
@@ -352,6 +353,33 @@ describe('普通聊天历史窗口与摘要', () => {
     expect(messages.map((m) => String(m.content))).toContain('用户问题2')
     expect(messages.map((m) => String(m.content))).toContain('用户问题3')
     expect(messages.map((m) => String(m.content))).toContain('当前问题')
+  })
+
+  it('P2 可观测：普通聊天落库带上下文快照（摘要/历史/系统与窗口口径）', async () => {
+    state.conv = {
+      id: 'c1',
+      systemPromptOverride: '你是测试助手',
+      contextSummary: '手动摘要正文',
+      contextSummaryCoveredIds: ['m-u-1', 'm-a-1']
+    }
+    await chatService.send(basePayload(), emit)
+
+    const updated = state.updateCalls.find((c) => c.status === 'done')!
+    const snap = updated.contextSnapshot as {
+      composition: { summary: number; history: number; system: number; total: number }
+      cache: { hit: boolean | null }
+      windowSource: string
+    }
+    expect(snap).toBeTruthy()
+    expect(snap.composition.summary).toBeGreaterThan(0)
+    expect(snap.composition.history).toBeGreaterThan(0)
+    expect(snap.composition.system).toBeGreaterThan(0)
+    expect(snap.composition.total).toBeGreaterThanOrEqual(
+      snap.composition.system + snap.composition.history + snap.composition.summary
+    )
+    // usage={} 没有 cachedTokens ⇒ 缓存状态未知，而不是未命中
+    expect(snap.cache.hit).toBeNull()
+    expect(snap.windowSource).toBe('default')
   })
 
   it('多目标：各自按自己是否声明窗口组装消息', async () => {

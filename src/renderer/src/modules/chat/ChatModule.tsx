@@ -179,9 +179,10 @@ export const ChatModule: React.FC = () => {
   /** 搜索跳转定位的消息 id（传给 ChatView）；nonce 让同一条消息第二次点击也能重新滚动/高亮 */
   const [focusMessageId, setFocusMessageId] = useState<string | null>(null)
   const [focusMessageNonce, setFocusMessageNonce] = useState(0)
-  /** 上下文管理 P2：手动压缩/清空对话的在飞标记（禁用按钮 + 转圈） */
+  /** 上下文管理 P2：手动压缩/清空对话/清除旧工具结果的在飞标记（禁用按钮 + 转圈） */
   const [compactingContext, setCompactingContext] = useState(false)
   const [clearingConversation, setClearingConversation] = useState(false)
+  const [clearingToolResults, setClearingToolResults] = useState(false)
   /** 当前会话已加载的草稿文本（切会话同步清空，异步加载后回填） */
   const [activeDraft, setActiveDraft] = useState('')
   /**
@@ -2245,6 +2246,30 @@ export const ChatModule: React.FC = () => {
     }
   }, [currentConvId, clearingConversation, confirm, toast, t, loadMessages, reloadConversations])
 
+  /** 上下文管理 P2：清除旧工具结果正文（保留最近几条原文，其余替换为占位落库） */
+  const handleClearOldToolResults = useCallback(async () => {
+    const convId = currentConvId
+    if (!convId || clearingToolResults) return
+    setClearingToolResults(true)
+    try {
+      const r = await window.pocketai.clearOldToolResults(convId)
+      if (hasIpcFailed(r)) {
+        toast.error(t('common.opFailed', { msg: ipcFailText(r, t('common.unknownError')) }))
+        return
+      }
+      if (r.cleared === 0) {
+        toast.info(t('chat.clearToolResultsNothing'))
+        return
+      }
+      toast.success(t('chat.clearToolResultsDone', { n: r.cleared }))
+      loadMessages(convId)
+    } catch (e) {
+      toast.error(t('common.opFailed', { msg: errText(e) }))
+    } finally {
+      setClearingToolResults(false)
+    }
+  }, [currentConvId, clearingToolResults, toast, t, loadMessages])
+
   const handleRegenerate = useCallback(async (messageId: string) => {
     if (isStreaming(currentConvId)) return // 正在流式中
     const validTargets = targets.filter((t) => t.providerId && t.model)
@@ -2575,8 +2600,10 @@ export const ChatModule: React.FC = () => {
         onCompactContext={subSessionReadonly ? undefined : handleCompactContext}
         onUncompactContext={subSessionReadonly ? undefined : handleUncompactContext}
         onClearConversation={subSessionReadonly ? undefined : handleClearConversation}
+        onClearToolResults={subSessionReadonly ? undefined : handleClearOldToolResults}
         compacting={compactingContext}
         clearing={clearingConversation}
+        clearingToolResults={clearingToolResults}
         compactedCount={currentConvRecord?.contextSummaryCoveredIds?.length ?? 0}
       />
 

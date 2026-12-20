@@ -17,6 +17,10 @@ const MODULE = fs.readFileSync(
   path.resolve(__dirname, '../src/renderer/src/modules/chat/ChatModule.tsx'),
   'utf-8'
 )
+const BUBBLE = fs.readFileSync(
+  path.resolve(__dirname, '../src/renderer/src/modules/chat/MessageBubble.tsx'),
+  'utf-8'
+)
 
 /** 取 ChatModule 里某个 useCallback 处理函数的源码段（到下一个 useCallback 为止） */
 function handlerBody(name: string): string {
@@ -63,5 +67,21 @@ describe('上下文管理 P2 · 界面接线', () => {
     expect(ipcIdx).toBeGreaterThan(confirmIdx)
     expect(clear).toContain('setMessages([])')
     expect(clear).toContain('loadMessages(convId)')
+  })
+
+  it('P2 可观测与手动控制：清除旧工具结果按钮、上下文快照透传与构成展示', () => {
+    expect(VIEW).toContain('data-testid="chat-clear-tool-results"')
+    expect(VIEW).toContain("t('chat.clearToolResults')")
+    expect(VIEW).toContain('contextSnapshot={msg.contextSnapshot ?? undefined}')
+    expect(MODULE).toContain('onClearToolResults={subSessionReadonly ? undefined : handleClearOldToolResults}')
+    const clearTools = handlerBody('handleClearOldToolResults')
+    expect(clearTools).toContain('window.pocketai.clearOldToolResults(')
+    expect(clearTools).toContain("t('chat.clearToolResultsDone'")
+    expect(clearTools).toContain("t('chat.clearToolResultsNothing')")
+    expect(clearTools).toContain('loadMessages(convId)')
+    expect(BUBBLE).toContain('contextSnapshot?: ContextSnapshot')
+    expect(BUBBLE).toContain("t('chat.contextBreakdown')")
+    expect(BUBBLE).toContain("t('chat.contextCacheHit'")
+    expect(BUBBLE).toContain("t('chat.contextTrimmed')")
   })
 })

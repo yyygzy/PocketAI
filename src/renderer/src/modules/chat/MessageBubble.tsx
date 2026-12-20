@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import type { ChatAttachment, ChatRouteMeta, MessageRecord, MessageRetrieval, MessageSource, ProviderType, ReminderRepeatRule, UsagePricing, UsageStats } from '../../../../shared/types'
+import type { ChatAttachment, ChatRouteMeta, ContextSnapshot, MessageRecord, MessageRetrieval, MessageSource, ProviderType, ReminderRepeatRule, UsagePricing, UsageStats } from '../../../../shared/types'
 import type { RunbookRef } from '../../../../shared/runbook'
 import { computeUsageCost, currencySymbolOf, priceKey } from '../../../../shared/usage-pricing'
 import { useI18n } from '../../i18n'
@@ -84,6 +84,8 @@ interface Props {
   highlight?: boolean
   /** 本条 assistant 消息的 token 用量（done 重载后带值，流式中为 null） */
   usage?: UsageStats | null
+  /** 上下文管理 P2：本轮上下文构成/缓存/裁剪快照（旧消息或流式中为 undefined） */
+  contextSnapshot?: ContextSnapshot
   /** 本条消息的 provider id（配合 model + pricing 计算气泡费用） */
   provider?: string | null
   /** 服务商类型（来自 providers 表）；本地/云端标签只认它，不拿 provider id 猜 */
@@ -139,6 +141,7 @@ const MessageBubbleImpl: React.FC<Props> = ({
   selected,
   highlight,
   usage,
+  contextSnapshot,
   provider,
   providerType,
   pricing,
@@ -687,6 +690,49 @@ const MessageBubbleImpl: React.FC<Props> = ({
               </div>
             ) : (
               <div className="mt-3 text-[11px] text-[var(--color-text-muted)]">{t('chat.usageNoPrice')}</div>
+            )}
+            {/* 上下文管理 P2：本轮上下文构成（system/tools/历史/摘要/知识/附件/工具结果）、缓存命中与裁剪事实 */}
+            {contextSnapshot && (
+              <div className="mt-3 pt-2 border-t border-[var(--color-border)] space-y-1.5 text-xs font-mono">
+                <div className="flex justify-between items-center">
+                  <span className="text-[var(--color-text-muted)]">{t('chat.contextBreakdown')}</span>
+                  <span className="font-semibold">{fmtTokens(contextSnapshot.composition.total)}</span>
+                </div>
+                <div className="flex justify-between"><span className="text-[var(--color-text-muted)]">{t('chat.contextSystem')}</span><span>{fmtTokens(contextSnapshot.composition.system)}</span></div>
+                <div className="flex justify-between"><span className="text-[var(--color-text-muted)]">{t('chat.contextTools')}</span><span>{fmtTokens(contextSnapshot.composition.tools)}</span></div>
+                <div className="flex justify-between"><span className="text-[var(--color-text-muted)]">{t('chat.contextHistory')}</span><span>{fmtTokens(contextSnapshot.composition.history)}</span></div>
+                <div className="flex justify-between"><span className="text-[var(--color-text-muted)]">{t('chat.contextSummary')}</span><span>{fmtTokens(contextSnapshot.composition.summary)}</span></div>
+                <div className="flex justify-between"><span className="text-[var(--color-text-muted)]">{t('chat.contextKnowledge')}</span><span>{fmtTokens(contextSnapshot.composition.knowledge)}</span></div>
+                <div className="flex justify-between"><span className="text-[var(--color-text-muted)]">{t('chat.contextAttachments')}</span><span>{fmtTokens(contextSnapshot.composition.attachments)}</span></div>
+                <div className="flex justify-between"><span className="text-[var(--color-text-muted)]">{t('chat.contextToolResults')}</span><span>{fmtTokens(contextSnapshot.composition.toolResults)}</span></div>
+                {contextSnapshot.windowTokens !== null && (
+                  <div className="flex justify-between"><span className="text-[var(--color-text-muted)]">{t('chat.contextWindow')}</span><span>{fmtTokens(contextSnapshot.windowTokens)}</span></div>
+                )}
+                <div className="flex justify-between">
+                  <span className="text-[var(--color-text-muted)]">{t('chat.contextCache')}</span>
+                  <span>
+                    {contextSnapshot.cache.hit === null
+                      ? t('chat.contextCacheUnknown')
+                      : contextSnapshot.cache.hit
+                        ? t('chat.contextCacheHit', { cached: fmtTokens(contextSnapshot.cache.cachedTokens) })
+                        : t('chat.contextCacheMiss')}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[var(--color-text-muted)]">{t('chat.contextTrim')}</span>
+                  <span>{contextSnapshot.trim.trimmed ? t('chat.contextTrimmed') : t('chat.contextNotTrimmed')}</span>
+                </div>
+                {contextSnapshot.trim.trimmed && (
+                  <div className="text-[11px] leading-relaxed text-[var(--color-text-muted)]">
+                    {t('chat.contextTrimDetail', {
+                      dropped: contextSnapshot.trim.windowDroppedMessages,
+                      tools: contextSnapshot.trim.clearedToolResults,
+                      turns: contextSnapshot.trim.trimmedTurns,
+                      systems: contextSnapshot.trim.compressedSystems
+                    })}
+                  </div>
+                )}
+              </div>
             )}
             <div className="flex justify-end mt-4">
               <button onClick={() => setUsageModal(false)} className="px-3 py-1.5 text-xs border border-[var(--color-border)] rounded hover:bg-[var(--color-hover-overlay)]">

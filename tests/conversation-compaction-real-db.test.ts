@@ -38,7 +38,8 @@ import { agentEngine } from '../src/main/agent/engine'
 import {
   compactConversation,
   uncompactConversation,
-  clearConversationMessages
+  clearConversationMessages,
+  clearOldToolResultsInConversation
 } from '../src/main/chat/conversation-compaction'
 import { IPC, type AgentDoneEvent, type SendMessagePayload } from '../src/shared/types'
 
@@ -235,6 +236,76 @@ describe('④ P0-3 缓存布局：日期时间移出稳定 system 前缀', () =>
     const dynamic = systems.slice(1).join('\n')
     expect(dynamic).toMatch(/当前日期：\d{4}-\d{2}-\d{2}（周[日一二三四五六]）/)
     expect(dynamic).toMatch(/当前时间：\d{2}:\d{2}/)
+  })
+})
+
+describe('⑤ 上下文快照：随最终回答落库', () => {
+  it('引擎跑完后最终 assistant 消息带 contextSnapshot（构成合计>0、窗口口径、裁剪事实）', async () => {
+    const { convId, assistantId } = seedConversation(2)
+    await runEngine(convId, assistantId)
+    const withSnapshot = messageRepo
+      .listByConversation(convId)
+      .filter((m) => m.role === 'assistant' && m.contextSnapshot)
+    expect(withSnapshot).toHaveLength(1)
+    const snap = withSnapshot[0]!.contextSnapshot!
+    expect(snap.composition.total).toBeGreaterThan(0)
+    expect(snap.composition.system).toBeGreaterThan(0)
+    expect(snap.composition.history).toBeGreaterThan(0)
+    expect(snap.composition.total).toBe(
+      snap.composition.system +
+        snap.composition.tools +
+        snap.composition.history +
+        snap.composition.summary +
+        snap.composition.knowledge +
+        snap.composition.attachments +
+        snap.composition.toolResults
+    )
+    // 测试 SSE 端点没有回报 usage ⇒ 缓存状态是未知（null），不是「未命中」
+    expect(snap.cache.hit).toBeNull()
+    expect(snap.windowSource).toBe('declared')
+    expect(snap.windowTokens).toBeGreaterThan(0)
+    expect(snap.trim.windowDroppedMessages).toBe(0)
+    expect(snap.trim.trimmed).toBe(false)
+  })
+})
+
+describe('⑥ 手动清除旧工具结果', () => {
+  it('保留最近 N 条原文，更早的替换为占位落库，幂等且保留调用元数据', () => {
+    const { convId } = seedConversation(1)
+    const ids: string[] = []
+    for (let i = 1; i <= 5; i++) {
+      ids.push(
+        messageRepo.insert({
+          conversationId: convId,
+          role: 'tool',
+          content: JSON.stringify({
+            toolCallId: `call-${i}`,
+            name: `tool_${i}`,
+            arguments: JSON.stringify({ i }),
+            content: `结果正文-${i}`
+          })
+        }).id
+      )
+    }
+    const first = clearOldToolResultsInConversation(convId, 2)
+    expect(first).toEqual({ ok: true, cleared: 3, total: 5 })
+
+    const after = new Map(messageRepo.listByConversation(convId).map((m) => [m.id, m]))
+    for (let i = 0; i < 3; i++) {
+      const tr = JSON.parse(after.get(ids[i]!)!.content)
+      expect(tr.toolCallId).toBe(`call-${i + 1}`)
+      expect(tr.name).toBe(`tool_${i + 1}`)
+      expect(tr.arguments).toBe(JSON.stringify({ i: i + 1 }))
+      expect(tr.content.startsWith('[旧工具结果已清理')).toBe(true)
+      expect(tr.content).not.toContain(`结果正文-${i + 1}`)
+    }
+    for (let i = 3; i < 5; i++) {
+      const tr = JSON.parse(after.get(ids[i]!)!.content)
+      expect(tr.content).toBe(`结果正文-${i + 1}`)
+    }
+
+    // 再次调用：已清理的不重复计数
+    expect(clearOldToolResultsInConversation(convId, 2)).toEqual({ ok: true, cleared: 0, total: 5 })
   })
 })
 

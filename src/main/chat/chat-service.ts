@@ -12,7 +12,8 @@ import type {
   ChatErrorEvent,
   MessageSource,
   MessageRetrieval,
-  ChatAttachment
+  ChatAttachment,
+  ContextSnapshot
 } from '../../shared/types'
 import { providerManager } from '../providers/manager'
 import { acquireKeepAwake, releaseKeepAwake } from '../keep-awake'
@@ -51,6 +52,7 @@ import { isNetworkUnreachableError } from '../../shared/net-unreachable'
 import { buildPrivacyScanText } from '../../shared/privacy-signal'
 import {
   calibrateTokens,
+  estimateTokens,
   estimateRouteTokens,
   resolveKnowledgeContextMaxChars,
   resolveTextAttachmentMaxChars,
@@ -68,6 +70,12 @@ const logger = createLogger('chat-service')
 import { withProviderLimit } from './concurrency'
 import { agentEngine, planHistoryWindow, summarizeHistoryWithLLM, buildHistorySummary } from '../agent/engine'
 import { applyConversationCompaction, readConversationCompaction } from '../agent/context-compaction'
+import {
+  buildContextSnapshot,
+  estimateHistoryAttachmentTokens,
+  withCacheObservation,
+  type ContextSnapshotMeta
+} from '../agent/context-snapshot'
 import { buildDateTimeContext } from '../assistant/prompt-datetime'
 import { resolveContextWindow } from '../agent/model-window-prefs'
 import { providerEndpointLocal } from '../agent/delegation'
@@ -348,11 +356,13 @@ async function buildTargetMessages(opts: {
   dynamicSystemPrompt?: string
   extraSystemPrompt: string | null
   attachments?: ChatAttachment[]
+  /** 知识库注入正文（上下文快照按类别拆分用；不参与消息组装） */
+  knowledgeContext?: string
   target: ChatTarget
   signal: AbortSignal
   conversationId: string
   requestId: string
-}): Promise<AdapterChatMessage[]> {
+}): Promise<{ messages: AdapterChatMessage[]; contextSnapshot: ContextSnapshot }> {
   const { allHistory, renderedPrompt, dynamicSystemPrompt, extraSystemPrompt, attachments, target, signal, conversationId, requestId } = opts
   // 手动压缩（P2）：被摘要覆盖的早期消息不再进上下文，摘要进下面的动态 system 块
   const compacted = applyConversationCompaction(
@@ -379,6 +389,10 @@ async function buildTargetMessages(opts: {
   let messages: AdapterChatMessage[]
   let textAttachmentMaxChars: number | undefined
   let summaryPrefix = ''
+  let windowSource: 'declared' | 'default' = 'default'
+  let budgetTokens: number | null = null
+  let windowDroppedMessages = 0
+  let attachmentRecords: Array<{ role?: string; attachments?: ChatAttachment[] }> = effectiveHistory
   if (declaredWindow) {
     const outputReserveTokens = resolveAgentOutputTokens(target.model, declaredWindow, !endpointLocal)
     textAttachmentMaxChars = resolveTextAttachmentMaxChars(declaredWindow, outputReserveTokens)
@@ -395,6 +409,10 @@ async function buildTargetMessages(opts: {
       // P1-1：该目标模型按真实 usage 校准出的系数（无样本时为 undefined ⇒ 旧口径）
       calibrationFactor: getTokenCalibrationFactor(target.providerId, target.model)
     })
+    windowSource = plan.source
+    budgetTokens = plan.budgetTokens
+    windowDroppedMessages = plan.early.length
+    attachmentRecords = plan.windowed
     if (plan.noRoom) {
       logger.warn(
         `[chat] 声明窗口 ${declaredWindow} 装不下固定开销（固定 ${plan.fixedTokens} token），历史只带最近一轮（预算 ${plan.budgetTokens}）`
@@ -435,7 +453,29 @@ async function buildTargetMessages(opts: {
     else messages.unshift({ role: 'system', content: dynamicContent })
   }
   injectAttachments(messages, attachments, { textAttachmentMaxChars })
-  return messages
+  // 上下文管理 P2：记录本轮上下文构成与裁剪事实（缓存命中在拿到服务端 usage 后补）
+  const knowledgeTokens = estimateTokens(opts.knowledgeContext ?? '')
+  const summaryTokens =
+    (compacted.summary ? estimateTokens(`## 对话摘要（手动压缩）\n${compacted.summary}`) : 0) +
+    (summaryPrefix ? estimateTokens(`## 对话摘要（早期对话的精简记忆）\n${summaryPrefix}`) : 0)
+  const contextMeta: ContextSnapshotMeta = {
+    systemTokens: Math.max(
+      0,
+      estimateTokens(renderedPrompt) +
+        estimateTokens(dynamicSystemPrompt ?? '') +
+        estimateTokens(extraSystemPrompt ?? '') -
+        knowledgeTokens
+    ),
+    toolsTokens: 0,
+    summaryTokens,
+    knowledgeTokens,
+    attachmentTokens: estimateHistoryAttachmentTokens(attachmentRecords),
+    windowSource,
+    windowTokens: declaredWindow,
+    budgetTokens,
+    windowDroppedMessages
+  }
+  return { messages, contextSnapshot: buildContextSnapshot(messages, contextMeta) }
 }
 
 class ChatService {
@@ -701,7 +741,7 @@ class ChatService {
       // 3. 构建上下文（此刻历史含刚插入的用户消息，不含占位回复）
       // 路线③ 阶段3：按目标模型分别裁历史窗口（声明了窗口时早期对话进摘要）；额外知识 system 在最前、附件注入在最后
       const allHistory = messageRepo.listByConversation(conversationId)
-      const messagesPerTarget = await Promise.all(
+      const builtPerTarget = await Promise.all(
         routedTargets.map((target) =>
           buildTargetMessages({
             allHistory,
@@ -709,6 +749,7 @@ class ChatService {
             dynamicSystemPrompt,
             extraSystemPrompt,
             attachments: payload.attachments,
+            knowledgeContext,
             target,
             signal: master.signal,
             conversationId,
@@ -726,7 +767,8 @@ class ChatService {
             requestId,
             index,
             target,
-            messages: messagesPerTarget[index]!,
+            messages: builtPerTarget[index]!.messages,
+            contextSnapshot: builtPerTarget[index]!.contextSnapshot,
             messageId: placeholders[index]!.id,
             signal: master.signal,
             emit,
@@ -819,7 +861,7 @@ class ChatService {
       // 构建上下文（旧回复保留在历史中，buildContext 只取激活分支）
       // 路线③ 阶段3：按目标模型分别裁历史窗口（声明了窗口时早期对话进摘要）
       const allHistory = messageRepo.listByConversation(conversationId)
-      const messagesPerTarget = await Promise.all(
+      const builtPerTarget = await Promise.all(
         routedTargets.map((target) =>
           buildTargetMessages({
             allHistory,
@@ -843,7 +885,8 @@ class ChatService {
             requestId,
             index,
             target,
-            messages: messagesPerTarget[index]!,
+            messages: builtPerTarget[index]!.messages,
+            contextSnapshot: builtPerTarget[index]!.contextSnapshot,
             messageId: placeholders[index]!.id,
             signal: master.signal,
             emit,
@@ -933,7 +976,7 @@ class ChatService {
       // 构建上下文（旧回复保留为分支，buildContext 只取激活分支）
       // 路线③ 阶段3：按目标模型分别裁历史窗口（声明了窗口时早期对话进摘要）
       const allHistory = messageRepo.listByConversation(conversationId)
-      const messagesPerTarget = await Promise.all(
+      const builtPerTarget = await Promise.all(
         routedTargets.map((target) =>
           buildTargetMessages({
             allHistory,
@@ -956,7 +999,8 @@ class ChatService {
             requestId,
             index,
             target,
-            messages: messagesPerTarget[index]!,
+            messages: builtPerTarget[index]!.messages,
+            contextSnapshot: builtPerTarget[index]!.contextSnapshot,
             messageId: placeholders[index]!.id,
             signal: master.signal,
             emit,
@@ -1293,12 +1337,14 @@ class ChatService {
     emit: EmitFn
     sources?: MessageSource[]
     retrieval?: MessageRetrieval
+    /** 上下文管理 P2：本轮上下文快照（拿到 usage 后补缓存观测再落库） */
+    contextSnapshot?: ContextSnapshot
     /** 路线④阶段3：cloudPrimary 普通对话的本地回落候选（null=本轮不允许回落） */
     offlineFallback?: OfflineFallback | null
     /** 路线④阶段4：本轮路由决策快照（回传 DONE routeMeta 上屏路由原因） */
     routeDecision?: RouteDecision
   }): Promise<'done' | 'error' | 'aborted'> {
-    const { requestId, index, target, messages, messageId, signal, emit, sources, retrieval, offlineFallback, routeDecision } = args
+    const { requestId, index, target, messages, messageId, signal, emit, sources, retrieval, contextSnapshot, offlineFallback, routeDecision } = args
 
     let accumulated = ''
 
@@ -1381,7 +1427,10 @@ class ChatService {
         model: effective.model
       })
       const full = result.content
-      messageRepo.updateContent(messageId, full, 'done', sources, result.usage, retrieval)
+      const snapshotWithCache = contextSnapshot
+        ? withCacheObservation(contextSnapshot, result.usage)
+        : undefined
+      messageRepo.updateContent(messageId, full, 'done', sources, result.usage, retrieval, snapshotWithCache)
       // usage 落库后检查预算 80% 软预警（周期标记去重，多 target 只广播一次；内部全 try/catch）
       checkAndBroadcastBudgetWarnings()
       // 路线④阶段4：DONE 带 routeMeta，渲染层按 reasonCode 上屏"为什么走了这条路由"

@@ -51,6 +51,7 @@ export function rowToRecord(row: MessageRow): MessageRecord {
   }
   let sources: MessageRecord['sources'] = undefined
   let retrieval: MessageRecord['retrieval'] = undefined
+  let contextSnapshot: MessageRecord['contextSnapshot'] = undefined
   if (row.sources) {
     try {
       const parsed: unknown = JSON.parse(row.sources)
@@ -58,10 +59,15 @@ export function rowToRecord(row: MessageRow): MessageRecord {
         // 旧行：纯数组，没有检索事实可读
         sources = parsed as MessageRecord['sources']
       } else if (parsed && typeof parsed === 'object' && Array.isArray((parsed as { items?: unknown }).items)) {
-        // P0-2b envelope：sources 与该轮检索事实同列，不新增列/不迁移
-        const env = parsed as { items: NonNullable<MessageRecord['sources']>; retrieval?: MessageRecord['retrieval'] }
+        // P0-2b envelope：sources 与该轮检索事实/上下文快照同列，不新增列/不迁移
+        const env = parsed as {
+          items: NonNullable<MessageRecord['sources']>
+          retrieval?: MessageRecord['retrieval']
+          contextSnapshot?: MessageRecord['contextSnapshot']
+        }
         sources = env.items
         retrieval = env.retrieval ?? null
+        contextSnapshot = env.contextSnapshot ?? null
       }
     } catch { /* ignore */ }
   }
@@ -84,6 +90,7 @@ export function rowToRecord(row: MessageRow): MessageRecord {
     batchId: row.batch_id,
     sources,
     retrieval,
+    contextSnapshot,
     usage,
     replyToId: row.reply_to_id ?? null,
     starred: !!row.starred,
@@ -208,11 +215,17 @@ export const messageRepo = {
     status: MessageStatus,
     sources?: MessageRecord['sources'],
     usage?: MessageRecord['usage'],
-    retrieval?: MessageRecord['retrieval']
+    retrieval?: MessageRecord['retrieval'],
+    contextSnapshot?: MessageRecord['contextSnapshot']
   ): void {
-    // 带 retrieval ⇒ 存 envelope（0 命中也要落库存事实）；不带 ⇒ 维持旧纯数组/null 形状
-    const sourcesJson = retrieval
-      ? JSON.stringify({ items: sources ?? [], retrieval })
+    // 带 retrieval/快照 ⇒ 存 envelope（0 命中也要落库存事实）；不带 ⇒ 维持旧纯数组/null 形状
+    const hasEnvelope = !!(retrieval || contextSnapshot)
+    const sourcesJson = hasEnvelope
+      ? JSON.stringify({
+          items: sources ?? [],
+          ...(retrieval ? { retrieval } : {}),
+          ...(contextSnapshot ? { contextSnapshot } : {})
+        })
       : sources && sources.length > 0
         ? JSON.stringify(sources)
         : null
@@ -221,6 +234,14 @@ export const messageRepo = {
       .getHandle()
       .prepare('UPDATE messages SET content=?, status=?, sources=?, usage=? WHERE id=?')
       .run(capMessageContent(content), status, sourcesJson, usageJson, id)
+  },
+
+  /** 手动清除旧工具结果：只替换该工具消息的正文（保留 toolCallId/name/arguments/isError） */
+  updateToolResultContent(id: string, content: string): void {
+    dbService
+      .getHandle()
+      .prepare('UPDATE messages SET content=? WHERE id=?')
+      .run(capMessageContent(content), id)
   },
 
   /** 路线④阶段3：云端不可达回落本地后，把占位消息的实际产出模型改成真正作答的本地模型 */

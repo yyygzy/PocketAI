@@ -346,6 +346,8 @@ export interface MessageRecord {
   retrieval?: MessageRetrieval | null
   /** token 用量（provider 返回，assistant 消息记录；旧数据为 null） */
   usage?: UsageStats | null
+  /** 上下文管理 P2：本轮上下文快照（assistant 消息记录；旧数据为 null） */
+  contextSnapshot?: ContextSnapshot | null
   /** 引用回复：本条消息引用的同会话另一条消息 id（user 消息记录；未引用为 null） */
   replyToId?: string | null
   /** 收藏星标：用户标记的重要消息（旧数据为 false） */
@@ -372,6 +374,63 @@ export interface UsageStats {
   totalTokens: number
   /** 命中缓存的输入 token 数（Anthropic cache_read / OpenAI cached_tokens） */
   cachedTokens?: number
+}
+
+/**
+ * 上下文管理 P2：本轮发给模型的上下文构成（估算 token，按类别拆分）。
+ * 口径与实际组装同一把尺子（estimateTokens / estimateAdapterMessageTokens），
+ * 合计 = 各类别之和，用于界面解释「这一轮到底带了什么、为什么这么多」。
+ */
+export interface ContextComposition {
+  /** 主系统提示词 + 日期/技能/记忆/能力提示等附加 system（不含摘要与知识库） */
+  system: number
+  /** 本轮下发的工具 schema */
+  tools: number
+  /** 历史消息正文（不含工具结果与附件正文） */
+  history: number
+  /** 手动压缩摘要 + 自动历史摘要 */
+  summary: number
+  /** 知识库注入 */
+  knowledge: number
+  /** 历史与本轮消息携带的附件（文本正文 + 图片） */
+  attachments: number
+  /** 工具结果消息（含文本协议下的工具结果） */
+  toolResults: number
+  /** 以上七项之和 */
+  total: number
+}
+
+/** 本轮缓存命中观测：hit=null 表示服务端没有回报缓存字段（不是未命中） */
+export interface ContextCacheObservation {
+  hit: boolean | null
+  cachedTokens: number
+  promptTokens: number
+}
+
+/** 本轮是否发生裁剪/清理及其明细 */
+export interface ContextTrimObservation {
+  trimmed: boolean
+  /** 历史窗口切掉的早期消息条数 */
+  windowDroppedMessages: number
+  /** 运行中水位治理清理的旧工具结果条数 */
+  clearedToolResults: number
+  /** 运行中水位治理裁掉的旧轮次数 */
+  trimmedTurns: number
+  /** 运行中水位治理压缩的附加 system 条数 */
+  compressedSystems: number
+  /** 是否触发过上下文超长紧急恢复 */
+  overflowRecovered: boolean
+}
+
+/** 单轮上下文快照（随 assistant 消息落库，供界面展示本轮上下文构成/缓存/裁剪） */
+export interface ContextSnapshot {
+  composition: ContextComposition
+  cache: ContextCacheObservation
+  trim: ContextTrimObservation
+  /** 窗口口径：declared=按模型窗口规划；default=未声明窗口的旧口径 */
+  windowSource: 'declared' | 'default'
+  windowTokens: number | null
+  budgetTokens: number | null
 }
 
 /** 旁路 LLM 调用的计费类别（规划 / 上下文摘要 / 降级收尾；均计入总用量） */
@@ -3848,6 +3907,7 @@ export const IPC = {
   CHAT_COMPACT_CONTEXT: 'chat:compact-context', // 手动压缩上下文：较早对话合并为摘要
   CHAT_UNCOMPACT_CONTEXT: 'chat:uncompact-context', // 取消手动压缩：恢复完整历史进上下文
   CHAT_CLEAR_CONVERSATION: 'chat:clear-conversation', // 清空会话全部消息（保留会话）
+  CHAT_CLEAR_TOOL_RESULTS: 'chat:clear-tool-results', // 手动清除会话内旧工具结果正文（保留最近几条）
   CHAT_CHUNK_EVENT: 'chat:chunk-event',
   CHAT_DONE_EVENT: 'chat:done-event',
   CHAT_ERROR_EVENT: 'chat:error-event',

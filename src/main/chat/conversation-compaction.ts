@@ -4,7 +4,11 @@
 // 摘要与覆盖的消息 id 写到 conversations.context_summary*；后续组装上下文时跳过这些消息、
 // 改注入摘要。原始消息一条不删，可随时「取消压缩」恢复完整历史。
 // 清空：删除本会话全部消息（保留会话行），同时清掉压缩摘要与附件 KB 文档副本。
-import type { ConversationRecord } from '../../shared/types'
+import type { ConversationRecord, ToolResult } from '../../shared/types'
+import {
+  CONTEXT_GOVERNOR_KEEP_RECENT_TOOL_CALLS,
+  TOOL_CLEARED_PREFIX
+} from '../agent/context-overflow'
 import { conversationRepo } from '../db/repositories/conversation.repo'
 import { messageRepo } from '../db/repositories/message.repo'
 import { deleteMessageAttachmentDocs } from '../attachment/attachment-ingestion'
@@ -119,6 +123,61 @@ export function uncompactConversation(conversationId: string): { ok: true } {
   clearHistorySummaryCache(conversationId)
   historySummaryRepo.delete(conversationId)
   return { ok: true }
+}
+
+/** 手动清除旧工具结果时保留最近几条（与运行中水位治理同一口径） */
+export const CONVERSATION_CLEAR_KEEP_RECENT_TOOL_RESULTS = CONTEXT_GOVERNOR_KEEP_RECENT_TOOL_CALLS
+
+export interface ClearOldToolResultsResult {
+  ok: true
+  /** 本次清掉正文的工具结果条数 */
+  cleared: number
+  /** 会话内工具结果总条数 */
+  total: number
+}
+
+/** 把一条工具结果消息改写成「已清理」占位（保留 toolCallId/name/arguments/isError，已清理的返回 null） */
+function buildClearedToolResultContent(raw: string): string | null {
+  let tr: ToolResult
+  try {
+    tr = JSON.parse(raw) as ToolResult
+  } catch {
+    return null
+  }
+  if (!tr || typeof tr !== 'object') return null
+  const current = typeof tr.content === 'string' ? tr.content : String(tr.content ?? '')
+  if (current.startsWith(TOOL_CLEARED_PREFIX)) return null
+  return JSON.stringify({
+    ...tr,
+    content: `${TOOL_CLEARED_PREFIX}：${tr.name || 'tool'}；如需可重新调用工具获取]\n（旧结果正文已省略以节省上下文）`
+  })
+}
+
+/**
+ * 手动「清除旧工具结果」（上下文管理 P2）：保留最近 keepRecent 条工具结果原文，
+ * 更早的正文替换为占位并落库——后续每轮组装上下文都不再携带这些旧正文。
+ * 只改 content 字段，工具调用卡片/参数/错误标记仍可正常还原；已清理的再次调用幂等。
+ */
+export function clearOldToolResultsInConversation(
+  conversationId: string,
+  keepRecent = CONVERSATION_CLEAR_KEEP_RECENT_TOOL_RESULTS
+): ClearOldToolResultsResult {
+  assertConversationIdle(conversationId)
+  const conv = conversationRepo.get(conversationId)
+  if (!conv) throw new Error('会话不存在')
+  const messages = messageRepo.listByConversation(conversationId)
+  const toolMessages = messages.filter((m) => m.role === 'tool' && m.status === 'done')
+  const keep = Math.max(0, Math.floor(keepRecent))
+  const toClear = toolMessages.slice(0, Math.max(0, toolMessages.length - keep))
+  let cleared = 0
+  for (const m of toClear) {
+    const next = buildClearedToolResultContent(m.content)
+    if (!next) continue
+    messageRepo.updateToolResultContent(m.id, next)
+    cleared++
+  }
+  logger.info(`[clear-tools] 会话 ${conversationId} 已清除 ${cleared}/${toolMessages.length} 条旧工具结果`)
+  return { ok: true, cleared, total: toolMessages.length }
 }
 
 /** 清空会话全部消息（保留会话本身）：同时清掉附件 KB 副本与压缩摘要 */

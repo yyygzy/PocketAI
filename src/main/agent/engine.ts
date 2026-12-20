@@ -31,7 +31,8 @@ import type {
   UsagePricing,
   UsageSideCallKind,
   UsageStats,
-  RunToolScope
+  RunToolScope,
+  ContextSnapshot
 } from '../../shared/types'
 import { providerManager } from '../providers/manager'
 import { slotDecision } from '../providers/local-slot'
@@ -124,6 +125,14 @@ import {
 import { buildAvailableToolsHint } from './tool-prompt-hint'
 import { validateToolArguments } from './tool-args-validate'
 import { isTextProtocolForced } from './text-protocol-prefs'
+import {
+  buildContextSnapshot,
+  emptyContextTrimCounters,
+  estimateHistoryAttachmentTokens,
+  withCacheObservation,
+  type ContextSnapshotMeta,
+  type ContextTrimCounters
+} from './context-snapshot'
 import { readToolSurfaceModePref } from './tool-surface-prefs'
 import {
   markKbSearchUnavailable,
@@ -471,6 +480,12 @@ interface AgentRunContext {
   toolColdRefs: Map<string, string>
   /** 上下文超长（服务端 400）已做紧急治理并重试过一次（每轮 run 只做一次） */
   contextOverflowRetried: boolean
+  /** 上下文管理 P2：组装时算好的固定类别 token 与窗口口径 */
+  contextMeta: ContextSnapshotMeta
+  /** 上下文管理 P2：运行中治理累计的裁剪计数（随最终回答落库） */
+  contextTrim: ContextTrimCounters
+  /** 上下文管理 P2：最近一次 LLM 步发出的上下文快照（不含缓存观测） */
+  lastContextSnapshot: ContextSnapshot | null
   // 模型不支持原生 function calling 时自动降级的文本协议模式（ReAct 兜底）：
   // 工具清单注入 system prompt，模型用 ```tool_call 围栏声明调用，引擎抽取后走原执行链
   textProtocolMode: boolean
@@ -2237,6 +2252,33 @@ class AgentEngine {
       // 注入附件：图片→multimodal，文本→追加到用户消息
       injectAttachments(messages, payload.attachments, { textAttachmentMaxChars })
 
+      // 上下文管理 P2：组装阶段先算好固定类别 token 与窗口口径；历史/工具结果在每次 LLM 步
+      // 真正发出前从当前 messages 里量（运行中治理后可能变化），随最终回答落库供界面展示。
+      const knowledgeTokensForSnapshot = estimateTokens(knowledgeContext)
+      const summaryTokensForSnapshot =
+        (compactedHistory.summary ? estimateTokens(`## 对话摘要（手动压缩）\n${compactedHistory.summary}`) : 0) +
+        (summaryPrefix ? estimateTokens(`## 对话摘要（早期对话的精简记忆）\n${summaryPrefix}`) : 0)
+      const contextMeta: ContextSnapshotMeta = {
+        systemTokens: Math.max(
+          0,
+          estimateTokens(renderedPromptWithTools) +
+            estimateTokens(dateTimeContext) +
+            estimateTokens(skillsContext) +
+            estimateTokens(memoryContext) +
+            estimateTokens(capabilityHint) +
+            estimateTokens(knowledgeExtraSystem) -
+            knowledgeTokensForSnapshot
+        ),
+        toolsTokens: forcedTextProtocol ? 0 : estimateTokens(JSON.stringify(catalogTools ?? [])),
+        summaryTokens: summaryTokensForSnapshot,
+        knowledgeTokens: knowledgeTokensForSnapshot,
+        attachmentTokens: estimateHistoryAttachmentTokens(windowPlan.windowed),
+        windowSource: windowPlan.source,
+        windowTokens: declaredWindow,
+        budgetTokens: windowPlan.budgetTokens,
+        windowDroppedMessages: windowPlan.early.length
+      }
+
       // 附件自动入库到助手关联的所有知识库（文本直接入库，图片需 KB 配 OCR）
       // v73 续跑跳过：入库没有幂等键，重跑会把同一附件再写一遍；"未入库"最多是少一份索引，不能重复。
       // 入库落点只看助手绑定的库：@ 引用只影响本轮检索范围，不悄悄改变附件入库去向。
@@ -2493,6 +2535,9 @@ class AgentEngine {
         currentTurnUserMessage,
         toolColdRefs: new Map<string, string>(),
         contextOverflowRetried: false,
+        contextMeta,
+        contextTrim: emptyContextTrimCounters(),
+        lastContextSnapshot: null,
         textProtocolMode: forcedTextProtocol,
         pendingToolCalls: null,
         retriedBadCall: false,
@@ -2810,6 +2855,11 @@ class AgentEngine {
           `（清旧工具 ${governor.clearedToolResults}，裁旧轮 ${governor.trimmedTurns}，压缩 system ${governor.compressedSystems}，可用预算 ${governor.usableInputTokens}）`
       )
     }
+    if (governor.triggered) {
+      ctx.contextTrim.clearedToolResults += governor.clearedToolResults
+      ctx.contextTrim.trimmedTurns += governor.trimmedTurns
+      ctx.contextTrim.compressedSystems += governor.compressedSystems
+    }
 
     // 创建本轮 assistant 占位消息
     const assistantMsg = messageRepo.insert({
@@ -2887,6 +2937,8 @@ class AgentEngine {
         })
       }
       try {
+        // 上下文管理 P2：每次真正发出前量一次（重试/紧急治理后 messages 可能已变化）
+        ctx.lastContextSnapshot = buildContextSnapshot(messages, ctx.contextMeta, ctx.contextTrim)
         logger.info(`[agent] step=${stepIndex} 调用 streamChat...`)
         result = await adapter.streamChat(messages, chatParams, {
           onDelta: (delta) => {
@@ -3020,6 +3072,10 @@ class AgentEngine {
           })
           if (recovered.changed) {
             ctx.contextOverflowRetried = true
+            ctx.contextTrim.overflowRecovered = true
+            ctx.contextTrim.clearedToolResults += recovered.clearedToolResults
+            ctx.contextTrim.trimmedTurns += recovered.trimmedTurns
+            ctx.contextTrim.compressedSystems += recovered.compressedSystems
             logger.warn(
               `[agent] step=${stepIndex} 上下文超长，紧急治理后重试（清旧工具 ${recovered.clearedToolResults}，裁旧轮 ${recovered.trimmedTurns}，压缩 system ${recovered.compressedSystems}）: ${errMsg(e)}`
             )
@@ -3360,13 +3416,18 @@ class AgentEngine {
       return 'llm'
     }
 
+    const finalSnapshot =
+      (!toolCalls || toolCalls.length === 0) && ctx.lastContextSnapshot
+        ? withCacheObservation(ctx.lastContextSnapshot, result.usage)
+        : undefined
     messageRepo.updateContent(
       assistantMsg.id,
       stepText,
       'done',
       !toolCalls || toolCalls.length === 0 ? sources : undefined,
       result.usage,
-      !toolCalls || toolCalls.length === 0 ? ctx.retrieval : undefined
+      !toolCalls || toolCalls.length === 0 ? ctx.retrieval : undefined,
+      finalSnapshot
     )
     ctx.pendingAssistantMsgId = '' // 占位已写终态
     // LLM 步 usage 落库后检查预算 80% 软预警（周期标记去重；内部全 try/catch 不影响 Agent）

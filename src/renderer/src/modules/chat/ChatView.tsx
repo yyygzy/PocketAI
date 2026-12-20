@@ -335,10 +335,14 @@ interface Props {
   onUncompactContext?: () => void
   /** 上下文管理 P2：清空当前会话全部消息 */
   onClearConversation?: () => void
+  /** 上下文管理 P2：清除旧工具结果正文（保留最近几条原文） */
+  onClearToolResults?: () => void
   /** 压缩进行中（禁用按钮并显示转圈） */
   compacting?: boolean
   /** 清空进行中 */
   clearing?: boolean
+  /** 清除旧工具结果进行中 */
+  clearingToolResults?: boolean
   /** 已被手动压缩覆盖的消息条数；0/缺省=未压缩 */
   compactedCount?: number
 }
@@ -426,8 +430,10 @@ export const ChatView: React.FC<Props> = ({
   onCompactContext,
   onUncompactContext,
   onClearConversation,
+  onClearToolResults,
   compacting = false,
   clearing = false,
+  clearingToolResults = false,
   compactedCount = 0
 }) => {
   const { t } = useI18n()
@@ -1238,6 +1244,28 @@ export const ChatView: React.FC<Props> = ({
                 )}
               </button>
             )}
+            {onClearToolResults && (
+              <button
+                data-testid="chat-clear-tool-results"
+                onClick={onClearToolResults}
+                disabled={streaming || compacting || clearing || clearingToolResults || messages.length === 0}
+                className="ml-1 p-1.5 rounded text-[var(--color-text-muted)] hover:bg-[var(--color-hover-overlay)] hover:text-[var(--color-text)] transition-colors disabled:opacity-40"
+                title={clearingToolResults ? t('chat.clearingToolResults') : t('chat.clearToolResults')}
+                aria-label={t('chat.clearToolResults')}
+              >
+                {clearingToolResults ? (
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="animate-spin">
+                    <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+                  </svg>
+                ) : (
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="m7 21-4-4 11-11 4 4-11 11z" />
+                    <path d="M22 21H7" />
+                    <path d="m5 17 5-5" />
+                  </svg>
+                )}
+              </button>
+            )}
             {onClearConversation && (
               <button
                 data-testid="chat-clear-conversation"
@@ -1719,6 +1747,7 @@ export const ChatView: React.FC<Props> = ({
                         sources={msg.sources ?? undefined}
                         retrieval={msg.retrieval ?? undefined}
                         usage={msg.usage ?? null}
+                        contextSnapshot={msg.contextSnapshot ?? undefined}
                         sessionTokensUpTo={sessionUpTo.get(msg.id) ?? null}
                         provider={msg.provider ?? null}
                         providerType={msg.provider ? providerTypeById.get(msg.provider) ?? null : null}

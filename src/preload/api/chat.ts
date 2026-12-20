@@ -129,6 +129,11 @@ export function createChatApi(IPC: typeof import('../../shared/types').IPC) {
       conversationId: string
     ): Promise<{ ok: true; deleted: number } | { ok: false; error: string }> =>
       ipcRenderer.invoke(IPC.CHAT_CLEAR_CONVERSATION, conversationId),
+    /** 上下文管理 P2：清除旧工具结果正文（保留最近几条原文，其余替换为占位落库） */
+    clearOldToolResults: (
+      conversationId: string
+    ): Promise<{ ok: true; cleared: number; total: number } | { ok: false; error: string }> =>
+      ipcRenderer.invoke(IPC.CHAT_CLEAR_TOOL_RESULTS, conversationId),
     /** B-2：运行态快照（挂载/聚焦对齐；增量走 onChatRuntimeState）。
      *  B-4：快照同时带未读投影（`kind='unread'`），与运行态共用这一发。 */
     getChatRuntimeStates: (): Promise<ChatConversationStateEvent[] | { ok: false; error: string }> =>

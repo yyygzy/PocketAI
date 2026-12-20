@@ -444,7 +444,7 @@
         { "kind": "binary", "name": "taskkill", "required": false, "detail": "Windows 下终止子进程树（校验/工具执行）" },
         { "kind": "os", "name": "子进程与文件系统", "required": true, "detail": "工具执行、工作区编辑与校验命令" }
       ],
-      "tests": ["tests/agent-context.test.ts", "tests/agent-budget-stop-468.test.ts", "tests/agent-mcp-held-back.test.ts", "tests/context-compaction.test.ts", "tests/summary-cache.test.ts", "tests/summary-llm-cache.test.ts", "tests/history-summary-persist-real-db.test.ts", "tests/token-calibration.test.ts", "tests/local-model-window-detect.test.ts"],
+      "tests": ["tests/agent-context.test.ts", "tests/agent-budget-stop-468.test.ts", "tests/agent-mcp-held-back.test.ts", "tests/context-compaction.test.ts", "tests/context-snapshot.test.ts", "tests/summary-cache.test.ts", "tests/summary-llm-cache.test.ts", "tests/history-summary-persist-real-db.test.ts", "tests/token-calibration.test.ts", "tests/local-model-window-detect.test.ts"],
       "docs": ["模块详细设计.md", "docs/v4-iteration-ledger.md"]
     },
     {

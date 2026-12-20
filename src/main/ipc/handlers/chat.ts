@@ -14,6 +14,7 @@ import {
   compactConversation,
   uncompactConversation,
   clearConversationMessages,
+  clearOldToolResultsInConversation,
   type CompactConversationPayload
 } from '../../chat/conversation-compaction'
 import {
@@ -118,4 +119,5 @@ export function registerChatHandlers(): void {
   safeHandle(IPC.CHAT_COMPACT_CONTEXT, (_e, payload: CompactConversationPayload) => compactConversation(payload), argsSchema(compactContextPayloadSchema))
   safeHandle(IPC.CHAT_UNCOMPACT_CONTEXT, (_e, conversationId: string) => uncompactConversation(conversationId), argsSchema(requestIdSchema))
   safeHandle(IPC.CHAT_CLEAR_CONVERSATION, (_e, conversationId: string) => clearConversationMessages(conversationId), argsSchema(requestIdSchema))
+  safeHandle(IPC.CHAT_CLEAR_TOOL_RESULTS, (_e, conversationId: string) => clearOldToolResultsInConversation(conversationId), argsSchema(requestIdSchema))
 }
