@@ -151,7 +151,11 @@ import { isNetworkUnreachableError } from '../../shared/net-unreachable'
 import { buildPrivacyScanText } from '../../shared/privacy-signal'
 import type { ModelStrategy } from '../../shared/types'
 import { DEFAULT_AGENT_OUTPUT_TOKENS, DEFAULT_MESSAGES_WHEN_WINDOW_UNSET, resolveAgentOutputTokens } from '../../shared/model-window'
-import { isContextOverflowError, trimOldestConversationTurn } from './context-overflow'
+import {
+  isContextOverflowError,
+  governLiveContext,
+  recoverFromContextOverflow
+} from './context-overflow'
 import { isDelegationEnabledFor } from './delegate-prefs'
 import { recordNativeToolCallObservation, recordToolsRejected } from './tool-capability'
 import {
@@ -353,7 +357,6 @@ const CONTEXT_SUMMARY_RESERVE_TOKENS = 1500
  * base64 后是百万级字符，按 estimateTokens 会把整段历史挤光），本仓没有实测过真实视觉
  * token 数，未实测前给一个固定额度，并把它单独放出来好让日后一次实测能一处改掉。
  */
-const IMAGE_TOKEN_ESTIMATE = 1024
 const MAX_TOOL_RESULT_CHARS = 2000 // 工具结果在上下文中的最大字符数（截断防止撑爆 token 窗口）
 const MAX_MESSAGE_SOURCES = 12 // 单条最终回答最多挂多少个引用来源
 const MAX_LLM_RETRIES = 2 // LLM 调用失败重试次数（网络抖动/5xx），不含首次
@@ -447,7 +450,15 @@ interface AgentRunContext {
   retriedEmpty: boolean // 空响应已重试过一次（本地小模型可能返回空 content + 空 tool_calls）
   /** 本轮主推理步的输出预算（窗口算术与请求侧共用；云模型/思考模型按能力放宽） */
   outputReserveTokens: number
-  /** 上下文超长（服务端 400）已裁掉最早一轮重试过一次（每轮 run 只做一次） */
+  /** 规划时解析出的声明窗口；运行中水位治理按它计算，回退到未声明窗口的模型时仍可兜底 */
+  declaredWindow: number | null
+  /** 初始工具面 token 估算；运行中每步会按当前 tools 重算（system 已在 messages 里，不重复计入） */
+  fixedTokens: number
+  /** 当前轮用户消息对象引用：运行中裁剪只发生在它之前，不误伤文本协议的工具结果 user 消息 */
+  currentTurnUserMessage: AdapterChatMessage | null
+  /** tool_call_id → 冷文件路径；清理旧工具结果时给模型留可回查线索 */
+  toolColdRefs: Map<string, string>
+  /** 上下文超长（服务端 400）已做紧急治理并重试过一次（每轮 run 只做一次） */
   contextOverflowRetried: boolean
   // 模型不支持原生 function calling 时自动降级的文本协议模式（ReAct 兜底）：
   // 工具清单注入 system prompt，模型用 ```tool_call 围栏声明调用，引擎抽取后走原执行链
@@ -527,9 +538,11 @@ import { resolveScaffoldingBudget, buildScaffoldingObservation, type Scaffolding
 import {
   estimateTokens,
   estimateRouteTokens,
+  estimateAdapterMessageTokens,
   resolveKnowledgeContextMaxChars,
   resolveTextAttachmentMaxChars
 } from './token-estimate'
+export { estimateAdapterMessageTokens } from './token-estimate'
 import { getModelCapabilitiesSync } from './model-capability-cache'
 // 保留从这里导出以兼容既有调用/测试（探针与 agent-prompt-tools.test.ts）
 export { DEFAULT_AGENT_PROMPT, estimateTokens }
@@ -952,22 +965,6 @@ function findLastAssistantWithToolCallId(
 // 为什么不再只看条数：一条工具结果在上下文里最多 2000 字符（≈500–2500 token），
 // 而一条闲聊只有一二十 token——"30 条"既可能早就超过小窗口模型的容量，也可能把
 // 200k 上下文的云模型白白卡住。换成按 token 预算裁，缺的那个输入由用户在模型栏里给。
-
-/** 一条要发出去的消息估多少 token：文本按 estimateTokens，图片按固定额度，工具调用按参数串。 */
-export function estimateAdapterMessageTokens(m: AdapterChatMessage): number {
-  let n = 0
-  if (typeof m.content === 'string') n += estimateTokens(m.content)
-  else if (Array.isArray(m.content)) {
-    for (const part of m.content) {
-      if (part.type === 'text') n += estimateTokens(part.text ?? '')
-      else n += IMAGE_TOKEN_ESTIMATE
-    }
-  }
-  for (const tc of m.tool_calls ?? []) {
-    n += estimateTokens(`${tc.function?.name ?? ''}${tc.function?.arguments ?? ''}`)
-  }
-  return n
-}
 
 /**
  * 按"轮"分组：一条 user 消息起头，后面跟着同一轮的 assistant／tool 记录。
@@ -2323,6 +2320,10 @@ class AgentEngine {
 
       // 点名走文本协议的模型：先抹掉跨轮历史里还原回来的 assistant.tool_calls（见 helper 注释）
       if (forcedTextProtocol) stripToolCallsFromContext(messages)
+      // 记录当前轮用户消息引用：运行中水位治理/超长恢复只裁它之前的旧轮次，
+      // 不会把文本协议模式下 role:'user' 的工具结果误当成新轮次起点
+      const currentTurnUserMessage =
+        [...messages].reverse().find((m) => m.role === 'user') ?? null
 
       // 状态机上下文：封装所有跨节点共享的可变状态
       const ctx: AgentRunContext = {
@@ -2371,6 +2372,10 @@ class AgentEngine {
         scaffoldingBudget,
         retriedEmpty: false,
         outputReserveTokens,
+        declaredWindow,
+        fixedTokens: estimateTokens(JSON.stringify(catalogTools ?? [])),
+        currentTurnUserMessage,
+        toolColdRefs: new Map<string, string>(),
         contextOverflowRetried: false,
         textProtocolMode: forcedTextProtocol,
         pendingToolCalls: null,
@@ -2658,6 +2663,35 @@ class AgentEngine {
     // 记在 LLM 步入口而不是结束时：触顶那一轮不该再发出去。
     ctx.budget.used++
 
+    // P0-2：每步调用前做一次上下文水位治理（72% 水位；只在跨线时成批处理，保缓存稳定）
+    const currentLocal = providerEndpointLocal(ctx.target.providerId)
+    const currentWindow =
+      resolveContextWindow(ctx.target.providerId, ctx.target.model, !currentLocal)?.tokens ??
+      ctx.declaredWindow
+    // system/工具结果都已在 messages 里；这里只补当前工具面 schema 的 token
+    const liveToolTokens = ctx.textProtocolMode
+      ? 0
+      : estimateTokens(JSON.stringify(ctx.tools ?? []))
+    ctx.fixedTokens = liveToolTokens
+    const governor = governLiveContext(ctx.messages, {
+      declaredWindow: currentWindow,
+      outputReserveTokens: ctx.outputReserveTokens,
+      fixedTokens: liveToolTokens,
+      toolColdRefs: ctx.toolColdRefs,
+      currentTurnUserMessage: ctx.currentTurnUserMessage
+    })
+    if (
+      governor.triggered &&
+      (governor.clearedToolResults > 0 ||
+        governor.trimmedTurns > 0 ||
+        governor.compressedSystems > 0)
+    ) {
+      logger.info(
+        `[agent] step=${stepIndex} 上下文水位治理：${governor.tokensBefore}→${governor.tokensAfter} token` +
+          `（清旧工具 ${governor.clearedToolResults}，裁旧轮 ${governor.trimmedTurns}，压缩 system ${governor.compressedSystems}，可用预算 ${governor.usableInputTokens}）`
+      )
+    }
+
     // 创建本轮 assistant 占位消息
     const assistantMsg = messageRepo.insert({
       conversationId,
@@ -2812,6 +2846,8 @@ class AgentEngine {
           try {
             const localCaps = getModelCapabilitiesSync(ctx.target.providerId, ctx.target.model)
             chatParams.maxTokens = resolveAgentOutputTokens(ctx.target.model, localCaps?.contextTokens ?? null, false)
+          ctx.outputReserveTokens = chatParams.maxTokens
+          if (localCaps?.contextTokens) ctx.declaredWindow = localCaps.contextTokens
           } catch {
             chatParams.maxTokens = DEFAULT_AGENT_OUTPUT_TOKENS
           }
@@ -2850,14 +2886,22 @@ class AgentEngine {
         }
         /**
          * 上下文超长（云端 400 context_length_exceeded）：估算预算与真实计数总有偏差，
-         * 这类错误此前不可重试 ⇒ 整轮直接失败。这里砍掉最早一整轮再试一次（每轮 run 只做一次）；
-         * 只剩当前一轮时不再砍——删掉用户的问题本身等于没回答。
+         * 这类错误此前不可重试 ⇒ 整轮直接失败。P0-2 起先做一次紧急治理（清旧工具结果、
+         * 连续裁旧轮/压缩附加 system，直到回到保守水位或只剩当前轮），再重试；每轮 run 只做一次，
+         * 只剩当前一轮且仍装不下时不再硬砍用户问题本身。
          */
         if (!ctx.contextOverflowRetried && isContextOverflowError(errMsg(e))) {
-          if (trimOldestConversationTurn(messages)) {
+          const recovered = recoverFromContextOverflow(messages, {
+            declaredWindow: currentWindow ?? ctx.declaredWindow,
+            outputReserveTokens: ctx.outputReserveTokens,
+            fixedTokens: liveToolTokens,
+            toolColdRefs: ctx.toolColdRefs,
+            currentTurnUserMessage: ctx.currentTurnUserMessage
+          })
+          if (recovered.changed) {
             ctx.contextOverflowRetried = true
             logger.warn(
-              `[agent] step=${stepIndex} 上下文超长，已裁掉最早一轮重试: ${errMsg(e)}`
+              `[agent] step=${stepIndex} 上下文超长，紧急治理后重试（清旧工具 ${recovered.clearedToolResults}，裁旧轮 ${recovered.trimmedTurns}，压缩 system ${recovered.compressedSystems}）: ${errMsg(e)}`
             )
             continue
           }
@@ -3757,12 +3801,14 @@ class AgentEngine {
         readToolName
       )
       const truncatedResult = ctxResult.text
+      if (ctxResult.coldRef) ctx.toolColdRefs.set(tc.id, ctxResult.coldRef)
       if (traceTruncated) {
         coldMessageIds.push(toolMsg.id)
         // 单调用没到落文件门槛、但整步仍被截断时补落一份（见 writeOffloadFile 的说明）。
         // 落文件失败留空段（不补假路径）：判定会因此降级，比"画成可回放但点开没有"诚实。
         const ref = ctxResult.coldRef ?? writeOffloadFile(defaultOffloadRoot(), toolMsg.id, toolResult.content, conversationId)?.ref ?? ''
         coldRefs.push(ref)
+        if (ref) ctx.toolColdRefs.set(tc.id, ref)
       }
       // kb_search 命中并入引用来源（SEC-29）；web_search/web_fetch 成功结果按 kind='web' 并入（P1）
       // 两次提取各自解析，最后只走一次 mergeSources（12 条上限与去重口径不重复实现）

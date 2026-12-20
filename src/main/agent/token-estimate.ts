@@ -5,6 +5,8 @@
 // 而 engine 的 import 链太重。2026-12-04 按真机对照把中文系数从 1.0 收到 0.7
 // （原口径对中文为主上下文高估约 43%：同一段 5364 → 真分词 3742），避免 8k 本地窗口
 // 的历史/摘要预算系统性偏紧。其他字符仍按 ≈ 4 字符/token。
+import type { AdapterChatMessage } from '../providers/types'
+
 export const CJK_CHAR_RE = /[\u3000-\u9fff\uf900-\ufaff\uac00-\ud7af\uff00-\uffef]/
 /** 中文为主的上下文：实测约 0.7 token/字（原 1.0 高估 43%）。 */
 export const CJK_TOKEN_RATIO = 0.7
@@ -66,6 +68,22 @@ export function resolveTextAttachmentMaxChars(
   const tokenBudget = Math.floor(usable * TEXT_ATTACHMENT_BUDGET_RATIO)
   const chars = Math.floor(tokenBudget / CJK_TOKEN_RATIO)
   return Math.max(TEXT_ATTACHMENT_MIN_CHARS, Math.min(TEXT_ATTACHMENT_MAX_CHARS, chars))
+}
+
+/** 一条要发出去的消息估多少 token：文本按 estimateTokens，图片按固定额度，工具调用按参数串。 */
+export function estimateAdapterMessageTokens(m: AdapterChatMessage): number {
+  let n = 0
+  if (typeof m.content === 'string') n += estimateTokens(m.content)
+  else if (Array.isArray(m.content)) {
+    for (const part of m.content) {
+      if (part.type === 'text') n += estimateTokens(part.text ?? '')
+      else n += IMAGE_ROUTE_TOKEN_ESTIMATE
+    }
+  }
+  for (const tc of m.tool_calls ?? []) {
+    n += estimateTokens(`${tc.function?.name ?? ''}${tc.function?.arguments ?? ''}`)
+  }
+  return n
 }
 
 /** 路由估算只认这几个字段，避免把 ChatAttachment / MessageRecord 全类型拖进来。 */
