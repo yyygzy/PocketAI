@@ -365,7 +365,13 @@ async function buildTargetMessages(opts: {
   let declaredWindow: number | null = null
   try {
     endpointLocal = providerEndpointLocal(target.providerId)
-    declaredWindow = resolveContextWindow(target.providerId, target.model, !endpointLocal)?.tokens ?? null
+    const resolved = resolveContextWindow(target.providerId, target.model, !endpointLocal)
+    declaredWindow = resolved?.tokens ?? null
+    if (resolved?.source === 'conservative') {
+      logger.info(
+        `[chat] 模型 ${target.model} 未能识别真实上下文窗口，按保守默认 ${resolved.tokens} token 规划历史；可在「+ → 模型 → 窗口」手动设置`
+      )
+    }
   } catch (e) {
     logger.debug('[chat] 读取模型上下文窗口失败，按未声明处理:', e)
   }

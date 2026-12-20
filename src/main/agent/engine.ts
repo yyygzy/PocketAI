@@ -2020,6 +2020,14 @@ class AgentEngine {
         logger.info(
           `[agent] 模型 ${target.model} 未配置窗口，按内置默认 ${declaredWindow} token（输出预算 ${outputReserveTokens}）`
         )
+      } else if (windowResolution?.source === 'detected') {
+        logger.debug(
+          `[agent] 模型 ${target.model} 自动识别上下文窗口 ${declaredWindow} token（输出预算 ${outputReserveTokens}）`
+        )
+      } else if (windowResolution?.source === 'conservative') {
+        logger.info(
+          `[agent] 模型 ${target.model} 未能识别真实上下文窗口，按保守默认 ${declaredWindow} token 规划历史（输出预算 ${outputReserveTokens}）；可在「+ → 模型 → 窗口」手动设置`
+        )
       }
       // P0-1：知识注入从固定 6000 字符改为按声明窗口动态分配；路由后重算，避免小窗口被资料塞爆
       if (retrievedChunks.length > 0) {

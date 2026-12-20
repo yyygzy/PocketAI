@@ -18,7 +18,7 @@ import type {
   SkillRecord
 } from '../../../../shared/types'
 import {
-  DEFAULT_MESSAGES_WHEN_WINDOW_UNSET,
+  CONSERVATIVE_UNKNOWN_WINDOW_TOKENS,
   MODEL_WINDOW_MAX_TOKENS,
   MODEL_WINDOW_MIN_TOKENS
 } from '../../../../shared/model-window'
@@ -318,7 +318,7 @@ export const ComposerPlusMenu: React.FC<Props> = ({
                   title={
                     modelExtras.contextWindowUnread
                       ? `${t('agent.windowUnread')} — ${modelExtras.contextWindowUnread}`
-                      : t('agent.windowHint')
+                      : t('agent.windowHint', { default: CONSERVATIVE_UNKNOWN_WINDOW_TOKENS })
                   }
                   onClick={() => {
                     setWindowDraft(
@@ -628,7 +628,7 @@ export const ComposerPlusMenu: React.FC<Props> = ({
             </button>
             <span className="text-[10px] leading-snug text-[var(--color-text-muted)]">
               {t('agent.windowEditorTip', {
-                default: DEFAULT_MESSAGES_WHEN_WINDOW_UNSET,
+                default: CONSERVATIVE_UNKNOWN_WINDOW_TOKENS,
                 min: MODEL_WINDOW_MIN_TOKENS,
                 max: MODEL_WINDOW_MAX_TOKENS
               })}

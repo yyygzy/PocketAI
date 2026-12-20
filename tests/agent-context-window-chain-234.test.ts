@@ -7,8 +7,8 @@
 // 判据取的是**发给端点的那一份载荷**（带 system 的那一发才是主推理步；摘要与标题那两发没有 system）。
 //
 // 三档各证一件事：
-//  · 未声明 ⇒ 与改动前逐条相同（最近 30 条 + 早期进摘要）；
-//  · 声明 200k ⇒ 带得动 40 轮（"放开"那一半，旧口径在这里只会带 30 条）；
+//  · 未声明（P1-2 起）⇒ 本地未知模型读不到真实窗口时按保守默认窗口规划，不再切「最近 30 条」；
+//  · 声明 200k ⇒ 带得动 40 轮（"放开"那一半）；
 //  · 声明一个装不下的数 ⇒ 只带最新一问，其余全进摘要（收紧那一半，且没把用户的问题裁掉）。
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
 import fs from 'node:fs'
@@ -165,22 +165,17 @@ async function runWithWindow(tokens: number | null): Promise<{
   return { messages: mainBody(), done }
 }
 
-describe('① 未声明窗口：与改动前逐条相同', () => {
-  it('主请求带最近 30 条记录（发出来的是 29 条消息）+ system，且早期那一截走了摘要', async () => {
+describe('① 未声明窗口：本地未知模型按保守默认窗口规划（不再退回最近 30 条）', () => {
+  it('40 轮历史全带上（81 条记录，远多于 30 条），且不需要摘要', async () => {
     const { messages } = await runWithWindow(null)
     const history = messages.filter((m) => m.role !== 'system')
-    // 为什么是 29 不是 30：81 条记录（80 条种的就偶数 + 这一问）按"最后 30 条"切片，
-    // 起点正落在一条 assistant 上，而 buildContext 那条既有守卫会剥掉"前面没有用户消息的 assistant"。
-    // 这是改动前就有的行为（不是本批引入的），写死在这里是为了让它别被悄悄改掉。
-    expect(history).toHaveLength(DEFAULT_MESSAGES_WHEN_WINDOW_UNSET - 1)
+    expect(history).toHaveLength(OLD_TURNS * 2 + 1)
+    expect(history.length).toBeGreaterThan(DEFAULT_MESSAGES_WHEN_WINDOW_UNSET)
     const text = flatText(messages)
     expect(text).toContain('最新一问')
+    expect(text).toContain('老问01')
     expect(text).toContain('老问40')
-    expect(text).toContain('老问27')
-    // 被剥掉的那一条：起点上的助手消息（同一切片里它前面没有用户消息）
-    expect(text).not.toContain('老答26')
-    expect(text).not.toContain('老问01')
-    expect(summarySent(), '被窗口切掉的早期消息没进摘要（SEC-19 那条对齐规矩）').toBe(true)
+    expect(summarySent(), '保守默认窗口装得下，不该发摘要那一发').toBe(false)
   })
 })
 
@@ -210,10 +205,10 @@ describe('③ 声明一个装不下的数：只带最新一问，其余进摘要
   })
 })
 
-describe('④ 清掉声明后回到旧口径（这一档是"设了又取消"那条路）', () => {
-  it('设过 200k 再清除 ⇒ 同一份历史又只带 30 条', async () => {
+describe('④ 清掉声明后回到自动口径（这一档是"设了又取消"那条路）', () => {
+  it('设过 200k 再清除 ⇒ 同一份历史按保守默认窗口全带上，不再只带 30 条', async () => {
     await runWithWindow(200_000)
     const { messages } = await runWithWindow(null)
-    expect(messages.filter((m) => m.role !== 'system')).toHaveLength(DEFAULT_MESSAGES_WHEN_WINDOW_UNSET - 1)
+    expect(messages.filter((m) => m.role !== 'system')).toHaveLength(OLD_TURNS * 2 + 1)
   })
 })

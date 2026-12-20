@@ -14,10 +14,21 @@ export const MODEL_WINDOW_MAX_TOKENS = 4_000_000
 export const MODEL_WINDOW_MAX_ENTRIES = 200
 
 /**
- * 没声明窗口时每轮带的条数（引擎那侧的 MAX_CONTEXT_MESSAGES 用它，界面那句"留空按最近的 N 条走"
- * 也用它）。这个数字出现在文案里，就不要在两处各写一遍——§153 那条"按钮名不再手抄"同一根轴。
+ * 没声明窗口时每轮带的条数（引擎那侧的 MAX_CONTEXT_MESSAGES 用它）。
+ * P1-2 起 `resolveContextWindow` 对本地/未知模型不再返回 null（改为探测或保守默认窗口），
+ * 这个常量只留给直接以 `declaredTokens: null` 调 planHistoryWindow 的旧路径与兼容测试。
  */
 export const DEFAULT_MESSAGES_WHEN_WINDOW_UNSET = 30
+
+/**
+ * P1-2：本地或未知模型既没配置窗口、也读不到真实上下文长度时的保守默认窗口。
+ *
+ * 为什么不是 30 条：条数对工具密集会话完全不成比例；而 16384 既能把单步静态开销
+ * （提示词＋工具面实测约 3.8k）、默认输出预留（4096）与摘要预留（1500）都装下，
+ * 又远低于常见云端窗口（128k/200k），是"宁可少带历史，也不要撞服务端上限"的折中。
+ * 真实窗口能从 Ollama / LM Studio 读到时以探测值为准。
+ */
+export const CONSERVATIVE_UNKNOWN_WINDOW_TOKENS = 16_384
 
 /** 键：`providerId::model`（与 textProtocolKey 同形，用户在两处看到的是同一个键） */
 export function modelWindowKey(providerId: string, model: string): string {

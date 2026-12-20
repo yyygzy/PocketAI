@@ -34,7 +34,7 @@ export interface AgentModelExtras {
   /** 思考开关清单重读（读不到时那一格的同级出口） */
   retryThinking: () => void
   setThinkingDisabled: (on: boolean) => void
-  /** 当前模型声明的窗口；null=未设（引擎退回「最近 30 条」） */
+  /** 当前模型声明的窗口；null=未设（P1-2 起引擎自动识别本地窗口，读不到按保守默认窗口） */
   contextWindowTokens: number | null
   contextWindowUnread: string | null
   setContextWindow: (tokens: number | null) => void
@@ -60,7 +60,7 @@ export function useAgentModelExtras(
   /** 被显式关闭思考的模型键（`providerId::model`）；空=都按服务端默认 */
   const [thinkingDisabledModels, setThinkingDisabledModels] = useState<string[]>([])
   const [thinkingUnread, setThinkingUnread] = useState<string | null>(null)
-  /** §234：每台模型声明的上下文窗口（键同上，值是 token 数）。表里没有=未设=按 30 条 */
+  /** §234：每台模型声明的上下文窗口（键同上，值是 token 数）。表里没有=未设=自动识别/保守默认 */
   const [modelWindows, setModelWindows] = useState<Record<string, number>>({})
   /** 那一读失败过：界面不许把"没读到"演成"没有一台模型设过窗口"（§222 那一族） */
   const [modelWindowsUnread, setModelWindowsUnread] = useState<string | null>(null)
@@ -141,7 +141,7 @@ export function useAgentModelExtras(
       .catch(reportIpcError('agent.getModelContextWindows'))
   }, [t])
 
-  /** 当前选中模型声明的窗口；null=未设（引擎那一侧退回"最近 30 条"的旧口径） */
+  /** 当前选中模型声明的窗口；null=未设（引擎那一侧自动识别本地窗口，读不到按保守默认） */
   const contextWindowTokens = providerId && model ? modelWindows[modelWindowKey(providerId, model)] ?? null : null
 
   /**

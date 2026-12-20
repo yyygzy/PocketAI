@@ -4,7 +4,7 @@
 // 两条边界必须钉住：
 //  1) 用户显式配置优先，内置表只是"没配过"时的默认；
 //  2) 本地端点**不套用**内置表——本地 `qwen2.5:7b` 之类的名字也会命中云端模式，
-//     但它的窗口由服务端 num_ctx 决定，套上 128k 等于假装它装得下。
+//     但它的窗口由服务端 num_ctx 决定（P1-2 起由探测值或保守默认窗口兜底），套上 128k 等于假装它装得下。
 import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_AGENT_OUTPUT_TOKENS,
@@ -25,7 +25,7 @@ describe('builtinModelWindowTokens — 常见线上模型', () => {
     expect(builtinModelWindowTokens('llama-3.1-70b')).toBe(128_000)
   })
 
-  it('不认识的模型名 → null（回落到"最近 30 条"口径）', () => {
+  it('不认识的模型名 → null（由 resolveContextWindow 落到保守默认窗口）', () => {
     expect(builtinModelWindowTokens('my-custom-model')).toBeNull()
     expect(builtinModelWindowTokens('')).toBeNull()
   })
