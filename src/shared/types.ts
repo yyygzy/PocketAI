@@ -412,6 +412,8 @@ export interface ContextTrimObservation {
   trimmed: boolean
   /** 历史窗口切掉的早期消息条数 */
   windowDroppedMessages: number
+  /** 图片硬裁剪（数量/尺寸超限）降级为文本占位的张数 */
+  droppedImages: number
   /** 运行中水位治理清理的旧工具结果条数 */
   clearedToolResults: number
   /** 运行中水位治理裁掉的旧轮次数 */

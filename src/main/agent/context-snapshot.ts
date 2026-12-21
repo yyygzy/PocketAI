@@ -14,6 +14,7 @@ import type {
   ContextTrimObservation
 } from '../../shared/types'
 import { IMAGE_ROUTE_TOKEN_ESTIMATE, estimateAdapterMessageTokens, estimateTokens } from './token-estimate'
+import { capImageAttachments } from '../chat/context-attachments'
 
 /** 组装上下文时已算好的固定类别 token 与窗口口径 */
 export interface ContextSnapshotMeta {
@@ -32,6 +33,8 @@ export interface ContextSnapshotMeta {
   budgetTokens: number | null
   /** 历史窗口切掉的早期消息条数 */
   windowDroppedMessages: number
+  /** 图片硬裁剪降级为文本占位的张数（旧落库快照缺省按 0） */
+  droppedImages?: number
 }
 
 /** 运行中治理累计的裁剪计数 */
@@ -72,13 +75,15 @@ export function observeCacheFromUsage(
   return { hit: cachedTokens > 0, cachedTokens, promptTokens }
 }
 
-/** 单条消息携带的附件估算：文本按正文 + 文件名，图片按固定额度，kb 引用不进上下文 */
+/** 单条消息携带的附件估算：文本按正文 + 文件名，图片按硬裁剪后的实际形态计，kb 引用不进上下文 */
 export function estimateAttachmentTokens(attachments?: ChatAttachment[] | null): number {
   let n = 0
+  const imageAtts = (attachments ?? []).filter((a) => a?.type === 'image')
+  const { kept, droppedNames } = capImageAttachments(imageAtts)
+  n += kept.length * IMAGE_ROUTE_TOKEN_ESTIMATE
+  n += droppedNames.reduce((sum, name) => sum + estimateTokens(`[图片: ${name}]`), 0)
   for (const a of attachments ?? []) {
-    if (!a) continue
-    if (a.type === 'image') n += IMAGE_ROUTE_TOKEN_ESTIMATE
-    else if (a.type === 'text') n += estimateTokens(a.data ?? '') + estimateTokens(a.name ?? '')
+    if (a?.type === 'text') n += estimateTokens(a.data ?? '') + estimateTokens(a.name ?? '')
   }
   return n
 }
@@ -101,11 +106,17 @@ export function estimateHistoryAttachmentTokens(
   let n = 0
   for (let i = 0; i < records.length; i++) {
     const rec = records[i]
+    const imageAtts = (rec?.attachments ?? []).filter((a) => a?.type === 'image')
+    if (i === lastImageIdx) {
+      // 最后一条带图消息：与 buildImageParts 同口径，超限图片只按文本占位计
+      const { kept, droppedNames } = capImageAttachments(imageAtts)
+      n += kept.length * IMAGE_ROUTE_TOKEN_ESTIMATE
+      n += droppedNames.reduce((sum, name) => sum + estimateTokens(`[图片: ${name}]`), 0)
+    } else {
+      for (const a of imageAtts) n += estimateTokens(`[图片: ${a.name}]`)
+    }
     for (const a of rec?.attachments ?? []) {
-      if (a.type === 'text') n += estimateTokens(a.data ?? '') + estimateTokens(a.name ?? '')
-      else if (a.type === 'image') {
-        n += i === lastImageIdx ? IMAGE_ROUTE_TOKEN_ESTIMATE : estimateTokens(`[图片: ${a.name}]`)
-      }
+      if (a?.type === 'text') n += estimateTokens(a.data ?? '') + estimateTokens(a.name ?? '')
     }
   }
   return n
@@ -119,10 +130,12 @@ function isToolResultMessage(m: AdapterChatMessage): boolean {
 
 /** 把运行中治理累计计数转成可落库的裁剪事实（含窗口阶段已裁掉的早期消息） */
 export function toTrimObservation(
-  meta: Pick<ContextSnapshotMeta, 'windowDroppedMessages'>,
+  meta: Pick<ContextSnapshotMeta, 'windowDroppedMessages' | 'droppedImages'>,
   counters: ContextTrimCounters
 ): ContextTrimObservation {
+  const droppedImages = Math.max(0, meta.droppedImages ?? 0)
   const trimmed =
+    droppedImages > 0 ||
     meta.windowDroppedMessages > 0 ||
     counters.clearedToolResults > 0 ||
     counters.trimmedTurns > 0 ||
@@ -130,6 +143,7 @@ export function toTrimObservation(
     counters.overflowRecovered
   return {
     trimmed,
+    droppedImages,
     windowDroppedMessages: Math.max(0, meta.windowDroppedMessages),
     clearedToolResults: Math.max(0, counters.clearedToolResults),
     trimmedTurns: Math.max(0, counters.trimmedTurns),

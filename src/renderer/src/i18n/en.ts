@@ -351,7 +351,7 @@ export const en = {
   'chat.contextTrim': 'Trimming',
   'chat.contextTrimmed': 'Yes',
   'chat.contextNotTrimmed': 'No',
-  'chat.contextTrimDetail': 'Window dropped {dropped} earlier messages · cleared {tools} old tool results · trimmed {turns} old turns · compressed {systems} extra system blocks',
+  'chat.contextTrimDetail': 'Window dropped {dropped} earlier messages · cleared {tools} old tool results · trimmed {turns} old turns · compressed {systems} extra system blocks · capped {images} images',
   'chat.exportImageTooLong': 'Only the latest 500 messages exported',
   'chat.exportMultiCapped': 'At most {max} per export; {dropped} ignored',
   'chat.exportBatchProgress': 'Exporting… {done}/{total}',

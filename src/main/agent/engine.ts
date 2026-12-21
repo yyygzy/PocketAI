@@ -75,7 +75,7 @@ import { isVitestInstalled } from '../tools/run-tests'
 import { buildTodoClosureReminder, parseTodoClosureSnapshot } from '../tools/todo-write'
 import type { TodoClosureSnapshot } from '../tools/todo-write'
 import { buildToolPreviewFields } from '../../shared/tool-preview'
-import { injectAttachments, appendTextAttachments, buildImageParts } from '../chat/context-attachments'
+import { injectAttachments, appendTextAttachments, buildImageParts, type ImageCapStats } from '../chat/context-attachments'
 import { errMsg, isAbortError } from '../error'
 import { createLogger } from '../logger'
 import { createApproval, toolArgsFingerprint } from './tool-approval'
@@ -948,7 +948,7 @@ async function generateSuggestions(
 export function buildContext(
   history: MessageRecord[],
   systemPrompt?: string,
-  opts?: { textAttachmentMaxChars?: number }
+  opts?: { textAttachmentMaxChars?: number; imageCapStats?: ImageCapStats }
 ): AdapterChatMessage[] {
   const out: AdapterChatMessage[] = []
   if (systemPrompt && systemPrompt.trim()) {
@@ -989,7 +989,7 @@ export function buildContext(
         const text = appendTextAttachments(m.content, textAttachments, opts?.textAttachmentMaxChars)
         // 仅最后一条带图消息携带 base64；更早的图片用占位符引用，避免每轮重复发送
         if (imageAttachments.length > 0 && idx === lastImageUserIdx) {
-          out.push({ role: 'user', content: buildImageParts(text, imageAttachments) })
+          out.push({ role: 'user', content: buildImageParts(text, imageAttachments, opts?.imageCapStats) })
         } else if (imageAttachments.length > 0) {
           // 非最新图片：用文本占位（已在更早的回复中被处理）
           const placeholders = imageAttachments.map(a => `[图片: ${a.name}]`).join('、')
@@ -2228,8 +2228,10 @@ class AgentEngine {
           { conversationId, requestId, providerId: target.providerId }
         )
       }
+      const imageCapStats: ImageCapStats = { droppedImages: 0 }
       const messages = buildContext(windowPlan.windowed, renderedPromptWithTools, {
-        textAttachmentMaxChars
+        textAttachmentMaxChars,
+        imageCapStats
       })
 
       // P0-3：摘要、知识、技能、记忆、知识补充与能力提示统一放进首条 system 之后的动态块。
@@ -2250,7 +2252,7 @@ class AgentEngine {
       }
 
       // 注入附件：图片→multimodal，文本→追加到用户消息
-      injectAttachments(messages, payload.attachments, { textAttachmentMaxChars })
+      injectAttachments(messages, payload.attachments, { textAttachmentMaxChars, imageCapStats })
 
       // 上下文管理 P2：组装阶段先算好固定类别 token 与窗口口径；历史/工具结果在每次 LLM 步
       // 真正发出前从当前 messages 里量（运行中治理后可能变化），随最终回答落库供界面展示。
@@ -2276,7 +2278,8 @@ class AgentEngine {
         windowSource: windowPlan.source,
         windowTokens: declaredWindow,
         budgetTokens: windowPlan.budgetTokens,
-        windowDroppedMessages: windowPlan.early.length
+        windowDroppedMessages: windowPlan.early.length,
+        droppedImages: imageCapStats.droppedImages
       }
 
       // 附件自动入库到助手关联的所有知识库（文本直接入库，图片需 KB 配 OCR）

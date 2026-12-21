@@ -13,6 +13,7 @@ import {
   type ContextSnapshotMeta
 } from '../src/main/agent/context-snapshot'
 import { IMAGE_ROUTE_TOKEN_ESTIMATE, estimateAdapterMessageTokens, estimateTokens } from '../src/main/agent/token-estimate'
+import { MAX_IMAGES_PER_TURN } from '../src/main/chat/context-attachments'
 
 function meta(overrides: Partial<ContextSnapshotMeta> = {}): ContextSnapshotMeta {
   return {
@@ -126,12 +127,30 @@ describe('上下文快照 · 裁剪事实', () => {
     )
     expect(snap.trim).toEqual({
       trimmed: true,
+      droppedImages: 0,
       windowDroppedMessages: 6,
       clearedToolResults: 0,
       trimmedTurns: 0,
       compressedSystems: 0,
       overflowRecovered: false
     })
+  })
+
+  it('图片硬裁剪 ⇒ trimmed=true 且记录降级张数（旧快照缺省按 0）', () => {
+    const trim = toTrimObservation(
+      { windowDroppedMessages: 0, droppedImages: 3 },
+      emptyContextTrimCounters()
+    )
+    expect(trim).toEqual({
+      trimmed: true,
+      droppedImages: 3,
+      windowDroppedMessages: 0,
+      clearedToolResults: 0,
+      trimmedTurns: 0,
+      compressedSystems: 0,
+      overflowRecovered: false
+    })
+    expect(toTrimObservation({ windowDroppedMessages: 0 }, emptyContextTrimCounters()).trimmed).toBe(false)
   })
 
   it('运行中治理计数与紧急恢复都算发生裁剪', () => {
@@ -152,7 +171,7 @@ describe('上下文快照 · 裁剪事实', () => {
 })
 
 describe('附件估算', () => {
-  it('文本附件按正文 + 文件名，图片按固定额度，kb 不计', () => {
+  it('文本附件按正文 + 文件名，图片按硬裁剪后的实际形态计，kb 不计', () => {
     const tokens = estimateAttachmentTokens([
       { type: 'text', name: 'a.txt', mimeType: 'text/plain', size: 4, data: 'abcd' },
       { type: 'image', name: 'p.png', mimeType: 'image/png', size: 10, data: 'data:image/png;base64,xx' },
@@ -168,5 +187,16 @@ describe('附件估算', () => {
     ]
     const tokens = estimateHistoryAttachmentTokens(records)
     expect(tokens).toBe(estimateTokens('[图片: old.png]') + IMAGE_ROUTE_TOKEN_ESTIMATE)
+  })
+
+  it('估算复用硬裁剪：超过每轮上限的图片按占位文本计，不再按 1024/张累加', () => {
+    const over = Array.from({ length: MAX_IMAGES_PER_TURN + 2 }, (_, i) => ({
+      type: 'image' as const, name: `p${i + 1}.png`, mimeType: 'image/png', size: 1, data: `data:${i}`
+    }))
+    const expected =
+      MAX_IMAGES_PER_TURN * IMAGE_ROUTE_TOKEN_ESTIMATE +
+      estimateTokens('[图片: p5.png]') + estimateTokens('[图片: p6.png]')
+    expect(estimateAttachmentTokens(over)).toBe(expected)
+    expect(estimateHistoryAttachmentTokens([{ role: 'user', attachments: over }])).toBe(expected)
   })
 })

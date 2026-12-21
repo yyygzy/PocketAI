@@ -11,6 +11,17 @@ import type { ChatAttachment } from '../../shared/types'
 const TEXT_ATTACHMENT_TRUNCATED = '…（附件内容过长，已按上下文预算截断）'
 const TEXT_ATTACHMENT_OMITTED = '…（附件内容已按上下文预算省略）'
 
+// P0-1 图片硬裁剪：固定保守值，不依赖模型声明窗口。
+// 每轮最多 4 张图带原始 data URL 进上下文；单张 data 超过 2,000,000 字符（约 1.5MB 二进制）
+// 同样不再携带原图，改为 `[图片: name]` 文本占位保留语义。
+export const MAX_IMAGES_PER_TURN = 4
+export const MAX_IMAGE_DATA_CHARS = 2_000_000
+
+/** 图片硬裁剪计数：由各构建点累积，最终并入 ContextSnapshotMeta.droppedImages */
+export interface ImageCapStats {
+  droppedImages: number
+}
+
 /**
  * 按字符预算裁剪文本附件正文（P0-1）：
  * - 不传 maxChars / maxChars<=0：原样返回（旧行为，便于测试与未声明窗口场景）；
@@ -52,11 +63,44 @@ export function appendTextAttachments(
   return out
 }
 
-/** 图片附件构建 multimodal content parts（text 在前 + image_url 数组） */
-export function buildImageParts(text: string, imageAtts: ChatAttachment[]): MessageContentPart[] {
+/**
+ * 图片硬裁剪（P0-1）：按数量与单张 data 尺寸筛选真正携带原图的附件。
+ * - 超过 maxImages 的、以及 data 长度超过 maxDataChars 的，均降级为 `[图片: name]` 文本占位；
+ * - 超限图片不占用保留名额，后续合规图片仍可保留；
+ * - 返回新对象，不修改入参。
+ */
+export function capImageAttachments(
+  imageAtts: ChatAttachment[],
+  opts?: { maxImages?: number; maxDataChars?: number }
+): { kept: ChatAttachment[]; droppedNames: string[] } {
+  const maxImages = Math.max(0, opts?.maxImages ?? MAX_IMAGES_PER_TURN)
+  const maxDataChars = Math.max(0, opts?.maxDataChars ?? MAX_IMAGE_DATA_CHARS)
+  const kept: ChatAttachment[] = []
+  const droppedNames: string[] = []
+  for (const a of imageAtts) {
+    const data = typeof a.data === 'string' ? a.data : ''
+    if (kept.length < maxImages && data.length <= maxDataChars) kept.push(a)
+    else droppedNames.push(a.name)
+  }
+  return { kept, droppedNames }
+}
+
+/** 图片附件构建 multimodal content parts（text 在前 + image_url 数组）；超限图片降级为文本占位 */
+export function buildImageParts(
+  text: string,
+  imageAtts: ChatAttachment[],
+  stats?: ImageCapStats
+): MessageContentPart[] {
+  const { kept, droppedNames } = capImageAttachments(imageAtts)
+  if (stats) stats.droppedImages += droppedNames.length
+  let mergedText = text
+  if (droppedNames.length > 0) {
+    const placeholders = droppedNames.map((name) => `[图片: ${name}]`).join('、')
+    mergedText += `\n\n_${placeholders}（图片数量或尺寸超限，已省略原始数据以节省 token）_`
+  }
   return [
-    { type: 'text', text },
-    ...imageAtts.map((a) => ({ type: 'image_url' as const, image_url: { url: a.data } }))
+    { type: 'text', text: mergedText },
+    ...kept.map((a) => ({ type: 'image_url' as const, image_url: { url: a.data } }))
   ]
 }
 
@@ -64,7 +108,7 @@ export function buildImageParts(text: string, imageAtts: ChatAttachment[]): Mess
 export function injectAttachments(
   messages: AdapterChatMessage[],
   attachments?: ChatAttachment[],
-  opts?: { textAttachmentMaxChars?: number }
+  opts?: { textAttachmentMaxChars?: number; imageCapStats?: ImageCapStats }
 ): void {
   if (!attachments || attachments.length === 0) return
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -93,7 +137,7 @@ export function injectAttachments(
       }
 
       if (imageAttachments.length > 0) {
-        m.content = buildImageParts(text, imageAttachments)
+        m.content = buildImageParts(text, imageAttachments, opts?.imageCapStats)
       } else {
         m.content = text
       }

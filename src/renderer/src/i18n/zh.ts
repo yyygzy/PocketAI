@@ -351,7 +351,7 @@ export const zh = {
   'chat.contextTrim': '裁剪',
   'chat.contextTrimmed': '已发生',
   'chat.contextNotTrimmed': '未发生',
-  'chat.contextTrimDetail': '窗口裁掉 {dropped} 条早期消息 · 清理旧工具 {tools} 条 · 裁旧轮 {turns} 轮 · 压缩附加 system {systems} 条',
+  'chat.contextTrimDetail': '窗口裁掉 {dropped} 条早期消息 · 清理旧工具 {tools} 条 · 裁旧轮 {turns} 轮 · 压缩附加 system {systems} 条 · 图片裁剪 {images} 张',
   'chat.exportImageTooLong': '仅导出最近 500 条消息',
   'chat.exportMultiCapped': '单次最多导出 {max} 个，已忽略 {dropped} 个',
   'chat.exportBatchProgress': '导出中 {done}/{total}',

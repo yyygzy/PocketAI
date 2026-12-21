@@ -728,7 +728,8 @@ const MessageBubbleImpl: React.FC<Props> = ({
                       dropped: contextSnapshot.trim.windowDroppedMessages,
                       tools: contextSnapshot.trim.clearedToolResults,
                       turns: contextSnapshot.trim.trimmedTurns,
-                      systems: contextSnapshot.trim.compressedSystems
+                      systems: contextSnapshot.trim.compressedSystems,
+                      images: contextSnapshot.trim.droppedImages ?? 0
                     })}
                   </div>
                 )}

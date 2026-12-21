@@ -82,7 +82,7 @@ import { providerEndpointLocal } from '../agent/delegation'
 import { resolveAgentOutputTokens } from '../../shared/model-window'
 import { thinkingParamFor } from '../agent/thinking-prefs'
 import { markRunStarted, markRunFinished, markRunCheckpoint } from './runtime-registry'
-import { injectAttachments, appendTextAttachments, buildImageParts } from './context-attachments'
+import { injectAttachments, appendTextAttachments, buildImageParts, type ImageCapStats } from './context-attachments'
 import type { AdapterChatMessage } from '../providers/types'
 import type {
   ChatResumeBlockCode,
@@ -265,7 +265,7 @@ function pickActiveReplyIds(history: MessageRecord[]): Set<string> {
 function buildContext(
   history: MessageRecord[],
   systemPrompt?: string,
-  opts?: { textAttachmentMaxChars?: number }
+  opts?: { textAttachmentMaxChars?: number; imageCapStats?: ImageCapStats }
 ): AdapterChatMessage[] {
   const out: AdapterChatMessage[] = []
   if (systemPrompt && systemPrompt.trim()) {
@@ -283,7 +283,7 @@ function buildContext(
         // kb 类型附件不进上下文（kbId 已在发送时通过 kbRefs 参与检索）
         const text = appendTextAttachments(m.content, textAttachments, opts?.textAttachmentMaxChars)
         if (imageAttachments.length > 0) {
-          out.push({ role: 'user', content: buildImageParts(text, imageAttachments) })
+          out.push({ role: 'user', content: buildImageParts(text, imageAttachments, opts?.imageCapStats) })
         } else {
           out.push({ role: 'user', content: text })
         }
@@ -392,6 +392,7 @@ async function buildTargetMessages(opts: {
   let windowSource: 'declared' | 'default' = 'default'
   let budgetTokens: number | null = null
   let windowDroppedMessages = 0
+  const imageCapStats: ImageCapStats = { droppedImages: 0 }
   let attachmentRecords: Array<{ role?: string; attachments?: ChatAttachment[] }> = effectiveHistory
   if (declaredWindow) {
     const outputReserveTokens = resolveAgentOutputTokens(target.model, declaredWindow, !endpointLocal)
@@ -433,9 +434,12 @@ async function buildTargetMessages(opts: {
           })
         : buildHistorySummary(plan.early)
     }
-    messages = buildContext(plan.windowed, renderedPrompt, { textAttachmentMaxChars })
+    messages = buildContext(plan.windowed, renderedPrompt, {
+      textAttachmentMaxChars,
+      imageCapStats
+    })
   } else {
-    messages = buildContext(effectiveHistory, renderedPrompt)
+    messages = buildContext(effectiveHistory, renderedPrompt, { imageCapStats })
   }
 
   // P0-3：稳定 system 留在首位，摘要/知识/技能/额外知识放到其后的独立 system 块，
@@ -452,7 +456,7 @@ async function buildTargetMessages(opts: {
     if (sysIdx >= 0) messages.splice(sysIdx + 1, 0, { role: 'system', content: dynamicContent })
     else messages.unshift({ role: 'system', content: dynamicContent })
   }
-  injectAttachments(messages, attachments, { textAttachmentMaxChars })
+  injectAttachments(messages, attachments, { textAttachmentMaxChars, imageCapStats })
   // 上下文管理 P2：记录本轮上下文构成与裁剪事实（缓存命中在拿到服务端 usage 后补）
   const knowledgeTokens = estimateTokens(opts.knowledgeContext ?? '')
   const summaryTokens =
@@ -473,7 +477,8 @@ async function buildTargetMessages(opts: {
     windowSource,
     windowTokens: declaredWindow,
     budgetTokens,
-    windowDroppedMessages
+    windowDroppedMessages,
+    droppedImages: imageCapStats.droppedImages
   }
   return { messages, contextSnapshot: buildContextSnapshot(messages, contextMeta) }
 }

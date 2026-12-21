@@ -336,7 +336,7 @@ export const ja = {
   'chat.contextTrim': 'トリミング',
   'chat.contextTrimmed': 'あり',
   'chat.contextNotTrimmed': 'なし',
-  'chat.contextTrimDetail': 'ウィンドウで古いメッセージ {dropped} 件を除外 · 古いツール結果 {tools} 件を削除 · 古いターン {turns} 件を削除 · 追加 system {systems} 件を圧縮',
+  'chat.contextTrimDetail': 'ウィンドウで古いメッセージ {dropped} 件を除外 · 古いツール結果 {tools} 件を削除 · 古いターン {turns} 件を削除 · 追加 system {systems} 件を圧縮 · 画像 {images} 件を省略',
   'chat.exportImageTooLong': '最新500件のみ書き出し',
   'chat.exportMultiCapped': '1回の書き出しは最大 {max} 件。{dropped} 件を無視しました',
   'chat.exportBatchProgress': '書き出し中 {done}/{total}',

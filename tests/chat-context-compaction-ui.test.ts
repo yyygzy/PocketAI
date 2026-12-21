@@ -83,5 +83,17 @@ describe('上下文管理 P2 · 界面接线', () => {
     expect(BUBBLE).toContain("t('chat.contextBreakdown')")
     expect(BUBBLE).toContain("t('chat.contextCacheHit'")
     expect(BUBBLE).toContain("t('chat.contextTrimmed')")
+    expect(BUBBLE).toContain("t('chat.contextTrimDetail'")
+    expect(BUBBLE).toContain('droppedImages ?? 0')
+    // P0-1 图片硬裁剪计数必须进入四语裁剪明细，避免只裁不报
+    for (const lang of ['zh', 'en', 'ja', 'ko']) {
+      const i18n = fs.readFileSync(
+        path.resolve(__dirname, `../src/renderer/src/i18n/${lang}.ts`),
+        'utf-8'
+      )
+      const line = i18n.split('\n').find((l) => l.includes("'chat.contextTrimDetail':"))
+      expect(line, `${lang} 缺少 contextTrimDetail`).toBeTruthy()
+      expect(line, `${lang} 裁剪明细缺少 {images} 占位`).toContain('{images}')
+    }
   })
 })

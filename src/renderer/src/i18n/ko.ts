@@ -336,7 +336,7 @@ export const ko = {
   'chat.contextTrim': '트리밍',
   'chat.contextTrimmed': '발생',
   'chat.contextNotTrimmed': '없음',
-  'chat.contextTrimDetail': '창에서 이전 메시지 {dropped}개 제외 · 오래된 도구 결과 {tools}개 정리 · 이전 턴 {turns}개 제거 · 추가 system {systems}개 압축',
+  'chat.contextTrimDetail': '창에서 이전 메시지 {dropped}개 제외 · 오래된 도구 결과 {tools}개 정리 · 이전 턴 {turns}개 제거 · 추가 system {systems}개 압축 · 이미지 {images}개 생략',
   'chat.exportImageTooLong': '최근 500개만 내보내기',
   'chat.exportMultiCapped': '한 번에 최대 {max}개까지 내보낼 수 있습니다. {dropped}개 무시됨',
   'chat.exportBatchProgress': '내보내는 중 {done}/{total}',
