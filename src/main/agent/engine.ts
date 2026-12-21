@@ -3228,7 +3228,12 @@ class AgentEngine {
             traceModels.set(ctx.requestId, fb.model)
             // 会话上那行"最近使用"也要跟着换：否则切走再回来，标题栏还写着那台失败的模型
             conversationRepo.setRunState(conversationId, { modelLabel: `${fb.providerId}:${fb.model}` })
-            const swapText = `（${ctx.target.model} 连续重试仍未答上来，已换到 ${fb.model} 再试一次）`
+            // 文案取"旧→新"两台模型名：target 是进入本步时解构的旧 target（3227 重新赋值 ctx.target 不影响它）；
+            // 原先用 ctx.target.model 时它已被改成 fb.model，两处显示同一台，等于没告诉用户换前是哪台。
+            const swapText = mainT('agent.fallbackSwapped', {
+              from: target.model,
+              to: fb.model
+            })
             messageRepo.updateContent(assistantMsg.id, swapText, 'done')
             ctx.pendingAssistantMsgId = ''
             emit(IPC.AGENT_STEP_EVENT, {
@@ -3242,9 +3247,11 @@ class AgentEngine {
             logger.warn(`[agent] step=${stepIndex} 换备用 target：${target.providerId}/${target.model} → ${fb.providerId}/${fb.model}`)
             return 'llm'
           }
-          // 失效的备用不静默：日志留一行，界面上那句"备用那台不在了"由模型栏说
-          // （它能分清"没设过"与"设了但那台没了"，引擎分不清）
-          logger.warn(`[agent] 备用 ${fb.providerId}/${fb.model} 不可用（provider 不存在／已禁用／模型清单里没有），本轮不换`)
+          // 界面上"备用那台不在了"由模型栏说（它能分清"没设过"与"设了但那台没了"，引擎分不清）；
+          // 引擎侧这行日志同样不写死中文，跟主进程语言口径一致（日志检索靠 [agent] 前缀，不靠文案）。
+          logger.warn(
+            `[agent] ${mainT('agent.fallbackUnavailable', { provider: fb.providerId, model: fb.model })}`
+          )
         }
       }
       const partial = accumulated || `_(LLM 调用失败: ${errMsg(e)})_`

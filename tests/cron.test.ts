@@ -25,6 +25,32 @@ describe('parseCronExpression', () => {
       expect(isValidCronExpression(bad)).toBe(false)
     }
   })
+
+  it('解析 Vixie 扩展：L / LW / nW / n#m，可与普通字段并存', () => {
+    const s = parseCronExpression('0 9 L,LW,15W * 1,5#1')
+    expect(s).not.toBeNull()
+    expect(s!.lastDayOfMonth).toBe(true)
+    expect(s!.lastWeekdayOfMonth).toBe(true)
+    expect([...s!.nearestWeekdays]).toEqual([15])
+    expect([...s!.daysOfMonth]).toEqual([])
+    expect([...s!.daysOfWeek]).toEqual([1]) // 5#1 不进普通集合
+    expect(s!.nthWeekdays.get(5)).toBe(1)
+  })
+
+  it('非法扩展：星期上的 L/W、日上的 #、# 超出 1..5、nW 越界一律拒绝', () => {
+    for (const bad of [
+      '0 9 * * L',
+      '0 9 * * 15W',
+      '0 9 5#1 * *',
+      '0 9 * * 5#0',
+      '0 9 * * 5#6',
+      '0 9 32W * *',
+      '0 9 0W * *',
+      '0 9 LW,W * *'
+    ]) {
+      expect(isValidCronExpression(bad), bad).toBe(false)
+    }
+  })
 })
 
 describe('nextCronFireAt', () => {
@@ -57,5 +83,85 @@ describe('nextCronFireAt', () => {
 
   it('非法表达式返回 null', () => {
     expect(nextCronFireAt('bad cron', Date.now())).toBeNull()
+  })
+
+  describe('Vixie 扩展触发日', () => {
+    it('L＝当月最后一天（2026-06 是 30 号，周二）', () => {
+      expect(nextCronFireAt('0 9 L * *', at(2026, 6, 15, 12, 0))).toBe(at(2026, 6, 30, 9, 0))
+    })
+
+    it('L 在闰年 2 月取 29 号（2028-02-29）', () => {
+      expect(nextCronFireAt('0 9 L 2 *', at(2028, 2, 1, 0, 0))).toBe(at(2028, 2, 29, 9, 0))
+    })
+
+    it('LW＝当月最后一个工作日（2026-05-31 是周日 ⇒ 取 29 号周五）', () => {
+      expect(nextCronFireAt('0 9 LW * *', at(2026, 5, 15, 12, 0))).toBe(at(2026, 5, 29, 9, 0))
+    })
+
+    it('nW：15 号是周六 ⇒ 取前一工作日（2026-08-14 周五）', () => {
+      expect(nextCronFireAt('0 9 15W * *', at(2026, 8, 1, 0, 0))).toBe(at(2026, 8, 14, 9, 0))
+    })
+
+    it('nW：1 号是周六 ⇒ 顺延到周一（2026-08-03）', () => {
+      expect(nextCronFireAt('0 9 1W * *', at(2026, 7, 20, 0, 0))).toBe(at(2026, 8, 3, 9, 0))
+    })
+
+    it('n#m：5#1＝第一个周五（2026-07-03）、1#3＝第三个周一（2026-07-20）', () => {
+      expect(nextCronFireAt('0 9 * * 5#1', at(2026, 7, 1, 9, 1))).toBe(at(2026, 7, 3, 9, 0))
+      expect(nextCronFireAt('0 9 * * 1#3', at(2026, 7, 1, 9, 1))).toBe(at(2026, 7, 20, 9, 0))
+    })
+
+    it('扩展与普通日号并存时按「或」：L 与 5 号都触发，取更早的 5 号', () => {
+      expect(nextCronFireAt('0 9 5,L * *', at(2026, 6, 1, 0, 0))).toBe(at(2026, 6, 5, 9, 0))
+    })
+
+    it('非法扩展表达式返回 null', () => {
+      expect(nextCronFireAt('0 9 * * 5#6', at(2026, 7, 1, 0, 0))).toBeNull()
+      expect(nextCronFireAt('0 9 32W * *', at(2026, 7, 1, 0, 0))).toBeNull()
+    })
+  })
+
+  /**
+   * 跨夏令时：沿用 reminder-dst-410 的宿主口径——Windows/部分 CI 不认 TZ 环境变量，
+   * vmThreads 沙箱里 process.env.TZ 也被隔离，无法把宿主换成有 DST 的时区；
+   * 于是按宿主在切换日是否真的跨过 DST 决定是否跳过。本机（Asia/Shanghai）无 DST 即跳过，
+   * 不把"本地没有夏令时"伪装成验证通过。DST 时区下这些用例照常跑真实断言。
+   */
+  const springDst =
+    new Date(at(2024, 3, 30)).getTimezoneOffset() !== new Date(at(2024, 3, 31)).getTimezoneOffset()
+  const fallDst =
+    new Date(at(2024, 10, 26)).getTimezoneOffset() !== new Date(at(2024, 10, 27)).getTimezoneOffset()
+
+  describe('跨夏令时（本地日历口径，仅 DST 宿主执行）', () => {
+    it.skipIf(!springDst)('春季前跳：每天 09:00 跨过跳钟日，本地钟点仍是 09:00、间隔 23h', () => {
+      const before = at(2024, 3, 30, 9, 0)
+      const next = nextCronFireAt('0 9 * * *', at(2024, 3, 30, 9, 1))
+      expect(next).not.toBeNull()
+      const d = new Date(next!)
+      expect(d.getHours()).toBe(9)
+      expect(d.getMinutes()).toBe(0)
+      expect(d.getDate()).toBe(31)
+      expect(d.getTime() - before).toBe(23 * 3_600_000)
+      expect(d.getTimezoneOffset()).not.toBe(new Date(before).getTimezoneOffset())
+    })
+
+    it.skipIf(!springDst)('春季被跳过的钟点（02:00）不触发：3/31 没有 02:00，取 4/1', () => {
+      const next = nextCronFireAt('0 2 * * *', at(2024, 3, 30, 2, 1))
+      expect(next).not.toBeNull()
+      const d = new Date(next!)
+      expect(d.getDate()).toBe(1)
+      expect(d.getMonth()).toBe(3) // 4 月
+      expect(d.getHours()).toBe(2)
+    })
+
+    it.skipIf(!fallDst)('秋季回拨：01:00 出现两次只取第一次，本地钟点稳定、间隔 25h', () => {
+      const before = at(2024, 10, 26, 9, 0)
+      const next = nextCronFireAt('0 9 * * *', at(2024, 10, 26, 9, 1))
+      expect(next).not.toBeNull()
+      const d = new Date(next!)
+      expect(d.getDate()).toBe(27)
+      expect(d.getHours()).toBe(9)
+      expect(d.getTime() - before).toBe(25 * 3_600_000)
+    })
   })
 })

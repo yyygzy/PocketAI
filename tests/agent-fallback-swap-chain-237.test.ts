@@ -252,6 +252,9 @@ describe('① 换一次：真换到了那台，并且归因留在旧那台上', 
       expect(notice!.provider).toBe(badProvider)
       expect(notice!.status).toBe('done')
       expect(notice!.content).toContain(GOOD_MODEL)
+      // 回归证据：说明句必须同时点出"换前是哪台"与"换到哪台"。
+      // 早先这里用已被改写的 ctx.target.model，两处都是新模型名，等于没告诉用户换前那台是谁。
+      expect(notice!.content, '说明句没写出换前的旧模型名').toContain(BAD_MODEL)
       // 会话那行"最近使用"跟着实际作答的那台走：切走再回来不该还显示那台失败的
       expect(conversationRepo.get(out.conversationId)!.modelLabel).toBe(`${goodProvider}:${GOOD_MODEL}`)
     },
