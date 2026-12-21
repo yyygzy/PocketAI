@@ -425,7 +425,7 @@
       "status": "active",
       "summary": "Agent 规划/执行/重规划、上下文裁剪、工具调用循环、MCP 工具回退、委托子任务、编辑后校验与运行追踪。",
       "entry": [{ "file": "src/main/agent/engine.ts", "symbols": ["ensureProtocolPrompt", "shouldSkipPlanning", "stripToolCallsFromContext"] }],
-      "ownedPaths": ["src/main/agent/", "src/main/ipc/handlers/agent.ts"],
+      "ownedPaths": ["src/main/agent/", "src/main/i18n.ts", "src/main/ipc/handlers/agent.ts"],
       "ipc": {
         "handlers": ["registerAgentHandlers"],
         "prefixes": ["AGENT_", "TOOL_"]
@@ -444,7 +444,7 @@
         { "kind": "binary", "name": "taskkill", "required": false, "detail": "Windows 下终止子进程树（校验/工具执行）" },
         { "kind": "os", "name": "子进程与文件系统", "required": true, "detail": "工具执行、工作区编辑与校验命令" }
       ],
-      "tests": ["tests/agent-context.test.ts", "tests/agent-budget-stop-468.test.ts", "tests/agent-mcp-held-back.test.ts", "tests/context-compaction.test.ts", "tests/context-snapshot.test.ts", "tests/summary-cache.test.ts", "tests/summary-llm-cache.test.ts", "tests/history-summary-persist-real-db.test.ts", "tests/token-calibration.test.ts", "tests/local-model-window-detect.test.ts"],
+      "tests": ["tests/agent-context.test.ts", "tests/agent-budget-stop-468.test.ts", "tests/agent-mcp-held-back.test.ts", "tests/context-compaction.test.ts", "tests/context-snapshot.test.ts", "tests/summary-cache.test.ts", "tests/summary-llm-cache.test.ts", "tests/history-summary-persist-real-db.test.ts", "tests/token-calibration.test.ts", "tests/local-model-window-detect.test.ts", "tests/main-i18n.test.ts"],
       "docs": ["模块详细设计.md", "docs/v4-iteration-ledger.md"]
     },
     {
@@ -573,7 +573,7 @@
         { "kind": "network", "name": "npm registry / MCP OAuth 站点", "required": false, "detail": "安装/拉取 MCP 包与远程 MCP 服务" },
         { "kind": "native", "name": "undici", "required": true, "detail": "HTTP MCP 传输" }
       ],
-      "tests": ["tests/mcp-annotations-236.test.ts", "tests/portable-python-fallback.test.ts", "tests/agent-mcp-tool-real-run.test.ts"],
+      "tests": ["tests/mcp-annotations-236.test.ts", "tests/portable-python-fallback.test.ts", "tests/agent-mcp-tool-real-run.test.ts", "tests/mcp-connection-supervisor.test.ts"],
       "docs": ["docs/MCP便携Python使用手册.md", "模块详细设计.md", "docs/security-audit-ledger.md"]
     },
     {
@@ -847,7 +847,7 @@
       "externalDeps": [
         { "kind": "os", "name": "系统时间/时区", "required": true, "detail": "按用户时区计算触发时间（含 DST）" }
       ],
-      "tests": ["tests/reminder-repo.test.ts", "tests/reminder-dst-410.test.ts", "tests/reminder-presets.test.ts"],
+      "tests": ["tests/reminder-repo.test.ts", "tests/reminder-dst-410.test.ts", "tests/reminder-presets.test.ts", "tests/renderer-reminders-modal-reschedule.test.tsx", "tests/renderer-reminders-history-edit.test.tsx"],
       "docs": ["模块详细设计.md", "docs/v4-iteration-ledger.md"]
     },
     {
@@ -1832,6 +1832,7 @@
         "src/shared/backup-latest.ts",
         "src/shared/budget-pressure.ts",
         "src/shared/conversation-import-external.ts",
+        "src/shared/cron.ts",
         "src/shared/data-dirs.ts",
         "src/shared/delegate-capability.ts",
         "src/shared/delegation-rules.ts",
@@ -1901,7 +1902,7 @@
       "externalDeps": [
         { "kind": "native", "name": "zod", "required": false, "detail": "部分共享校验复用" }
       ],
-      "tests": ["tests/reminder-rule.test.ts", "tests/tool-policy-i18n-parity-417.test.ts", "tests/registry-index-parity-29.test.ts"],
+      "tests": ["tests/cron.test.ts", "tests/reminder-rule.test.ts", "tests/tool-policy-i18n-parity-417.test.ts", "tests/registry-index-parity-29.test.ts"],
       "docs": ["模块详细设计.md", "docs/v4-iteration-ledger.md"],
       "notes": "新增 src/shared/*.ts 纯模块必须加入本节点 ownedPaths（覆盖检查会失败提醒）；修改纯函数需同时检查调用方节点。"
     },

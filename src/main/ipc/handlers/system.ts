@@ -6,6 +6,7 @@ import { getPaths, getDataRootInfo, setUiDataRootPointer, validateDataRootSelect
 import { probeHardwareInfo } from '../../steward/hardware'
 import { buildAppMenu, setContextMenuLang } from '../../menu'
 import { setTrayLang } from '../../tray'
+import { setMainLang } from '../../i18n'
 import { dbService } from '../../db/database'
 import { createDetachedWindow, DETACHED_MODULES } from '../../windows/detached'
 import { safeHandle, argsSchema, z } from '../safe-handle'
@@ -67,7 +68,8 @@ export function registerSystemHandlers(): void {
   })
 
   safeHandle(IPC.MENU_SET_LANGUAGE, (_e, lang: string) => {
-    // 右键编辑菜单跟随四语；应用菜单/托盘仍只区分中英。
+    // 主进程自产文案（如 agent 文本协议切换提示）跟随四语；菜单/托盘仍只区分中英。
+    setMainLang(lang)
     setContextMenuLang(lang)
     buildAppMenu(lang === 'en' ? 'en' : 'zh')
     // 之前只重建应用菜单，setTrayLang() 全树零调用 ⇒ 托盘右键菜单永远中文。

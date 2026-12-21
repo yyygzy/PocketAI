@@ -1,6 +1,7 @@
 // 定时提醒数据访问（Agent reminder_set/list/cancel 内置工具读写 + reminder scheduler 扫描触发）
 import { randomUUID } from 'node:crypto'
 import { dbService } from '../database'
+import { isValidCronExpression, nextCronFireAt } from '../../../shared/cron'
 import {
   reminderTextSchema,
   reminderIdSchema,
@@ -22,7 +23,7 @@ interface ReminderRow {
   repeat_rule: string | null
 }
 
-/** 解析 repeat_rule JSON 容错：坏 JSON/非对象 → undefined；仅放行合法 daily/weekly/monthly */
+/** 解析 repeat_rule JSON 容错：坏 JSON/非对象 → undefined；仅放行合法 daily/weekly/monthly/cron */
 function parseRepeatRule(raw: string | null): ReminderRepeatRule | undefined {
   if (!raw) return undefined
   try {
@@ -37,6 +38,9 @@ function parseRepeatRule(raw: string | null): ReminderRepeatRule | undefined {
     }
     if (r.kind === 'monthly' && typeof r.dayOfMonth === 'number') {
       return { kind: 'monthly', dayOfMonth: r.dayOfMonth }
+    }
+    if (r.kind === 'cron' && typeof r.expression === 'string' && isValidCronExpression(r.expression)) {
+      return { kind: 'cron', expression: r.expression.trim() }
     }
     return undefined
   } catch {
@@ -129,6 +133,10 @@ export function computeNextFireAt(prevFireAt: number, rule: ReminderRepeatRule, 
       if (cur > now && days.includes(dow)) return cur
       cur = addLocalDays(cur, 1)
     }
+  }
+  if (rule.kind === 'cron') {
+    // 不可能日期（如 2 月 30 日）在 4 年窗口内无匹配：回退到 1 天后，避免调度器反复拿到过去时刻
+    return nextCronFireAt(rule.expression, now) ?? now + 86_400_000
   }
   // monthly：下一个自然月的 dayOfMonth；该月没有这天就取当月最后一天（2 月 30 号→2 月末）
   const base = new Date(prevFireAt)
@@ -302,7 +310,9 @@ export const reminderRepo = {
     return info.changes > 0
   },
 
-  /** 编辑 pending 行：动态拼 UPDATE，仅 pending 状态可改（防终态行被改）；
+  /** 编辑提醒：动态拼 UPDATE。
+   *  - 仅改文案（text 单字段）：任何状态都放行——历史终态行借此补记/修正文案（§本批「终态历史行可编辑」）；
+   *  - 带 fireAt / repeatRule 的改动：仍限 pending（终态行要改时间/规则走 reschedule 拉回 pending，不改状态即无意义）。
    *  repeatRule: undefined=不改字段，null=清除变一次性，对象=改循环规则 */
   update(
     id: string,
@@ -323,10 +333,13 @@ export const reminderRepo = {
       params.push(fields.repeatRule ? JSON.stringify(fields.repeatRule) : null)
     }
     if (sets.length === 0) return false
+    // 仅改文案时放宽状态限制（终态历史行可编辑文案）；一旦带上时间/规则就收回 pending 限定
+    const textOnly = sets.length === 1 && fields.text !== undefined
+    const where = textOnly ? 'WHERE id=?' : "WHERE id=? AND status='pending'"
     params.push(reminderIdSchema.parse(id))
     const info = dbService
       .getHandle()
-      .prepare(`UPDATE reminders SET ${sets.join(', ')} WHERE id=? AND status='pending'`)
+      .prepare(`UPDATE reminders SET ${sets.join(', ')} ${where}`)
       .run(...params)
     return info.changes > 0
   },

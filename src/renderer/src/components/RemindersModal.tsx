@@ -9,6 +9,7 @@ import { LoadFailNotice } from './LoadFailNotice'
 import { StaleValueNotice } from './StaleValueNotice'
 import { errText } from '../utils/error'
 import { repeatRuleLabel } from '../../../shared/reminder-rule'
+import { isValidCronExpression } from '../../../shared/cron'
 import type { ReminderRecord, ReminderRepeatRule, ReminderStatus, ReminderHistoryPage } from '../../../shared/types'
 import { REMINDER_HISTORY_DEFAULT_LIMIT } from '../../../shared/schemas/reminder'
 
@@ -37,6 +38,7 @@ function buildRuleWords(t: (key: string, params?: Record<string, string | number
     daily: (n: number) => t('reminder.center.ruleDaily', { interval: n }),
     weekly: (days: string) => t('reminder.center.ruleWeekly', { days }),
     monthly: (n: number) => t('reminder.center.ruleMonthly', { day: n }),
+    cron: (expression: string) => t('reminder.center.ruleCron', { expression }),
     weekday: (n: number) => t(`reminder.center.weekday.${n}`),
     separator: t('reminder.center.weekdaySep')
   }
@@ -106,10 +108,11 @@ export const RemindersModal: React.FC<Props> = ({ onClose }) => {
       else delete next[id]
       return next
     })
-  // 弹窗有两种模式：pending 行编辑（update）与终态行改期（reschedule，把行拉回 pending）
+  // 弹窗有三种模式：pending 行编辑（update）、终态行改期（reschedule，拉回 pending）、
+  // 终态行文案编辑（editHistoryText，只改 text，不动状态/时间/规则）
   const [editing, setEditing] = useState<{
     record: ReminderRecord
-    mode: 'edit' | 'reschedule'
+    mode: 'edit' | 'reschedule' | 'editHistoryText'
   } | null>(null)
   // 历史分页：只保留当前页，offset 由上一页/下一页推进；hasMore 用 limit+1 判定，不查 COUNT
   const [historyFilter, setHistoryFilter] = useState<HistoryFilter>('all')
@@ -387,6 +390,15 @@ export const RemindersModal: React.FC<Props> = ({ onClose }) => {
                     </div>
                   ) : (
                     <div className="flex items-center gap-1 shrink-0">
+                      {/* 终态行可编辑文案（只改 text，不动状态/时间/规则）；改期是另一条独立路径 */}
+                      <button
+                        data-testid="reminder-history-edit"
+                        onClick={() => setEditing({ record: r, mode: 'editHistoryText' })}
+                        disabled={!!busyIds[r.id]}
+                        className="btn-ghost text-[11px] text-[var(--color-text)] disabled:opacity-50"
+                      >
+                        {t('reminder.center.editHistoryText')}
+                      </button>
                       {/* 终态行（fired/missed/cancelled）都能改期回 pending：后端 RESCHEDULE 早就能用，
                           此前渲染端一个入口都没接 */}
                       <button
@@ -479,11 +491,12 @@ export const RemindersModal: React.FC<Props> = ({ onClose }) => {
   )
 }
 
-// 编辑 pending 提醒弹窗：仿 RenameDocDialog overlay 模式；可改 text/fireAt/repeatRule
+/** 编辑提醒弹窗：仿 RenameDocDialog overlay 模式。
+ *  edit=改 pending 行全部字段；reschedule=终态行改期回 pending（不动文本）；
+ *  editHistoryText=终态行只改文案（不动状态/时间/规则）。 */
 const EditReminderDialog: React.FC<{
   record: ReminderRecord
-  /** edit=改 pending 行（走 UPDATE）；reschedule=终态行改期回 pending（走 RESCHEDULE，不动文本） */
-  mode: 'edit' | 'reschedule'
+  mode: 'edit' | 'reschedule' | 'editHistoryText'
   onClose: () => void
   onDone: () => Promise<void> | void
 }> = ({ record, mode, onClose, onDone }) => {
@@ -493,9 +506,10 @@ const EditReminderDialog: React.FC<{
   const [fireAtLocal, setFireAtLocal] = useState(
     toDatetimeLocal(mode === 'reschedule' ? rescheduleDefaultFireAt() : record.fireAt)
   )
-  // repeatRule 编辑态：'none'=清除变一次性；'daily'/'weekly'/'monthly'=对应规则
+  // repeatRule 编辑态：'none'=清除变一次性；'daily'/'weekly'/'monthly'/'cron'=对应规则
   const initialKind = record.repeatRule?.kind ?? 'none'
-  const [ruleKind, setRuleKind] = useState<'none' | 'daily' | 'weekly' | 'monthly'>(initialKind)
+  type RuleKind = 'none' | 'daily' | 'weekly' | 'monthly' | 'cron'
+  const [ruleKind, setRuleKind] = useState<RuleKind>(initialKind as RuleKind)
   const [intervalDays, setIntervalDays] = useState(
     record.repeatRule?.kind === 'daily' ? String(record.repeatRule.intervalDays) : '1'
   )
@@ -504,6 +518,9 @@ const EditReminderDialog: React.FC<{
   )
   const [dayOfMonth, setDayOfMonth] = useState(
     record.repeatRule?.kind === 'monthly' ? String(record.repeatRule.dayOfMonth) : '1'
+  )
+  const [cronExpression, setCronExpression] = useState(
+    record.repeatRule?.kind === 'cron' ? record.repeatRule.expression : '0 9 * * 1-5'
   )
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -514,6 +531,19 @@ const EditReminderDialog: React.FC<{
     setBusy(true)
     setError('')
     try {
+      // 终态行只改文案：只传 text，不带 fireAt/repeatRule——repo 层据此放行终态行，
+      // 状态/时间/规则一律不动（要改时间走「改期」那条独立路径）
+      if (mode === 'editHistoryText') {
+        const r = await window.pocketai.updateReminder({ id: record.id, text: trimmed })
+        if (!r.ok) {
+          setError(r.error ?? t('reminder.center.editFail'))
+          return
+        }
+        toast.success(t('reminder.center.editOk'))
+        await onDone()
+        onClose()
+        return
+      }
       const fireAt = fromDatetimeLocal(fireAtLocal)
       if (!Number.isFinite(fireAt)) {
         setError(t('reminder.center.errFireAt'))
@@ -532,9 +562,16 @@ const EditReminderDialog: React.FC<{
           return
         }
         repeatRule = { kind: 'weekly', weekdays: wds }
-      } else {
+      } else if (ruleKind === 'monthly') {
         const dom = Math.max(1, Math.min(31, Math.floor(Number(dayOfMonth) || 1)))
         repeatRule = { kind: 'monthly', dayOfMonth: dom }
+      } else {
+        const expression = cronExpression.trim()
+        if (!isValidCronExpression(expression)) {
+          setError(t('reminder.center.errCron'))
+          return
+        }
+        repeatRule = { kind: 'cron', expression }
       }
       // RESCHEDULE 的 repeatRule 是 optional 且不接受 null（schema 会拒），一次性就不传该字段
       const r =
@@ -582,7 +619,13 @@ const EditReminderDialog: React.FC<{
       >
         <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--color-border)]">
           <h3 className="text-sm font-semibold">
-            {t(mode === 'reschedule' ? 'reminder.center.rescheduleAtTitle' : 'reminder.center.editTitle')}
+            {t(
+              mode === 'reschedule'
+                ? 'reminder.center.rescheduleAtTitle'
+                : mode === 'editHistoryText'
+                  ? 'reminder.center.editHistoryTextTitle'
+                  : 'reminder.center.editTitle'
+            )}
           </h3>
           <button onClick={onClose} className="btn-ghost text-xs">
             {t('common.close')}
@@ -608,6 +651,12 @@ const EditReminderDialog: React.FC<{
               />
             )}
           </div>
+          {mode === 'editHistoryText' ? (
+            <p className="text-[11px] text-[var(--color-text-muted)]">
+              {t('reminder.center.editHistoryTextHint')}
+            </p>
+          ) : (
+            <>
           <div>
             <label className="block text-xs text-[var(--color-text-muted)] mb-1">
               {t('reminder.center.fieldFireAt')}
@@ -632,7 +681,8 @@ const EditReminderDialog: React.FC<{
                 { value: 'none', label: t('reminder.center.repeatNone') },
                 { value: 'daily', label: t('reminder.center.repeatDaily') },
                 { value: 'weekly', label: t('reminder.center.repeatWeekly') },
-                { value: 'monthly', label: t('reminder.center.repeatMonthly') }
+                { value: 'monthly', label: t('reminder.center.repeatMonthly') },
+                { value: 'cron', label: t('reminder.center.repeatCron') }
               ]}
             />
           </div>
@@ -684,6 +734,27 @@ const EditReminderDialog: React.FC<{
                 onChange={(e) => setDayOfMonth(e.target.value)}
               />
             </div>
+          )}
+          {ruleKind === 'cron' && (
+            <div>
+              <label className="block text-xs text-[var(--color-text-muted)] mb-1">
+                {t('reminder.center.cronExpression')}
+              </label>
+              <input
+                type="text"
+                data-testid="reminder-cron-expression"
+                className="input w-full font-mono"
+                maxLength={120}
+                placeholder="0 9 * * 1-5"
+                value={cronExpression}
+                onChange={(e) => setCronExpression(e.target.value)}
+              />
+              <p className="text-[11px] text-[var(--color-text-muted)] mt-1">
+                {t('reminder.center.cronHint')}
+              </p>
+            </div>
+          )}
+            </>
           )}
           {error && <p className="text-xs text-[var(--color-danger)]">{error}</p>}
         </div>

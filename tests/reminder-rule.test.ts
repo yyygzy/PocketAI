@@ -7,6 +7,7 @@ const words = {
   daily: (n: number) => `每 ${n} 天`,
   weekly: (days: string) => `每${days}`,
   monthly: (n: number) => `每月 ${n} 号`,
+  cron: (expression: string) => `cron ${expression}`,
   weekday: (n: number) => ['周一', '周二', '周三', '周四', '周五', '周六', '周日'][n - 1] ?? `?${n}`,
   separator: '、'
 }
@@ -43,5 +44,8 @@ describe('repeatRuleLabel', () => {
   it('weekly 全是脏值时不给半截话（只写「每」）', () => {
     const rule: ReminderRepeatRule = { kind: 'weekly', weekdays: [0, 9] }
     expect(repeatRuleLabel(rule, words)).toBe('')
+  })
+  it('cron 显示表达式', () => {
+    expect(repeatRuleLabel({ kind: 'cron', expression: '0 9 * * 1-5' }, words)).toBe('cron 0 9 * * 1-5')
   })
 })

@@ -62,6 +62,7 @@ import {
   buildContext,
   stripToolCallsFromContext,
   compressToolResult,
+  compressToolResultByTokens,
   computeToolSignature,
   buildHistorySummary,
   shouldSkipPlanning,
@@ -490,6 +491,41 @@ describe('compressToolResult', () => {
     expect(out).toContain('中间已省略')
     expect(out.startsWith('A')).toBe(true)
     expect(out.endsWith('B')).toBe(true)
+  })
+})
+
+describe('compressToolResultByTokens', () => {
+  it('预算内原样返回（不改写短结果）', () => {
+    const short = '工具结果'.repeat(10)
+    expect(compressToolResultByTokens(short, 1000)).toBe(short)
+  })
+
+  it('中文/ASCII 同预算下的字符数不同：中文按 0.7 token/字 折算', () => {
+    // 预算 100 token：中文约可放 100/0.7≈142 字，ASCII 约可放 400 字符
+    const cjk = compressToolResultByTokens('中'.repeat(1000), 100)
+    const ascii = compressToolResultByTokens('a'.repeat(1000), 100)
+    // 两者都被截断且校准 token 不超预算
+    expect(cjk.length).toBeLessThan(1000)
+    expect(ascii.length).toBeLessThan(1000)
+    expect(estimateTokens(cjk)).toBeLessThanOrEqual(100)
+    expect(estimateTokens(ascii)).toBeLessThanOrEqual(100)
+    // 同一预算下 ASCII 保留的字符数明显多于中文（4 字符/token vs 0.7 字/token）
+    expect(ascii.length).toBeGreaterThan(cjk.length * 2)
+  })
+
+  it('校准系数放大估算 token：factor=2 时同一预算下保留的字符数更少', () => {
+    const content = 'a'.repeat(4000)
+    const plain = compressToolResultByTokens(content, 200, 1)
+    const calibrated = compressToolResultByTokens(content, 200, 2)
+    // 系数越大，同一段文本算作越多 token，预算内能留下的字符越少
+    expect(calibrated.length).toBeLessThan(plain.length)
+    // 校准后 token（估算 × factor，向上取整）不超预算
+    expect(Math.ceil(estimateTokens(calibrated) * 2)).toBeLessThanOrEqual(200)
+  })
+
+  it('极小预算退化为前缀截断，不超预算', () => {
+    const out = compressToolResultByTokens('a'.repeat(100), 3, null)
+    expect(estimateTokens(out)).toBeLessThanOrEqual(3)
   })
 })
 

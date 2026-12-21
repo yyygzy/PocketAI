@@ -11,6 +11,7 @@ import {
   type McpTransportClient
 } from './json-rpc'
 import { HttpJsonRpcClient, McpAuthError } from './http-transport'
+import { McpConnectionSupervisor, PING_TIMEOUT_MS } from './connection-supervisor'
 import { mcpServerRepo } from '../db/repositories/mcp-server.repo'
 import { mcpToolDefinitionRepo } from '../db/repositories/mcp-tool-definition.repo'
 import { errMsg } from '../error'
@@ -374,6 +375,41 @@ export class McpManager extends EventEmitter {
   /** 启动中的 in-flight Promise（同步登记，早于任何 await，并发 start 直接复用） */
   private startingPromises = new Map<string, Promise<McpServerRuntime>>()
 
+  /** 心跳/退避重连监督器：只在有 server 处于 running 时挂周期定时器 */
+  private supervisor: McpConnectionSupervisor
+
+  constructor() {
+    super()
+    this.supervisor = new McpConnectionSupervisor({
+      ping: async (id) => {
+        const entry = this.runtimes.get(id)
+        if (!entry?.client || entry.status !== 'running') return
+        try {
+          await entry.client.request('ping', {}, PING_TIMEOUT_MS)
+        } catch (e) {
+          // 鉴权（401/403）和 server 正常回的 JSON-RPC error 原样透传，监督器据此不重启
+          if (e instanceof McpAuthError || e instanceof McpTransportError) throw e
+          // stdio 客户端对超时/通道关闭抛的是裸 Error；按连接级语义归类后交给监督器
+          // （业务错误文案不会命中这些模式，仍按非传输错误跳过）
+          const msg = errMsg(e)
+          if (/超时|timeout|通道已关闭|stdin|EPIPE|ECONNRESET|ENOTFOUND|EAI_AGAIN|socket/i.test(msg)) {
+            throw new McpTransportError(/超时|timeout/i.test(msg) ? 'timeout' : 'network', msg)
+          }
+          throw e
+        }
+      },
+      // 走既有 stop + start 链路：createClient/doStart 会重跑站点策略与 DNS/IP 校验，绝不缓存 IP
+      restart: async (id) => {
+        await this.restart(id)
+      },
+      isRunning: (id) => {
+        const entry = this.runtimes.get(id)
+        return !!entry && entry.status === 'running' && !!entry.client
+      },
+      getServerIds: () => Array.from(this.runtimes.keys())
+    })
+  }
+
   /** 列出所有持久化记录（不含运行时状态） */
   listRecords(): McpServerRecord[] {
     return mcpServerRepo.list()
@@ -630,6 +666,8 @@ export class McpManager extends EventEmitter {
       entry.status = 'running'
       entry.everRan = true
       entry.lastError = null
+      // 有 server 进入 running 后开始心跳；幂等，多台 server 只会挂一个周期定时器
+      this.supervisor.start()
       // 稳定运行 STABLE_RUNNING_MS 后复位自动重启计数（崩溃循环才会累计，稳定运行后清零）
       clearTimeout(entry.stableTimer)
       entry.stableTimer = setTimeout(() => {
@@ -832,6 +870,7 @@ export class McpManager extends EventEmitter {
         entry.status = 'stopped'
         this.emitStatus(id, 'stopped')
       }
+      if (!this.hasRunningServer()) this.supervisor.stop()
       return
     }
     const client = entry.client
@@ -846,9 +885,20 @@ export class McpManager extends EventEmitter {
     entry.outputSchemaHashes = {}
     clearTimeout(entry.stableTimer)
     entry.stableTimer = undefined
+    // 停掉的 server 不再心跳/退避重连；若这是最后一台，连周期定时器一并撤掉
+    this.supervisor.cancel(id)
+    if (!this.hasRunningServer()) this.supervisor.stop()
     this.emitStatus(id, 'stopped')
     // shutdown 失败不阻断 stop 流程（用户主动停止，进程已标记 stopped）
     await client.shutdown().catch((e) => log.warn('shutdown 失败（stop）:', errMsg(e)))
+  }
+
+  /** 是否还有处于 running 的 server（决定监督器要不要继续挂定时器） */
+  private hasRunningServer(): boolean {
+    for (const entry of this.runtimes.values()) {
+      if (entry.status === 'running' && entry.client) return true
+    }
+    return false
   }
 
   async restart(id: string): Promise<McpServerRuntime> {
@@ -1102,8 +1152,10 @@ export class McpManager extends EventEmitter {
     return { started, failed }
   }
 
-  /** 停止所有运行中的 MCP Server（应用退出时调用） */
+  /** 停止所有运行中的 MCP Server（应用退出 / dispose 路径） */
   async stopAll(): Promise<void> {
+    // 先停心跳，避免退出清理期间又安排一次退避重启
+    this.supervisor.stop()
     // 退出时一并取消等待中的 OAuth 回环回调，避免监听端口吊着不释放
     ;(await import('./oauth/service')).mcpOauthService.dispose()
     const ids = Array.from(this.runtimes.keys())

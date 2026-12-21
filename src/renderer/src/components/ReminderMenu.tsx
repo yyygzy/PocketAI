@@ -53,6 +53,7 @@ export const ReminderMenu: React.FC<Props> = ({ anchor, onPick, onClose }) => {
       daily: (n: number) => t('reminder.center.ruleDaily', { interval: n }),
       weekly: (days: string) => t('reminder.center.ruleWeekly', { days }),
       monthly: (n: number) => t('reminder.center.ruleMonthly', { day: n }),
+      cron: (expression: string) => t('reminder.center.ruleCron', { expression }),
       weekday: (n: number) => t(`reminder.center.weekday.${n}`),
       separator: t('reminder.center.weekdaySep')
     }),

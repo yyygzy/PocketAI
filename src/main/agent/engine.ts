@@ -78,6 +78,7 @@ import { buildToolPreviewFields } from '../../shared/tool-preview'
 import { injectAttachments, appendTextAttachments, buildImageParts, type ImageCapStats } from '../chat/context-attachments'
 import { errMsg, isAbortError } from '../error'
 import { createLogger } from '../logger'
+import { mainT } from '../i18n'
 import { createApproval, toolArgsFingerprint } from './tool-approval'
 import {
   buildPlanClosureReminder,
@@ -377,7 +378,8 @@ const CONTEXT_SUMMARY_RESERVE_TOKENS = 1500
  * base64 后是百万级字符，按 estimateTokens 会把整段历史挤光），本仓没有实测过真实视觉
  * token 数，未实测前给一个固定额度，并把它单独放出来好让日后一次实测能一处改掉。
  */
-const MAX_TOOL_RESULT_CHARS = 2000 // 工具结果在上下文中的最大字符数（截断防止撑爆 token 窗口）
+/** 工具结果在上下文中的预算：P1-1 校准后的 token 数（替代原 2000 字符硬截，中文/ASCII 同预算不同字符数） */
+const MAX_TOOL_RESULT_TOKENS = 1000
 const MAX_MESSAGE_SOURCES = 12 // 单条最终回答最多挂多少个引用来源
 const MAX_LLM_RETRIES = 2 // LLM 调用失败重试次数（网络抖动/5xx），不含首次
 /**
@@ -566,6 +568,7 @@ import {
   estimateTokens,
   estimateRouteTokens,
   estimateAdapterMessageTokens,
+  normalizeCalibrationFactor,
   resolveKnowledgeContextMaxChars,
   resolveTextAttachmentMaxChars
 } from './token-estimate'
@@ -948,7 +951,7 @@ async function generateSuggestions(
 export function buildContext(
   history: MessageRecord[],
   systemPrompt?: string,
-  opts?: { textAttachmentMaxChars?: number; imageCapStats?: ImageCapStats }
+  opts?: { textAttachmentMaxChars?: number; imageCapStats?: ImageCapStats; calibrationFactor?: number | null }
 ): AdapterChatMessage[] {
   const out: AdapterChatMessage[] = []
   if (systemPrompt && systemPrompt.trim()) {
@@ -1030,7 +1033,7 @@ export function buildContext(
         // 若没找到对应的 assistant.tool_calls，跳过该 tool 消息（避免 LLM API 报错）
         if (!lastAssistant) continue
         // 压缩恢复的历史工具结果（同样给定界：DB 里存的是原文，包装只发生在进上下文时）
-        const truncated = wrapUntrusted(contextToolResult(m.id, typeof tr.content === 'string' ? tr.content : String(tr.content ?? ''), m.conversationId))
+        const truncated = wrapUntrusted(contextToolResult(m.id, typeof tr.content === 'string' ? tr.content : String(tr.content ?? ''), m.conversationId, opts?.calibrationFactor))
         out.push({
           role: 'tool',
           content: truncated,
@@ -1226,23 +1229,35 @@ export function contextToolResultWithRef(
   content: string,
   conversationId?: string | null,
   /** 本轮可用的文件读取工具名；没有就不推荐工具，只给路径 */
-  readToolName: string | null = null
+  readToolName: string | null = null,
+  /** P1-1 校准系数：把估算 token 换算成该模型更接近真实的计数，缺省按 1 */
+  calibrationFactor?: number | null
 ): { text: string; coldRef: string | null } {
   const off = offloadToolOutput(defaultOffloadRoot(), messageKey, content, conversationId)
-  return { text: contextTextOf(content, off?.ref ?? null, readToolName), coldRef: off?.ref ?? null }
+  return { text: contextTextOf(content, off?.ref ?? null, readToolName, calibrationFactor), coldRef: off?.ref ?? null }
 }
 
 /** 上下文那一份的取法（预览门槛与落文件门槛分开后，只此一处） */
-function contextTextOf(content: string, coldRef: string | null, readToolName: string | null = null): string {
-  if (!coldRef) return compressToolResult(content, MAX_TOOL_RESULT_CHARS)
+function contextTextOf(
+  content: string,
+  coldRef: string | null,
+  readToolName: string | null = null,
+  calibrationFactor?: number | null
+): string {
+  if (!coldRef) return compressToolResultByTokens(content, MAX_TOOL_RESULT_TOKENS, calibrationFactor)
   // 4,001–20,000 这一段：文件已落（供回放/诊断），但上下文照旧放原文，不改模型看到的形状
   return content.length > OFFLOAD_PREVIEW_MIN_CHARS
-    ? compressToolResult(buildOffloadPreview(content, coldRef, readToolName), MAX_TOOL_RESULT_CHARS)
-    : compressToolResult(content, MAX_TOOL_RESULT_CHARS)
+    ? compressToolResultByTokens(buildOffloadPreview(content, coldRef, readToolName), MAX_TOOL_RESULT_TOKENS, calibrationFactor)
+    : compressToolResultByTokens(content, MAX_TOOL_RESULT_TOKENS, calibrationFactor)
 }
 
-export function contextToolResult(messageKey: string, content: string, conversationId?: string | null): string {
-  return contextToolResultWithRef(messageKey, content, conversationId).text
+export function contextToolResult(
+  messageKey: string,
+  content: string,
+  conversationId?: string | null,
+  calibrationFactor?: number | null
+): string {
+  return contextToolResultWithRef(messageKey, content, conversationId, null, calibrationFactor).text
 }
 
 export function compressToolResult(content: string, maxChars: number): string {
@@ -1277,6 +1292,32 @@ export function compressToolResult(content: string, maxChars: number): string {
   const head = content.slice(0, headLen)
   const tail = content.slice(-tailLen)
   return `${head}\n…（中间已省略，完整 ${content.length} 字符）\n${tail}`
+}
+
+/**
+ * 按「校准后的 token 预算」截断工具结果（替代旧的 2000 字符硬截，P1-1 校准系数复用）。
+ * 先用 compressToolResult 做结构化压缩，再二分出估算 token（经校准系数换算）不超预算的最大字符上限；
+ * 这样中文/ASCII 在同一 token 预算下自动得到不同字符数，且和路由/水位治理共用同一把尺子。
+ */
+export function compressToolResultByTokens(
+  content: string,
+  tokenBudget: number,
+  calibrationFactor?: number | null
+): string {
+  if (calibrateTokens(estimateTokens(content), calibrationFactor) <= tokenBudget) return content
+  // 二分最大可用字符数：压缩结果 token 随字符数单调不减（省略号固定开销），取不超预算的最大值。
+  let lo = 0
+  let hi = content.length
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1
+    const candidate = compressToolResult(content, mid)
+    if (calibrateTokens(estimateTokens(candidate), calibrationFactor) <= tokenBudget) lo = mid
+    else hi = mid - 1
+  }
+  if (lo > 0) return compressToolResult(content, lo)
+  // 预算连标记串都放不下（极小预算）时，退化为纯前缀截断，至少不超预算。
+  const factor = normalizeCalibrationFactor(calibrationFactor)
+  return cutToTokens(content, Math.max(1, Math.floor(tokenBudget / factor)))
 }
 
 /** 构造审批弹窗展示内容：shell_exec 给命令全文+解析后的执行目录+危险片段区间；
@@ -2231,7 +2272,8 @@ class AgentEngine {
       const imageCapStats: ImageCapStats = { droppedImages: 0 }
       const messages = buildContext(windowPlan.windowed, renderedPromptWithTools, {
         textAttachmentMaxChars,
-        imageCapStats
+        imageCapStats,
+        calibrationFactor: getTokenCalibrationFactor(target.providerId, target.model)
       })
 
       // P0-3：摘要、知识、技能、记忆、知识补充与能力提示统一放进首条 system 之后的动态块。
@@ -3127,7 +3169,7 @@ class AgentEngine {
       if (ctx.textProtocolMode && e && isToolsUnsupportedError(errMsg(e))) {
         ensureProtocolPrompt(messages, tools)
         stripToolCallsFromContext(messages)
-        const switchText = '（模型不支持原生工具调用，已切换文本协议模式，正在重试…）'
+        const switchText = mainT('agent.textProtocolSwitched')
         messageRepo.updateContent(assistantMsg.id, switchText, 'done')
         ctx.pendingAssistantMsgId = ''
         emit(IPC.AGENT_STEP_EVENT, {
@@ -3992,7 +4034,8 @@ class AgentEngine {
         toolMsg.id,
         toolResult.content,
         conversationId,
-        readToolName
+        readToolName,
+        getTokenCalibrationFactor(ctx.target.providerId, ctx.target.model)
       )
       const truncatedResult = ctxResult.text
       if (ctxResult.coldRef) ctx.toolColdRefs.set(tc.id, ctxResult.coldRef)

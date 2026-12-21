@@ -170,13 +170,28 @@ describe('reminderRepo.update — 编辑 pending', () => {
     expect(prepareMock).not.toHaveBeenCalled()
   })
 
-  it('仅改 text：SET text=?, WHERE status=pending，返回 true', () => {
+  it('仅改 text：SET text=?，WHERE 不带状态限制（终态历史行也借此改文案）', () => {
     expect(reminderRepo.update('r1', { text: '新内容' })).toBe(true)
     const sql = String(prepareMock.mock.calls[0]![0])
     expect(sql).toContain('SET text=?')
-    expect(sql).toContain("status='pending'")
+    expect(sql).toContain('WHERE id=?')
+    // 放宽状态限制是「仅改文案」这一档的专属：fired/missed/cancelled 行都能补记/修正文案
+    expect(sql).not.toContain("status='pending'")
     expect(runMock.mock.calls[0]![0]).toBe('新内容')
     expect(runMock.mock.calls[0]![1]).toBe('r1')
+  })
+
+  it('仅改 text 对终态行同样放行：changes>0 → true（本批「终态历史行可编辑」）', () => {
+    runMock.mockImplementation(() => ({ changes: 1 }))
+    expect(reminderRepo.update('r1', { text: '历史补记' })).toBe(true)
+    expect(String(prepareMock.mock.calls[0]![0])).not.toContain("status='pending'")
+  })
+
+  it('带 fireAt 时收回 pending 限定——终态行不能靠 update 改时间（要走改期）', () => {
+    expect(reminderRepo.update('r1', { text: 'x', fireAt: 9999 })).toBe(true)
+    const sql = String(prepareMock.mock.calls[0]![0])
+    expect(sql).toContain("status='pending'")
+    expect(sql).toContain('fire_at=?')
   })
 
   it('仅改 fireAt：SET fire_at=?', () => {
@@ -216,7 +231,7 @@ describe('reminderRepo.update — 编辑 pending', () => {
     expect(runMock.mock.calls[0]![3]).toBe('r1')
   })
 
-  it('changes=0（非 pending 行）→ false', () => {
+  it('changes=0（记录不存在/无匹配）→ false', () => {
     runMock.mockImplementation(() => ({ changes: 0 }))
     expect(reminderRepo.update('r1', { text: 'x' })).toBe(false)
   })

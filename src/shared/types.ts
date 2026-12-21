@@ -2906,6 +2906,7 @@ export type ReminderRepeatRule =
   | { kind: 'daily'; intervalDays: number }
   | { kind: 'weekly'; weekdays: number[] }
   | { kind: 'monthly'; dayOfMonth: number }
+  | { kind: 'cron'; expression: string }
 
 /** 一次性/循环提醒条目（reminder 工具创建，scheduler 到点触发或重排下一次） */
 export interface ReminderRecord {

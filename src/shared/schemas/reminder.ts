@@ -1,5 +1,6 @@
 // 定时提醒 IPC/工具入参 schema（repo 层复用作二道防线）
 import { z } from 'zod'
+import { isValidCronExpression } from '../cron'
 
 export const reminderTextSchema = z
   .string()
@@ -39,11 +40,23 @@ const reminderMonthlyRuleSchema = z.object({
   dayOfMonth: z.number().int().min(1).max(31)
 })
 
-/** 循环提醒规则联合（3 种 kind，不做 cron 表达式） */
+/** cron 循环规则：五段式（分 时 日 月 周），长度上限防超长表达式拖慢逐日推进 */
+const reminderCronRuleSchema = z.object({
+  kind: z.literal('cron'),
+  expression: z
+    .string()
+    .trim()
+    .min(1, 'cron 表达式不能为空')
+    .max(120, 'cron 表达式过长')
+    .refine(isValidCronExpression, 'cron 表达式非法（需为五段：分 时 日 月 周）')
+})
+
+/** 循环提醒规则联合（4 种 kind：daily/weekly/monthly/cron） */
 export const reminderRepeatRuleSchema = z.union([
   reminderDailyRuleSchema,
   reminderWeeklyRuleSchema,
-  reminderMonthlyRuleSchema
+  reminderMonthlyRuleSchema,
+  reminderCronRuleSchema
 ])
 
 /** REMINDER_CREATE（消息右键直建 / Agent 工具）入参 schema；时间范围在主进程二次校验 */

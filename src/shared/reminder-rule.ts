@@ -15,6 +15,8 @@ export interface RepeatRuleWords {
   weekly: (days: string) => string
   /** 每月 {n} 号 */
   monthly: (dayOfMonth: number) => string
+  /** cron 表达式 */
+  cron: (expression: string) => string
   /** 单个星期几的名字 */
   weekday: (weekday: number) => string
   /** 星期几之间的分隔符（中日顿号、英韩逗号） */
@@ -40,6 +42,7 @@ export function repeatRuleLabel(
   if (!rule) return ''
   if (rule.kind === 'daily') return words.daily(rule.intervalDays)
   if (rule.kind === 'monthly') return words.monthly(rule.dayOfMonth)
+  if (rule.kind === 'cron') return words.cron(rule.expression)
   const days = normalizeWeekdays(rule.weekdays).map(words.weekday).join(words.separator)
   return days === '' ? '' : words.weekly(days)
 }
