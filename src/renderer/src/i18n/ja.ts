@@ -821,6 +821,7 @@ export const ja = {
   'agent.mcpbHint': '.mcpb ファイル（MCP Bundle、Claude Desktop 拡張と同じ形式）を選択してください。導入前にパッケージ情報と起動コマンドを表示します。設定項目を入力してから確定してください。',
   'agent.mcpbPick': '.mcpb ファイルを選択',
   'agent.mcpbInspecting': '読み込み中…',
+  'agent.mcpbDropHint': 'または .mcpb ファイルをここにドロップ',
   'agent.mcpbAuthor': '作者：{author}',
   'agent.mcpbPlatformMismatch': 'このパッケージは現在のプラットフォームをサポート対象に宣言していないため、導入できません。',
   'agent.mcpbUntrustedWarning': '出所不明のプラグインは、このマシンで動くサードパーティコードです。宣言されたツールや権限は自己申告にすぎず、実際の動作は保証されません。信頼できるソースのパッケージだけを導入してください。',

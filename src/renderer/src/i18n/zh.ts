@@ -849,6 +849,7 @@ export const zh = {
   'agent.mcpbHint': '选择 .mcpb 插件包文件（MCP Bundle，Claude Desktop 桌面扩展同款格式）。安装前会展示包信息与它声明的启动命令，填好配置项后再确认。',
   'agent.mcpbPick': '选择 .mcpb 文件',
   'agent.mcpbInspecting': '读取中…',
+  'agent.mcpbDropHint': '或将 .mcpb 文件拖到此处',
   'agent.mcpbAuthor': '作者：{author}',
   'agent.mcpbPlatformMismatch': '该包声明不包含当前平台，无法安装。',
   'agent.mcpbUntrustedWarning': '来路不明的插件包＝在本机运行的第三方代码。它自申报的工具与权限只是声明，实际行为没有担保；只安装信任来源的包。',

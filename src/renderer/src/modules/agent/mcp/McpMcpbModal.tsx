@@ -119,6 +119,18 @@ export const McpMcpbModal: React.FC<Props> = ({ onClose, onInstalled }) => {
   const [values, setValues] = useState<FormValues>({})
   const [installing, setInstalling] = useState(false)
   const [result, setResult] = useState<InstallResult | null>(null)
+  const [dragging, setDragging] = useState(false)
+
+  /** 把 inspect 预览结果写入状态并预填 user_config（选择文件与拖入共用） */
+  const applyInspection = (r: InspectResult) => {
+    setInspected(r)
+    const init: FormValues = {}
+    for (const [k, f] of Object.entries(r.manifest.userConfig)) {
+      if (f.default !== undefined && !f.sensitive) init[k] = Array.isArray(f.default) ? f.default.join('\n') : String(f.default)
+      else init[k] = ''
+    }
+    setValues(init)
+  }
 
   const handlePick = async () => {
     setInspecting(true)
@@ -131,16 +143,32 @@ export const McpMcpbModal: React.FC<Props> = ({ onClose, onInstalled }) => {
       }
       // 'canceled' 变体没有 manifest；用 in 判断让 TS 把 r 收窄到预览结果
       if (!('manifest' in r)) return
-      setInspected(r)
-      // 默认值预填（sensitive 不预填）
-      const init: FormValues = {}
-      for (const [k, f] of Object.entries(r.manifest.userConfig)) {
-        if (f.default !== undefined && !f.sensitive) init[k] = Array.isArray(f.default) ? f.default.join('\n') : String(f.default)
-        else init[k] = ''
-      }
-      setValues(init)
+      applyInspection(r)
     } catch (e) {
       toast.error(errText(e, t('common.unknownError')))
+    } finally {
+      setInspecting(false)
+    }
+  }
+
+  /** U-06 拖入即安装：只把 OS 拖入的 File 交给 preload，不读路径、不读字节（SEC-6） */
+  const handleDrop = async (e: React.DragEvent) => {
+    e.preventDefault()
+    setDragging(false)
+    if (inspecting) return
+    const file = e.dataTransfer.files?.[0]
+    if (!file) return
+    setInspecting(true)
+    setResult(null)
+    try {
+      const r = await window.pocketai.inspectDroppedMcpb(file)
+      if (!r.ok) {
+        toast.error(r.error)
+        return
+      }
+      applyInspection(r)
+    } catch (err) {
+      toast.error(errText(err, t('common.unknownError')))
     } finally {
       setInspecting(false)
     }
@@ -171,8 +199,14 @@ export const McpMcpbModal: React.FC<Props> = ({ onClose, onInstalled }) => {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--color-modal-overlay)]" onClick={onClose}>
       <div
-        className="bg-[var(--color-bg-elevated)] border border-[var(--color-border)] rounded-[var(--radius-lg)] shadow-[var(--shadow-soft)] w-[620px] max-w-[95vw] max-h-[90vh] flex flex-col"
+        className={`bg-[var(--color-bg-elevated)] border rounded-[var(--radius-lg)] shadow-[var(--shadow-soft)] w-[620px] max-w-[95vw] max-h-[90vh] flex flex-col ${
+          dragging ? 'border-[var(--color-accent)] ring-2 ring-[var(--color-accent)]' : 'border-[var(--color-border)]'
+        }`}
         onClick={(e) => e.stopPropagation()}
+        onDragEnter={(e) => { e.preventDefault(); setDragging(true) }}
+        onDragOver={(e) => { e.preventDefault(); setDragging(true) }}
+        onDragLeave={(e) => { e.preventDefault(); if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false) }}
+        onDrop={(e) => void handleDrop(e)}
         data-testid="mcp-mcpb-modal"
       >
         <div className="p-4 border-b border-[var(--color-border)] flex items-center justify-between">
@@ -193,6 +227,16 @@ export const McpMcpbModal: React.FC<Props> = ({ onClose, onInstalled }) => {
               >
                 {inspecting ? t('agent.mcpbInspecting') : t('agent.mcpbPick')}
               </button>
+              <div
+                className={`rounded border border-dashed p-3 text-center text-[11px] transition-colors ${
+                  dragging
+                    ? 'border-[var(--color-accent)] text-[var(--color-accent)]'
+                    : 'border-[var(--color-border)] text-[var(--color-text-muted)]'
+                }`}
+                data-testid="mcp-mcpb-dropzone"
+              >
+                {t('agent.mcpbDropHint')}
+              </div>
             </div>
           )}
 

@@ -848,6 +848,7 @@ export const en = {
   'agent.mcpbHint': 'Pick a .mcpb bundle file (MCP Bundle, same format as Claude Desktop extensions). The bundle info and its declared launch command are shown before install; fill in the config fields, then confirm.',
   'agent.mcpbPick': 'Choose a .mcpb file',
   'agent.mcpbInspecting': 'Reading…',
+  'agent.mcpbDropHint': 'Or drop a .mcpb file here',
   'agent.mcpbAuthor': 'Author: {author}',
   'agent.mcpbPlatformMismatch': 'This bundle does not declare support for the current platform; install blocked.',
   'agent.mcpbUntrustedWarning': 'An untrusted bundle is third-party code running on this machine. Its declared tools and permissions are self-reported only — actual behavior is not guaranteed. Install bundles from trusted sources only.',

@@ -1,5 +1,5 @@
 // preload IPC bridge：MCP 与工具
-import { ipcRenderer, type IpcRendererEvent } from 'electron'
+import { ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import type { McpCatalogView } from '../../shared/mcp-catalog'
 import type { McpCatalogTrustKeyInput, McpCatalogTrustKeyView } from '../../shared/mcp-catalog-trust'
 import type { McpOauthManualConfig, McpOauthView } from '../../shared/mcp-oauth'
@@ -107,6 +107,30 @@ export function createMcpApi(IPC: typeof import('../../shared/types').IPC) {
         }
       | { ok: false; error: string }
     > => ipcRenderer.invoke(IPC.MCP_MCPB_INSPECT),
+    /**
+     * U-06 拖入即安装：渲染层只把 OS 拖入得到的 File 交给 preload，绝不传路径字符串。
+     * SEC-6：在 preload（有 electron 权限）内用 webUtils.getPathForFile 还原真实路径，
+     * 路径本体只通过 IPC 进主进程（校验扩展名/realpath 后签发一次性 pathToken），
+     * 渲染层拿到的仍只有预览数据 + token，与 inspectMcpb 走同一段预览/安装链。
+     * JS 构造的伪 File 会被 getPathForFile 还原成空串，主进程据此 fail-closed 拒绝。
+     */
+    inspectDroppedMcpb: (file: File): Promise<
+      | {
+          ok: true
+          pathToken: string
+          fileBytes: number
+          manifest: import('../../shared/mcpb').McpbManifest
+          platformSupported: boolean
+          previewLaunch: string
+          warnings: string[]
+          signature: import('../../main/mcp/mcpb-signature').McpbSignatureResult
+        }
+      | { ok: false; error: string }
+    > => {
+      const filePath = webUtils.getPathForFile(file)
+      if (!filePath) return Promise.resolve({ ok: false as const, error: '无法读取拖入文件的路径' })
+      return ipcRenderer.invoke(IPC.MCP_MCPB_INSPECT_DROPPED, filePath)
+    },
     /**
      * U-06 批次①：.mcpb 安装落库。install 重新开包全量校验（两段之间文件可换）；
      * 同名自动加序号并存；trustReadOnly 强制 false；落库后工具面自动刷新。

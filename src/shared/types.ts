@@ -3998,6 +3998,10 @@ export const IPC = {
   MCP_SERVER_IMPORT_TEXT: 'mcp-server:import-text',
   /** U-06 批次①：.mcpb 插件包安装——inspect（showOpenDialog 选包，读 manifest 给预览页） */
   MCP_MCPB_INSPECT: 'mcp-server:mcpb-inspect',
+  /** U-06 拖入即安装：拖入的 File 经 preload getPathForFile 还原路径后交给主进程 inspect；
+   *  受理入口只接 File（不接字符串路径），主进程校验扩展名/realpath 后签发同用途 pathToken，
+   *  复用 inspectMcpb 的预览与 install 两段链。SEC-6：路径本体不回渲染层。 */
+  MCP_MCPB_INSPECT_DROPPED: 'mcp-server:mcpb-inspect-dropped',
   /** U-06 批次①：.mcpb 安装落库（重新开包全量校验，两段之间文件可换 ⇒ install 不信任 inspect） */
   MCP_MCPB_INSTALL: 'mcp-server:mcpb-install',
   MCP_SERVER_START: 'mcp-server:start',

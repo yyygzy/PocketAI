@@ -1,5 +1,6 @@
 // MCP Server IPC + Python 依赖环境（venv/pip）+ 便携 Python 运行时
 import fs from 'node:fs'
+import path from 'node:path'
 import { dialog, BrowserWindow } from 'electron'
 import { IPC } from '../../../shared/types'
 import type { McpServerRecord, PythonPipSource } from '../../../shared/types'
@@ -195,6 +196,33 @@ export function registerMcpHandlers(): void {
     // SEC-6：路径只留在主进程内存，渲染端拿一次性令牌走后续 install（体检-2026-12）
     return inspected.ok ? { ...inspected, pathToken: issuePathToken(filePaths[0]!, 'mcpb.install') } : inspected
   })
+
+  // U-06 拖入即安装：渲染层把 OS 拖入的 File 交给 preload，preload 用 webUtils.getPathForFile
+  // 还原出真实路径后只经本通道进主进程。这里补 dialog 场景由 filter 保证、拖入场景缺失的校验：
+  // 扩展名必须是 .mcpb、realpath 解析后必须是普通文件（挡符号链接/伪 File/非文件），再走同一套
+  // inspectMcpbFile（含大小/zip-slip/manifest/验签全量校验）与同一个 mcpb.install pathToken 流程。
+  // SEC-6：路径本体只留主进程内存，渲染端拿到的仍只是预览数据 + 一次性令牌。
+  safeHandle(
+    IPC.MCP_MCPB_INSPECT_DROPPED,
+    async (_e, filePath: string) => {
+      if (path.extname(filePath).toLowerCase() !== '.mcpb') {
+        return { ok: false as const, error: '仅支持拖入 .mcpb 插件包文件' }
+      }
+      let real: string
+      try {
+        real = fs.realpathSync(filePath)
+        if (!fs.statSync(real).isFile()) throw new Error('not a file')
+      } catch {
+        return { ok: false as const, error: '找不到拖入的文件（可能已被移动或删除）' }
+      }
+      const inspected = await inspectMcpbFile(real)
+      if (!inspected.ok) return inspected
+      // SEC-6：inspectMcpbFile 结果带 path，这里显式剥掉，只回预览数据 + 一次性令牌。
+      const { path: _rawPath, ...preview } = inspected
+      return { ...preview, pathToken: issuePathToken(real, 'mcpb.install') }
+    },
+    argsSchema(z.string().min(1))
+  )
 
   // U-06 批次①：.mcpb 安装落库。install 不信任 inspect 的结论——重新开包重新校验
   //（两段之间文件可以被换掉）；user_config 值校验、command 白名单、zip-slip/资源闸

@@ -821,6 +821,7 @@ export const ko = {
   'agent.mcpbHint': '.mcpb 파일(MCP Bundle, Claude Desktop 확장과 같은 형식)을 선택하세요. 설치 전에 패키지 정보와 시작 명령을 보여드립니다. 설정 항목을 입력한 뒤 확인하세요.',
   'agent.mcpbPick': '.mcpb 파일 선택',
   'agent.mcpbInspecting': '읽는 중…',
+  'agent.mcpbDropHint': '또는 .mcpb 파일을 여기에 놓으세요',
   'agent.mcpbAuthor': '작성자: {author}',
   'agent.mcpbPlatformMismatch': '이 패키지는 현재 플랫폼을 지원한다고 선언하지 않았으므로 설치할 수 없습니다.',
   'agent.mcpbUntrustedWarning': '출처를 알 수 없는 플러그인은 이 컴퓨터에서 실행되는 서드파티 코드입니다. 선언된 도구와 권한은 자기 신고일 뿐이며 실제 동작은 보장되지 않습니다. 신뢰할 수 있는 출처의 패키지만 설치하세요.',

@@ -129,6 +129,60 @@ describe('McpMcpbModal — 预览页自申报口径与表单', () => {
   })
 })
 
+describe('McpMcpbModal — 拖入即安装（U-06）', () => {
+  function dropFile(dom: ReturnType<typeof mountWithProviders>, name = 'probe.mcpb') {
+    const file = new File(['x'], name, { type: 'application/octet-stream' })
+    const zone = dom.getByTestId('mcp-mcpb-dropzone')
+    fireEvent.dragEnter(zone)
+    fireEvent.drop(zone, { dataTransfer: { files: [file] } })
+    return file
+  }
+
+  it('拖入 .mcpb：只把 File 交给 inspectDroppedMcpb，复用预览页，之后安装走同一 token', async () => {
+    const inspectDroppedMcpb = vi.fn(() => inspected())
+    const installMcpb = vi.fn(() => ({
+      ok: true as const,
+      serverName: 'dropped-1',
+      bundleDir: '/bundles/dropped-1',
+      launch: { command: 'node', args: ['index.js'], env: {} },
+      warnings: []
+    }))
+    stubPocketai({ inspectDroppedMcpb, installMcpb })
+    const dom = mountWithProviders(<McpMcpbModal onClose={() => {}} onInstalled={async () => {}} />)
+    expect(dom.baseElement.textContent).toContain(zh['agent.mcpbDropHint'])
+
+    const file = dropFile(dom)
+    await waitFor(() => expect(dom.baseElement.querySelector('[data-testid="mcp-mcpb-preview"]')).toBeTruthy())
+    // SEC-6：渲染层只传 File 对象，绝不读路径/字节
+    expect(inspectDroppedMcpb).toHaveBeenCalledWith(file)
+
+    fireEvent.click(dom.getByTestId('mcp-mcpb-install'))
+    await waitFor(() => expect(dom.baseElement.querySelector('[data-testid="mcp-mcpb-install-result"]')).toBeTruthy())
+    expect(installMcpb).toHaveBeenCalledWith('tok-1', {})
+  })
+
+  it('拖入的文件主进程拒绝（ok:false）：不进预览页，错误交给 toast', async () => {
+    stubPocketai({ inspectDroppedMcpb: () => ({ ok: false, error: '仅支持拖入 .mcpb 插件包文件' }) })
+    const dom = mountWithProviders(<McpMcpbModal onClose={() => {}} onInstalled={async () => {}} />)
+    dropFile(dom, 'wrong.txt')
+    await waitFor(() => expect(dom.getByTestId('mcp-mcpb-pick').hasAttribute('disabled')).toBe(false))
+    expect(dom.baseElement.querySelector('[data-testid="mcp-mcpb-preview"]')).toBeNull()
+  })
+
+  it('拖入读取中不重复触发 inspect', async () => {
+    let resolveFirst!: (v: Inspect) => void
+    const first = new Promise<Inspect>((r) => { resolveFirst = r })
+    const inspectDroppedMcpb = vi.fn(() => first)
+    stubPocketai({ inspectDroppedMcpb })
+    const dom = mountWithProviders(<McpMcpbModal onClose={() => {}} onInstalled={async () => {}} />)
+    dropFile(dom)
+    fireEvent.drop(dom.getByTestId('mcp-mcpb-modal'), { dataTransfer: { files: [new File(['y'], 'second.mcpb')] } })
+    expect(inspectDroppedMcpb).toHaveBeenCalledTimes(1)
+    resolveFirst(inspected())
+    await waitFor(() => expect(dom.baseElement.querySelector('[data-testid="mcp-mcpb-preview"]')).toBeTruthy())
+  })
+})
+
 describe('McpMcpbModal — 选文件 → 安装 → 结果页', () => {
   it('点确认把 pathToken 与表单值原样交给 installMcpb，成功回调与结果页都到位', async () => {
     const installMcpb = vi.fn(() => ({
