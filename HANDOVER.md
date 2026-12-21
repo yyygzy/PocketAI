@@ -1,7 +1,7 @@
 # 墨匣（Moxia / PocketAI）交接说明
 
-> 快照生成时间：2026-11-17（Asia/Shanghai）；最近回写：2026-12-11
-> 源码版本：`package.json` 中 `version` 为 **1.3.0**；12-05 交付基线 HEAD 为 `b64ccb11`（`docs(handover): 回写 12-05 交付与回归状态`）；本工作副本此后继续开发，当前 `main` 分支 HEAD 为 `d9863640`（`docs(u01): 收口 OS 强制可行性评估并修正探针 ACL 授权`），`b64ccb11..HEAD` 共 57 个增量提交（2026-12-06 ~ 12-11，新增 U-02/U-10/U-01 三批）。前序 `8e22134e` 接通“未复核”上屏，`9eb0877` 为交付基线起点。远端当前：`origin/main`（GitHub）= `d9863640`，本地 `main` 与远端同步（无 ahead/behind）。
+> 快照生成时间：2026-11-17（Asia/Shanghai）；最近回写：2026-12-21
+> 源码版本：`package.json` 中 `version` 为 **1.3.0**；12-05 交付基线 HEAD 为 `b64ccb11`（`docs(handover): 回写 12-05 交付与回归状态`）；本工作副本此后继续开发，当前 `main` 分支 HEAD 为 `3eaf3ee8`（`test: 同步提醒中心在飞守卫与 waitFor 闸门口径（V4-Iter-523 终态编辑回归）`），已推送至 `origin/main`，本地与远端同步（ahead 0 / behind 0）。`b64ccb11..HEAD` 的增量提交以第 4.2 节各轮回写为准。前序 `8e22134e` 接通“未复核”上屏，`9eb0877` 为交付基线起点。远端当前：`origin/main`（GitHub）= `3eaf3ee8`。
 > 快照根目录：`E:\PocketAI-handover-1.3.0\`
 
 本文只描述仓库里已经存在的代码与文档事实。凡本次未实测、无法从代码/文档确认的内容，会明确写「待确认」，不当作结论使用。
@@ -274,6 +274,8 @@ npm run build        # electron-vite build，产物在 out/
 > 6 个核心模块全部扫完（模型策略 / agent engine 主循环 / 知识库重嵌 / OAuth / Steward 密钥轮换 / Provider adapter），除上述 4 条外无其他 bug。
 
 > 远端 tag 两个：`v1.3.0`（c75f19fb，2026-11-25 基线保留不动）+ `v1.3.0-hotfix.1`（已推，HEAD 358c5070）。Windows NSIS 320.4MB + Portable 259.9MB 已按 `d9863640` 重出、批次对齐、`check:update-yml` 双目录通过；`artifacts/SHA256SUMS.txt` 已由 collect-installers.cjs 自动生成。
+
+> 当前复核（2026-12-21，19:31）：`main` HEAD 为 `3eaf3ee8`（`test: 同步提醒中心在飞守卫与 waitFor 闸门口径（V4-Iter-523 终态编辑回归）`），已推送至 `origin/main`，ahead 0 / behind 0，工作区干净。12-05 交付基线 `b64ccb11` 之后的增量按迭代批次提交：`2ba54607`（V4-Iter-523：工具结果 token 截断、提醒 cron 与终态编辑、MCP 心跳重连、文本协议提示四语化）、`f1d4c1a6`（V4-Iter-524：换机说明四语化与旧模型名修复、cron 扩展语法与 DST 用例、失效备用日志四语化）、`19471ec9`（V4-Iter-525：出网清单导出现状表回写 + cron 日或星期/nW 周日分支补测试）、`3eaf3ee8`（本轮闸门测试口径同步）。**测试口径修复**：V4-Iter-523 终态编辑在 `RemindersModal.tsx` 新增第 6 颗 `disabled={!!busyIds[r.id]}` 守卫（missed 循环提醒「一键重新安排」），但 `gates-332.test.ts` 仍钉死 5 颗、`waitfor-gate-364.test.ts` 未登记新增的 `renderer-reminders-history-edit.test.tsx`；全量 `npm test` 暴露 4 个失败（2 文件），已同步测试口径（守卫数 5→6、摘一颗 4→5；新文件 waitFor 上限 1）后两闸门文件重跑 28/28 通过，未改功能源码。**基线**：`NODE_OPTIONS=--max-old-space-size=6144 npm run typecheck` 零错误；修复前一轮全量为 900 文件通过 / 9386 用例通过、6 文件跳过 / 30 用例跳过（共 908 文件 / 9420 用例），修复后仅重跑两个闸门文件、未再跑全量。**打包产物**：Windows NSIS `Moxia-1.3.0-x64.exe`（336,032,926 B，sha256 `43b41c7b…f1419e3`）+ Portable `Moxia-1.3.0-Portable-x64.exe`（272,524,652 B，sha256 `eb702409…e4016`），按 `19471ec9` 批次重出、`latest.yml` 与 `SHA256SUMS.txt` 校验通过，收拢于 `artifacts/`；`3eaf3ee8` 仅改测试文件，产物字节不变、未重出。**未签名、未打 tag / 未发 Release**（tag 仍为 `v1.3.0` + `v1.3.0-hotfix.1`）。
 
 > 当前复核（2026-12-11，16:10）：`main` HEAD 为 `d9863640`（`docs(u01): 收口 OS 强制可行性评估并修正探针 ACL 授权`），已推送至 `origin/main`。Windows **NSIS 装机版**（320.4MB，15:51:46）+ **Portable**（259.9MB，16:03:08）均已按 `d9863640` 重出。台账 U-03/U-05 已回写验收结论。
 
