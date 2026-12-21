@@ -411,9 +411,9 @@ function busyShape(sf: ts.SourceFile): { rowDisabled: number; singleSlot: string
 }
 
 describe('§332 G7 提醒中心：在飞态一行一格（改前单槽位 ⇒ 迟到回执解锁别那一行）', () => {
-  it('五颗行内键各挂 !!busyIds[r.id]，markBusy 六处调用（三对开关），且标识符 busyId 归零', () => {
+  it('六颗行内键各挂 !!busyIds[r.id]，markBusy 六处调用（三对开关），且标识符 busyId 归零', () => {
     const shape = busyShape(read(REMINDERS_FILE).sf)
-    expect(shape.rowDisabled, '挂着在飞守卫的行内键处数').toBe(5)
+    expect(shape.rowDisabled, '挂着在飞守卫的行内键处数').toBe(6)
     expect(shape.markCalls, 'markBusy 调用处数（三颗键 × 开／关）').toBe(6)
     expect(shape.singleSlot, `单槽位残留：${shape.singleSlot.join(' / ')}`).toEqual([])
   })
@@ -422,7 +422,7 @@ describe('§332 G7 提醒中心：在飞态一行一格（改前单槽位 ⇒ �
     const { text } = read(REMINDERS_FILE)
     const cut = text.replace('disabled={!!busyIds[r.id]}', 'disabled={false}')
     expect(cut, '锚点取不到').not.toBe(text)
-    expect(busyShape(parse(REMINDERS_FILE, cut)).rowDisabled, '摘一颗必须掉到 4').toBe(4)
+    expect(busyShape(parse(REMINDERS_FILE, cut)).rowDisabled, '摘一颗必须掉到 5').toBe(5)
   })
 
   it('漏杀对照：退回单槽位写法 busyId === r.id ⇒ 计数掉一格、且单槽位残留非零', () => {
@@ -430,7 +430,7 @@ describe('§332 G7 提醒中心：在飞态一行一格（改前单槽位 ⇒ �
     const cut = text.replace('disabled={!!busyIds[r.id]}', 'disabled={busyId === r.id}')
     expect(cut, '锚点取不到').not.toBe(text)
     const shape = busyShape(parse(REMINDERS_FILE, cut))
-    expect(shape.rowDisabled, '摘一颗必须掉到 4').toBe(4)
+    expect(shape.rowDisabled, '摘一颗必须掉到 5').toBe(5)
     expect(shape.singleSlot.length, '单槽位残留必须非零').toBeGreaterThan(0)
   })
 })
