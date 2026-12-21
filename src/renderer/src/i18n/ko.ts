@@ -3432,6 +3432,8 @@ export const ko = {
   'translate.exportBilingual': '이중 언어 대조본 내보내기',
   'translate.exportBilingualDone': '이중 언어 대조본을 내보냈습니다',
   'translate.exportBilingualFail': '이중 언어 대조본 내보내기 실패. 다시 시도하세요.',
+  'translate.reuseMemory': '이전 번역 재사용',
+  'translate.memoryReused': '이전 번역을 재사용했습니다 ({provider} · {model})',
   'image.noProvider': '사용 가능한 공급자가 없습니다',
   'image.ollamaHint': '로컬 모델은 일반적으로 그림을 그릴 수 없습니다',
   'image.modelPlaceholder': '이미지 모델, 예: stabilityai/sd3.5',

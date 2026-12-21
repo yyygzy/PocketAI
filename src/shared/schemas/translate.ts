@@ -24,7 +24,8 @@ export const translateRequestSchema = z.object({
   targetLang: targetLangSchema,
   style: translateStyleSchema,
   text: z.string().min(1, '文本不能为空').max(TRANSLATE_MAX_TEXT_CHARS, '文本过长（最多 20000 字符）'),
-  glossaryEnabled: z.boolean()
+  glossaryEnabled: z.boolean(),
+  reuseMemory: z.boolean().optional()
 })
 
 /** GLOSSARY_SAVE 入参（术语按语向生效；auto 只保留给旧数据的全局通配条目） */

@@ -16,6 +16,7 @@ import { isLoopbackHost, urlHost } from '../../shared/url-policy'
 import type {
   GlossaryTerm,
   TranslateLang,
+  TranslateMemoryInfo,
   TranslatePrivacyDivert,
   TranslateRequestPayload,
   TranslateStyle
@@ -24,7 +25,7 @@ import { translateRequestSchema } from '../../shared/schemas/translate'
 
 /** 翻译结果（IPC 直接返回给渲染端） */
 export type TranslateResult =
-  | { ok: true; content: string; privacyDivert?: TranslatePrivacyDivert }
+  | { ok: true; content: string; privacyDivert?: TranslatePrivacyDivert; fromMemory?: TranslateMemoryInfo }
   | { ok: false; aborted: boolean; error: string }
 
 /** 语言代码 → 提示词内使用的中文名称（提示词保持中文，独立于 UI i18n） */
@@ -247,6 +248,29 @@ export async function runTranslate(
         )
       : []
     const glossaryExtraText = glossary.map((g) => `${g.sourceTerm} = ${g.targetTerm}`).join('\n')
+
+    // 翻译记忆：同原文/语向/风格且本轮没有注入术语表时，直接复用历史最新译文，跳过模型调用；
+    // 术语生效时跳过复用，避免旧译法与当前术语表冲突。
+    if (payload.reuseMemory && glossary.length === 0) {
+      const hit = translationRepo.historyFindMatch({
+        sourceText: payload.text,
+        sourceLang: payload.sourceLang,
+        targetLang: payload.targetLang,
+        style: payload.style
+      })
+      if (hit) {
+        emit(payload.requestId, hit.targetText)
+        return {
+          ok: true,
+          content: hit.targetText,
+          fromMemory: {
+            providerName: hit.providerName,
+            model: hit.model,
+            createdAt: hit.createdAt
+          }
+        }
+      }
+    }
 
     // 路线④深化：隐私开关开启且待译文本或注入术语命中敏感内容、本地过硬门禁 ⇒ 本轮改走本地 Ollama
     // （只看隐私，不套「简单/复杂」策略：翻译是用户当场选的 provider，不该被策略改写）

@@ -3518,6 +3518,8 @@ export const en = {
   'translate.exportBilingual': 'Export bilingual draft',
   'translate.exportBilingualDone': 'Bilingual draft exported',
   'translate.exportBilingualFail': 'Failed to export bilingual draft. Please try again.',
+  'translate.reuseMemory': 'Reuse previous translations',
+  'translate.memoryReused': 'Reused previous translation ({provider} · {model})',
 
   // ── Image module ──
   'image.noProvider': 'No provider available',

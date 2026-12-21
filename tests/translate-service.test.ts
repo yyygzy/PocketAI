@@ -45,7 +45,21 @@ const mocks = vi.hoisted(() => ({
   providerBaseUrls: {} as Record<string, string>,
   // 上下文窗口：默认足够大，长文本分块用例里再调小
   windowTokens: 16384,
-  windowCalls: [] as Array<{ providerId: string; model: string; builtinAllowed: boolean }>
+  windowCalls: [] as Array<{ providerId: string; model: string; builtinAllowed: boolean }>,
+  // 翻译记忆：默认无命中，用例里可设置
+  memoryHit: null as null | {
+    id: string
+    sourceText: string
+    targetText: string
+    sourceLang: string
+    targetLang: string
+    style: string
+    providerId: string
+    providerName: string
+    model: string
+    createdAt: number
+  },
+  memoryQueries: [] as Array<Record<string, string>>
 }))
 
 vi.mock('../src/main/providers/manager', () => ({
@@ -76,6 +90,10 @@ vi.mock('../src/main/agent/model-window-prefs', () => ({
 vi.mock('../src/main/db/repositories/translation.repo', () => ({
   translationRepo: {
     glossaryList: () => mocks.glossary,
+    historyFindMatch: (q: Record<string, string>) => {
+      mocks.memoryQueries.push(q)
+      return mocks.memoryHit
+    },
     historyAdd: (row: unknown) => {
       mocks.histories.push(row)
       return {}
@@ -614,5 +632,114 @@ describe('长文本分块：按模型窗口切块、流式拼接并补回原始�
     if (!r.ok) expect(r.aborted).toBe(true)
     expect(calls).toBe(1)
     expect(mocks.histories).toHaveLength(0)
+  })
+})
+
+describe('runTranslate — 翻译记忆复用', () => {
+  const hit = {
+    id: 'h-1',
+    sourceText: 'Hello',
+    targetText: '历史译文',
+    sourceLang: 'en',
+    targetLang: 'zh',
+    style: 'standard',
+    providerId: 'p-old',
+    providerName: '旧服务商',
+    model: 'old-model',
+    createdAt: 1700000000000
+  }
+
+  afterEach(() => {
+    mocks.memoryHit = null
+    mocks.memoryQueries.length = 0
+    mocks.histories.length = 0
+    mocks.adapterIds.length = 0
+    mocks.glossary.length = 0
+  })
+
+  it('reuseMemory 开启且命中：跳过 adapter 调用，返回历史译文与来源信息', async () => {
+    mocks.memoryHit = hit
+    let adapterCalls = 0
+    mocks.adapter = {
+      streamChat: async () => {
+        adapterCalls++
+        return { content: '不该出现' }
+      }
+    }
+    const deltas: string[] = []
+    const r = await runTranslate(
+      {
+        requestId: 'req-mem',
+        providerId: 'p-new',
+        model: 'new-model',
+        sourceLang: 'en',
+        targetLang: 'zh',
+        style: 'standard',
+        text: 'Hello',
+        glossaryEnabled: false,
+        reuseMemory: true
+      },
+      (_id, d) => deltas.push(d)
+    )
+    expect(r).toEqual({
+      ok: true,
+      content: '历史译文',
+      fromMemory: {
+        providerName: '旧服务商',
+        model: 'old-model',
+        createdAt: 1700000000000
+      }
+    })
+    expect(adapterCalls).toBe(0)
+    expect(mocks.adapterIds).toEqual([])
+    expect(mocks.histories).toHaveLength(0)
+    expect(deltas).toEqual(['历史译文'])
+    expect(mocks.memoryQueries).toEqual([
+      { sourceText: 'Hello', sourceLang: 'en', targetLang: 'zh', style: 'standard' }
+    ])
+  })
+
+  it('reuseMemory 关闭或未传：不查记忆，正常走模型', async () => {
+    mocks.memoryHit = hit
+    mocks.adapter = { streamChat: async () => ({ content: '新译文' }) }
+    const r = await runTranslate(
+      {
+        requestId: 'req-mem-off',
+        providerId: 'p-1',
+        model: 'm',
+        sourceLang: 'en',
+        targetLang: 'zh',
+        style: 'standard',
+        text: 'Hello',
+        glossaryEnabled: false
+      },
+      () => {}
+    )
+    expect(r.ok).toBe(true)
+    if (r.ok) expect(r.fromMemory).toBeUndefined()
+    expect(mocks.memoryQueries).toHaveLength(0)
+  })
+
+  it('本轮注入了术语表时跳过记忆复用，避免旧译法与术语表冲突', async () => {
+    mocks.memoryHit = hit
+    mocks.glossary = glossary([['Hello', '你好', 'en', 'zh']])
+    mocks.adapter = { streamChat: async () => ({ content: '你好' }) }
+    const r = await runTranslate(
+      {
+        requestId: 'req-mem-glossary',
+        providerId: 'p-1',
+        model: 'm',
+        sourceLang: 'en',
+        targetLang: 'zh',
+        style: 'standard',
+        text: 'Hello',
+        glossaryEnabled: true,
+        reuseMemory: true
+      },
+      () => {}
+    )
+    expect(r.ok).toBe(true)
+    if (r.ok) expect(r.fromMemory).toBeUndefined()
+    expect(mocks.memoryQueries).toHaveLength(0)
   })
 })

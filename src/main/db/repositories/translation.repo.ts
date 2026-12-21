@@ -72,6 +72,26 @@ export const translationRepo = {
     return rows.map(rowToTranslation)
   },
 
+  /** 按原文/语向/风格查最近一条历史译文（翻译记忆复用；无命中返回 null） */
+  historyFindMatch(input: {
+    sourceText: string
+    sourceLang: TranslateLang
+    targetLang: Exclude<TranslateLang, 'auto'>
+    style: TranslateStyle
+  }): TranslationRecord | null {
+    const row = dbService
+      .getHandle()
+      .prepare(
+        `SELECT * FROM translations
+         WHERE source_text = ? AND source_lang = ? AND target_lang = ? AND style = ?
+         ORDER BY created_at DESC LIMIT 1`
+      )
+      .get(input.sourceText, input.sourceLang, input.targetLang, input.style) as
+      | TranslationRow
+      | undefined
+    return row ? rowToTranslation(row) : null
+  },
+
   historyAdd(input: Omit<TranslationRecord, 'id' | 'createdAt'>): TranslationRecord {
     const id = randomUUID()
     const now = Date.now()

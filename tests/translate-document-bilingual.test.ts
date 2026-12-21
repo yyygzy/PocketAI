@@ -46,6 +46,7 @@ vi.mock('../src/main/db/repositories/translation.repo', () => ({
     historyDelete: () => {},
     historyClear: () => {},
     glossaryList: () => [],
+    historyFindMatch: () => null,
     glossaryAdd: (v: unknown) => v,
     glossaryUpdate: () => null,
     glossaryDelete: () => {}

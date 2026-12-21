@@ -3286,6 +3286,13 @@ export interface GlossaryTerm {
   createdAt: number
 }
 
+/** 翻译记忆命中信息（复用历史译文时返回） */
+export interface TranslateMemoryInfo {
+  providerName: string
+  model: string
+  createdAt: number
+}
+
 /** 渲染端发起翻译的请求载荷 */
 export interface TranslateRequestPayload {
   requestId: string
@@ -3297,6 +3304,8 @@ export interface TranslateRequestPayload {
   text: string
   /** 是否在 system 提示词中注入术语表 */
   glossaryEnabled: boolean
+  /** 是否复用翻译记忆中同原文/语向/风格的历史译文（术语表生效时不复用，避免译法过期） */
+  reuseMemory?: boolean
 }
 
 /** 主进程推给渲染端的流式译文增量 */

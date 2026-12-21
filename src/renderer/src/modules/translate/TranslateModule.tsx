@@ -88,6 +88,9 @@ export const TranslateModule: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState('')
   /** 隐私敏感内容被自动改走本地时的提示（含实际承接模型）；新一轮翻译或回填历史时清空 */
   const [privacyNote, setPrivacyNote] = useState('')
+  /** 翻译记忆复用开关与命中提示 */
+  const [reuseMemory, setReuseMemory] = useState(true)
+  const [memoryNote, setMemoryNote] = useState('')
   /** 复制译文反馈（含剪贴板降级与定时器清理） */
   const { copied, copy: copyToClipboard } = useCopyFeedback()
   const { confirm, dialog } = useConfirm()
@@ -238,6 +241,7 @@ export const TranslateModule: React.FC = () => {
     if (runningRef.current) return
     setErrorMsg('')
     setPrivacyNote('')
+    setMemoryNote('')
 
     if (!sourceText.trim()) {
       setRunState('error')
@@ -275,7 +279,8 @@ export const TranslateModule: React.FC = () => {
         targetLang,
         style,
         text: sourceText,
-        glossaryEnabled
+        glossaryEnabled,
+        reuseMemory
       })
 
       if (result.ok) {
@@ -283,6 +288,14 @@ export const TranslateModule: React.FC = () => {
         setRunState('done')
         if (result.privacyDivert) {
           setPrivacyNote(t('translate.privacyDiverted', { model: result.privacyDivert.model }))
+        }
+        if (result.fromMemory) {
+          setMemoryNote(
+            t('translate.memoryReused', {
+              provider: result.fromMemory.providerName,
+              model: result.fromMemory.model
+            })
+          )
         }
         reloadHistory()
       } else if (result.aborted) {
@@ -317,6 +330,7 @@ export const TranslateModule: React.FC = () => {
     targetLang,
     style,
     glossaryEnabled,
+    reuseMemory,
     reloadHistory,
     t
   ])
@@ -376,6 +390,7 @@ export const TranslateModule: React.FC = () => {
       setTargetText('')
       setErrorMsg('')
       setPrivacyNote('')
+      setMemoryNote('')
       setRunState('idle')
       if (r.truncated) {
         toast.warning(t('translate.importDocumentTruncated', { max: TRANSLATE_MAX_TEXT_CHARS }))
@@ -441,6 +456,7 @@ export const TranslateModule: React.FC = () => {
     setRunState('done')
     setErrorMsg('')
     setPrivacyNote('')
+    setMemoryNote('')
   }, [])
 
   const handleDeleteHistory = useCallback(
@@ -794,6 +810,15 @@ export const TranslateModule: React.FC = () => {
             />
             {t('translate.glossary.use')}
           </label>
+          <label className="flex items-center gap-1 text-[11px] text-[var(--color-text-muted)] cursor-pointer">
+            <input
+              type="checkbox"
+              data-testid="translate-reuse-memory"
+              checked={reuseMemory}
+              onChange={(e) => setReuseMemory(e.target.checked)}
+            />
+            {t('translate.reuseMemory')}
+          </label>
           <button
             className="btn-ghost text-[11px] py-1"
             onClick={() => setGlossaryOpen(true)}
@@ -845,6 +870,16 @@ export const TranslateModule: React.FC = () => {
             className="text-[11px] px-2 py-1 rounded bg-[var(--color-bg-secondary)] text-[var(--color-text-muted)] break-words"
           >
             {privacyNote}
+          </div>
+        )}
+
+        {/* 翻译记忆命中提示：本轮直接复用历史译文 */}
+        {memoryNote && (
+          <div
+            data-testid="translate-memory-note"
+            className="text-[11px] px-2 py-1 rounded bg-[var(--color-bg-secondary)] text-[var(--color-text-muted)] break-words"
+          >
+            {memoryNote}
           </div>
         )}
 

@@ -3512,6 +3512,8 @@ export const zh = {
   'translate.exportBilingual': '导出双语稿',
   'translate.exportBilingualDone': '双语稿已导出',
   'translate.exportBilingualFail': '导出双语稿失败，请重试',
+  'translate.reuseMemory': '复用历史译文',
+  'translate.memoryReused': '已复用历史译文（{provider} · {model}）',
 
   // ── 绘图模块 ──
   'image.noProvider': '无可用服务商',

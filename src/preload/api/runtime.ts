@@ -1,6 +1,6 @@
 // preload IPC bridge：运行时与内容生成
 import { ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { OllamaRuntimeStatus, OllamaInstallEvent, DataMigrationProgress, OllamaPullEvent, SystemOneRequest, SystemOneResponse, PythonRuntime, NodeRuntime, TranslateRequestPayload, TranslateChunkEvent, TranslateLang, TranslatePrivacyDivert, TranslationRecord, GlossaryTerm, ImageGeneratePayload, ImageResult, ImageListItem } from '../../shared/types'
+import type { OllamaRuntimeStatus, OllamaInstallEvent, DataMigrationProgress, OllamaPullEvent, SystemOneRequest, SystemOneResponse, PythonRuntime, NodeRuntime, TranslateRequestPayload, TranslateChunkEvent, TranslateLang, TranslatePrivacyDivert, TranslateMemoryInfo, TranslationRecord, GlossaryTerm, ImageGeneratePayload, ImageResult, ImageListItem } from '../../shared/types'
 
 export function createRuntimeApi(IPC: typeof import('../../shared/types').IPC) {
   return {
@@ -25,7 +25,7 @@ export function createRuntimeApi(IPC: typeof import('../../shared/types').IPC) {
     translate: (
       payload: TranslateRequestPayload
     ): Promise<
-      | { ok: true; content: string; privacyDivert?: TranslatePrivacyDivert }
+      | { ok: true; content: string; privacyDivert?: TranslatePrivacyDivert; fromMemory?: TranslateMemoryInfo }
       | { ok: false; aborted: boolean; error: string }
     > =>
       ipcRenderer.invoke(IPC.TRANSLATE_RUN, payload),

@@ -3432,6 +3432,8 @@ export const ja = {
   'translate.exportBilingual': '対訳ドラフトをエクスポート',
   'translate.exportBilingualDone': '対訳ドラフトをエクスポートしました',
   'translate.exportBilingualFail': '対訳ドラフトのエクスポートに失敗しました。再試行してください。',
+  'translate.reuseMemory': '過去の訳文を再利用',
+  'translate.memoryReused': '過去の訳文を再利用しました（{provider} · {model}）',
   'image.noProvider': '利用可能なプロバイダーがありません',
   'image.ollamaHint': 'ローカルモデルは通常描画できません',
   'image.modelPlaceholder': '画像モデル、例: stabilityai/sd3.5',

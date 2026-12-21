@@ -503,4 +503,33 @@ describe('文档导入与双语稿导出', () => {
     await waitFor(() => expect(bodyText()).toContain('PROBE-译文'))
     expect(toastTexts().join('|')).toBe('')
   })
+
+  it('翻译记忆复用：默认开启并提示命中来源；取消勾选后请求不复用', async () => {
+    const payloads: any[] = []
+    await mountTranslate({
+      listProviders: () => [PROVIDER],
+      translate: (p: any) => {
+        payloads.push(p)
+        return {
+          ok: true,
+          content: 'PROBE-记忆译文',
+          fromMemory: { providerName: '旧服务商', model: 'old-model', createdAt: 1 }
+        }
+      }
+    })
+    await waitFor(() => expect(bodyText()).toContain(PROVIDER.name))
+    fireEvent.change(screen.getByPlaceholderText(L('translate.sourcePlaceholder')), {
+      target: { value: 'PROBE-记忆原文' }
+    })
+    fireEvent.click(screen.getByRole('button', { name: L('translate.run') }))
+    await waitFor(() => expect(bodyText()).toContain('PROBE-记忆译文'))
+    expect(payloads[0].reuseMemory).toBe(true)
+    expect(screen.getByTestId('translate-memory-note').textContent).toContain('旧服务商')
+    expect(screen.getByTestId('translate-memory-note').textContent).toContain('old-model')
+
+    fireEvent.click(screen.getByTestId('translate-reuse-memory'))
+    fireEvent.click(screen.getByRole('button', { name: L('translate.run') }))
+    await waitFor(() => expect(payloads).toHaveLength(2))
+    expect(payloads[1].reuseMemory).toBe(false)
+  })
 })
