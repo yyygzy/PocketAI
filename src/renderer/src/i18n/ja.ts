@@ -1246,6 +1246,8 @@ export const ja = {
   'agent.traceChangesTitle': '変更：{count} ファイル（追加 {added} · 変更 {modified} · 削除 {deleted}）',
   'agent.traceChangesNone': '今回、作業ディレクトリ内のファイル変更は見つかりませんでした',
   'agent.traceChangesDegraded': '今回の変更は記録されていません（{reason}）',
+  // 劣化時の診断：実スキャン件数と所要時間。どの閾値に達したか利用者が自分で確認できる
+  'agent.traceChangesDiag': '{files} 個のファイルをスキャン / {ms} ms',
   'agent.traceChangesReason.too-many-files': 'ディレクトリのファイル数が上限超過',
   'agent.traceChangesReason.too-many-bytes': '比較対象の内容量が上限超過',
   'agent.traceChangesReason.timeout': 'スキャンがタイムアウト',

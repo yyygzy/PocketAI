@@ -23,7 +23,7 @@ export interface WalkOptions {
   maxFiles?: number
   /** 绝对时间戳（Date.now() + 预算），到点即停 */
   deadlineMs?: number
-  /** 按目录名整棵跳过（任意层级）；数据健康不传，变更清单传 .git/node_modules */
+  /** 按目录名整棵跳过（任意层级）；数据健康不传，变更清单传 VCS/依赖/构建产物目录 */
   skipDirNames?: readonly string[]
 }
 

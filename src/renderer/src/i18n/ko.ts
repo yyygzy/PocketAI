@@ -1246,6 +1246,8 @@ export const ko = {
   'agent.traceChangesTitle': '변경: {count}개 파일 (추가 {added} · 수정 {modified} · 삭제 {deleted})',
   'agent.traceChangesNone': '이번에는 작업 디렉터리에서 파일 변경이 발견되지 않았습니다',
   'agent.traceChangesDegraded': '이번 변경은 기록되지 않았습니다({reason})',
+  // 저하 진단: 실제 스캔 파일 수와 소요 시간으로 어느 제한에 걸렸는지 사용자가 직접 확인
+  'agent.traceChangesDiag': '{files}개 파일 스캔 / {ms} ms',
   'agent.traceChangesReason.too-many-files': '디렉터리 파일 수 초과',
   'agent.traceChangesReason.too-many-bytes': '비교할 내용 총량 초과',
   'agent.traceChangesReason.timeout': '스캔 시간 초과',

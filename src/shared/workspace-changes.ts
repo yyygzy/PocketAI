@@ -53,6 +53,10 @@ export function parseWorkspaceChangeSet(raw: string | null | undefined): Workspa
         deleted: typeof counts?.deleted === 'number' ? counts.deleted : 0
       },
       scanMs: typeof v.scanMs === 'number' ? v.scanMs : 0,
+      ...(status === 'degraded' && typeof v.scannedFiles === 'number' &&
+        Number.isFinite(v.scannedFiles) && v.scannedFiles >= 0
+        ? { scannedFiles: v.scannedFiles }
+        : {}),
       ...(status === 'degraded' && reason ? { degradedReason: reason } : {})
     }
   } catch {

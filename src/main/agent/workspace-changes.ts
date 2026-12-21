@@ -21,8 +21,16 @@ import type {
   WorkspaceChangeDegradedReason
 } from '../../shared/types'
 
-/** 默认整棵跳过的目录：VCS 元数据与三方依赖不算"这次改了哪些用户文件"，也避免把闸门撑爆 */
-export const CHANGE_SET_SKIP_DIRS = ['.git', 'node_modules'] as const
+/**
+ * 默认整棵跳过的目录：VCS 元数据、三方依赖与构建产物都不算"这次改了哪些用户文件"，
+ * 也避免把慢盘上的文件数撑爆（2026-12-21 本机实测 statSync ≈0.9 ms/文件，800 ms 只够约 700 文件）。
+ * 按目录名任意层级整棵跳过——同名源码目录也会被略过，属已声明盲区（与 .git/node_modules 同口径）。
+ */
+export const CHANGE_SET_SKIP_DIRS = [
+  '.git', 'node_modules',
+  'dist', 'out', 'build', '.cache', 'coverage', '.next', '.nuxt', 'target',
+  '__pycache__', '.venv', 'venv', '.turbo', '.parcel-cache'
+] as const
 
 /**
  * 闸门默认值。为什么是这些数：全部按"宁可这次不记录，也不拖慢/撑爆"取保守值。
@@ -32,15 +40,19 @@ export const CHANGE_SET_SKIP_DIRS = ['.git', 'node_modules'] as const
  *   1k 文件 ≈ 54 ms；5k ≈ 270 ms；10k ≈ 540 ms；25k ≈ 1.35 s；30k ≈ 1.63 s。
  * 结论：≤5k 文件的工作目录，这一步开销在 0.3 s 以内（可接受）；≥10k 已到"每步多半秒"，
  * 所以扫描范围必须先收窄到「confirm 且已批准」（自动放行的调用不再固定交这笔钱）。
- * （2026-11-06 在本机复测同一份代码得到 ≈0.44 ms/次 statSync、≈0.66–0.77 ms/文件，比上面的基线慢
- *  16–35 倍——属环境异常（根因未实证），不作为取值基线；它的后果由耗时闸兜住：整次降级，不会拖死。）
- * 剩下一道闸门的选择：
- *   · `scanBudgetMs=800` 是**单次扫描**的硬上限（两扫最坏 1.6 s），按 0.027 ms/文件 折算
- *     约覆盖 29.6k 文件；它同时兜住"慢盘上同样文件数更贵"的情况；
- *   · `maxScanFiles=25_000` 是"我们打算支持多大工作目录"的口径：25k × 0.027 ≈ 675 ms，
- *     留在 800 ms 预算内、还有 125 ms 余量，且条目 Map 内存约 3–4 MB。
- *     原先的 20,000 落在预算容量之下，会让 20k–25k 的仓库**只因为文件数**先降级，
- *     而时间闸明明还装得下——两闸重叠处取"时间闸主导、文件数闸兜内存"。
+ *
+ * 2026-12-21 本机复测（三次稳定、非冷缓存）：statSync ≈0.87–0.90 ms/文件（比基线慢约 33×），
+ * readdirSync 81 目录 103 ms（≈1.27 ms/目录，属正常）。并发 8–16 路可降到 ≈0.30 ms/文件。
+ * 根因未实证为代码问题 ⇒ 取值不跟着环境改：慢盘上 800 ms 只够约 700–730 文件，
+ * `maxScanFiles=25_000` 在这类机器上实际不可达，先撞的是耗时闸。这是**已知环境代价**，
+ * 表现是功能在这类机器上频繁降级；降级时把实测 `scanMs` / `scannedFiles` 带进 reason 供自证。
+ * 降级的语义仍是"整次不记录、不拖死"，不拼半份清单。
+ *
+ * 两闸的分工（2026-12-21 修正旧注"25k 留在 800 ms 预算内"的失真说法）：
+ *   · `scanBudgetMs=800` 是**单次扫描**的硬上限（两扫最坏 1.6 s），按真实墙钟计时，慢盘上由它先触发；
+ *   · `maxScanFiles=25_000` 是"快盘基线下打算支持多大工作目录"的口径：25k × 0.027 ≈ 675 ms，
+ *     在快盘上确实留有余量；慢盘上它退居内存/规模兜底（条目 Map 约 3–4 MB），不再声称"预算内"。
+ *     两闸重叠处取"时间闸主导、文件数闸兜规模/内存"。
  */
 export const CHANGE_SET_LIMITS = {
   /** 单次遍历最多数多少个文件；工作目录超过这个量级时整次不记录 */
@@ -222,8 +234,19 @@ function countOf(entries: WorkspaceChangeEntry[]): WorkspaceChangeSet['counts'] 
   return counts
 }
 
-function degraded(reason: WorkspaceChangeDegradedReason, scanMs: number): WorkspaceChangeSet {
-  return { status: 'degraded', entries: [], counts: { added: 0, modified: 0, deleted: 0 }, scanMs, degradedReason: reason }
+function degraded(
+  reason: WorkspaceChangeDegradedReason,
+  scanMs: number,
+  scannedFiles = 0
+): WorkspaceChangeSet {
+  return {
+    status: 'degraded',
+    entries: [],
+    counts: { added: 0, modified: 0, deleted: 0 },
+    scanMs,
+    scannedFiles,
+    degradedReason: reason
+  }
 }
 
 /**
@@ -233,18 +256,20 @@ function degraded(reason: WorkspaceChangeDegradedReason, scanMs: number): Worksp
 export function finishWorkspaceChangeAudit(audit: WorkspaceChangeAudit): WorkspaceChangeSet {
   const { root, limits, before } = audit
 
-  if (before.status === 'failed') return degraded('before-scan-failed', before.ms)
-  if (before.status === 'too-many-files') return degraded('too-many-files', before.ms)
-  if (before.status === 'timeout') return degraded('timeout', before.ms)
+  if (before.status === 'failed') return degraded('before-scan-failed', before.ms, before.files.size)
+  if (before.status === 'too-many-files') return degraded('too-many-files', before.ms, before.files.size)
+  if (before.status === 'timeout') return degraded('timeout', before.ms, before.files.size)
 
   const after = scanTree(root, limits, limits.scanBudgetMs)
-  if (after.status === 'failed') return degraded('after-scan-failed', before.ms + after.ms)
-  if (after.status === 'too-many-files') return degraded('too-many-files', before.ms + after.ms)
-  if (after.status === 'timeout') return degraded('timeout', before.ms + after.ms)
+  // 失败那次的 files 可能为空；取两扫较大值作为"这次实际扫到多少文件"的诊断数
+  const scannedFiles = Math.max(before.files.size, after.files.size)
+  if (after.status === 'failed') return degraded('after-scan-failed', before.ms + after.ms, scannedFiles)
+  if (after.status === 'too-many-files') return degraded('too-many-files', before.ms + after.ms, scannedFiles)
+  if (after.status === 'timeout') return degraded('timeout', before.ms + after.ms, scannedFiles)
 
   const diff = diffTrees(root, before.files, after.files, limits)
   const scanMs = Date.now() - audit.startedAt
-  if (diff.reason) return degraded(diff.reason, scanMs)
+  if (diff.reason) return degraded(diff.reason, scanMs, scannedFiles)
 
   return {
     status: 'ok',
@@ -258,7 +283,7 @@ export function finishWorkspaceChangeAudit(audit: WorkspaceChangeAudit): Workspa
 export function serializeWorkspaceChangeSet(cs: WorkspaceChangeSet, limits: ChangeSetLimits = CHANGE_SET_LIMITS): string {
   const json = JSON.stringify(cs)
   if (json.length <= limits.maxJsonChars) return json
-  return JSON.stringify(degraded('too-many-changes', cs.scanMs))
+  return JSON.stringify(degraded('too-many-changes', cs.scanMs, cs.scannedFiles))
 }
 
 /**
@@ -273,6 +298,7 @@ export function mergeWorkspaceChangeSets(
 ): WorkspaceChangeSet {
   let scanMs = 0
   for (const s of sets) scanMs += s.scanMs
+  const scannedFiles = sets.reduce((max, s) => Math.max(max, s.scannedFiles ?? 0), 0)
   const bad = sets.find((s) => s.status === 'degraded')
   // 形状上 degraded 必带原因（本模块所有产出都经过 degraded()）；万一没有也照原样不编造，
   // 只把它演进成整步降级
@@ -282,6 +308,7 @@ export function mergeWorkspaceChangeSets(
       entries: [],
       counts: { added: 0, modified: 0, deleted: 0 },
       scanMs,
+      scannedFiles,
       ...(bad.degradedReason ? { degradedReason: bad.degradedReason } : {})
     }
   }
@@ -291,7 +318,7 @@ export function mergeWorkspaceChangeSets(
     for (const e of s.entries) if (!firstSeen.has(e.path)) firstSeen.set(e.path, e)
   }
   const entries = [...firstSeen.values()]
-  if (entries.length > limits.maxChangedEntries) return degraded('too-many-changes', scanMs)
+  if (entries.length > limits.maxChangedEntries) return degraded('too-many-changes', scanMs, scannedFiles)
   return { status: 'ok', entries, counts: countOf(entries), scanMs }
 }
 

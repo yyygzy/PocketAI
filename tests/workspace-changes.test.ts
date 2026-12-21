@@ -17,6 +17,7 @@ import {
   type ChangeSetLimits
 } from '../src/main/agent/workspace-changes'
 import type { WorkspaceChangeSet } from '../src/shared/types'
+import { parseWorkspaceChangeSet } from '../src/shared/workspace-changes'
 
 let dir = ''
 
@@ -115,14 +116,24 @@ describe('变更检测', () => {
     expect(cs.entries[0]!.afterSha).toBeUndefined()
   })
 
-  it('默认跳过 .git / node_modules：写入这些目录不产生条目（属已声明盲区）', () => {
+  it('默认跳过 VCS / 依赖 / 构建产物目录：写入这些目录不产生条目（属已声明盲区）', () => {
     write('src/keep.ts', 'x')
     const audit = beginWorkspaceChangeAudit(dir)!
     write('node_modules/pkg/index.js', 'y'.repeat(100))
     write('.git/objects/aa', 'z')
+    // 2026-12-21：构建产物/缓存同样是文件数大头，整棵跳过以压低慢盘上的扫描量
+    for (const d of ['dist', 'out', 'build', '.cache', 'coverage', '.next', '.nuxt', 'target',
+      '__pycache__', '.venv', 'venv', '.turbo', '.parcel-cache']) {
+      write(`${d}/generated.js`, 'g')
+    }
     write('src/new.ts', 'n')
     const cs = finishWorkspaceChangeAudit(audit)
     expect(cs.entries.map((e) => e.path)).toEqual(['src/new.ts'])
+    // 嵌套任意层级也整棵跳过（skipDirNames 按目录名匹配，不限根层）
+    const nested = beginWorkspaceChangeAudit(dir)!
+    write('packages/app/dist/bundle.js', 'b')
+    const nestedCs = finishWorkspaceChangeAudit(nested)
+    expect(nestedCs.entries.map((e) => e.path)).toEqual([])
   })
 
   it('路径里的密钥形态也被脱敏（与 trace 参数同一套规则）', () => {
@@ -141,6 +152,8 @@ describe('三道闸：任一超限整次降级，不留半份清单', () => {
     const audit = beginWorkspaceChangeAudit(dir, limits({ maxScanFiles: 2 }))!
     const cs = finishWorkspaceChangeAudit(audit)
     expect(cs).toMatchObject({ status: 'degraded', degradedReason: 'too-many-files', entries: [] })
+    // 诊断数：前扫撞闸时也带实测文件数（不是 undefined/0）
+    expect(typeof cs.scannedFiles).toBe('number')
   })
 
   it('哈希总字节超限 ⇒ degraded too-many-bytes，entries 为空', () => {
@@ -155,6 +168,7 @@ describe('三道闸：任一超限整次降级，不留半份清单', () => {
     const audit = beginWorkspaceChangeAudit(dir, limits({ scanBudgetMs: -1 }))!
     const cs = finishWorkspaceChangeAudit(audit)
     expect(cs).toMatchObject({ status: 'degraded', degradedReason: 'timeout', entries: [] })
+    expect(typeof cs.scannedFiles).toBe('number')
   })
 
   it('变更条数超限 ⇒ degraded too-many-changes，不截断成前 N 条', () => {
@@ -249,5 +263,31 @@ describe('单步聚合：多条已批准的调用 → 一份清单', () => {
 
   it('既无已批准调用、也无自动放行的目标工具 ⇒ undefined（NULL＝没这一步的事）', () => {
     expect(buildStepChangeSet([], false)).toBeUndefined()
+  })
+
+  it('降级诊断 scannedFiles 穿过 serialize / parse 与聚合，供 UI 自证撞闸', () => {
+    const cs = set([], {
+      status: 'degraded',
+      degradedReason: 'timeout',
+      scanMs: 812,
+      scannedFiles: 735
+    })
+    const parsed = parseWorkspaceChangeSet(serializeWorkspaceChangeSet(cs))!
+    expect(parsed).toMatchObject({ status: 'degraded', degradedReason: 'timeout', scanMs: 812, scannedFiles: 735 })
+
+    const merged = mergeWorkspaceChangeSets([set([]), cs])
+    expect(merged).toMatchObject({ status: 'degraded', degradedReason: 'timeout', scannedFiles: 735 })
+
+    // ok 态不带诊断字段
+    const ok = parseWorkspaceChangeSet(serializeWorkspaceChangeSet(set([])))
+    expect(ok!.scannedFiles).toBeUndefined()
+  })
+
+  it('parse 对脏 scannedFiles 不采信（负数/NaN/非数字一律丢掉）', () => {
+    const base = { status: 'degraded', entries: [], counts: { added: 0, modified: 0, deleted: 0 }, scanMs: 1, degradedReason: 'timeout' }
+    for (const bad of [-1, '735', null, {}]) {
+      const parsed = parseWorkspaceChangeSet(JSON.stringify({ ...base, scannedFiles: bad }))!
+      expect(parsed.scannedFiles).toBeUndefined()
+    }
   })
 })

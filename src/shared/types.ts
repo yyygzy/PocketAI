@@ -1743,8 +1743,13 @@ export interface WorkspaceChangeSet {
   status: 'ok' | 'degraded'
   entries: WorkspaceChangeEntry[]
   counts: { added: number; modified: number; deleted: number }
-  /** 前扫 + 后扫的实际耗时（毫秒） */
+  /** 前扫 + 后扫的实际耗时（毫秒）；慢盘上撞闸时用于自证 */
   scanMs: number
+  /**
+   * 降级时实测扫到的文件数（before/after 两扫的较大值；失败那次按 0 计）。
+   * 只作诊断展示，不参与任何闸门判定；ok 态不写此字段。
+   */
+  scannedFiles?: number
   degradedReason?: WorkspaceChangeDegradedReason
 }
 

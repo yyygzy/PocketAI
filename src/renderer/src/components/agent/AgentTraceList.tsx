@@ -168,6 +168,14 @@ export const AgentTraceList: React.FC<AgentTraceListProps> = ({
                         {t('agent.traceChangesDegraded', {
                           reason: changes.degradedReason ? changeReasonText[changes.degradedReason] : ''
                         })}
+                        {changes.scannedFiles !== undefined && (
+                          <div className="mt-0.5 text-[11px]">
+                            {t('agent.traceChangesDiag', {
+                              files: changes.scannedFiles,
+                              ms: changes.scanMs
+                            })}
+                          </div>
+                        )}
                       </div>
                     ) : (
                       <>

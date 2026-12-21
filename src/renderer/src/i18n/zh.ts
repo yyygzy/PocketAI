@@ -1274,6 +1274,8 @@ export const zh = {
   'agent.traceChangesTitle': '变更：{count} 个文件（新增 {added} · 修改 {modified} · 删除 {deleted}）',
   'agent.traceChangesNone': '本次未发现工作目录内的文件变更',
   'agent.traceChangesDegraded': '本次未记录变更（{reason}）',
+  // 降级诊断：实测扫到的文件数与耗时，让用户能自己对照闸门判断是否撞线
+  'agent.traceChangesDiag': '已扫 {files} 个文件 / 耗时 {ms} ms',
   'agent.traceChangesReason.too-many-files': '目录文件数超限',
   'agent.traceChangesReason.too-many-bytes': '需比对的内容总量超限',
   'agent.traceChangesReason.timeout': '扫描超时',

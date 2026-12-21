@@ -1273,6 +1273,8 @@ export const en = {
   'agent.traceChangesTitle': 'Changes: {count} files ({added} added · {modified} modified · {deleted} deleted)',
   'agent.traceChangesNone': 'No file changes found in the working directory this run',
   'agent.traceChangesDegraded': 'Changes not recorded this run ({reason})',
+  // Degradation diagnostics: actual files scanned and elapsed time, so users can tell which gate tripped
+  'agent.traceChangesDiag': 'Scanned {files} files / {ms} ms',
   'agent.traceChangesReason.too-many-files': 'directory file count over limit',
   'agent.traceChangesReason.too-many-bytes': 'content size to compare over limit',
   'agent.traceChangesReason.timeout': 'scan timed out',
