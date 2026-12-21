@@ -49,6 +49,10 @@ export const IPC_FAIL_TEXT_KEYS: Record<string, string> = {
   CHAT_BUSY: 'chat.errBusy',
   GLOSSARY_TERM_EMPTY: 'translate.glossaryTermEmpty',
   GLOSSARY_LANG_INVALID: 'translate.glossaryLangInvalid',
+  GLOSSARY_DUPLICATE: 'translate.glossaryDuplicate',
+  GLOSSARY_NOT_FOUND: 'translate.glossaryNotFound',
+  GLOSSARY_IMPORT_INVALID: 'translate.glossaryImportInvalid',
+  DOCUMENT_IMPORT_EMPTY: 'translate.importDocumentEmpty',
   // 插队赶在运行结束之后（V4-Iter-238）：那句中文留给日志，界面只说"没被收下、还在条上"
   RUN_NOT_FOUND: 'agent.interjectRunEnded',
   // 同会话并发起两轮（P2 / V4-Iter-459）：引擎侧兜底守卫，明确告诉被拒的一方而不是静默丢弃

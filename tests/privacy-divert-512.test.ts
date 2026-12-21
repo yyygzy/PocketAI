@@ -50,7 +50,11 @@ vi.mock('../src/main/logger', () => ({
   createLogger: () => ({ info: () => {}, warn: () => {}, error: () => {}, debug: () => {} })
 }))
 
-import { resolvePrivacyImageLocalTarget, resolvePrivacyLocalTarget } from '../src/main/agent/privacy-divert'
+import {
+  resolvePrivacyDivert,
+  resolvePrivacyImageLocalTarget,
+  resolvePrivacyLocalTarget
+} from '../src/main/agent/privacy-divert'
 
 beforeEach(() => {
   s.enabled = false
@@ -59,6 +63,62 @@ beforeEach(() => {
   s.result = null
   s.imageCalls.length = 0
   s.imageResult = null
+})
+
+describe('resolvePrivacyDivert（区分未触发/改走本地/本地接不了）', () => {
+  const localTarget = {
+    target: { providerId: 'ollama-1', model: 'qwen-local' },
+    tier: 'entry',
+    reasonCode: 'privacy_sensitive_to_local' as const,
+    reason: '隐私命中'
+  }
+
+  it('开关关闭 ⇒ none，不进入本地门禁判定', () => {
+    expect(resolvePrivacyDivert({ userInput: '身份证号 110105199003071234' })).toEqual({
+      status: 'none'
+    })
+    expect(s.calls).toHaveLength(0)
+  })
+
+  it('开关开启但未命中敏感内容 ⇒ none，不调用本地门禁', () => {
+    s.enabled = true
+    s.result = localTarget
+    expect(resolvePrivacyDivert({ userInput: '普通文本，没有敏感信息' })).toEqual({ status: 'none' })
+    expect(s.calls).toHaveLength(0)
+  })
+
+  it('命中敏感内容且本地可承接 ⇒ diverted，带命中标签与本地目标', () => {
+    s.enabled = true
+    s.result = localTarget
+    const r = resolvePrivacyDivert({ userInput: '帮我看看 13800138000' })
+    expect(r).toEqual({ status: 'diverted', target: localTarget, signalLabel: '手机号' })
+    expect(s.calls).toHaveLength(1)
+  })
+
+  it('命中敏感内容但本地门禁不过 ⇒ blocked，带命中标签（调用方须硬失败）', () => {
+    s.enabled = true
+    s.result = null
+    const r = resolvePrivacyDivert({ userInput: '身份证号 110105199003071234' })
+    expect(r).toEqual({ status: 'blocked', signalLabel: '身份证号' })
+    expect(s.calls).toHaveLength(1)
+  })
+
+  it('配置读取异常 ⇒ 按 none 处理', () => {
+    s.enabled = true
+    s.throwOnRead = true
+    expect(resolvePrivacyDivert({ userInput: '身份证号 110105199003071234' })).toEqual({
+      status: 'none'
+    })
+    expect(s.calls).toHaveLength(0)
+  })
+
+  it('resolvePrivacyLocalTarget 只认 diverted：blocked 时返回 null', () => {
+    s.enabled = true
+    s.result = null
+    expect(resolvePrivacyLocalTarget({ userInput: '身份证号 110105199003071234' })).toBeNull()
+    s.result = localTarget
+    expect(resolvePrivacyLocalTarget({ userInput: '身份证号 110105199003071234' })).toBe(localTarget)
+  })
 })
 
 describe('resolvePrivacyLocalTarget', () => {

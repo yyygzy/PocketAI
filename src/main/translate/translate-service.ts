@@ -7,12 +7,16 @@
 //  - 支持 AbortController 中途停止；
 //  - 翻译成功后写入历史表（停止/失败不写）。
 import { providerManager } from '../providers/manager'
-import { resolvePrivacyLocalTarget } from '../agent/privacy-divert'
+import { resolvePrivacyDivert } from '../agent/privacy-divert'
+import { resolveContextWindow } from '../agent/model-window-prefs'
+import { estimateTokens } from '../agent/token-estimate'
 import { errMsg, isAbortError } from '../error'
 import { translationRepo } from '../db/repositories/translation.repo'
+import { isLoopbackHost, urlHost } from '../../shared/url-policy'
 import type {
   GlossaryTerm,
   TranslateLang,
+  TranslatePrivacyDivert,
   TranslateRequestPayload,
   TranslateStyle
 } from '../../shared/types'
@@ -20,7 +24,7 @@ import { translateRequestSchema } from '../../shared/schemas/translate'
 
 /** 翻译结果（IPC 直接返回给渲染端） */
 export type TranslateResult =
-  | { ok: true; content: string }
+  | { ok: true; content: string; privacyDivert?: TranslatePrivacyDivert }
   | { ok: false; aborted: boolean; error: string }
 
 /** 语言代码 → 提示词内使用的中文名称（提示词保持中文，独立于 UI i18n） */
@@ -51,7 +55,8 @@ export type TranslateChunkEmitter = (requestId: string, delta: string) => void
 /**
  * 按当前语向筛出真正会注入提示词的术语（导出便于走查）。
  * 旧数据 sourceLang='auto' 且 targetLang=''（或目标与当前一致）视为全局通配；
- * 新条目必须源/目标都精确匹配。源语言为 auto 时只认旧全局条目，避免误用显式条目。
+ * 新条目必须源/目标都精确匹配。源语言为 auto 时无法按源语过滤：
+ * 保留旧全局条目，并纳入所有目标语匹配的新条目（否则默认 auto→en 下新建术语永不生效）。
  */
 export function selectGlossaryForPair(
   terms: GlossaryTerm[],
@@ -60,7 +65,7 @@ export function selectGlossaryForPair(
 ): GlossaryTerm[] {
   const legacy = (g: GlossaryTerm) =>
     g.sourceLang === 'auto' && (!g.targetLang || g.targetLang === targetLang)
-  if (sourceLang === 'auto') return terms.filter(legacy)
+  if (sourceLang === 'auto') return terms.filter((g) => legacy(g) || g.targetLang === targetLang)
   return terms.filter(
     (g) => legacy(g) || (g.sourceLang === sourceLang && g.targetLang === targetLang)
   )
@@ -135,6 +140,93 @@ export function buildUserMessage(text: string): string {
 /** 进行中的翻译请求：requestId → AbortController */
 const controllers = new Map<string, AbortController>()
 
+/** 单块输入至少保留的 token 预算（窗口极小或提示词极长时的兜底，避免切出空块） */
+const MIN_CHUNK_INPUT_TOKENS = 64
+/** 用户消息定界与角色开销的保守预留 */
+const CHUNK_WRAPPER_OVERHEAD_TOKENS = 64
+/** 断点优先级：段落 > 换行 > 句末标点 > 空白 */
+const BOUNDARY_PATTERNS: RegExp[] = [/\n{2,}/g, /\n/g, /[。！？；.!?;]\s*/g, /\s+/g]
+
+/** 切块结果：text 为发给模型的本块正文，separatorAfter 为块间原始分隔符（合并译文时原样补回） */
+export interface TextChunk {
+  text: string
+  separatorAfter: string
+}
+
+/** 二分找「估算 token 不超过预算」的最大前缀长度（前缀越长 token 只增不减） */
+function maxPrefixWithinTokens(text: string, budgetTokens: number): number {
+  let lo = 1
+  let hi = text.length
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2)
+    if (estimateTokens(text.slice(0, mid)) <= budgetTokens) lo = mid
+    else hi = mid - 1
+  }
+  return lo
+}
+
+/** 在 cut 之前找最近的天然断点；找不到（或太靠前）就硬切在 cut */
+function findNaturalBoundary(text: string, cut: number): number {
+  const minCut = Math.max(1, Math.floor(cut * 0.5))
+  for (const re of BOUNDARY_PATTERNS) {
+    re.lastIndex = 0
+    let last = -1
+    let m: RegExpExecArray | null
+    while ((m = re.exec(text)) !== null) {
+      const end = m.index + m[0].length
+      if (end > cut) break
+      if (end >= minCut) last = end
+      if (m[0].length === 0) re.lastIndex++
+    }
+    if (last > 0) return last
+  }
+  return cut
+}
+
+/**
+ * 按 token 预算把待译文本切成若干块。
+ * 文本本身不超过预算时原样返回单块；块间分隔符另存，合并译文时原样补回，
+ * 保证长文本翻译后的段落/换行结构不被拼接吃掉。
+ */
+export function splitTextIntoChunks(text: string, budgetTokens: number): TextChunk[] {
+  if (budgetTokens <= 0 || estimateTokens(text) <= budgetTokens) {
+    return [{ text, separatorAfter: '' }]
+  }
+  const chunks: TextChunk[] = []
+  let rest = text
+  while (rest.length > 0) {
+    if (estimateTokens(rest) <= budgetTokens) {
+      chunks.push({ text: rest, separatorAfter: '' })
+      break
+    }
+    const cut = findNaturalBoundary(rest, maxPrefixWithinTokens(rest, budgetTokens))
+    const piece = rest.slice(0, cut)
+    const tail = piece.match(/\s+$/)?.[0] ?? ''
+    const content = tail ? piece.slice(0, piece.length - tail.length) : piece
+    if (!content) {
+      // 整块只有空白：不单独发给模型，把空白并进上一块的分隔符
+      if (chunks.length > 0) chunks[chunks.length - 1]!.separatorAfter += piece
+      rest = rest.slice(cut)
+      continue
+    }
+    chunks.push({ text: content, separatorAfter: tail })
+    rest = rest.slice(cut)
+  }
+  return chunks
+}
+
+/** 单块输入预算：窗口扣掉提示词与包装开销后，一半留给输入、一半预留给译文输出 */
+export function computeChunkBudgetTokens(windowTokens: number, systemPromptTokens: number): number {
+  const usable = windowTokens - systemPromptTokens - CHUNK_WRAPPER_OVERHEAD_TOKENS
+  return Math.max(MIN_CHUNK_INPUT_TOKENS, Math.floor(usable / 2))
+}
+
+/** 本地端点（Ollama / 回环上的 LM Studio 等）不套云端内置窗口表，避免把 8k 本地模型当成 128k */
+function isLocalEndpoint(provider: { type?: string; baseUrl?: string }): boolean {
+  if (provider.type === 'ollama') return true
+  return isLoopbackHost(urlHost(provider.baseUrl ?? ''))
+}
+
 /** 发起一次翻译；流式增量通过 emit 广播，最终结果作为 IPC 返回值 */
 export async function runTranslate(
   payload: TranslateRequestPayload,
@@ -158,11 +250,17 @@ export async function runTranslate(
 
     // 路线④深化：隐私开关开启且待译文本或注入术语命中敏感内容、本地过硬门禁 ⇒ 本轮改走本地 Ollama
     // （只看隐私，不套「简单/复杂」策略：翻译是用户当场选的 provider，不该被策略改写）
-    const divert = resolvePrivacyLocalTarget({
+    const divertOutcome = resolvePrivacyDivert({
       userInput: payload.text,
       extraText: glossaryExtraText,
       currentProviderId: payload.providerId
     })
+    // 命中敏感内容但本地模型接不了：硬失败，绝不把原文发往云端（零 adapter 调用、零历史）
+    if (divertOutcome.status === 'blocked') {
+      return { ok: false, aborted: false, error: 'PRIVACY_LOCAL_UNAVAILABLE' }
+    }
+    const divert = divertOutcome.status === 'diverted' ? divertOutcome.target : null
+    const divertSignalLabel = divertOutcome.status === 'diverted' ? divertOutcome.signalLabel : ''
     const effectiveProviderId = divert?.target.providerId ?? payload.providerId
     const effectiveModel = divert?.target.model ?? payload.model
 
@@ -176,28 +274,51 @@ export async function runTranslate(
       glossary
     })
 
-    const result = await adapter.streamChat(
-      [
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: buildUserMessage(payload.text) }
-      ],
-      { model: effectiveModel, temperature: 0.3, signal: controller.signal },
-      {
-        onDelta: (delta) => {
-          if (delta) emit(payload.requestId, delta)
-        }
-      }
+    // 按实际承接模型的上下文窗口分块：长文本逐块翻译、流式拼接，块间原始分隔符原样补回
+    const windowTokens = resolveContextWindow(
+      effectiveProviderId,
+      effectiveModel,
+      !isLocalEndpoint(provider)
+    ).tokens
+    const chunkBudgetTokens = computeChunkBudgetTokens(
+      windowTokens,
+      estimateTokens(systemPrompt)
     )
+    const chunks = splitTextIntoChunks(payload.text, chunkBudgetTokens)
 
-    // 适配器可能延迟响应中止：await 返回后仍需复查，用户已停止就不写历史、不报成功
-    if (controller.signal.aborted) return { ok: false, aborted: true, error: '已停止' }
+    let content = ''
+    for (let i = 0; i < chunks.length; i++) {
+      const chunk = chunks[i]!
+      const result = await adapter.streamChat(
+        [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: buildUserMessage(chunk.text) }
+        ],
+        { model: effectiveModel, temperature: 0.3, signal: controller.signal },
+        {
+          onDelta: (delta) => {
+            if (delta) emit(payload.requestId, delta)
+          }
+        }
+      )
 
-    const content = (result.content ?? '').trim()
+      // 适配器可能延迟响应中止：await 返回后仍需复查，用户已停止就不继续下一块、不写历史、不报成功
+      if (controller.signal.aborted) return { ok: false, aborted: true, error: '已停止' }
+
+      content += (result.content ?? '').trim()
+      // 块间分隔符在下一块开始前先推给渲染端，保证流式显示与最终译文一致
+      if (i < chunks.length - 1 && chunk.separatorAfter) {
+        content += chunk.separatorAfter
+        emit(payload.requestId, chunk.separatorAfter)
+      }
+    }
+
+    const finalContent = content.trim()
 
     // 仅成功完成时写历史；用户停止或请求失败不写
     translationRepo.historyAdd({
       sourceText: payload.text,
-      targetText: content,
+      targetText: finalContent,
       sourceLang: payload.sourceLang,
       targetLang: payload.targetLang,
       style: payload.style,
@@ -206,7 +327,18 @@ export async function runTranslate(
       model: effectiveModel
     })
 
-    return { ok: true, content }
+    return divert
+      ? {
+          ok: true,
+          content: finalContent,
+          privacyDivert: {
+            providerId: effectiveProviderId,
+            providerName: provider.name,
+            model: effectiveModel,
+            signalLabel: divertSignalLabel
+          }
+        }
+      : { ok: true, content: finalContent }
   } catch (e) {
     return { ok: false, aborted: isAbortError(e), error: errMsg(e) }
   } finally {

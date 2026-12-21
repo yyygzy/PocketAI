@@ -1,6 +1,6 @@
 // preload IPC bridge：运行时与内容生成
 import { ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { OllamaRuntimeStatus, OllamaInstallEvent, DataMigrationProgress, OllamaPullEvent, SystemOneRequest, SystemOneResponse, PythonRuntime, NodeRuntime, TranslateRequestPayload, TranslateChunkEvent, TranslateLang, TranslationRecord, GlossaryTerm, ImageGeneratePayload, ImageResult, ImageListItem } from '../../shared/types'
+import type { OllamaRuntimeStatus, OllamaInstallEvent, DataMigrationProgress, OllamaPullEvent, SystemOneRequest, SystemOneResponse, PythonRuntime, NodeRuntime, TranslateRequestPayload, TranslateChunkEvent, TranslateLang, TranslatePrivacyDivert, TranslationRecord, GlossaryTerm, ImageGeneratePayload, ImageResult, ImageListItem } from '../../shared/types'
 
 export function createRuntimeApi(IPC: typeof import('../../shared/types').IPC) {
   return {
@@ -24,7 +24,10 @@ export function createRuntimeApi(IPC: typeof import('../../shared/types').IPC) {
     // ---------- 翻译 ----------
     translate: (
       payload: TranslateRequestPayload
-    ): Promise<{ ok: true; content: string } | { ok: false; aborted: boolean; error: string }> =>
+    ): Promise<
+      | { ok: true; content: string; privacyDivert?: TranslatePrivacyDivert }
+      | { ok: false; aborted: boolean; error: string }
+    > =>
       ipcRenderer.invoke(IPC.TRANSLATE_RUN, payload),
     abortTranslate: (requestId: string): Promise<{ ok: boolean }> =>
       ipcRenderer.invoke(IPC.TRANSLATE_ABORT, requestId),
@@ -36,7 +39,10 @@ export function createRuntimeApi(IPC: typeof import('../../shared/types').IPC) {
     listTranslations: (): Promise<TranslationRecord[]> => ipcRenderer.invoke(IPC.TRANSLATION_LIST),
     deleteTranslation: (id: string): Promise<{ ok: boolean }> =>
       ipcRenderer.invoke(IPC.TRANSLATION_DELETE, id),
-    clearTranslations: (): Promise<{ ok: boolean }> => ipcRenderer.invoke(IPC.TRANSLATION_CLEAR),
+    clearTranslations: (
+      lang?: string
+    ): Promise<{ ok: boolean; canceled?: boolean; error?: string }> =>
+      ipcRenderer.invoke(IPC.TRANSLATION_CLEAR, lang),
     listGlossary: (): Promise<GlossaryTerm[]> => ipcRenderer.invoke(IPC.GLOSSARY_LIST),
     saveGlossaryTerm: (input: {
       sourceTerm: string
@@ -44,8 +50,49 @@ export function createRuntimeApi(IPC: typeof import('../../shared/types').IPC) {
       sourceLang: Exclude<TranslateLang, 'auto'>
       targetLang: Exclude<TranslateLang, 'auto'>
     }): Promise<GlossaryTerm | { ok: false; error: string }> => ipcRenderer.invoke(IPC.GLOSSARY_SAVE, input),
+    updateGlossaryTerm: (
+      id: string,
+      input: {
+        sourceTerm: string
+        targetTerm: string
+        sourceLang: Exclude<TranslateLang, 'auto'>
+        targetLang: Exclude<TranslateLang, 'auto'>
+      }
+    ): Promise<GlossaryTerm | { ok: false; error: string }> =>
+      ipcRenderer.invoke(IPC.GLOSSARY_UPDATE, id, input),
     deleteGlossaryTerm: (id: string): Promise<{ ok: boolean }> =>
       ipcRenderer.invoke(IPC.GLOSSARY_DELETE, id),
+    exportGlossary: (): Promise<{
+      ok: boolean
+      canceled?: boolean
+      path?: string
+      count?: number
+      error?: string
+    }> => ipcRenderer.invoke(IPC.GLOSSARY_EXPORT),
+    importGlossary: (): Promise<{
+      ok: boolean
+      canceled?: boolean
+      imported?: number
+      skipped?: number
+      error?: string
+    }> => ipcRenderer.invoke(IPC.GLOSSARY_IMPORT),
+    importDocument: (): Promise<{
+      ok: boolean
+      canceled?: boolean
+      text?: string
+      truncated?: boolean
+      count?: number
+      error?: string
+    }> => ipcRenderer.invoke(IPC.TRANSLATE_IMPORT_DOCUMENT),
+    exportBilingual: (payload: {
+      sourceText: string
+      targetText: string
+      sourceLang: TranslateLang
+      targetLang: Exclude<TranslateLang, 'auto'>
+      style: 'standard' | 'fluent' | 'literal' | 'formal'
+      lang?: string
+    }): Promise<{ ok: boolean; canceled?: boolean; path?: string; error?: string }> =>
+      ipcRenderer.invoke(IPC.TRANSLATE_EXPORT_BILINGUAL, payload),
 
     // ---------- 绘图（图像生成） ----------
     generateImage: (payload: ImageGeneratePayload): Promise<ImageResult> =>

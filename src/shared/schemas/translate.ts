@@ -34,3 +34,25 @@ export const glossarySaveSchema = z.object({
   sourceLang: translateLangSchema.exclude(['auto']),
   targetLang: targetLangSchema
 })
+
+/** GLOSSARY_IMPORT 单条（宽松校验：跳过坏行，不整包失败） */
+export const glossaryImportItemSchema = z.object({
+  sourceTerm: z.string().trim().min(1).max(TRANSLATE_MAX_TERM_CHARS),
+  targetTerm: z.string().trim().min(1).max(TRANSLATE_MAX_TERM_CHARS),
+  sourceLang: translateLangSchema.exclude(['auto']),
+  targetLang: targetLangSchema
+})
+
+export const glossaryImportFileSchema = z.object({
+  terms: z.array(z.unknown())
+})
+
+/** TRANSLATE_EXPORT_BILINGUAL 入参：译文可能比原文略长，上限放宽到 5 倍 */
+export const bilingualExportSchema = z.object({
+  sourceText: z.string().max(TRANSLATE_MAX_TEXT_CHARS),
+  targetText: z.string().min(1).max(TRANSLATE_MAX_TEXT_CHARS * 5),
+  sourceLang: translateLangSchema,
+  targetLang: targetLangSchema,
+  style: translateStyleSchema,
+  lang: z.string().max(8).optional()
+})

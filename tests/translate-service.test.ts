@@ -16,7 +16,19 @@ const mocks = vi.hoisted(() => ({
   },
   histories: [] as unknown[],
   // 路线④深化：隐私分流（数据不出机）可操控返回值与归属记录
-  divertTarget: null as null | { target: { providerId: string; model: string } },
+  divertOutcome: { status: 'none' } as
+    | { status: 'none' }
+    | {
+        status: 'diverted'
+        target: {
+          target: { providerId: string; model: string }
+          tier: string
+          reasonCode: 'privacy_sensitive_to_local'
+          reason: string
+        }
+        signalLabel: string
+      }
+    | { status: 'blocked'; signalLabel: string },
   privacyRequests: [] as Array<{ userInput: string; extraText?: string; currentProviderId: string }>,
   glossary: [] as Array<{
     id: string
@@ -28,7 +40,12 @@ const mocks = vi.hoisted(() => ({
   }>,
   adapterIds: [] as string[],
   models: [] as string[],
-  providerNames: {} as Record<string, string>
+  providerNames: {} as Record<string, string>,
+  providerTypes: {} as Record<string, string>,
+  providerBaseUrls: {} as Record<string, string>,
+  // 上下文窗口：默认足够大，长文本分块用例里再调小
+  windowTokens: 16384,
+  windowCalls: [] as Array<{ providerId: string; model: string; builtinAllowed: boolean }>
 }))
 
 vi.mock('../src/main/providers/manager', () => ({
@@ -37,13 +54,23 @@ vi.mock('../src/main/providers/manager', () => ({
       mocks.adapterIds.push(providerId)
       return mocks.adapter
     },
-    getRecord: (providerId: string) => ({ name: mocks.providerNames[providerId] ?? 'test' })
+    getRecord: (providerId: string) => ({
+      name: mocks.providerNames[providerId] ?? 'test',
+      type: mocks.providerTypes[providerId] ?? 'openai-compatible',
+      baseUrl: mocks.providerBaseUrls[providerId] ?? 'https://example.invalid/v1'
+    })
   }
 }))
 vi.mock('../src/main/agent/privacy-divert', () => ({
-  resolvePrivacyLocalTarget: (req: { userInput: string; extraText?: string; currentProviderId: string }) => {
+  resolvePrivacyDivert: (req: { userInput: string; extraText?: string; currentProviderId: string }) => {
     mocks.privacyRequests.push(req)
-    return mocks.divertTarget
+    return mocks.divertOutcome
+  }
+}))
+vi.mock('../src/main/agent/model-window-prefs', () => ({
+  resolveContextWindow: (providerId: string, model: string, builtinAllowed: boolean) => {
+    mocks.windowCalls.push({ providerId, model, builtinAllowed })
+    return { tokens: mocks.windowTokens, source: 'conservative' }
   }
 }))
 vi.mock('../src/main/db/repositories/translation.repo', () => ({
@@ -60,8 +87,10 @@ import {
   abortTranslate,
   buildSystemPrompt,
   buildUserMessage,
+  computeChunkBudgetTokens,
   runTranslate,
-  selectGlossaryForPair
+  selectGlossaryForPair,
+  splitTextIntoChunks
 } from '../src/main/translate/translate-service'
 import type { GlossaryTerm } from '../src/shared/types'
 
@@ -109,8 +138,14 @@ describe('selectGlossaryForPair — 术语按语向注入', () => {
     ])
   })
 
-  it('源语言为 auto 时只认旧全局条目，不误用显式条目', () => {
-    expect(selectGlossaryForPair(terms, 'auto', 'en').map((g) => g.sourceTerm)).toEqual(['通用词'])
+  it('源语言为 auto 时无法按源语过滤：保留旧全局条目并纳入目标语匹配的新条目', () => {
+    expect(selectGlossaryForPair(terms, 'auto', 'en').map((g) => g.sourceTerm)).toEqual([
+      '通用词',
+      '中英词',
+      '反向词'
+    ])
+    // 目标语不匹配的新条目仍不注入
+    expect(selectGlossaryForPair(terms, 'auto', 'ja').map((g) => g.sourceTerm)).toEqual(['通用词'])
   })
 })
 
@@ -266,17 +301,29 @@ describe('翻译提示词：材料不是指令（本机 qwen2.5:1.5b 实测会�
 })
 
 describe('runTranslate — 隐私分流（数据不出机）', () => {
+  const divertedTo = (providerId: string, model: string) =>
+    ({
+      status: 'diverted',
+      target: {
+        target: { providerId, model },
+        tier: 'entry',
+        reasonCode: 'privacy_sensitive_to_local',
+        reason: '隐私命中'
+      },
+      signalLabel: '身份证号'
+    }) as const
+
   afterEach(() => {
-    mocks.divertTarget = null
+    mocks.divertOutcome = { status: 'none' }
     mocks.privacyRequests.length = 0
     mocks.glossary.length = 0
   })
 
-  it('命中敏感内容 ⇒ 改走本地 provider/model，历史按实际模型记', async () => {
+  it('命中敏感内容 ⇒ 改走本地 provider/model，历史按实际模型记，结果带实际路由', async () => {
     mocks.histories.length = 0
     mocks.adapterIds.length = 0
     mocks.models.length = 0
-    mocks.divertTarget = { target: { providerId: 'ollama-local', model: 'qwen2.5:3b-instruct-q4_K_M' } }
+    mocks.divertOutcome = divertedTo('ollama-local', 'qwen2.5:3b-instruct-q4_K_M')
     mocks.providerNames = { 'ollama-local': '本地 Ollama' }
     mocks.adapter = {
       streamChat: async (_messages: unknown, params: unknown) => {
@@ -300,6 +347,14 @@ describe('runTranslate — 隐私分流（数据不出机）', () => {
     )
 
     expect(r.ok).toBe(true)
+    if (r.ok) {
+      expect(r.privacyDivert).toEqual({
+        providerId: 'ollama-local',
+        providerName: '本地 Ollama',
+        model: 'qwen2.5:3b-instruct-q4_K_M',
+        signalLabel: '身份证号'
+      })
+    }
     expect(mocks.adapterIds, '敏感文本不得再发往用户选的云端').toEqual(['ollama-local'])
     expect(mocks.models).toEqual(['qwen2.5:3b-instruct-q4_K_M'])
     expect(mocks.histories[0]).toMatchObject({
@@ -307,6 +362,35 @@ describe('runTranslate — 隐私分流（数据不出机）', () => {
       providerName: '本地 Ollama',
       model: 'qwen2.5:3b-instruct-q4_K_M'
     })
+  })
+
+  it('命中敏感内容但本地模型接不了 ⇒ 硬失败、不发云端、不写历史', async () => {
+    mocks.histories.length = 0
+    mocks.adapterIds.length = 0
+    mocks.divertOutcome = { status: 'blocked', signalLabel: '身份证号' }
+    mocks.adapter = {
+      streamChat: async () => {
+        throw new Error('不应调用适配器')
+      }
+    }
+
+    const r = await runTranslate(
+      {
+        requestId: 'req-privacy-blocked',
+        providerId: 'p-cloud',
+        model: 'gpt-4o-mini',
+        sourceLang: 'zh',
+        targetLang: 'en',
+        style: 'standard',
+        text: '我的身份证号是110105199003071234',
+        glossaryEnabled: false
+      },
+      () => {}
+    )
+
+    expect(r).toEqual({ ok: false, aborted: false, error: 'PRIVACY_LOCAL_UNAVAILABLE' })
+    expect(mocks.adapterIds, '本地接不了时不得退回云端').toEqual([])
+    expect(mocks.histories).toEqual([])
   })
 
   it('命中敏感术语 ⇒ 只把本语向会注入的术语一起送进隐私判定并改走本地', async () => {
@@ -321,7 +405,7 @@ describe('runTranslate — 隐私分流（数据不出机）', () => {
         ['不相关词', 'unused', 'ja', 'en']
       ])
     )
-    mocks.divertTarget = { target: { providerId: 'ollama-local', model: 'qwen2.5:3b' } }
+    mocks.divertOutcome = divertedTo('ollama-local', 'qwen2.5:3b')
     mocks.providerNames = { 'ollama-local': '本地 Ollama' }
     mocks.adapter = {
       streamChat: async () => ({ content: '译文' })
@@ -377,6 +461,158 @@ describe('runTranslate — 用户停止后不得落库', () => {
     if (!r.ok) {
       expect(r.aborted).toBe(true)
     }
+    expect(mocks.histories).toHaveLength(0)
+  })
+})
+
+describe('长文本分块：按模型窗口切块、流式拼接并补回原始分隔符', () => {
+  afterEach(() => {
+    mocks.windowTokens = 16384
+    mocks.windowCalls.length = 0
+    mocks.histories.length = 0
+    mocks.adapterIds.length = 0
+    mocks.models.length = 0
+  })
+
+  it('文本不超过预算时原样单块（不切、不丢内容）', () => {
+    const text = '第一段。\n\n第二段。'
+    expect(splitTextIntoChunks(text, 1000)).toEqual([{ text, separatorAfter: '' }])
+  })
+
+  it('超长多段文本切成多块：每块不超预算、拼回后与原文逐字一致', () => {
+    const para = '这是一段用于测试分块的中文文本。'.repeat(8)
+    const text = Array.from({ length: 6 }, () => para).join('\n\n')
+    const budget = 80
+    const chunks = splitTextIntoChunks(text, budget)
+    expect(chunks.length).toBeGreaterThan(1)
+    // 拼回原文（块正文 + 块间分隔符）逐字一致
+    const rebuilt = chunks.map((c) => c.text + c.separatorAfter).join('')
+    expect(rebuilt).toBe(text)
+    for (const c of chunks) {
+      expect(c.text.length).toBeGreaterThan(0)
+      expect(c.text.length).toBeLessThanOrEqual(budget * 2)
+    }
+    // 切点落在段落边界时，分隔符被单独保存而不是塞进待译正文
+    expect(chunks.some((c) => c.separatorAfter === '\n\n')).toBe(true)
+  })
+
+  it('超长单段文本按句末断点切，句末标点留在正文里', () => {
+    const text = '这是一句完整的话。'.repeat(60)
+    const chunks = splitTextIntoChunks(text, 60)
+    expect(chunks.length).toBeGreaterThan(1)
+    for (const c of chunks) {
+      expect(c.text.endsWith('。')).toBe(true)
+    }
+    expect(chunks.map((c) => c.text + c.separatorAfter).join('')).toBe(text)
+  })
+
+  it('预算计算为译文预留一半窗口', () => {
+    expect(computeChunkBudgetTokens(8192, 300)).toBe(Math.floor((8192 - 300 - 64) / 2))
+    // 窗口极小也不会算出 0 或负数
+    expect(computeChunkBudgetTokens(100, 300)).toBe(64)
+  })
+
+  it('runTranslate 按窗口逐块请求：译文合并、分隔符补回、流式增量与最终结果一致', async () => {
+    const para = '这是长文本分块翻译测试的段落内容。'.repeat(10)
+    const text = Array.from({ length: 5 }, () => para).join('\n\n')
+    // 窗口小到必须分块：提示词约几百 token，预算落到 64 的下限附近
+    mocks.windowTokens = 400
+    mocks.histories.length = 0
+    mocks.adapterIds.length = 0
+    mocks.models.length = 0
+    const seenTexts: string[] = []
+    const emitted: string[] = []
+    mocks.adapter = {
+      streamChat: async (messages: unknown, params: unknown, cb: unknown) => {
+        const msgs = messages as Array<{ role: string; content: string }>
+        const user = msgs[1]!.content
+        seenTexts.push(user)
+        const out = `译${seenTexts.length}`
+        ;(cb as { onDelta?: (d: string) => void }).onDelta?.(out)
+        mocks.models.push(String((params as { model?: string })?.model ?? ''))
+        return { content: out }
+      }
+    }
+
+    const r = await runTranslate(
+      {
+        requestId: 'req-chunks',
+        providerId: 'p-1',
+        model: 'qwen2.5:1.5b-instruct',
+        sourceLang: 'zh',
+        targetLang: 'en',
+        style: 'standard',
+        text,
+        glossaryEnabled: false
+      },
+      (_id, delta) => emitted.push(delta)
+    )
+
+    expect(r.ok).toBe(true)
+    const chunkCount = seenTexts.length
+    expect(chunkCount).toBeGreaterThan(1)
+    // 每块只拿到本块正文，不重复发整篇
+    for (const t of seenTexts) expect(t.length).toBeLessThan(text.length)
+    if (r.ok) {
+      // 最终译文由各块译文 + 块间原始分隔符拼成，且与流式增量拼接完全一致
+      expect(r.content.startsWith('译1')).toBe(true)
+      expect(r.content).toContain('\n\n')
+      expect(emitted.join('')).toBe(r.content)
+      expect(mocks.histories[0]).toMatchObject({ targetText: r.content })
+    }
+    // 云端模型套内置窗口表
+    expect(mocks.windowCalls[0]!.builtinAllowed).toBe(true)
+  })
+
+  it('本地 provider 不套云端内置窗口表', async () => {
+    mocks.adapter = { streamChat: async () => ({ content: 'ok' }) }
+    mocks.providerNames = { 'ollama-1': '本地 Ollama' }
+    mocks.providerTypes = { 'ollama-1': 'ollama' }
+    await runTranslate(
+      {
+        requestId: 'req-local-window',
+        providerId: 'ollama-1',
+        model: 'qwen2.5:3b',
+        sourceLang: 'zh',
+        targetLang: 'en',
+        style: 'standard',
+        text: '你好',
+        glossaryEnabled: false
+      },
+      () => {}
+    )
+    expect(mocks.windowCalls[0]!.builtinAllowed).toBe(false)
+  })
+
+  it('分块中途用户停止：不继续下一块、不写历史、返回 aborted', async () => {
+    const para = '这是长文本分块翻译测试的段落内容。'.repeat(10)
+    const text = Array.from({ length: 5 }, () => para).join('\n\n')
+    mocks.windowTokens = 400
+    mocks.histories.length = 0
+    let calls = 0
+    mocks.adapter = {
+      streamChat: async () => {
+        calls++
+        if (calls === 1) abortTranslate('req-chunks-abort')
+        return { content: '部分译文' }
+      }
+    }
+    const r = await runTranslate(
+      {
+        requestId: 'req-chunks-abort',
+        providerId: 'p-1',
+        model: 'm',
+        sourceLang: 'zh',
+        targetLang: 'en',
+        style: 'standard',
+        text,
+        glossaryEnabled: false
+      },
+      () => {}
+    )
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.aborted).toBe(true)
+    expect(calls).toBe(1)
     expect(mocks.histories).toHaveLength(0)
   })
 })

@@ -30,7 +30,8 @@ describe('体检第三批：主进程高危动作闸门', () => {
 
   it('E3 清空翻译历史必须由主进程确认后才调用 historyClear', () => {
     const translate = src('ipc/handlers/translate.ts')
-    expect(translate).toMatch(/IPC\.TRANSLATION_CLEAR, async \(e\)/)
+    // 第二个参数是渲染端传入的界面语言（清空确认框四语本地化），闸门本身不变
+    expect(translate).toMatch(/IPC\.TRANSLATION_CLEAR, async \(e(?:,[^)]*)?\)/)
     expect(translate).toMatch(/dialog\.showMessageBox/)
     expect(translate).toMatch(/response !== 1/)
     expect(translate.indexOf('dialog.showMessageBox')).toBeLessThan(translate.indexOf('translationRepo.historyClear()'))

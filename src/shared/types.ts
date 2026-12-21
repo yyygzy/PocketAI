@@ -3305,6 +3305,15 @@ export interface TranslateChunkEvent {
   delta: string
 }
 
+/** 翻译因隐私敏感内容被自动改走本地时的实际路由信息（供渲染端提示） */
+export interface TranslatePrivacyDivert {
+  providerId: string
+  providerName: string
+  model: string
+  /** 命中的隐私信号短标签（不含原文） */
+  signalLabel: string
+}
+
 // ---------- 绘图（图像生成，v13 images 表） ----------
 /** 允许的生成尺寸（OpenAI Images 兼容取值域） */
 export const IMAGE_SIZES = ['512x512', '768x768', '1024x1024', '1024x1792', '1792x1024'] as const
@@ -4125,7 +4134,12 @@ export const IPC = {
   TRANSLATION_CLEAR: 'translation:clear',
   GLOSSARY_LIST: 'glossary:list',
   GLOSSARY_SAVE: 'glossary:save',
+  GLOSSARY_UPDATE: 'glossary:update',
   GLOSSARY_DELETE: 'glossary:delete',
+  GLOSSARY_EXPORT: 'glossary:export',
+  GLOSSARY_IMPORT: 'glossary:import',
+  TRANSLATE_IMPORT_DOCUMENT: 'translate:import-document',
+  TRANSLATE_EXPORT_BILINGUAL: 'translate:export-bilingual',
 
   // 绘图（图像生成）
   IMAGES_GENERATE: 'images:generate',

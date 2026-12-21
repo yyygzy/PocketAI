@@ -134,6 +134,31 @@ export const translationRepo = {
     return { ...input, id, createdAt: now }
   },
 
+  glossaryUpdate(
+    id: string,
+    input: {
+      sourceTerm: string
+      targetTerm: string
+      sourceLang: Exclude<TranslateLang, 'auto'>
+      targetLang: Exclude<TranslateLang, 'auto'>
+    }
+  ): GlossaryTerm | null {
+    const existing = dbService
+      .getHandle()
+      .prepare('SELECT created_at FROM translation_glossary WHERE id=?')
+      .get(id) as { created_at: number } | undefined
+    if (!existing) return null
+    dbService
+      .getHandle()
+      .prepare(
+        `UPDATE translation_glossary
+           SET source_term=?, target_term=?, source_lang=?, target_lang=?
+         WHERE id=?`
+      )
+      .run(input.sourceTerm, input.targetTerm, input.sourceLang, input.targetLang, id)
+    return { ...input, id, createdAt: existing.created_at }
+  },
+
   glossaryDelete(id: string): void {
     dbService.getHandle().prepare('DELETE FROM translation_glossary WHERE id=?').run(id)
   }

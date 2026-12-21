@@ -65,7 +65,7 @@ const fmtTime = (ms: number) => {
 }
 
 export const TranslateModule: React.FC = () => {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
   const toast = useToast()
 
   // ---------- 配置 ----------
@@ -86,6 +86,8 @@ export const TranslateModule: React.FC = () => {
   const [targetText, setTargetText] = useState('')
   const [runState, setRunState] = useState<RunState>('idle')
   const [errorMsg, setErrorMsg] = useState('')
+  /** 隐私敏感内容被自动改走本地时的提示（含实际承接模型）；新一轮翻译或回填历史时清空 */
+  const [privacyNote, setPrivacyNote] = useState('')
   /** 复制译文反馈（含剪贴板降级与定时器清理） */
   const { copied, copy: copyToClipboard } = useCopyFeedback()
   const { confirm, dialog } = useConfirm()
@@ -97,6 +99,8 @@ export const TranslateModule: React.FC = () => {
 
   // ---------- 历史 ----------
   const [history, setHistory] = useState<TranslationRecord[]>([])
+  /** 历史检索关键词（原文/译文/服务商/模型，忽略大小写） */
+  const [historyQuery, setHistoryQuery] = useState('')
   /** §269：历史那一读的两发（挂载与"翻译成功后刷新"）共用这一张脸——它们是同一份屏上数据，不是两发各挂一句 */
   const [historyUnread, setHistoryUnread] = useState<{ error?: string } | null>(null)
 
@@ -233,6 +237,7 @@ export const TranslateModule: React.FC = () => {
   const handleTranslate = useCallback(async () => {
     if (runningRef.current) return
     setErrorMsg('')
+    setPrivacyNote('')
 
     if (!sourceText.trim()) {
       setRunState('error')
@@ -261,35 +266,47 @@ export const TranslateModule: React.FC = () => {
     deltaBufRef.current = ''
     setTargetText('')
 
-    const result = await window.pocketai.translate({
-      requestId,
-      providerId,
-      model,
-      sourceLang,
-      targetLang,
-      style,
-      text: sourceText,
-      glossaryEnabled
-    })
+    try {
+      const result = await window.pocketai.translate({
+        requestId,
+        providerId,
+        model,
+        sourceLang,
+        targetLang,
+        style,
+        text: sourceText,
+        glossaryEnabled
+      })
 
-    runningRef.current = false
-    requestIdRef.current = null
-
-    if (result.ok) {
-      setTargetText(result.content)
-      setRunState('done')
-      reloadHistory()
-    } else if (result.aborted) {
-      setRunState('aborted')
-    } else {
+      if (result.ok) {
+        setTargetText(result.content)
+        setRunState('done')
+        if (result.privacyDivert) {
+          setPrivacyNote(t('translate.privacyDiverted', { model: result.privacyDivert.model }))
+        }
+        reloadHistory()
+      } else if (result.aborted) {
+        setRunState('aborted')
+      } else {
+        setRunState('error')
+        setErrorMsg(
+          result.error === 'EMPTY_TEXT'
+            ? t('translate.errEmpty')
+            : result.error === 'MISSING_CONFIG'
+              ? t('translate.errNoModel')
+              : result.error === 'PRIVACY_LOCAL_UNAVAILABLE'
+                ? t('translate.errPrivacyLocalUnavailable')
+                : t('translate.errRequest', { e: result.error })
+        )
+      }
+    } catch (e: unknown) {
+      // IPC 通道异常（主进程崩溃/窗口销毁等）：不能把界面永远卡在 running，统一落到可重试的错误态
       setRunState('error')
-      setErrorMsg(
-        result.error === 'EMPTY_TEXT'
-          ? t('translate.errEmpty')
-          : result.error === 'MISSING_CONFIG'
-            ? t('translate.errNoModel')
-            : t('translate.errRequest', { e: result.error })
-      )
+      setErrorMsg(t('translate.errRequest', { e: errText(e, '') }))
+      logIpcError('translate.run', e)
+    } finally {
+      runningRef.current = false
+      requestIdRef.current = null
     }
   }, [
     sourceText,
@@ -346,6 +363,52 @@ export const TranslateModule: React.FC = () => {
     void copyToClipboard(targetText)
   }, [copyToClipboard, targetText])
 
+  // ---------- 文档导入 / 双语稿导出 ----------
+  const handleImportDocument = useCallback(async () => {
+    try {
+      const r = await window.pocketai.importDocument()
+      if ('canceled' in r && r.canceled) return
+      if (hasIpcFailed(r)) {
+        toast.error(ipcFailureText(r, t) || t('translate.importDocumentEmpty'))
+        return
+      }
+      setSourceText(r.text ?? '')
+      setTargetText('')
+      setErrorMsg('')
+      setPrivacyNote('')
+      setRunState('idle')
+      if (r.truncated) {
+        toast.warning(t('translate.importDocumentTruncated', { max: TRANSLATE_MAX_TEXT_CHARS }))
+      }
+    } catch (e: unknown) {
+      toast.error(t('translate.importDocumentEmpty'))
+      logIpcError('translate.importDocument', e)
+    }
+  }, [t, toast])
+
+  const handleExportBilingual = useCallback(async () => {
+    if (!targetText) return
+    try {
+      const r = await window.pocketai.exportBilingual({
+        sourceText,
+        targetText,
+        sourceLang,
+        targetLang,
+        style,
+        lang
+      })
+      if ('canceled' in r && r.canceled) return
+      if (hasIpcFailed(r)) {
+        toast.error(ipcFailureText(r, t) || t('translate.exportBilingualFail'))
+        return
+      }
+      toast.success(t('translate.exportBilingualDone'))
+    } catch (e: unknown) {
+      toast.error(t('translate.exportBilingualFail'))
+      logIpcError('translate.exportBilingual', e)
+    }
+  }, [sourceText, targetText, sourceLang, targetLang, style, lang, t, toast])
+
   // ---------- 历史操作 ----------
   const handlePickHistory = useCallback((item: TranslationRecord) => {
     setSourceText(item.sourceText)
@@ -377,6 +440,7 @@ export const TranslateModule: React.FC = () => {
     setModel(item.model)
     setRunState('done')
     setErrorMsg('')
+    setPrivacyNote('')
   }, [])
 
   const handleDeleteHistory = useCallback(
@@ -396,14 +460,17 @@ export const TranslateModule: React.FC = () => {
 
   const handleClearHistory = useCallback(async () => {
     if (!(await confirm({ message: t('translate.history.clearConfirm'), danger: true }))) return
-    const r = await window.pocketai.clearTranslations()
+    // 把当前界面语言带给主进程：原生确认框按它出四语文案
+    const r = await window.pocketai.clearTranslations(lang)
+    // 主进程原生确认框点了取消：静默返回，不当成失败弹 toast
+    if ('canceled' in r && r.canceled) return
     // 成功回 `{ok:true}`：用 isIpcFail 会在这里提前 return，库清了但屏上还留着旧历史。
     if (hasIpcFailed(r)) {
       toast.error(ipcFailureText(r, t) || t('common.unknownError'))
       return
     }
     setHistory([])
-  }, [t, toast])
+  }, [t, toast, lang])
 
   // ---------- 术语表操作 ----------
   // 返回值是"有没有真的加上"：safeHandle 把失败转成** resolve 的 {ok:false} **，
@@ -435,6 +502,69 @@ export const TranslateModule: React.FC = () => {
     },
     [t, toast]
   )
+
+  const handleUpdateTerm = useCallback(
+    async (
+      id: string,
+      sourceTerm: string,
+      targetTermInput: string,
+      sourceLang: GlossaryLang,
+      targetLang: GlossaryLang
+    ): Promise<boolean> => {
+      const s = sourceTerm.trim()
+      const tgt = targetTermInput.trim()
+      if (!s || !tgt) return false
+      const term = await window.pocketai.updateGlossaryTerm(id, {
+        sourceTerm: s,
+        targetTerm: tgt,
+        sourceLang,
+        targetLang
+      })
+      if (isIpcFail(term)) {
+        toast.error(ipcFailureText(term, t) || t('common.unknownError'))
+        return false
+      }
+      setGlossary((prev) => prev.map((g) => (g.id === id ? term : g)))
+      return true
+    },
+    [t, toast]
+  )
+
+  const handleExportGlossary = useCallback(async () => {
+    try {
+      const r = await window.pocketai.exportGlossary()
+      if (r.canceled) return
+      if (hasIpcFailed(r)) {
+        toast.error(ipcFailureText(r, t) || t('translate.glossary.exportFail'))
+        return
+      }
+      toast.success(t('translate.glossary.exportDone', { n: r.count ?? glossary.length }))
+    } catch (e: unknown) {
+      toast.error(t('translate.glossary.exportFail'))
+      logIpcError('translate.exportGlossary', e)
+    }
+  }, [t, toast, glossary.length])
+
+  const handleImportGlossary = useCallback(async () => {
+    try {
+      const r = await window.pocketai.importGlossary()
+      if (r.canceled) return
+      if (hasIpcFailed(r)) {
+        toast.error(ipcFailureText(r, t) || t('translate.glossary.importFail'))
+        return
+      }
+      toast.success(
+        t('translate.glossary.importDone', {
+          imported: r.imported ?? 0,
+          skipped: r.skipped ?? 0
+        })
+      )
+      loadGlossary()
+    } catch (e: unknown) {
+      toast.error(t('translate.glossary.importFail'))
+      logIpcError('translate.importGlossary', e)
+    }
+  }, [t, toast, loadGlossary])
 
   const handleDeleteTerm = useCallback(async (id: string) => {
     if (!(await confirm({ message: t('translate.glossary.deleteConfirm'), danger: true }))) return
@@ -478,6 +608,17 @@ export const TranslateModule: React.FC = () => {
 
   const longText = sourceText.length > TRANSLATE_MAX_TEXT_CHARS / 2
 
+  /** 历史检索：原文/译文/服务商/模型任一命中即保留 */
+  const filteredHistory = useMemo(() => {
+    const q = historyQuery.trim().toLowerCase()
+    if (!q) return history
+    return history.filter((h) =>
+      [h.sourceText, h.targetText, h.providerName, h.model].some((s) =>
+        (s ?? '').toLowerCase().includes(q)
+      )
+    )
+  }, [history, historyQuery])
+
   return (
     <div className="flex h-full">
       {/* ---------- 左栏：翻译历史 ---------- */}
@@ -492,6 +633,17 @@ export const TranslateModule: React.FC = () => {
             {t('translate.history.clear')}
           </button>
         </div>
+        {history.length > 0 && (
+          <div className="px-3 py-2 border-b border-[var(--color-border)]">
+            <input
+              type="search"
+              className="input text-xs py-1 w-full"
+              placeholder={t('translate.history.searchPlaceholder')}
+              value={historyQuery}
+              onChange={(e) => setHistoryQuery(e.target.value)}
+            />
+          </div>
+        )}
         <div className="flex-1 overflow-y-auto">
           {/* §269：那句挂在历史本来要上屏的地方；重试键放在 alert 盒子**外面**（§268 的口径：盒子里的话会被算进句子的 textContent） */}
           {historyUnread && (
@@ -510,8 +662,12 @@ export const TranslateModule: React.FC = () => {
             <div className="p-4 text-xs text-center text-[var(--color-text-muted)]">
               {t('translate.history.empty')}
             </div>
+          ) : filteredHistory.length === 0 ? (
+            <div className="p-4 text-xs text-center text-[var(--color-text-muted)]">
+              {t('translate.history.noMatch')}
+            </div>
           ) : (
-            history.map((h) => (
+            filteredHistory.map((h) => (
               <div
                 key={h.id}
                 role="button"
@@ -536,6 +692,9 @@ export const TranslateModule: React.FC = () => {
                   </div>
                 </div>
                 <p className="text-xs truncate mt-0.5">{h.sourceText}</p>
+                <p className="text-[10px] truncate mt-0.5 text-[var(--color-text-muted)]">
+                  {h.providerName} · {h.model}
+                </p>
               </div>
             ))
           )}
@@ -656,9 +815,18 @@ export const TranslateModule: React.FC = () => {
               disabled={running}
               onChange={(e) => setSourceText(e.target.value)}
             />
-            <div className="px-3 py-1 border-t border-[var(--color-border)] text-[10px] text-[var(--color-text-muted)] text-right">
-              {t('translate.textCounter', { n: sourceText.length, max: TRANSLATE_MAX_TEXT_CHARS })}
-              {longText ? ` · ${t('translate.longTextHint')}` : ''}
+            <div className="px-3 py-1 border-t border-[var(--color-border)] flex items-center justify-between gap-2">
+              <button
+                className="btn-ghost text-[11px] py-0.5 px-1.5 disabled:opacity-40"
+                onClick={handleImportDocument}
+                disabled={running}
+              >
+                {t('translate.importDocument')}
+              </button>
+              <span className="text-[10px] text-[var(--color-text-muted)] text-right">
+                {t('translate.textCounter', { n: sourceText.length, max: TRANSLATE_MAX_TEXT_CHARS })}
+                {longText ? ` · ${t('translate.longTextHint')}` : ''}
+              </span>
             </div>
           </div>
           <div className="flex-1 flex flex-col rounded-md border border-[var(--color-border)] overflow-hidden bg-[var(--color-bg-secondary)]">
@@ -669,6 +837,16 @@ export const TranslateModule: React.FC = () => {
             </div>
           </div>
         </div>
+
+        {/* 隐私分流提示：敏感内容已改走本地模型 */}
+        {privacyNote && (
+          <div
+            data-testid="translate-privacy-note"
+            className="text-[11px] px-2 py-1 rounded bg-[var(--color-bg-secondary)] text-[var(--color-text-muted)] break-words"
+          >
+            {privacyNote}
+          </div>
+        )}
 
         {/* 状态/错误行 */}
         {runState === 'error' && errorMsg && (
@@ -700,7 +878,9 @@ export const TranslateModule: React.FC = () => {
               onClick={handleTranslate}
               disabled={enabledProviders.length === 0}
             >
-              {t('translate.run')}
+              {runState === 'error' || runState === 'aborted'
+                ? t('translate.retry')
+                : t('translate.run')}
             </button>
           )}
           <button
@@ -709,6 +889,13 @@ export const TranslateModule: React.FC = () => {
             disabled={!targetText}
           >
             {copied ? t('translate.copied') : t('translate.copy')}
+          </button>
+          <button
+            className="btn-ghost text-xs py-1.5 px-3 disabled:opacity-40"
+            onClick={handleExportBilingual}
+            disabled={!targetText || running}
+          >
+            {t('translate.exportBilingual')}
           </button>
           <span className="text-[11px] text-[var(--color-text-muted)]">
             {running
@@ -731,7 +918,10 @@ export const TranslateModule: React.FC = () => {
           defaultSourceLang={sourceLang === 'auto' ? 'zh' : sourceLang}
           defaultTargetLang={targetLang}
           onAdd={handleAddTerm}
+          onUpdate={handleUpdateTerm}
           onDelete={handleDeleteTerm}
+          onImport={handleImportGlossary}
+          onExport={handleExportGlossary}
           onClose={() => setGlossaryOpen(false)}
         />
       )}
@@ -741,7 +931,7 @@ export const TranslateModule: React.FC = () => {
   )
 }
 
-/** 术语表管理弹层：条目增删，遮罩点击关闭 */
+/** 术语表管理弹层：条目增删改、搜索/语向筛选、导入导出，遮罩点击关闭 */
 const GlossaryPanel: React.FC<{
   terms: GlossaryTerm[]
   /** §269：那一读失败时这块的「还没有术语条目」是第二张谎脸 ⇒ 让位给父级那份失败句（同一时刻只有一句、一颗键） */
@@ -756,27 +946,78 @@ const GlossaryPanel: React.FC<{
     sourceLang: GlossaryLang,
     targetLang: GlossaryLang
   ) => Promise<boolean>
+  onUpdate: (
+    id: string,
+    sourceTerm: string,
+    targetTerm: string,
+    sourceLang: GlossaryLang,
+    targetLang: GlossaryLang
+  ) => Promise<boolean>
   onDelete: (id: string) => Promise<void> | void
+  onImport: () => Promise<void> | void
+  onExport: () => Promise<void> | void
   onClose: () => void
-}> = ({ terms, failLine, langOptions, defaultSourceLang, defaultTargetLang, onAdd, onDelete, onClose }) => {
+}> = ({
+  terms,
+  failLine,
+  langOptions,
+  defaultSourceLang,
+  defaultTargetLang,
+  onAdd,
+  onUpdate,
+  onDelete,
+  onImport,
+  onExport,
+  onClose
+}) => {
   const { t } = useI18n()
   const [src, setSrc] = useState('')
   const [tgt, setTgt] = useState('')
   const [srcLang, setSrcLang] = useState<GlossaryLang>(defaultSourceLang)
   const [tgtLang, setTgtLang] = useState<GlossaryLang>(defaultTargetLang)
   const [addErr, setAddErr] = useState('')
+  const [query, setQuery] = useState('')
+  const [filterLang, setFilterLang] = useState('')
+  /** 非空＝正在编辑这条，提交走 onUpdate */
+  const [editingId, setEditingId] = useState<string | null>(null)
 
   const canAdd = src.trim().length > 0 && tgt.trim().length > 0
   const labelOf = (code: string) => langOptions.find((o) => o.value === code)?.label ?? code
+
+  const filteredTerms = terms.filter((g) => {
+    if (filterLang && g.targetLang !== filterLang) return false
+    const q = query.trim().toLowerCase()
+    if (!q) return true
+    return (
+      g.sourceTerm.toLowerCase().includes(q) || g.targetTerm.toLowerCase().includes(q)
+    )
+  })
+
+  const resetForm = () => {
+    setSrc('')
+    setTgt('')
+    setAddErr('')
+    setEditingId(null)
+  }
+
+  const startEdit = (g: GlossaryTerm) => {
+    setEditingId(g.id)
+    setSrc(g.sourceTerm)
+    setTgt(g.targetTerm)
+    setSrcLang(g.sourceLang === 'auto' ? defaultSourceLang : g.sourceLang)
+    setTgtLang((g.targetLang || defaultTargetLang) as GlossaryLang)
+    setAddErr('')
+  }
 
   // 成功后才清空输入框；失败保留用户输入并提示
   const submit = async () => {
     if (!canAdd) return
     try {
-      if (!(await onAdd(src, tgt, srcLang, tgtLang))) return
-      setSrc('')
-      setTgt('')
-      setAddErr('')
+      const ok = editingId
+        ? await onUpdate(editingId, src, tgt, srcLang, tgtLang)
+        : await onAdd(src, tgt, srcLang, tgtLang)
+      if (!ok) return
+      resetForm()
     } catch {
       setAddErr(t('translate.glossary.addFail'))
     }
@@ -793,9 +1034,42 @@ const GlossaryPanel: React.FC<{
       >
         <div className="px-4 py-3 border-b border-[var(--color-border)] flex items-center justify-between">
           <span className="text-sm font-medium">{t('translate.glossary.title')}</span>
-          <button className="btn-ghost text-xs py-0.5 px-2" onClick={onClose}>
-            ×
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              className="btn-ghost text-[11px] py-0.5 px-2"
+              onClick={() => void onImport()}
+            >
+              {t('translate.glossary.import')}
+            </button>
+            <button
+              className="btn-ghost text-[11px] py-0.5 px-2"
+              onClick={() => void onExport()}
+            >
+              {t('translate.glossary.export')}
+            </button>
+            <button className="btn-ghost text-xs py-0.5 px-2" onClick={onClose}>
+              ×
+            </button>
+          </div>
+        </div>
+
+        <div className="px-3 pt-3 flex items-center gap-1.5">
+          <input
+            type="search"
+            className="input text-xs py-1 flex-1 min-w-0"
+            placeholder={t('translate.glossary.searchPlaceholder')}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <Select
+            className="input text-xs py-1 w-auto"
+            value={filterLang}
+            onChange={setFilterLang}
+            options={[
+              { value: '', label: t('translate.glossary.filterAll') },
+              ...langOptions
+            ]}
+          />
         </div>
 
         <div className="flex-1 overflow-y-auto p-3 space-y-1">
@@ -807,8 +1081,12 @@ const GlossaryPanel: React.FC<{
                 {t('translate.glossary.empty')}
               </p>
             )
+          ) : filteredTerms.length === 0 ? (
+            <p className="text-xs text-center text-[var(--color-text-muted)] py-6">
+              {t('translate.glossary.noMatch')}
+            </p>
           ) : (
-            terms.map((g) => (
+            filteredTerms.map((g) => (
               <div
                 key={g.id}
                 className="group flex items-center justify-between text-xs px-2 py-1.5 rounded hover:bg-[var(--color-hover-overlay)]"
@@ -826,12 +1104,20 @@ const GlossaryPanel: React.FC<{
                     </span>
                   )}
                 </div>
-                <button
-                  className="opacity-0 group-hover:opacity-100 text-[var(--color-danger)] px-1"
-                  onClick={() => onDelete(g.id)}
-                >
-                  ×
-                </button>
+                <div className="flex items-center gap-0.5">
+                  <button
+                    className="opacity-0 group-hover:opacity-100 text-[var(--color-danger)] px-1"
+                    onClick={() => onDelete(g.id)}
+                  >
+                    ×
+                  </button>
+                  <button
+                    className="opacity-0 group-hover:opacity-100 text-[var(--color-text-muted)] px-1"
+                    onClick={() => startEdit(g)}
+                  >
+                    {t('translate.glossary.edit')}
+                  </button>
+                </div>
               </div>
             ))
           )}
@@ -875,8 +1161,16 @@ const GlossaryPanel: React.FC<{
               disabled={!canAdd}
               onClick={() => void submit()}
             >
-              {t('translate.glossary.add')}
+              {editingId ? t('translate.glossary.save') : t('translate.glossary.add')}
             </button>
+            {editingId && (
+              <button
+                className="btn-ghost text-xs py-1 px-2"
+                onClick={resetForm}
+              >
+                {t('common.cancel')}
+              </button>
+            )}
           </div>
         </div>
         {addErr && (
