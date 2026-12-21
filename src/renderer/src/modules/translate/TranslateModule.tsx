@@ -13,6 +13,7 @@ import type {
   TranslateStyle
 } from '../../../../shared/types'
 import { enabledModelsOf } from '../../../../shared/provider-models'
+import { TRANSLATE_MAX_TEXT_CHARS } from '../../../../shared/schemas/translate'
 import { useI18n } from '../../i18n'
 import { useCopyFeedback } from '../../hooks/useCopyFeedback'
 import { hasIpcFailed, ipcFailureText, ipcFailText, isIpcFail, logIpcError, reportIpcError } from '../../utils/ipc'
@@ -48,6 +49,9 @@ const TARGET_LANGS: Exclude<TranslateLang, 'auto'>[] = [
   'zh-TW'
 ]
 const STYLES: TranslateStyle[] = ['standard', 'fluent', 'literal', 'formal']
+
+/** 术语表新增时只接受明确语向，auto 仅用于旧数据的全局通配 */
+type GlossaryLang = Exclude<TranslateLang, 'auto'>
 
 const langKey = (code: string) => `translate.lang.${code}`
 const styleKey = (code: string) => `translate.style.${code}`
@@ -405,11 +409,21 @@ export const TranslateModule: React.FC = () => {
   // 返回值是"有没有真的加上"：safeHandle 把失败转成** resolve 的 {ok:false} **，
   // 面板那边只 catch 得住 reject ⇒ 不把这个布尔传出去，失败路径会照常清空输入框（V4-Iter-211）。
   const handleAddTerm = useCallback(
-    async (sourceTerm: string, targetTermInput: string): Promise<boolean> => {
+    async (
+      sourceTerm: string,
+      targetTermInput: string,
+      sourceLang: GlossaryLang,
+      targetLang: GlossaryLang
+    ): Promise<boolean> => {
       const s = sourceTerm.trim()
       const tgt = targetTermInput.trim()
       if (!s || !tgt) return false
-      const term = await window.pocketai.saveGlossaryTerm({ sourceTerm: s, targetTerm: tgt })
+      const term = await window.pocketai.saveGlossaryTerm({
+        sourceTerm: s,
+        targetTerm: tgt,
+        sourceLang,
+        targetLang
+      })
       // 记录型通道：safeHandle 把抛错转成 `{ok:false,error}` **返回值**而不是 rejection。
       // 不判就是把一个失败对象当词条 append 进列表——列表多出一行库里并不存在的词条。
       if (isIpcFail(term)) {
@@ -456,7 +470,13 @@ export const TranslateModule: React.FC = () => {
     </span>
   ) : null
 
-  const longText = sourceText.length > 50_000
+  // 目标语言选项与术语表单共用一份，避免语言名的第二份口径
+  const targetLangOptions = useMemo(
+    () => TARGET_LANGS.map((code) => ({ value: code, label: t(langKey(code)) })),
+    [t]
+  )
+
+  const longText = sourceText.length > TRANSLATE_MAX_TEXT_CHARS / 2
 
   return (
     <div className="flex h-full">
@@ -546,7 +566,7 @@ export const TranslateModule: React.FC = () => {
             value={targetLang}
             disabled={running}
             onChange={(v) => setTargetLang(v as Exclude<TranslateLang, 'auto'>)}
-            options={TARGET_LANGS.map((code) => ({ value: code, label: t(langKey(code)) }))}
+            options={targetLangOptions}
           />
 
           <span className="w-px h-4 bg-[var(--color-border)] mx-1" />
@@ -632,11 +652,12 @@ export const TranslateModule: React.FC = () => {
               className="flex-1 resize-none p-3 text-sm bg-transparent outline-none disabled:opacity-60"
               placeholder={t('translate.sourcePlaceholder')}
               value={sourceText}
+              maxLength={TRANSLATE_MAX_TEXT_CHARS}
               disabled={running}
               onChange={(e) => setSourceText(e.target.value)}
             />
             <div className="px-3 py-1 border-t border-[var(--color-border)] text-[10px] text-[var(--color-text-muted)] text-right">
-              {sourceText.length}
+              {t('translate.textCounter', { n: sourceText.length, max: TRANSLATE_MAX_TEXT_CHARS })}
               {longText ? ` · ${t('translate.longTextHint')}` : ''}
             </div>
           </div>
@@ -706,6 +727,9 @@ export const TranslateModule: React.FC = () => {
         <GlossaryPanel
           terms={glossary}
           failLine={glossaryFailLine}
+          langOptions={targetLangOptions}
+          defaultSourceLang={sourceLang === 'auto' ? 'zh' : sourceLang}
+          defaultTargetLang={targetLang}
           onAdd={handleAddTerm}
           onDelete={handleDeleteTerm}
           onClose={() => setGlossaryOpen(false)}
@@ -722,22 +746,34 @@ const GlossaryPanel: React.FC<{
   terms: GlossaryTerm[]
   /** §269：那一读失败时这块的「还没有术语条目」是第二张谎脸 ⇒ 让位给父级那份失败句（同一时刻只有一句、一颗键） */
   failLine: React.ReactNode
-  onAdd: (sourceTerm: string, targetTerm: string) => Promise<boolean>
+  /** 语言名与主控制行共用同一份，别在弹层里重抄一遍 */
+  langOptions: Array<{ value: string; label: string }>
+  defaultSourceLang: GlossaryLang
+  defaultTargetLang: GlossaryLang
+  onAdd: (
+    sourceTerm: string,
+    targetTerm: string,
+    sourceLang: GlossaryLang,
+    targetLang: GlossaryLang
+  ) => Promise<boolean>
   onDelete: (id: string) => Promise<void> | void
   onClose: () => void
-}> = ({ terms, failLine, onAdd, onDelete, onClose }) => {
+}> = ({ terms, failLine, langOptions, defaultSourceLang, defaultTargetLang, onAdd, onDelete, onClose }) => {
   const { t } = useI18n()
   const [src, setSrc] = useState('')
   const [tgt, setTgt] = useState('')
+  const [srcLang, setSrcLang] = useState<GlossaryLang>(defaultSourceLang)
+  const [tgtLang, setTgtLang] = useState<GlossaryLang>(defaultTargetLang)
   const [addErr, setAddErr] = useState('')
 
   const canAdd = src.trim().length > 0 && tgt.trim().length > 0
+  const labelOf = (code: string) => langOptions.find((o) => o.value === code)?.label ?? code
 
   // 成功后才清空输入框；失败保留用户输入并提示
   const submit = async () => {
     if (!canAdd) return
     try {
-      if (!(await onAdd(src, tgt))) return
+      if (!(await onAdd(src, tgt, srcLang, tgtLang))) return
       setSrc('')
       setTgt('')
       setAddErr('')
@@ -777,11 +813,19 @@ const GlossaryPanel: React.FC<{
                 key={g.id}
                 className="group flex items-center justify-between text-xs px-2 py-1.5 rounded hover:bg-[var(--color-hover-overlay)]"
               >
-                <span className="truncate">
-                  <span className="text-[var(--color-text)]">{g.sourceTerm}</span>
-                  <span className="mx-1.5 text-[var(--color-text-muted)]">=</span>
-                  <span>{g.targetTerm}</span>
-                </span>
+                <div className="flex flex-col min-w-0">
+                  <span className="truncate">
+                    <span className="text-[var(--color-text)]">{g.sourceTerm}</span>
+                    <span className="mx-1.5 text-[var(--color-text-muted)]">=</span>
+                    <span>{g.targetTerm}</span>
+                  </span>
+                  {/* 旧行是全局通配，不标语向；新行标明只对这一对语言生效 */}
+                  {(g.sourceLang !== 'auto' || g.targetLang) && (
+                    <span className="text-[10px] text-[var(--color-text-muted)]">
+                      {labelOf(g.sourceLang)} → {labelOf(g.targetLang || 'auto')}
+                    </span>
+                  )}
+                </div>
                 <button
                   className="opacity-0 group-hover:opacity-100 text-[var(--color-danger)] px-1"
                   onClick={() => onDelete(g.id)}
@@ -793,30 +837,47 @@ const GlossaryPanel: React.FC<{
           )}
         </div>
 
-        <div className="p-3 border-t border-[var(--color-border)] flex items-center gap-1.5">
-          <input
-            className="input text-xs py-1 flex-1 min-w-0"
-            placeholder={t('translate.glossary.sourcePlaceholder')}
-            value={src}
-            onChange={(e) => setSrc(e.target.value)}
-          />
-          <span className="text-[var(--color-text-muted)] text-xs">=</span>
-          <input
-            className="input text-xs py-1 flex-1 min-w-0"
-            placeholder={t('translate.glossary.targetPlaceholder')}
-            value={tgt}
-            onChange={(e) => setTgt(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.nativeEvent.isComposing && canAdd) void submit()
-            }}
-          />
-          <button
-            className="btn-primary text-xs py-1 px-3 disabled:opacity-40"
-            disabled={!canAdd}
-            onClick={() => void submit()}
-          >
-            {t('translate.glossary.add')}
-          </button>
+        <div className="p-3 border-t border-[var(--color-border)] flex flex-col gap-2">
+          <div className="flex items-center gap-1.5">
+            <Select
+              className="input text-xs py-1 flex-1 min-w-0"
+              value={srcLang}
+              onChange={(v) => setSrcLang(v as GlossaryLang)}
+              options={langOptions}
+            />
+            <span className="text-[var(--color-text-muted)] text-xs">→</span>
+            <Select
+              className="input text-xs py-1 flex-1 min-w-0"
+              value={tgtLang}
+              onChange={(v) => setTgtLang(v as GlossaryLang)}
+              options={langOptions}
+            />
+          </div>
+          <div className="flex items-center gap-1.5">
+            <input
+              className="input text-xs py-1 flex-1 min-w-0"
+              placeholder={t('translate.glossary.sourcePlaceholder')}
+              value={src}
+              onChange={(e) => setSrc(e.target.value)}
+            />
+            <span className="text-[var(--color-text-muted)] text-xs">=</span>
+            <input
+              className="input text-xs py-1 flex-1 min-w-0"
+              placeholder={t('translate.glossary.targetPlaceholder')}
+              value={tgt}
+              onChange={(e) => setTgt(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing && canAdd) void submit()
+              }}
+            />
+            <button
+              className="btn-primary text-xs py-1 px-3 disabled:opacity-40"
+              disabled={!canAdd}
+              onClick={() => void submit()}
+            >
+              {t('translate.glossary.add')}
+            </button>
+          </div>
         </div>
         {addErr && (
           <div className="px-3 pb-2 text-[11px] text-[var(--color-danger)]">{addErr}</div>

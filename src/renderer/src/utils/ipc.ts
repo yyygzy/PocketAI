@@ -35,7 +35,8 @@ export function ipcFailText(v: { error?: string }, fallback: string): string {
 }
 
 /**
- * 主进程回码 → 四语 key 的**唯一**登记表（V4-Iter-206 起；208 补进 GLOSSARY_TERM_EMPTY）。
+ * 主进程回码 → 四语 key 的**唯一**登记表（V4-Iter-206 起；208 补进 GLOSSARY_TERM_EMPTY；
+ * 术语表语向批次补进 GLOSSARY_LANG_INVALID）。
  * main 侧的形状是 `CODE:中文说明`（沿用 BUDGET_EXCEEDED 已有的写法）：
  * 中文尾段留给日志与 IM 回复面，界面**只认回码**，否则英/日/韩界面会夹一句中文。
  * 新增回码必须同时在这里登记，否则 `chat-failure-codes-206.test.ts` 的双向对账闸门会红。
@@ -47,6 +48,7 @@ export const IPC_FAIL_TEXT_KEYS: Record<string, string> = {
   // 上下文管理 P2：生成中的会话不允许压缩/清空
   CHAT_BUSY: 'chat.errBusy',
   GLOSSARY_TERM_EMPTY: 'translate.glossaryTermEmpty',
+  GLOSSARY_LANG_INVALID: 'translate.glossaryLangInvalid',
   // 插队赶在运行结束之后（V4-Iter-238）：那句中文留给日志，界面只说"没被收下、还在条上"
   RUN_NOT_FOUND: 'agent.interjectRunEnded',
   // 同会话并发起两轮（P2 / V4-Iter-459）：引擎侧兜底守卫，明确告诉被拒的一方而不是静默丢弃

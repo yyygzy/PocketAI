@@ -7,6 +7,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { mountWithProviders, stubPocketai } from './helpers/renderer'
 import { TranslateModule } from '../src/renderer/src/modules/translate/TranslateModule'
 import { zh } from '../src/renderer/src/i18n/zh'
+import { TRANSLATE_MAX_TEXT_CHARS } from '../src/shared/schemas/translate'
 import type { GlossaryTerm, TranslationRecord } from '../src/shared/types'
 
 const L = (key: string): string => (zh as unknown as Record<string, string>)[key]!
@@ -29,6 +30,8 @@ const TERM: GlossaryTerm = {
   id: 'g1',
   sourceTerm: 'PROBE-术语',
   targetTerm: 'PROBE-译法',
+  sourceLang: 'auto',
+  targetLang: '',
   createdAt: 1700000000000
 }
 
@@ -127,5 +130,14 @@ describe('同族 ack 通道：删除也要认 ok:true', () => {
 
     await waitFor(() => expect(bodyText()).not.toContain(TERM.sourceTerm))
     expect(toastTexts().join('|')).toBe('')
+  })
+
+  it('输入框与后端上限同一把尺子：maxLength 与 n/max 计数都取共享常量', async () => {
+    await mountTranslate()
+    const ta = screen.getByPlaceholderText(L('translate.sourcePlaceholder')) as HTMLTextAreaElement
+    expect(ta.maxLength).toBe(TRANSLATE_MAX_TEXT_CHARS)
+    fireEvent.change(ta, { target: { value: 'abc' } })
+    expect(bodyText()).toContain(`3/${TRANSLATE_MAX_TEXT_CHARS}`)
+    expect(bodyText()).not.toContain('abc/50000')
   })
 })

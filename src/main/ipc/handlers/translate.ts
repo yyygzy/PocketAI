@@ -1,7 +1,7 @@
 // 翻译 IPC：流式翻译 / 中止 / 历史记录 / 术语表
 import { dialog, BrowserWindow } from 'electron'
 import { IPC } from '../../../shared/types'
-import type { TranslateRequestPayload } from '../../../shared/types'
+import type { TranslateLang, TranslateRequestPayload } from '../../../shared/types'
 import { runTranslate, abortTranslate } from '../../translate/translate-service'
 import { translationRepo } from '../../db/repositories/translation.repo'
 import { broadcast } from '../broadcast'
@@ -63,11 +63,21 @@ export function registerTranslateHandlers(): void {
   safeHandle(IPC.GLOSSARY_LIST, () => translationRepo.glossaryList())
   safeHandle(
     IPC.GLOSSARY_SAVE,
-    (_e, input: { sourceTerm?: string; targetTerm?: string }) => {
+    (_e, input: { sourceTerm?: string; targetTerm?: string; sourceLang?: string; targetLang?: string }) => {
       const sourceTerm = String(input?.sourceTerm ?? '').trim()
       const targetTerm = String(input?.targetTerm ?? '').trim()
       if (!sourceTerm || !targetTerm) throw new Error('GLOSSARY_TERM_EMPTY:术语表词条不能为空')
-      return translationRepo.glossaryAdd({ sourceTerm, targetTerm })
+      const rawSourceLang = String(input?.sourceLang ?? '')
+      const rawTargetLang = String(input?.targetLang ?? '')
+      if (!rawSourceLang || rawSourceLang === 'auto' || !rawTargetLang || rawTargetLang === 'auto') {
+        throw new Error('GLOSSARY_LANG_INVALID:术语表必须指定源语言与目标语言')
+      }
+      return translationRepo.glossaryAdd({
+        sourceTerm,
+        targetTerm,
+        sourceLang: rawSourceLang as Exclude<TranslateLang, 'auto'>,
+        targetLang: rawTargetLang as Exclude<TranslateLang, 'auto'>
+      })
     },
     argsSchema(glossarySaveSchema)
   )

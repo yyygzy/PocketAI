@@ -2382,6 +2382,15 @@ const MIGRATIONS: Migration[] = [
         updated_at INTEGER NOT NULL
       );
     `
+  },
+  {
+    // v103：术语表按语向生效。旧行保持 auto/'' 的全局通配语义，新条目必须写明确的源/目标语言。
+    version: 103,
+    name: 'glossary_language_pair',
+    up: `
+      ALTER TABLE translation_glossary ADD COLUMN source_lang TEXT NOT NULL DEFAULT 'auto';
+      ALTER TABLE translation_glossary ADD COLUMN target_lang TEXT NOT NULL DEFAULT '';
+    `
   }
 ]
 

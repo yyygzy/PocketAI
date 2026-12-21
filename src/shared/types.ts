@@ -3274,11 +3274,15 @@ export interface TranslationRecord {
   createdAt: number
 }
 
-/** 术语表条目（v12 translation_glossary 表） */
+/** 术语表条目（v12 表；v103 起带语向，旧行 auto/'' 表示全局通配） */
 export interface GlossaryTerm {
   id: string
   sourceTerm: string
   targetTerm: string
+  /** 旧数据为 auto（全局）；新条目为明确的源语言 */
+  sourceLang: TranslateLang
+  /** 旧数据为 ''（不限目标）；新条目为明确的目标语言 */
+  targetLang: Exclude<TranslateLang, 'auto'> | ''
   createdAt: number
 }
 

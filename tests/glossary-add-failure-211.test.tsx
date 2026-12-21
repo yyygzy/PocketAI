@@ -6,7 +6,7 @@
 // 修法是让 `onAdd` 把"有没有加上"作为布尔交回来。这里真挂载 `TranslateModule`，按行为钉：
 // 失败 ⇒ 输入保留 ＋ 不 append 假词条 ＋ toast 那句话；成功 ⇒ 输入清空 ＋ 列表出现该词条（正向对照）。
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -26,6 +26,8 @@ const term = (over: Partial<GlossaryTerm> = {}): GlossaryTerm => ({
   id: 'g_1',
   sourceTerm: '人工智能',
   targetTerm: 'Artificial Intelligence',
+  sourceLang: 'auto',
+  targetLang: '',
   createdAt: 1,
   ...over
 })
@@ -124,8 +126,7 @@ describe('正向对照：成功仍然清空输入并落进列表（本批只该�
     expect(screen.queryByText(L('zh', 'translate.glossary.empty'))).toBeNull()
   })
 
-  it('库里已有的词条不因失败那一趟被挤掉，也不会多出一行新的', async () => {
-    stubPocketai({
+  it('库里已有的词条不因失败那一趟被挤掉，也不会多出一行新的', async () => {    stubPocketai({
       ...baseStubs(() => ({ ok: false, error: '源术语不能为空' })),
       listGlossary: () => [term({ id: 'g_0', sourceTerm: '既有条目', targetTerm: 'Existing' })]
     })
@@ -142,6 +143,21 @@ describe('正向对照：成功仍然清空输入并落进列表（本批只该�
     expect(document.body.textContent).not.toContain('人工智能')
     expect(document.querySelectorAll('.group')).toHaveLength(1)
   })
+
+  it('新增术语把当前语向一起交给 IPC（默认源语言=界面当前源语言）', async () => {
+    const save = vi.fn((_input: unknown) => term())
+    stubPocketai(baseStubs(save))
+    mountWithProviders(<TranslateModule />)
+    await fillTerms('人工智能', 'Artificial Intelligence', 'zh')
+
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    expect(save.mock.calls[0]![0]).toMatchObject({
+      sourceTerm: '人工智能',
+      targetTerm: 'Artificial Intelligence',
+      sourceLang: 'zh',
+      targetLang: 'en'
+    })
+  })
 })
 
 describe('闸门：那条顺序不许再被写反', () => {
@@ -155,11 +171,16 @@ describe('闸门：那条顺序不许再被写反', () => {
     const cleared = body.indexOf("setSrc('')")
     expect(used).toBeGreaterThanOrEqual(0)
     expect(cleared).toBeGreaterThan(used)
-    expect(body).toMatch(/if \(!\(await onAdd\(src, tgt\)\)\) return/)
+    expect(body).toMatch(/if \(!\(await onAdd\(src, tgt, srcLang, tgtLang\)\)\) return/)
   })
 
-  it('onAdd 的契约是 Promise<boolean>（退回 void 就等于把这条链断掉）', () => {
-    expect(src).toContain('onAdd: (sourceTerm: string, targetTerm: string) => Promise<boolean>')
-    expect(src).toContain('async (sourceTerm: string, targetTermInput: string): Promise<boolean> => {')
+  it('onAdd 的契约是 Promise<boolean>（退回 void 就等于把这条链断掉），且语向不能丢', () => {
+    expect(src).toContain('onAdd: (')
+    expect(src).toContain('sourceLang: GlossaryLang,')
+    expect(src).toContain('targetLang: GlossaryLang')
+    expect(src).toContain('targetTermInput: string,')
+    expect(src).toContain('sourceLang: GlossaryLang,')
+    expect(src).toContain('targetLang: GlossaryLang')
+    expect(src).toContain('): Promise<boolean> => {')
   })
 })

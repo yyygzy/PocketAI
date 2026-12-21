@@ -1,7 +1,7 @@
 // 翻译模块数据访问（v12 迁移）
 //
 // translations：翻译历史（原文/译文/语言对/风格/provider/模型/时间）
-// translation_glossary：术语表（源词 → 目标词，全局生效）
+// translation_glossary：术语表（源词 → 目标词；v103 起按语向生效，旧行全局生效）
 import { randomUUID } from 'node:crypto'
 import { dbService } from '../database'
 import type {
@@ -28,6 +28,8 @@ interface GlossaryRow {
   id: string
   source_term: string
   target_term: string
+  source_lang: string | null
+  target_lang: string | null
   created_at: number
 }
 
@@ -53,6 +55,8 @@ export function rowToGlossary(row: GlossaryRow): GlossaryTerm {
     id: row.id,
     sourceTerm: row.source_term,
     targetTerm: row.target_term,
+    sourceLang: (row.source_lang ?? 'auto') as TranslateLang,
+    targetLang: (row.target_lang ?? '') as Exclude<TranslateLang, 'auto'> | '',
     createdAt: row.created_at
   }
 }
@@ -111,16 +115,23 @@ export const translationRepo = {
     return rows.map(rowToGlossary)
   },
 
-  glossaryAdd(input: { sourceTerm: string; targetTerm: string }): GlossaryTerm {
+  glossaryAdd(input: {
+    sourceTerm: string
+    targetTerm: string
+    sourceLang: Exclude<TranslateLang, 'auto'>
+    targetLang: Exclude<TranslateLang, 'auto'>
+  }): GlossaryTerm {
     const id = randomUUID()
     const now = Date.now()
     dbService
       .getHandle()
       .prepare(
-        'INSERT INTO translation_glossary (id, source_term, target_term, created_at) VALUES (?, ?, ?, ?)'
+        `INSERT INTO translation_glossary
+           (id, source_term, target_term, source_lang, target_lang, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`
       )
-      .run(id, input.sourceTerm, input.targetTerm, now)
-    return { id, sourceTerm: input.sourceTerm, targetTerm: input.targetTerm, createdAt: now }
+      .run(id, input.sourceTerm, input.targetTerm, input.sourceLang, input.targetLang, now)
+    return { ...input, id, createdAt: now }
   },
 
   glossaryDelete(id: string): void {

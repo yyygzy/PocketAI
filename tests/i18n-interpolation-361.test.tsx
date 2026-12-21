@@ -339,6 +339,8 @@ describe('§361 轴二：调用点与字典占位符对账（源码级）', () =
     //  两分支都是字面 key、四语字典均已登记；分类器按首参非字面量计入动态桶，登记即可，不改产品码。
     //  2026-12-18 对账 114→115（+1）：KbEvalPanel.tsx 预检列表 t(kind === 'missing' ? ... : kind === 'disabled' ? ... : ...)
     //  三分支都是字面 key（kb.evalPreflightMissing/Disabled/Empty）、无占位符、四语 parity 已钉，登记即可。
+    //  2026-12-22 复核：翻译模块批次只新增静态插值键 translate.textCounter（占位符由静态桶校验），
+    //  目标下拉的 t(langKey(code)) 从 inline 挪进 useMemo，源码动态取词点净 0 ⇒ 仍 115。
     expect(CORPUS.dynamicKey.length, `现数 ${CORPUS.dynamicKey.length}：\n${CORPUS.dynamicKey.map(rel).join('\n')}`).toBe(115)
   })
 

@@ -44,7 +44,7 @@ const HISTORY_ROW: TranslationRecord = {
   id: 'h1', sourceText: 'PROBE-历史', targetText: 'PROBE-译文', sourceLang: 'zh', targetLang: 'en',
   style: 'standard', providerId: 'p1', providerName: 'PROBE-PROVIDER', model: 'm1', createdAt: 1700000000000
 }
-const GLOSSARY_ROW: GlossaryTerm = { id: 'g1', sourceTerm: 'PROBE-术语', targetTerm: 'PROBE-译法', createdAt: 1700000000000 }
+const GLOSSARY_ROW: GlossaryTerm = { id: 'g1', sourceTerm: 'PROBE-术语', targetTerm: 'PROBE-译法', sourceLang: 'auto', targetLang: '', createdAt: 1700000000000 }
 
 const baseStubs = (over: Record<string, (...a: any[]) => unknown> = {}): Record<string, any> => ({
   listProviders: () => [PROVIDER],

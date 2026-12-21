@@ -1,6 +1,6 @@
 // preload IPC bridge：运行时与内容生成
 import { ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { OllamaRuntimeStatus, OllamaInstallEvent, DataMigrationProgress, OllamaPullEvent, SystemOneRequest, SystemOneResponse, PythonRuntime, NodeRuntime, TranslateRequestPayload, TranslateChunkEvent, TranslationRecord, GlossaryTerm, ImageGeneratePayload, ImageResult, ImageListItem } from '../../shared/types'
+import type { OllamaRuntimeStatus, OllamaInstallEvent, DataMigrationProgress, OllamaPullEvent, SystemOneRequest, SystemOneResponse, PythonRuntime, NodeRuntime, TranslateRequestPayload, TranslateChunkEvent, TranslateLang, TranslationRecord, GlossaryTerm, ImageGeneratePayload, ImageResult, ImageListItem } from '../../shared/types'
 
 export function createRuntimeApi(IPC: typeof import('../../shared/types').IPC) {
   return {
@@ -41,6 +41,8 @@ export function createRuntimeApi(IPC: typeof import('../../shared/types').IPC) {
     saveGlossaryTerm: (input: {
       sourceTerm: string
       targetTerm: string
+      sourceLang: Exclude<TranslateLang, 'auto'>
+      targetLang: Exclude<TranslateLang, 'auto'>
     }): Promise<GlossaryTerm | { ok: false; error: string }> => ipcRenderer.invoke(IPC.GLOSSARY_SAVE, input),
     deleteGlossaryTerm: (id: string): Promise<{ ok: boolean }> =>
       ipcRenderer.invoke(IPC.GLOSSARY_DELETE, id),

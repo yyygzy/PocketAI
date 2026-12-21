@@ -184,12 +184,21 @@ describe('translate / images schema — 上限', () => {
     ).toBe(false)
   })
 
-  it('glossary 术语超 200 拒绝', () => {
+  it('glossary 术语超 200 拒绝；语向必填且不接受 auto', () => {
+    const gReq = {
+      sourceTerm: 'AI',
+      targetTerm: '人工智能',
+      sourceLang: 'en' as const,
+      targetLang: 'zh' as const
+    }
     expect(
-      glossarySaveSchema.safeParse({ sourceTerm: 's'.repeat(201), targetTerm: 't' }).success
+      glossarySaveSchema.safeParse({ ...gReq, sourceTerm: 's'.repeat(201) }).success
     ).toBe(false)
+    expect(glossarySaveSchema.safeParse(gReq).success).toBe(true)
+    expect(glossarySaveSchema.safeParse({ ...gReq, sourceLang: 'auto' }).success).toBe(false)
+    expect(glossarySaveSchema.safeParse({ ...gReq, targetLang: 'auto' }).success).toBe(false)
     expect(glossarySaveSchema.safeParse({ sourceTerm: 'AI', targetTerm: '人工智能' }).success).toBe(
-      true
+      false
     )
   })
 

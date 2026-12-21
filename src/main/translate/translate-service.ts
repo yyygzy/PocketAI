@@ -49,6 +49,24 @@ const STYLE_HINTS: Record<TranslateStyle, string> = {
 export type TranslateChunkEmitter = (requestId: string, delta: string) => void
 
 /**
+ * 按当前语向筛出真正会注入提示词的术语（导出便于走查）。
+ * 旧数据 sourceLang='auto' 且 targetLang=''（或目标与当前一致）视为全局通配；
+ * 新条目必须源/目标都精确匹配。源语言为 auto 时只认旧全局条目，避免误用显式条目。
+ */
+export function selectGlossaryForPair(
+  terms: GlossaryTerm[],
+  sourceLang: TranslateLang,
+  targetLang: Exclude<TranslateLang, 'auto'>
+): GlossaryTerm[] {
+  const legacy = (g: GlossaryTerm) =>
+    g.sourceLang === 'auto' && (!g.targetLang || g.targetLang === targetLang)
+  if (sourceLang === 'auto') return terms.filter(legacy)
+  return terms.filter(
+    (g) => legacy(g) || (g.sourceLang === sourceLang && g.targetLang === targetLang)
+  )
+}
+
+/**
  * 构造翻译 system 提示词（导出便于走查）
  * glossary 传空数组即不注入术语段（对应渲染端术语开关关闭）。
  */
@@ -127,10 +145,22 @@ export async function runTranslate(
   controllers.set(payload.requestId, controller)
 
   try {
-    // 路线④深化：隐私开关开启且待译文本命中敏感内容、本地过硬门禁 ⇒ 本轮改走本地 Ollama
+    // 术语表先按当前语向筛出真正会注入的那几条；隐私扫描也只看这些注入内容，
+    // 避免把本轮根本用不上的术语误判成敏感内容（同时计入 token 估算）。
+    const glossary = payload.glossaryEnabled
+      ? selectGlossaryForPair(
+          translationRepo.glossaryList(),
+          payload.sourceLang,
+          payload.targetLang
+        )
+      : []
+    const glossaryExtraText = glossary.map((g) => `${g.sourceTerm} = ${g.targetTerm}`).join('\n')
+
+    // 路线④深化：隐私开关开启且待译文本或注入术语命中敏感内容、本地过硬门禁 ⇒ 本轮改走本地 Ollama
     // （只看隐私，不套「简单/复杂」策略：翻译是用户当场选的 provider，不该被策略改写）
     const divert = resolvePrivacyLocalTarget({
       userInput: payload.text,
+      extraText: glossaryExtraText,
       currentProviderId: payload.providerId
     })
     const effectiveProviderId = divert?.target.providerId ?? payload.providerId
@@ -138,7 +168,6 @@ export async function runTranslate(
 
     const adapter = providerManager.getAdapter(effectiveProviderId)
     const provider = providerManager.getRecord(effectiveProviderId)
-    const glossary = payload.glossaryEnabled ? translationRepo.glossaryList() : []
 
     const systemPrompt = buildSystemPrompt({
       sourceLang: payload.sourceLang,

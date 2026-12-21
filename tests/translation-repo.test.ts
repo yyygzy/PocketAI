@@ -6,6 +6,8 @@
 //
 // 策略：纯函数，mock dbService 避免模块加载时初始化。
 import { describe, it, expect, vi } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
 
 vi.mock('../src/main/db/database', () => ({ dbService: { getHandle: () => ({}) } }))
 
@@ -62,22 +64,42 @@ describe('rowToGlossary — 术语表行映射', () => {
       id: 'g1',
       source_term: 'API',
       target_term: '应用程序接口',
+      source_lang: 'en',
+      target_lang: 'zh',
       created_at: 999
     })
     expect(term.id).toBe('g1')
     expect(term.sourceTerm).toBe('API')
     expect(term.targetTerm).toBe('应用程序接口')
+    expect(term.sourceLang).toBe('en')
+    expect(term.targetLang).toBe('zh')
     expect(term.createdAt).toBe(999)
   })
 
-  it('空术语透传', () => {
+  it('旧行（v103 前）按全局通配读回', () => {
     const term = rowToGlossary({
       id: 'g2',
       source_term: '',
       target_term: '',
+      source_lang: null,
+      target_lang: null,
       created_at: 0
     })
     expect(term.sourceTerm).toBe('')
     expect(term.targetTerm).toBe('')
+    expect(term.sourceLang).toBe('auto')
+    expect(term.targetLang).toBe('')
+  })
+})
+
+describe('v103 迁移 — 术语表语向列', () => {
+  it('database.ts 里给 translation_glossary 补了 source_lang / target_lang，旧行保持全局通配默认值', () => {
+    const src = fs.readFileSync(
+      path.resolve(__dirname, '../src/main/db/database.ts'),
+      'utf-8'
+    )
+    const block = src.slice(src.indexOf('version: 103'))
+    expect(block).toContain("translation_glossary ADD COLUMN source_lang TEXT NOT NULL DEFAULT 'auto'")
+    expect(block).toContain("translation_glossary ADD COLUMN target_lang TEXT NOT NULL DEFAULT ''")
   })
 })

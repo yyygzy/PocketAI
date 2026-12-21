@@ -17,6 +17,15 @@ const mocks = vi.hoisted(() => ({
   histories: [] as unknown[],
   // 路线④深化：隐私分流（数据不出机）可操控返回值与归属记录
   divertTarget: null as null | { target: { providerId: string; model: string } },
+  privacyRequests: [] as Array<{ userInput: string; extraText?: string; currentProviderId: string }>,
+  glossary: [] as Array<{
+    id: string
+    sourceTerm: string
+    targetTerm: string
+    sourceLang: string
+    targetLang: string
+    createdAt: number
+  }>,
   adapterIds: [] as string[],
   models: [] as string[],
   providerNames: {} as Record<string, string>
@@ -32,11 +41,14 @@ vi.mock('../src/main/providers/manager', () => ({
   }
 }))
 vi.mock('../src/main/agent/privacy-divert', () => ({
-  resolvePrivacyLocalTarget: () => mocks.divertTarget
+  resolvePrivacyLocalTarget: (req: { userInput: string; extraText?: string; currentProviderId: string }) => {
+    mocks.privacyRequests.push(req)
+    return mocks.divertTarget
+  }
 }))
 vi.mock('../src/main/db/repositories/translation.repo', () => ({
   translationRepo: {
-    glossaryList: () => [],
+    glossaryList: () => mocks.glossary,
     historyAdd: (row: unknown) => {
       mocks.histories.push(row)
       return {}
@@ -48,18 +60,59 @@ import {
   abortTranslate,
   buildSystemPrompt,
   buildUserMessage,
-  runTranslate
+  runTranslate,
+  selectGlossaryForPair
 } from '../src/main/translate/translate-service'
 import type { GlossaryTerm } from '../src/shared/types'
 
-function glossary(terms: Array<[string, string]>): GlossaryTerm[] {
-  return terms.map(([sourceTerm, targetTerm], i) => ({
+function glossary(
+  terms: Array<[string, string, GlossaryTerm['sourceLang']?, GlossaryTerm['targetLang']?]>
+): GlossaryTerm[] {
+  return terms.map(([sourceTerm, targetTerm, sourceLang = 'auto', targetLang = ''], i) => ({
     id: String(i),
     sourceTerm,
     targetTerm,
+    sourceLang,
+    targetLang,
     createdAt: 0
   }))
 }
+
+describe('selectGlossaryForPair — 术语按语向注入', () => {
+  const terms = glossary([
+    ['通用词', 'legacy-any'],
+    ['目标词', 'legacy-zh', 'auto', 'zh'],
+    ['英中词', 'en-zh', 'en', 'zh'],
+    ['中英词', 'zh-en', 'zh', 'en'],
+    ['反向词', 'zh-en-reverse', 'zh', 'en']
+  ])
+
+  it('旧全局条目对任意语向生效，旧的目标限定条目只对该目标生效', () => {
+    const picked = selectGlossaryForPair(terms, 'ja', 'en')
+    expect(picked.map((g) => g.sourceTerm)).toEqual(['通用词'])
+    expect(selectGlossaryForPair(terms, 'ja', 'zh').map((g) => g.sourceTerm)).toEqual([
+      '通用词',
+      '目标词'
+    ])
+  })
+
+  it('新条目只在源/目标都精确匹配时注入，反向不注入', () => {
+    expect(selectGlossaryForPair(terms, 'en', 'zh').map((g) => g.sourceTerm)).toEqual([
+      '通用词',
+      '目标词',
+      '英中词'
+    ])
+    expect(selectGlossaryForPair(terms, 'zh', 'en').map((g) => g.sourceTerm)).toEqual([
+      '通用词',
+      '中英词',
+      '反向词'
+    ])
+  })
+
+  it('源语言为 auto 时只认旧全局条目，不误用显式条目', () => {
+    expect(selectGlossaryForPair(terms, 'auto', 'en').map((g) => g.sourceTerm)).toEqual(['通用词'])
+  })
+})
 
 describe('buildSystemPrompt — 翻译 system 提示词', () => {
   it('源语言 auto → 提示自动检测', () => {
@@ -215,6 +268,8 @@ describe('翻译提示词：材料不是指令（本机 qwen2.5:1.5b 实测会�
 describe('runTranslate — 隐私分流（数据不出机）', () => {
   afterEach(() => {
     mocks.divertTarget = null
+    mocks.privacyRequests.length = 0
+    mocks.glossary.length = 0
   })
 
   it('命中敏感内容 ⇒ 改走本地 provider/model，历史按实际模型记', async () => {
@@ -252,6 +307,46 @@ describe('runTranslate — 隐私分流（数据不出机）', () => {
       providerName: '本地 Ollama',
       model: 'qwen2.5:3b-instruct-q4_K_M'
     })
+  })
+
+  it('命中敏感术语 ⇒ 只把本语向会注入的术语一起送进隐私判定并改走本地', async () => {
+    mocks.histories.length = 0
+    mocks.adapterIds.length = 0
+    mocks.privacyRequests.length = 0
+    mocks.glossary.splice(
+      0,
+      mocks.glossary.length,
+      ...glossary([
+        ['身份证号', '证件号', 'zh', 'en'],
+        ['不相关词', 'unused', 'ja', 'en']
+      ])
+    )
+    mocks.divertTarget = { target: { providerId: 'ollama-local', model: 'qwen2.5:3b' } }
+    mocks.providerNames = { 'ollama-local': '本地 Ollama' }
+    mocks.adapter = {
+      streamChat: async () => ({ content: '译文' })
+    }
+
+    const r = await runTranslate(
+      {
+        requestId: 'req-privacy-glossary',
+        providerId: 'p-cloud',
+        model: 'gpt-4o-mini',
+        sourceLang: 'zh',
+        targetLang: 'en',
+        style: 'standard',
+        text: '请翻译这段产品说明',
+        glossaryEnabled: true
+      },
+      () => {}
+    )
+
+    expect(r.ok).toBe(true)
+    expect(mocks.adapterIds).toEqual(['ollama-local'])
+    expect(mocks.privacyRequests).toHaveLength(1)
+    expect(mocks.privacyRequests[0]!.userInput).toContain('产品说明')
+    expect(mocks.privacyRequests[0]!.extraText).toContain('身份证号')
+    expect(mocks.privacyRequests[0]!.extraText).not.toContain('不相关词')
   })
 })
 
