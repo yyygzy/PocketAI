@@ -1628,7 +1628,7 @@ export const zh = {
   // 设置页签（默认「模型与用量」）
   'set.tab.models': '模型与用量',
   'set.tab.capability': '能力与连接',
-  'set.tab.localmodel': '本地模型',
+  'set.tab.localmodel': '本地大模型',
   'set.tab.appearance': '外观与交互',
   'set.tab.network': '网络与更新',
   'set.tab.license': '授权与路径',

@@ -6,7 +6,7 @@
 // 就能在 CI 里钉住三支各走哪条：①默认（`'start'`）＝左沿贴锚点；②`'right'` 且右侧放得下＝并排在锚点右边；
 // ③`'right'` 但右侧放不下＝**翻到左边**，而不是被那道 clamp 拉回来自家父菜单上面
 //   （真机在 788 宽的窗口上撞到的就是这一形：外层 472..724，右侧只剩 64px，摆"右侧"会被夹回 480＝照旧盖住）。
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import React from 'react'
 import { render, screen, type RenderResult } from '@testing-library/react'
 import { FloatingPanel } from '../src/renderer/src/components/FloatingPanel'
@@ -95,5 +95,36 @@ describe('align 的三支（数值全是现算的，不是抄屏上的）', () =
     setViewport(200)
     mount(anchor(472, 724))
     expect(leftPx(), '200 − 300 − 边距＝负数 ⇒ 夹到 8').toBe(8)
+  })
+})
+
+describe('滚动关闭的边界：只关「页面滚动」，不关浮层自己内部的滚动', () => {
+  it('浮层内部（含二级页 overflow-y-auto）的 scroll 不触发 onClose', () => {
+    const onClose = vi.fn()
+    setViewport(1300)
+    last?.unmount()
+    last = render(
+      <FloatingPanel anchorRef={anchor(472, 724)} width={W} onClose={onClose} data-testid="fx-panel">
+        <div data-testid="fx-scroll">可滚动内容</div>
+      </FloatingPanel>
+    )
+    // 捕获阶段监听连浮层自身 scroll 都会收到；它 target 落在 panelRef 内 ⇒ 必须忽略
+    screen.getByTestId('fx-scroll').dispatchEvent(new Event('scroll', { bubbles: true }))
+    expect(onClose, '菜单内下滑不该把菜单关掉').not.toHaveBeenCalled()
+    screen.getByTestId('fx-panel').dispatchEvent(new Event('scroll', { bubbles: true }))
+    expect(onClose, '浮层容器自身滚动同样不该关掉').not.toHaveBeenCalled()
+  })
+
+  it('来自浮层外部的 scroll 仍触发 onClose（锚点矩形失效的老行为不变）', () => {
+    const onClose = vi.fn()
+    setViewport(1300)
+    last?.unmount()
+    last = render(
+      <FloatingPanel anchorRef={anchor(472, 724)} width={W} onClose={onClose} data-testid="fx-panel">
+        <div>内容</div>
+      </FloatingPanel>
+    )
+    document.body.dispatchEvent(new Event('scroll', { bubbles: true }))
+    expect(onClose, '页面滚动照旧关掉浮层').toHaveBeenCalledTimes(1)
   })
 })

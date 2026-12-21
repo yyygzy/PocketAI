@@ -92,13 +92,20 @@ export const FloatingPanel: React.FC<Props> = ({
     document.addEventListener('mousedown', onDown)
     document.addEventListener('keydown', onKey, true)
     // 视口变化或页面滚动后，锚点矩形已失效：直接关掉，下次打开重算（与 Select 同口径）
+    // 捕获阶段的 scroll 会连浮层自身（含二级页的 overflow-y-auto）一起收到；那不是「页面滚动」，
+    // 若也关掉，用户在菜单里下滑就会瞬间消失。只把来自浮层内部的滚动排除掉。
+    const onScroll = (e: Event): void => {
+      const tgt = e.target as Node
+      if (panelRef.current?.contains(tgt)) return
+      onClose()
+    }
     window.addEventListener('resize', onClose)
-    window.addEventListener('scroll', onClose, true)
+    window.addEventListener('scroll', onScroll, true)
     return () => {
       document.removeEventListener('mousedown', onDown)
       document.removeEventListener('keydown', onKey, true)
       window.removeEventListener('resize', onClose)
-      window.removeEventListener('scroll', onClose, true)
+      window.removeEventListener('scroll', onScroll, true)
     }
   }, [anchorRef, onClose])
 
