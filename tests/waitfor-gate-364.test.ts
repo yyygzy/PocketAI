@@ -520,7 +520,9 @@ describe('§364 闸门：waitFor 的门不许等 A、断言却读 B（屏）', (
       // 全部按「存在」读屏；上限＝现数 5，不留余量。
       'tests/data-health-cold-243.test.tsx': 5,
       'tests/data-health-zero-bytes-378.test.tsx': 3,
-      'tests/glossary-add-failure-211.test.tsx': 6,
+      // 术语新增把当前语向一并交给 IPC 那条用例补了 1 颗计数门（等 save 真的被调用一次再读入参），
+      // 门后不读屏 ⇒ 不占「门等 A、断言读 B」那一档；上限 6→7，上限＝现数，不留余量。
+      'tests/glossary-add-failure-211.test.tsx': 7,
       'tests/ipc-agent-config-unread-257.test.tsx': 3,
       'tests/ipc-assistant-editor-list-read-270.test.tsx': 16,
       'tests/ipc-badvalue-pair-262.test.tsx': 15,
@@ -718,8 +720,10 @@ describe('§364 闸门：waitFor 的门不许等 A、断言却读 B（屏）', (
       // 另三颗等 compact prompt / per-run grant 的开关回执上屏；上限＝现数 4，不留余量。
       'tests/renderer-appearance-panel.test.tsx': 4,
       // 翻译页 ack 回执回归：清空/删除要等列表从屏上消失，再断言空态与 toast 面。
-      // 上限＝现数 6，不留余量。
-      'tests/translate-ack-ok-true.test.tsx': 6,
+      // 后续翻译模块深化（隐私分流／术语编辑筛选导入导出／历史检索／失败重试入口／文档导入与双语稿导出／
+      // 翻译记忆复用）各用例逐条补门：全部按「存在」读屏或等 IPC 落定后再读屏，门后不断更晚到货的另一块。
+      // 上限＝现数 40，不留余量。
+      'tests/translate-ack-ok-true.test.tsx': 40,
       // 用量明细弹窗竞态：1 颗门等两个会话详情按钮落地（门后只读按钮数量，不存在型）；
       // 上限＝现数 1，不留余量。
       'tests/usage-detail-race.test.tsx': 1

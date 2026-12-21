@@ -240,12 +240,18 @@ export function useStreamSession(opts: UseStreamSessionOptions): UseStreamSessio
     const markSettled = (requestId: string, index: number, patch: Partial<CompareColumn>) => {
       const convId = convOfRid(requestId)
       if (!convId) return
+      // 归属校验：只认该会话当前在飞那一轮 requestId（防旧轮迟到事件串进新一轮）
+      if (activeStreamsRef.current.get(convId) !== requestId) return
+      const arr = resultsRef.current.get(convId) ?? []
+      const settledStatus: SettledStatus | null =
+        patch.status === 'done' || patch.status === 'error' || patch.status === 'aborted' ? patch.status : null
+      // 同列只记一次落定：主进程异常路径可能重复发 done/error，重复计数会让 settled>=total 提前 finalize
+      if (settledStatus && arr[index] !== undefined) return
       setLiveColumns((prev) =>
         prev ? prev.map((c, i) => (i === index ? { ...c, ...patch } : c)) : prev
       )
-      const arr = resultsRef.current.get(convId) ?? []
-      if (patch.status === 'done' || patch.status === 'error' || patch.status === 'aborted') {
-        arr[index] = patch.status
+      if (settledStatus) {
+        arr[index] = settledStatus
         resultsRef.current.set(convId, arr)
       }
       const settled = (settledCountRef.current.get(convId) ?? 0) + 1

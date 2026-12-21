@@ -8,7 +8,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
 import { HookProviders, stubPocketai } from './helpers/renderer'
-import { useStreamSession } from '../src/renderer/src/modules/chat/useStreamSession'
+import { useStreamSession, type UseStreamSessionOptions } from '../src/renderer/src/modules/chat/useStreamSession'
 import type { ChatChunkEvent, ChatDoneEvent, ChatErrorEvent } from '../src/shared/types'
 import type { AgentChunkEvent, AgentDoneEvent, AgentErrorEvent, AgentStepEvent } from '../src/shared/types'
 
@@ -57,7 +57,7 @@ const emit = (name: string, e: unknown): void => {
   for (const h of list!) h(e as never)
 }
 
-function mountHook() {
+function mountHook(extra: Partial<UseStreamSessionOptions> = {}) {
   stubPocketai({
     onChatChunk: capture('chatChunk'),
     onChatDone: capture('chatDone'),
@@ -72,7 +72,8 @@ function mountHook() {
       useStreamSession({
         loadMessages: () => {},
         reloadConversations: () => {},
-        getCurrentConvId: () => 'c1'
+        getCurrentConvId: () => 'c1',
+        ...extra
       }),
     { wrapper: HookProviders }
   )
@@ -267,5 +268,54 @@ describe('PERF-02 — agent chunk rAF 合批', () => {
     })
     flushFrames()
     expect(r.result.current.agentStream!.messages[0]!.text).toBe('')
+  })
+})
+
+describe('多列落定计数：重复/迟到回执不提前 finalize', () => {
+  it('同一列重复 done/error 只记一次，另一列仍在流式时不 finalize', () => {
+    const onSettled = vi.fn()
+    const r = mountHook({ onStreamsSettled: onSettled })
+    let id = ''
+    act(() => {
+      id = r.result.current.beginStream('c1', TARGETS)!
+    })
+    act(() => {
+      emit('chatDone', { requestId: id, targetIndex: 0, status: 'done' } as ChatDoneEvent)
+      // 异常路径重复回执：先到的 done 已记落定，迟到的 error 不再重复计数
+      emit('chatError', { requestId: id, targetIndex: 0, error: 'late' } as ChatErrorEvent)
+    })
+    expect(onSettled, '第 2 列还在流式，不许提前 finalize').not.toHaveBeenCalled()
+    expect(r.result.current.liveColumns![0]!.status).toBe('done')
+    expect(r.result.current.liveColumns![1]!.status).toBe('streaming')
+
+    act(() => {
+      emit('chatDone', { requestId: id, targetIndex: 1, status: 'done' } as ChatDoneEvent)
+    })
+    expect(onSettled).toHaveBeenCalledTimes(1)
+    expect(onSettled).toHaveBeenCalledWith('c1', 'done', id)
+  })
+
+  it('旧轮 requestId 的迟到 done 不串进新一轮的落定计数', () => {
+    const onSettled = vi.fn()
+    const r = mountHook({ onStreamsSettled: onSettled })
+    let id = ''
+    act(() => {
+      id = r.result.current.beginStream('c1', TARGETS)!
+    })
+    act(() => {
+      r.result.current.failStream(id, 'c1')
+    })
+    let id2 = ''
+    act(() => {
+      id2 = r.result.current.beginStream('c1', TARGETS)!
+    })
+    expect(id2).not.toBe('')
+    act(() => {
+      emit('chatDone', { requestId: id, targetIndex: 0, status: 'done' } as ChatDoneEvent)
+      emit('chatDone', { requestId: id, targetIndex: 1, status: 'done' } as ChatDoneEvent)
+    })
+    expect(onSettled).not.toHaveBeenCalled()
+    expect(r.result.current.liveColumns![0]!.status).toBe('streaming')
+    expect(r.result.current.liveColumns![1]!.status).toBe('streaming')
   })
 })

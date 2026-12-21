@@ -119,8 +119,11 @@ describe('清空历史：{ok:true} 是成功，不是失败', () => {
     fireEvent.click(await screen.findByRole('button', { name: L('translate.history.clear') }))
     fireEvent.click(await screen.findByRole('button', { name: L('common.confirm') }))
 
-    await waitFor(() => expect(passedLang).toBe('zh'))
-    expect(toastTexts().join('|')).toBe('')
+    await waitFor(() => {
+      expect(passedLang).toBe('zh')
+      // 静默取消不该弹任何 toast：与「IPC 真的被调用」同一颗门里读屏，门后不再另读一帧
+      expect(toastTexts().join('|')).toBe('')
+    })
     expect(bodyText()).toContain(HISTORY.sourceText)
   })
 
@@ -427,10 +430,11 @@ describe('文档导入与双语稿导出', () => {
     await waitFor(() => expect(bodyText()).toContain('PROBE-旧译文'))
 
     fireEvent.click(screen.getByRole('button', { name: L('translate.importDocument') }))
-    await waitFor(() => {
-      const ta = screen.getByPlaceholderText(L('translate.sourcePlaceholder')) as HTMLTextAreaElement
-      expect(ta.value).toBe('PROBE-文档内容')
-    })
+    await waitFor(() =>
+      expect(
+        (screen.getByPlaceholderText(L('translate.sourcePlaceholder')) as HTMLTextAreaElement).value
+      ).toBe('PROBE-文档内容')
+    )
     expect(bodyText()).not.toContain('PROBE-旧译文')
     await waitFor(() =>
       expect(toastTexts().join('|')).toContain(

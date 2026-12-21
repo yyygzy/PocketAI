@@ -2451,6 +2451,9 @@ export class DatabaseService {
     // WAL 在加密/无加密模式下都可用
     this.db.pragma('journal_mode = WAL')
     this.db.pragma('wal_autocheckpoint = 1000')
+    // 显式声明同步级别：WAL + NORMAL 不损坏库（一致性由 WAL 保证），仅在系统断电/崩溃时可能
+    // 丢失最近若干已提交事务；换来每次提交免 fsync，聊天气泡落库、翻译批量写入等高频小事务明显更快。
+    this.db.pragma('synchronous = NORMAL')
     this.db.pragma('foreign_keys = ON')
 
     // v79 短中文辅助 FTS 表的触发器/回填要用 cjk_spaced；必须早于 runMigrations 注册。

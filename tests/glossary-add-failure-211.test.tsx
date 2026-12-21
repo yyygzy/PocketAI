@@ -168,10 +168,17 @@ describe('闸门：那条顺序不许再被写反', () => {
   it('submit 里「取 onAdd 的返回值」必须排在清空输入之前，且失败走提前 return', () => {
     expect(start).toBeGreaterThan(-1)
     const used = body.indexOf('await onAdd(')
-    const cleared = body.indexOf("setSrc('')")
+    // 清空输入收口到 resetForm()（编辑/新增共用一套重置），仍必须排在取返回值之后
+    const cleared = body.indexOf('resetForm()')
     expect(used).toBeGreaterThanOrEqual(0)
     expect(cleared).toBeGreaterThan(used)
-    expect(body).toMatch(/if \(!\(await onAdd\(src, tgt, srcLang, tgtLang\)\)\) return/)
+    expect(body).toMatch(/if \(!ok\) return/)
+    // resetForm 本体确实清空输入框（清空动作没丢，只是搬进了 helper）
+    const resetStart = src.indexOf('const resetForm = () => {')
+    expect(resetStart).toBeGreaterThan(-1)
+    const resetBody = src.slice(resetStart, resetStart + 200)
+    expect(resetBody).toContain("setSrc('')")
+    expect(resetBody).toContain("setTgt('')")
   })
 
   it('onAdd 的契约是 Promise<boolean>（退回 void 就等于把这条链断掉），且语向不能丢', () => {
