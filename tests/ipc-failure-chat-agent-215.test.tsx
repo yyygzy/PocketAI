@@ -20,11 +20,24 @@ describe('形状闸门：逐点核对「判失败」排在「写成功态」之�
     ['../src/renderer/src/modules/agent/mcp/McpForm.tsx', 'downloadPortablePython()', 'setPyRuntimes('],
     // §219 同型：单会话/解散组的失败信封若漏判，界面抹掉后重启会「复活」
     ['../src/renderer/src/modules/chat/ChatModule.tsx', 'deleteConversation(id)', 'setCurrentConvId(null)'],
-    ['../src/renderer/src/modules/chat/ChatModule.tsx', 'deleteConversationGroup(id)', 'setGroups((prev) => prev.filter((g) => g.id !== id))']
+    ['../src/renderer/src/modules/chat/ChatModule.tsx', 'deleteConversationGroup(id)', 'setGroups((prev) => prev.filter((g) => g.id !== id))'],
+    // 审计 1.1 P2 同型点位：失败信封漏判会导致「界面改了库没改」或「静默失败无提示」，一并钉进闸门防回涨
+    ['../src/renderer/src/modules/chat/ChatModule.tsx', 'renameConversation(id, title)', 'await reloadConversations()'],
+    ['../src/renderer/src/modules/chat/ChatModule.tsx', 'setConversationPinned(id, pinned)', 'await reloadConversations()'],
+    ['../src/renderer/src/modules/chat/ChatModule.tsx', 'setConversationArchived(id, archived)', 'await reloadConversations()'],
+    ['../src/renderer/src/modules/chat/ChatModule.tsx', 'setMessageStarred(id, starred)', 'setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, starred } : m)))'],
+    ['../src/renderer/src/modules/chat/ChatModule.tsx', 'renameConversationGroup(id, name)', 'setGroups((prev) => prev.map((g) => (g.id === id ? { ...g, name } : g)))'],
+    ['../src/renderer/src/modules/chat/ChatModule.tsx', 'setConversationGroup(convId, groupId)', 'patchConvGroup, reloadConversations'],
+    ['../src/renderer/src/modules/chat/ChatModule.tsx', 'setConversationNote(convId, note)', '}, [reloadConversations, toast, t])'],
+    ['../src/renderer/src/modules/chat/ChatModule.tsx', 'setConversationSystemPromptOverride(convId, text)', '}, [reloadConversations, toast, t])'],
+    ['../src/renderer/src/modules/chat/ChatModule.tsx', 'deleteMessage(id)', 'loadMessages(currentConvId)'],
+    ['../src/renderer/src/modules/settings/SettingsModule.tsx', 'setSmartTitleEnabled(next)', 'setTitleErr(null)'],
+    ['../src/renderer/src/modules/knowledge/KnowledgeModule.tsx', 'setKbDocEnabled(kb.id, docId, enabled)', 'await refresh()'],
+    ['../src/renderer/src/components/SnippetManager.tsx', 'deletePromptSnippet(s.id)', 'setConfirmingId(null)']
   ]
 
-  it('正好 5 个点位（少一处就是闸门在空转；原 6 点里的 forwardMessage 随 dc0852e9 删除转发功能退场）', () => {
-    expect(SITES.length).toBe(5)
+  it('正好 17 个点位（少一处就是闸门在空转；原 6 点里的 forwardMessage 随 dc0852e9 删除转发功能退场）', () => {
+    expect(SITES.length).toBe(17)
   })
 
   for (const [rel, from, until] of SITES) {
@@ -37,7 +50,7 @@ describe('形状闸门：逐点核对「判失败」排在「写成功态」之�
       const region = src.slice(a, b)
       expect(region, `${from} 的失败没判`).toMatch(/hasIpcFailed|isIpcFail|'ok' in |failOp\(/)
       expect(region, `${from} 判了却没守住成功态`).toMatch(/\breturn\b|\belse\b/)
-      expect(region, `${from} 判了失败但没有反馈面`).toMatch(/toast\.error|setError|fail\(|onChatSendFailed|failSend|failOp\(/)
+      expect(region, `${from} 判了失败但没有反馈面`).toMatch(/toast\.error|setError|set\w*(?:Err|Error)\(|fail\(|onChatSendFailed|failSend|failOp\(/)
     })
   }
 

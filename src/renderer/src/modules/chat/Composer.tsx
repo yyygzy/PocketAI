@@ -127,6 +127,9 @@ export const Composer: React.FC<Props> = ({
   const textRef = useRef(text)
   // 上一个草稿归属会话：draftKey 变化时先把旧会话文本同步提交
   const prevKeyRef = useRef(draftKey)
+  // 当前会话文本是否被用户改过：草稿尚未异步回填就切走时，输入框里的空串只是占位符，
+  // 若照常提交会被父级当成「用户清空」删掉该会话已保存的草稿（审计 1.2 竞态）
+  const dirtyRef = useRef(false)
   // 输入历史导航：historyRef 惰性加载（首次按 ↑）；navIndex=null=未导航，0=最新一条，越大越早
   const historyRef = useRef<string[] | null>(null)
   const [navIndex, setNavIndex] = useState<number | null>(null)
@@ -359,8 +362,13 @@ export const Composer: React.FC<Props> = ({
   // 同一次渲染内 draft 已随父级清空为 ''，异步加载完成后再次触发本 effect。
   useEffect(() => {
     if (prevKeyRef.current !== draftKey) {
-      if (prevKeyRef.current) onDraftCommit?.(prevKeyRef.current, textRef.current)
+      // 只提交用户真正编辑过、或已回填出非空文本的旧会话；
+      // 空串且未编辑＝草稿还没回填（占位），提交会误删该会话既有草稿
+      if (prevKeyRef.current && (dirtyRef.current || textRef.current !== '')) {
+        onDraftCommit?.(prevKeyRef.current, textRef.current)
+      }
       prevKeyRef.current = draftKey
+      dirtyRef.current = false
     }
     setText(draft ?? '')
     textRef.current = draft ?? ''
@@ -370,6 +378,7 @@ export const Composer: React.FC<Props> = ({
 
   /** 更新文本并同步草稿回调（片段插入/历史召回也走这里） */
   const updateText = (next: string) => {
+    dirtyRef.current = true
     setText(next)
     textRef.current = next
     onDraftChange?.(next)

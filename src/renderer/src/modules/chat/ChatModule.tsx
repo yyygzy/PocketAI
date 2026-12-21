@@ -2132,7 +2132,12 @@ export const ChatModule: React.FC = () => {
 
   const handleDeleteMessage = useCallback(async (id: string) => {
     try {
-      await window.pocketai.deleteMessage(id)
+      const r = await window.pocketai.deleteMessage(id)
+      // safeHandle 失败是已 resolve 的 {ok:false}：不判就照常重读，消息还在却没有任何原因提示
+      if (hasIpcFailed(r)) {
+        toast.error(t('common.opFailed', { msg: ipcFailText(r, t('common.unknownError')) }))
+        return
+      }
       if (currentConvId) loadMessages(currentConvId)
     } catch (e) {
       toast.error(t('common.opFailed', { msg: errText(e) }))
