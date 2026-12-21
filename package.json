@@ -95,6 +95,7 @@
   },
   "overrides": {
     "katex": "^0.18.2",
+    "tar": "^8.1.12",
     "webdav": {
       "minimatch": "^11.0.8"
     }
