@@ -172,17 +172,30 @@ describe('buildAssistantCapabilityBlock — 接线到真实技能/工具集合',
   })
 })
 
-describe('试点内置助手 JSON — 能力契约可直接注册', () => {
+describe('全部内置助手 JSON — 能力契约可直接注册', () => {
   const load = (file: string) =>
     JSON.parse(readFileSync(new URL(`../extensions/assistants/${file}`, import.meta.url), 'utf8'))
 
-  for (const file of ['asst-analyst.json', 'asst-pm.json']) {
+  const builtinFiles = [
+    'asst-default.json',
+    'asst-analyst.json',
+    'asst-pm.json',
+    'asst-coder.json',
+    'asst-writer.json',
+    'asst-translator.json',
+    'asst-academic.json',
+    'asst-tutor.json'
+  ]
+
+  for (const file of builtinFiles) {
     it(`${file} 的 capabilityManifest 合法且不再依赖编号步骤`, () => {
       const json = load(file)
       const normalized = normalizeCapabilityManifest(json.capabilityManifest)
       expect(normalized).not.toBeNull()
       expect(normalized!.goal).toBeTruthy()
       expect(normalized!.capabilities.length).toBeGreaterThan(0)
+      expect(normalized!.boundaries.length).toBeGreaterThan(0)
+      expect(normalized!.acceptance.length).toBeGreaterThan(0)
       expect(normalized!.capabilities.every((c) => c.id && !/^\d+[.、)]/.test(c.use ?? ''))).toBe(true)
       registerCapabilityManifest(json.id, json.capabilityManifest)
       expect(getCapabilityManifest(json.id)?.goal).toBe(normalized!.goal)

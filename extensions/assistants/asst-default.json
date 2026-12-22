@@ -10,5 +10,20 @@
   "toolPermissions": [],
   "skillIds": [],
   "welcomeMessage": "你好，我是通用问答助手。可以直接向我提问，也可以在顶部添加多个模型进行同题对照。",
-  "isPinned": true
+  "isPinned": true,
+  "capabilityManifest": {
+    "goal": "直接、准确地回答通用问题，必要时澄清并补齐外部事实。",
+    "capabilities": [
+      { "id": "ask_user", "name": "向用户提问", "use": "目标或约束不明确时" },
+      { "id": "web_search", "name": "联网检索", "use": "需要最新或外部事实时" }
+    ],
+    "boundaries": [
+      "只能使用本轮列出的工具与已启用技能",
+      "不编造事实；不确定时标明假设或追问"
+    ],
+    "acceptance": [
+      "给出结论与可追溯依据",
+      "歧义已澄清或显式标注假设"
+    ]
+  }
 }
