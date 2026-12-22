@@ -1146,6 +1146,14 @@ export interface MemoryRecallAudit {
   missingSources: Array<{ id: string; relevance: number; updatedAt: number }>
 }
 
+/** 路线③增量：只读冲突审计的一条发现；只报 id，不替用户决定怎么处置 */
+export interface MemoryConflictFinding {
+  leftId: string
+  rightId: string
+  kind: 'negation-flip' | 'near-duplicate'
+  similarity: number
+}
+
 /** 检索诊断信息（检索测试面板用，聊天主链路不产出） */
 export interface RetrievalDiagnostics {
   hydeUsed: boolean
@@ -3897,6 +3905,7 @@ export const IPC = {
   MEMORY_RESTORE: 'memory:restore',
   MEMORY_LIST_DELETED: 'memory:list-deleted',
   MEMORY_PURGE: 'memory:purge',
+  MEMORY_LIST_CONFLICTS: 'memory:list-conflicts', // 路线③增量：只读冲突审计清单
 
   CONVERSATION_LIST: 'conversation:list',
   CONVERSATION_GET: 'conversation:get', // 单条会话：渲染层按 id 判「这是不是子代理会话」（§235）

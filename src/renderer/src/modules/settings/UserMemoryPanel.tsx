@@ -1,7 +1,7 @@
 // 用户记忆管理面板：查看/添加/编辑/删除长期记忆条目
 // 记忆来源：Agent 对话中经 memory_save 工具主动保存 + 用户手动添加
 import React, { useCallback, useEffect, useState } from 'react'
-import type { UserMemoryRecord, UserMemorySource } from '../../../../shared/types'
+import type { MemoryConflictFinding, UserMemoryRecord, UserMemorySource } from '../../../../shared/types'
 // §333：那道 2000 字上限此前只在 zod 里，输入框不设防 ⇒ 粘一段超长的记忆按「添加」，
 // 整条被拒而界面先一步把用户敲的那段清空。数字取 schema 那一份，不在这里重抄。
 // §379：注入侧的三档上限（条数／单条／总长）也搬进同一份 shared，让下面那句披露与主进程的预算同源——
@@ -70,10 +70,14 @@ export const UserMemoryPanel: React.FC = () => {
   const { confirm, dialog } = useConfirm()
   const { notice, show: showNotice } = useTransientNotice<{ ok: boolean; text: string }>(2500)
 
-  const [view, setView] = useState<'active' | 'deleted'>('active')
+  const [view, setView] = useState<'active' | 'deleted' | 'conflicts'>('active')
   const [deletedItems, setDeletedItems] = useState<UserMemoryRecord[]>([])
   const [deletedLoaded, setDeletedLoaded] = useState(false)
   const [deletedUnread, setDeletedUnread] = useState<{ error?: string } | null>(null)
+  // 路线③增量：冲突审计按需读取，不跟着面板挂载就发；失败留在面板内，不靠 notice 闪一下
+  const [conflicts, setConflicts] = useState<MemoryConflictFinding[]>([])
+  const [conflictLoaded, setConflictLoaded] = useState(false)
+  const [conflictUnread, setConflictUnread] = useState<{ error?: string } | null>(null)
   const [selected, setSelected] = useState<string[]>([])
   const [conversationTitles, setConversationTitles] = useState<Record<string, string>>({})
   /** 恢复失败（含达上限）必须留在面板内，不能走几秒就消失的 notice */
@@ -121,6 +125,26 @@ export const UserMemoryPanel: React.FC = () => {
         setDeletedUnread({ error: errText(e, '') })
         setDeletedLoaded(false)
         logIpcError('memory.listDeleted', e)
+      })
+  }, [])
+
+  const refreshConflicts = useCallback(() => {
+    setConflictUnread(null)
+    window.pocketai
+      .listMemoryConflicts()
+      .then((v) => {
+        if (hasIpcFailed(v)) {
+          setConflictUnread({ error: v.error })
+          setConflictLoaded(false)
+          return
+        }
+        setConflicts(v)
+        setConflictLoaded(true)
+      })
+      .catch((e: unknown) => {
+        setConflictUnread({ error: errText(e, '') })
+        setConflictLoaded(false)
+        logIpcError('memory.listConflicts', e)
       })
   }, [])
 
@@ -227,6 +251,8 @@ export const UserMemoryPanel: React.FC = () => {
       setSelected((prev) => prev.filter((id) => id !== m.id))
       setDeletedLoaded(false)
       refresh()
+      // 冲突清单是按 id 对渲染的；删掉其中一条后必须重读，否则留着一行指向已删条目
+      if (conflictLoaded) refreshConflicts()
     } catch (e) {
       flash(false, errText(e, t('common.unknownError')))
       logIpcError('memory.delete', e)
@@ -237,6 +263,12 @@ export const UserMemoryPanel: React.FC = () => {
     setView('deleted')
     setActionError(null)
     refreshDeleted()
+  }
+
+  const openConflicts = () => {
+    setView('conflicts')
+    setActionError(null)
+    refreshConflicts()
   }
 
   const restore = async (m: UserMemoryRecord) => {
@@ -341,6 +373,15 @@ export const UserMemoryPanel: React.FC = () => {
             ? t('set.memoryTabDeletedCount', { count: deletedItems.length })
             : t('set.memoryDeletedList')}
         </button>
+        <button
+          data-testid="user-memory-tab-conflicts"
+          onClick={openConflicts}
+          className={view === 'conflicts' ? 'text-[var(--color-text)]' : 'text-[var(--color-text-muted)]'}
+        >
+          {conflictLoaded
+            ? t('set.memoryTabConflicts', { count: conflicts.length })
+            : t('set.memoryConflictAudit')}
+        </button>
       </div>
 
       {actionError && (
@@ -424,6 +465,78 @@ export const UserMemoryPanel: React.FC = () => {
               ))}
             </ul>
           )}
+        </>
+      ) : view === 'conflicts' ? (
+        <>
+          <p className="text-xs mb-2 text-[var(--color-text-muted)]">{t('set.memoryConflictHint')}</p>
+          {conflictUnread && (
+            <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1">
+              <LoadFailNotice
+                what={t('set.memoryConflictAudit')}
+                msg={ipcFailText(conflictUnread, t('common.unknownError'))}
+              />
+              <button
+                data-testid="user-memory-conflict-retry"
+                className="text-xs underline text-[var(--color-text-muted)]"
+                onClick={refreshConflicts}
+              >
+                {t('set.memoryConflictReload')}
+              </button>
+            </div>
+          )}
+          {conflictLoaded && conflicts.length === 0 ? (
+            <p className="text-xs text-[var(--color-text-muted)]">{t('set.memoryConflictEmpty')}</p>
+          ) : conflictLoaded && conflicts.length > 0 ? (
+            <ul className="space-y-1.5" data-testid="user-memory-conflict-list">
+              {conflicts.map((c, i) => {
+                const left = items.find((m) => m.id === c.leftId)
+                const right = items.find((m) => m.id === c.rightId)
+                return (
+                  <li
+                    key={`${c.leftId}-${c.rightId}-${i}`}
+                    data-testid="memory-conflict-row"
+                    className="py-1.5 border-b border-[var(--color-border)] last:border-0"
+                  >
+                    <div className="flex items-center gap-2 text-[11px] text-[var(--color-text-muted)]">
+                      <span>
+                        {c.kind === 'negation-flip'
+                          ? t('set.memoryConflictKind.negation-flip')
+                          : t('set.memoryConflictKind.near-duplicate')}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>{t('set.memoryConflictSimilarity', { percent: Math.round(c.similarity * 100) })}</span>
+                    </div>
+                    <div className="mt-1 flex items-start gap-2 text-xs">
+                      <span className="flex-1 min-w-0 break-words text-[var(--color-text)]">
+                        {left ? left.content : t('set.memoryConflictMissing')}
+                      </span>
+                      <button
+                        data-testid="memory-conflict-delete-left"
+                        onClick={() => left && remove(left)}
+                        disabled={busy || !left}
+                        className="text-[var(--color-text-muted)] hover:text-[var(--color-danger)] shrink-0 disabled:opacity-50"
+                      >
+                        {t('set.memoryConflictDeleteLeft')}
+                      </button>
+                    </div>
+                    <div className="mt-1 flex items-start gap-2 text-xs">
+                      <span className="flex-1 min-w-0 break-words text-[var(--color-text)]">
+                        {right ? right.content : t('set.memoryConflictMissing')}
+                      </span>
+                      <button
+                        data-testid="memory-conflict-delete-right"
+                        onClick={() => right && remove(right)}
+                        disabled={busy || !right}
+                        className="text-[var(--color-text-muted)] hover:text-[var(--color-danger)] shrink-0 disabled:opacity-50"
+                      >
+                        {t('set.memoryConflictDeleteRight')}
+                      </button>
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+          ) : null}
         </>
       ) : (
         <>

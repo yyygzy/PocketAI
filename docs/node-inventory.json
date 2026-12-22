@@ -1226,9 +1226,10 @@
       "summary": "记忆条目存储/检索、注入上下文构造（buildMemoryContext）与记忆管理 IPC。",
       "entry": [
         { "file": "src/main/assistant/memory.ts", "symbols": ["buildMemoryContext"] },
+        { "file": "src/main/assistant/memory-policy.ts", "symbols": ["detectMemoryConflicts", "auditMemoryRecall"] },
         { "file": "src/main/ipc/handlers/memory.ts", "symbols": ["registerMemoryHandlers"] }
       ],
-      "ownedPaths": ["src/main/assistant/memory.ts", "src/main/ipc/handlers/memory.ts"],
+      "ownedPaths": ["src/main/assistant/memory.ts", "src/main/assistant/memory-policy.ts", "src/main/ipc/handlers/memory.ts"],
       "ipc": {
         "handlers": ["registerMemoryHandlers"],
         "prefixes": ["MEMORY_"]
@@ -1245,7 +1246,7 @@
       "externalDeps": [
         { "kind": "data", "name": "memory 数据表", "required": true, "detail": "长期记忆持久化" }
       ],
-      "tests": ["tests/memory-context-injection-379.test.ts", "tests/memory-save-tool.test.ts"],
+      "tests": ["tests/memory-context-injection-379.test.ts", "tests/memory-save-tool.test.ts", "tests/memory-conflict-list-ipc-stage5-3.test.tsx"],
       "docs": ["模块详细设计.md", "docs/v4-iteration-ledger.md"]
     },
     {
@@ -1566,7 +1567,7 @@
       "externalDeps": [
         { "kind": "os", "name": "Electron renderer", "required": true, "detail": "设置 UI 运行环境与 window.pocketai" }
       ],
-      "tests": ["tests/update-panel-unavailable-391.test.ts", "tests/ipc-failure-settings-tier-216.test.tsx", "tests/ui-preferences.test.ts"],
+      "tests": ["tests/update-panel-unavailable-391.test.ts", "tests/ipc-failure-settings-tier-216.test.tsx", "tests/ui-preferences.test.ts", "tests/memory-conflict-list-ipc-stage5-3.test.tsx"],
       "docs": ["模块详细设计.md", "docs/v4-iteration-ledger.md"]
     },
     {

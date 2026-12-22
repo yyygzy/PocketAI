@@ -2,7 +2,7 @@
 import { ipcRenderer } from 'electron'
 import type { SkillScanResult } from '../../shared/skill-scan'
 import type { RunbookRecord, RunbookRef } from '../../shared/runbook'
-import type { DataRootInfo, DataRootPickResult, ProviderRecord, AssistantRecord, AssistantListScope, DuplicatedAssistant, SkillRecord, SkillVersionRecord, UserMemoryRecord, HardwareInfo, HardwareProbeState } from '../../shared/types'
+import type { DataRootInfo, DataRootPickResult, ProviderRecord, AssistantRecord, AssistantListScope, DuplicatedAssistant, SkillRecord, SkillVersionRecord, UserMemoryRecord, MemoryConflictFinding, HardwareInfo, HardwareProbeState } from '../../shared/types'
 import type { MainHandshakeReply } from '../../shared/ipc-handshake'
 
 export function createSystemApi(IPC: typeof import('../../shared/types').IPC) {
@@ -148,6 +148,10 @@ export function createSystemApi(IPC: typeof import('../../shared/types').IPC) {
     listDeletedMemories: (): Promise<
       UserMemoryRecord[] | { ok: false; error: string; ipcCode?: string; ipcArgs?: string }
     > => ipcRenderer.invoke(IPC.MEMORY_LIST_DELETED),
+    // 路线③增量：只读冲突清单；失败信封与其余 memory 通道同形，调用方必须判
+    listMemoryConflicts: (): Promise<
+      MemoryConflictFinding[] | { ok: false; error: string; ipcCode?: string; ipcArgs?: string }
+    > => ipcRenderer.invoke(IPC.MEMORY_LIST_CONFLICTS),
     purgeMemories: (ids: string[]): Promise<
       { ok: true; deleted: number } | { ok: false; error: string; ipcCode?: string; ipcArgs?: string }
     > => ipcRenderer.invoke(IPC.MEMORY_PURGE, ids),

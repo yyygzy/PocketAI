@@ -3,10 +3,13 @@ import { IPC } from '../../../shared/types'
 import { userMemoryRepo } from '../../db/repositories/user-memory.repo'
 import { safeHandle, argsSchema } from '../safe-handle'
 import { memoryContentSchema, memoryIdSchema, memoryIdsSchema } from '../../../shared/schemas/memory'
+import { detectMemoryConflicts } from '../../assistant/memory-policy'
 
 export function registerMemoryHandlers(): void {
   safeHandle(IPC.MEMORY_LIST, () => userMemoryRepo.list())
   safeHandle(IPC.MEMORY_LIST_DELETED, () => userMemoryRepo.listDeleted())
+  // 路线③增量：只读冲突审计；只回 id 对，不在这里替用户决定合并/删除
+  safeHandle(IPC.MEMORY_LIST_CONFLICTS, () => detectMemoryConflicts(userMemoryRepo.list()))
   safeHandle(
     IPC.MEMORY_ADD,
     (_e, content: string) => userMemoryRepo.add(content),

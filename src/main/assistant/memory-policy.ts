@@ -5,9 +5,9 @@
 //    否定极性翻转且高度相似（≥ 0.6）才覆盖旧条目，其余一律按新条目写入；
 //  ② 时间衰减只影响注入排序与预算竞争（旧且无关的排到后面、被预算裁掉），不删数据库里的任何一行；
 //  ③ 文本规范化只用于比较，不改写落库原文。
-import type { MemoryRecallAudit, UserMemoryRecord } from '../../shared/types'
+import type { MemoryConflictFinding, MemoryRecallAudit, UserMemoryRecord } from '../../shared/types'
 
-export type { MemoryRecallAudit }
+export type { MemoryConflictFinding, MemoryRecallAudit }
 
 /** 参与比较的记忆行最小形状（repo 记录与测试桩都满足） */
 export interface MemoryLike {
@@ -90,14 +90,6 @@ export function memorySimilarity(a: string, b: string): number {
 
 /** 注入审计最多暴露的冲突/近重复对数：记忆上限 1000 行，避免 O(n²) 结果本身再撑爆上下文 */
 const MAX_CONFLICT_AUDIT = 200
-
-export interface MemoryConflictFinding {
-  leftId: string
-  rightId: string
-  /** 否定翻转＝真正口径冲突；近重复＝两行在说同一句话，注入侧应只保留一条 */
-  kind: 'negation-flip' | 'near-duplicate'
-  similarity: number
-}
 
 /**
  * 只读审计现有记忆里互相打架/重复的行，不改变任何写入判定。
