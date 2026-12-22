@@ -84,6 +84,37 @@ describe('退避换 Key 重试', () => {
   })
 })
 
+describe('凭据错误快速失败', () => {
+  it('单 Key 401/403 ⇒ 不拿同一个坏 Key 重试，一次请求即给出可读提示', async () => {
+    H.responses = [{ status: 401, text: 'invalid api key' }]
+    await expect(makeAdapter(['k1']).generateImages({ ...params, retryDelayMs: 0 })).rejects.toThrow(
+      '图像生成失败 HTTP 401: invalid api key'
+    )
+    expect(H.calls).toHaveLength(1)
+  })
+
+  it('多 Key 401 ⇒ 轮换到未试过的 Key 重试', async () => {
+    H.responses = [
+      { status: 401, text: 'bad key' },
+      { status: 200, text: '', data: [{ b64_json: 'iVBORw0KGgo=' }] }
+    ]
+    const res = await makeAdapter(['k1', 'k2']).generateImages({ ...params, retryDelayMs: 0 })
+    expect(res.b64).toBe('iVBORw0KGgo=')
+    expect(H.calls.map((c) => c.auth)).toEqual(['Bearer k1', 'Bearer k2'])
+  })
+
+  it('两个 Key 都 401 ⇒ 试完两把即止，不再回绕到第一把', async () => {
+    H.responses = [
+      { status: 401, text: 'bad1' },
+      { status: 403, text: 'bad2' }
+    ]
+    await expect(makeAdapter(['k1', 'k2']).generateImages({ ...params, retryDelayMs: 0 })).rejects.toThrow(
+      '图像生成失败 HTTP 403: bad2'
+    )
+    expect(H.calls.map((c) => c.auth)).toEqual(['Bearer k1', 'Bearer k2'])
+  })
+})
+
 describe('质量参数', () => {
   it('显式选择 high ⇒ 写入请求体', async () => {
     await makeAdapter(['k1']).generateImages({ ...params, quality: 'high', retryDelayMs: 0 })

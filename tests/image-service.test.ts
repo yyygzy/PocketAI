@@ -90,6 +90,7 @@ describe('isPrivateHostUrl — 图片 URL SSRF 防护', () => {
   it('localhost → true（拒绝）', () => {
     expect(isPrivateHostUrl('http://localhost/img.png')).toBe(true)
     expect(isPrivateHostUrl('https://localhost:3000/img.png')).toBe(true)
+    expect(isPrivateHostUrl('http://foo.localhost/img.png')).toBe(true)
   })
 
   it('环回 127.x → true', () => {
@@ -118,8 +119,31 @@ describe('isPrivateHostUrl — 图片 URL SSRF 防护', () => {
     expect(isPrivateHostUrl('http://my-pc.internal/img.png')).toBe(true)
   })
 
-  it('IPv6 环回 ::1 → true', () => {
+  it('IPv6 环回 ::1 / 未指定 :: → true', () => {
     expect(isPrivateHostUrl('http://[::1]/img.png')).toBe(true)
+    expect(isPrivateHostUrl('http://[::]/img.png')).toBe(true)
+  })
+
+  it('IPv6 ULA / 链路本地 / IPv4 映射与兼容 / 组播 / NAT64 → true', () => {
+    expect(isPrivateHostUrl('http://[fc00::1]/img.png')).toBe(true)
+    expect(isPrivateHostUrl('http://[fd12:3456::1]/img.png')).toBe(true)
+    expect(isPrivateHostUrl('http://[fe80::1]/img.png')).toBe(true)
+    expect(isPrivateHostUrl('http://[fe80::1%25eth0]/img.png')).toBe(true)
+    expect(isPrivateHostUrl('http://[::ffff:127.0.0.1]/img.png')).toBe(true)
+    expect(isPrivateHostUrl('http://[::ffff:10.0.0.1]/img.png')).toBe(true)
+    expect(isPrivateHostUrl('http://[::192.168.1.1]/img.png')).toBe(true)
+    expect(isPrivateHostUrl('http://[ff02::1]/img.png')).toBe(true)
+    expect(isPrivateHostUrl('http://[64:ff9b::7f00:1]/img.png')).toBe(true)
+    expect(isPrivateHostUrl('http://[2002:7f00:1::]/img.png')).toBe(true)
+  })
+
+  it('公网 IPv6 → false（允许）', () => {
+    expect(isPrivateHostUrl('https://[2606:4700:4700::1111]/img.png')).toBe(false)
+  })
+
+  it('十进制/十六进制 IPv4 等价写法 → true（WHATWG URL 会归一化为点分四段）', () => {
+    expect(isPrivateHostUrl('http://2130706433/img.png')).toBe(true)
+    expect(isPrivateHostUrl('http://0x7f000001/img.png')).toBe(true)
   })
 
   it('非 http(s) 协议 → true（拒绝）', () => {

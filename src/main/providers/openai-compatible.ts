@@ -677,8 +677,10 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     const payload = JSON.stringify(body)
     const errors: string[] = []
     const maxAttempts = Math.min(IMAGE_MAX_ATTEMPTS, Math.max(1, this.apiKeys.length) + 1)
+    const triedKeys = new Set<string>()
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       const key = this.nextKey()
+      triedKeys.add(key ?? '')
       try {
         const res = await providerFetch(`${this.baseUrl}/images/generations`, {
           method: 'POST',
@@ -691,8 +693,11 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
         if (!res.ok) {
           const text = await res.text().catch(() => '')
           const retryable = res.status === 429 || (res.status >= 500 && res.status < 600)
-          const switchKey = res.status === 401 || res.status === 403 || retryable
-          if (switchKey && attempt < maxAttempts - 1) {
+          // 401/403 是凭据问题：只有还有没试过的 Key 才轮换重试，单 Key 直接给可读报错，
+          // 不再拿同一个坏 Key 白撞一次（429/5xx 仍按退避策略重试）
+          const canSwitchKey =
+            (res.status === 401 || res.status === 403) && this.apiKeys.some((k) => !triedKeys.has(k))
+          if ((retryable || canSwitchKey) && attempt < maxAttempts - 1) {
             errors.push(`HTTP ${res.status}`)
             if (retryable) await waitForImageRetry(attempt, params.signal, params.retryDelayMs ?? IMAGE_RETRY_BASE_MS)
             continue

@@ -40,6 +40,17 @@ const fmtBytes = (n: number): string => {
   return `${(n / 1024 / 1024).toFixed(2)} MB`
 }
 
+/** 服务商清单刷新后的选择收敛：保留用户仍启用的选择；失效则回退首个启用服务商并给出模型兜底 */
+export function resolveImageProviderSelection(
+  list: ProviderRecord[],
+  curId: string
+): { providerId: string; currentStillEnabled: boolean; next?: ProviderRecord } {
+  const enabled = list.filter((p) => p.enabled)
+  const current = enabled.find((p) => p.id === curId)
+  const next = current ?? enabled[0]
+  return { providerId: next?.id ?? '', currentStillEnabled: Boolean(current), next }
+}
+
 export const ImageModule: React.FC = () => {
   const { t } = useI18n()
 
@@ -48,6 +59,8 @@ export const ImageModule: React.FC = () => {
   /** 服务商清单那一读失败的原因（§263 第五面）：`error` 为空＝拿到了但形状不对 */
   const [providersUnread, setProvidersUnread] = useState<{ error?: string } | null>(null)
   const [providerId, setProviderId] = useState('')
+  const providerIdRef = useRef('')
+  providerIdRef.current = providerId
   const [model, setModel] = useState('')
   const [size, setSize] = useState<ImageSize>('1024x1024')
   /** 空串＝不指定，交给服务端按模型决定；避免老模型收到未知 quality 字段 */
@@ -126,12 +139,15 @@ export const ImageModule: React.FC = () => {
       }
       setProvidersUnread(null)
       setProviders(list)
-      const first = list.find((p) => p.enabled)
-      if (first) {
-        setProviderId(first.id)
-        // 首次进入时回填该服务商的首个启用模型，否则生成键因 model 为空一直禁用
-        setModel((cur) => cur || (enabledModelsOf(first)[0] ?? ''))
-      }
+      // 刷新服务商清单时：保留用户仍可用的选择，不每次都弹回第一家；
+      // 若当前服务商已被禁用/移除，则回退到首个启用服务商并同步模型，避免下拉空白 + 模型串行
+      const { providerId: nextId, currentStillEnabled, next } = resolveImageProviderSelection(list, providerIdRef.current)
+      providerIdRef.current = nextId
+      setProviderId(nextId)
+      setModel((prev) => {
+        const fallback = next ? enabledModelsOf(next)[0] ?? '' : ''
+        return currentStillEnabled && prev ? prev : fallback
+      })
     }).catch((e: unknown) => {
       // reject 面同一张脸（旧写法 `.catch(reportIpcError(...))`＝只进 console）
       setProvidersUnread({ error: errText(e, '') })

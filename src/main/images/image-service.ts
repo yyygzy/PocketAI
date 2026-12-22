@@ -3,7 +3,7 @@
 // 职责：
 //  - 参数校验（提示词长度 / 模型 / 尺寸白名单）；
 //  - 调 OpenAI 兼容适配器的 generateImages（b64 或 url 两种形态）；
-//  - 图片落盘 DATA_DIR/images/{yyyy-MM}/{uuid}.png，缩略图缓存 images/.thumbs/{uuid}.jpg；
+//  - 图片落盘 DATA_DIR/images/{yyyy-MM}/{uuid}.<ext>，缩略图缓存 images/{yyyy-MM}/.thumbs/{uuid}.jpg；
 //  - 成功写历史（v13 images 表），失败/中止不写；
 //  - 历史超 200 条滚动删除最旧记录并连带删文件；
 //  - 支持用户中止（requestId 维度）与 300s 超时。
@@ -73,7 +73,6 @@ function deleteQuiet(abs: string): void {
   }
 }
 
-/** 拒绝下载内网/环回地址的图片链接（快速失败给出友好报错；逐跳 SSRF 防护由 safeFetch 统一执行） */
 /**
  * 按文件头魔数识别真实图片格式，返回落盘扩展名；无法识别返回 null。
  * 只信扩展名/Content-Type 会被网关返回的 JPEG/WebP base64 或伪造响应头带偏。
@@ -101,15 +100,26 @@ export function sniffImageExt(buf: Buffer): '.png' | '.jpg' | '.webp' | '.gif' |
   return null
 }
 
+/** 拒绝下载内网/环回地址的图片链接（快速失败给出友好报错；逐跳 SSRF 防护由 safeFetch 统一执行） */
 export function isPrivateHostUrl(raw: string): boolean {
   try {
     const u = new URL(raw)
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return true
     const h = u.hostname.toLowerCase()
-    if (h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal')) return true
+    if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) return true
     if (/^127\.|^10\.|^192\.168\.|^169\.254\.|^0\./.test(h)) return true
     if (/^172\.(1[6-9]|2\d|3[01])\./.test(h)) return true
-    if (h === '::1' || h === '[::1]') return true
+    // IPv6 字面量（WHATWG URL 保留方括号）：ULA / 链路本地 / IPv4 映射与兼容段 / 未指定 / 组播同样快拒，
+    // 与 safeFetch 的 isDisallowedIpv6 口径对齐；公网 IPv6 仍放行
+    if (h.startsWith('[') && h.endsWith(']')) {
+      const ip = h.slice(1, -1).split('%')[0] ?? ''
+      if (!ip) return true
+      if (ip.startsWith('::')) return true // ::1 / :: / IPv4 映射 ::ffff: / 已废弃的 IPv4 兼容段 ::a.b.c.d（URL 会归一化为 ::xxxx:xxxx）
+      if (/^f[cd]/i.test(ip)) return true
+      if (/^fe[89ab]/i.test(ip)) return true
+      if (/^ff/i.test(ip)) return true
+      if (/^64:ff9b::/i.test(ip) || /^2002:/i.test(ip)) return true
+    }
     return false
   } catch {
     return true
@@ -156,6 +166,18 @@ function pruneHistory(): void {
   }
 }
 
+/** 中止/超时的统一结果口径：用户主动「停止」才标 aborted:true；
+ *  300s 超时走专用文案，不能谎报成「已停止」（渲染端据此显示不同提示）。 */
+export function imageAbortOutcome(
+  controller: AbortController,
+  signal: AbortSignal,
+  timeoutMs: number = GENERATE_TIMEOUT_MS
+): { ok: false; aborted?: boolean; error: string } | null {
+  if (controller.signal.aborted) return { ok: false, aborted: true, error: '已停止' }
+  if (signal.aborted) return { ok: false, error: `生成超时（${timeoutMs / 1000}s），已中止` }
+  return null
+}
+
 /**
  * 发起一次图像生成。
  * 成功：落盘 + 写历史 + 返回记录；中止/超时/HTTP 错误：不写历史。
@@ -173,6 +195,7 @@ export async function runImageGenerate(payload: ImageGeneratePayload): Promise<I
   const started = Date.now()
   const controller = new AbortController()
   controllers.set(data.requestId, controller)
+  let signal: AbortSignal | undefined
 
   try {
     // ---------- 参数校验 ----------
@@ -222,7 +245,7 @@ export async function runImageGenerate(payload: ImageGeneratePayload): Promise<I
       return { ok: false, error: '当前 Provider 类型不支持图像生成' }
     }
     // 用户中止与 300s 超时合并为一个信号
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(GENERATE_TIMEOUT_MS)])
+    signal = AbortSignal.any([controller.signal, AbortSignal.timeout(GENERATE_TIMEOUT_MS)])
     const result = await adapter.generateImages({ model, prompt, size, quality: data.quality, signal })
 
     // ---------- 取图：b64 直接解码；url 主进程下载（防渲染端跨域与链接失效） ----------
@@ -261,10 +284,11 @@ export async function runImageGenerate(payload: ImageGeneratePayload): Promise<I
     }
 
     // ---------- 落盘 + 写历史（DB 写失败时回滚已写文件，不留孤儿） ----------
-    // generateImages / safeFetch 是 await：用户可能在回包到达前点了「停止」。
-    // signal 只传给了 await，abort 不会让已 resolve 的 promise 抛错——这里必须复查，
-    // 否则中止后仍落盘并写历史。
-    if (signal.aborted) return { ok: false, aborted: true, error: '已停止' }
+    // generateImages / safeFetch 是 await：用户可能在回包到达前点了「停止」，
+    // 也可能等到 300s 超时。signal 只传给了 await，abort 不会让已 resolve 的 promise 抛错——
+    // 这里必须复查，否则中止/超时后仍落盘并写历史。
+    const aborted = signal ? imageAbortOutcome(controller, signal) : null
+    if (aborted) return aborted
     const saved = saveImage(buf, ext)
     let record: ImageRecord
     try {
@@ -286,7 +310,8 @@ export async function runImageGenerate(payload: ImageGeneratePayload): Promise<I
 
     return { ok: true, record, durationMs: Date.now() - started }
   } catch (e) {
-    if (controller.signal.aborted) return { ok: false, aborted: true, error: '已停止' }
+    const aborted = signal ? imageAbortOutcome(controller, signal) : null
+    if (aborted) return aborted
     if (e instanceof Error && e.name === 'TimeoutError') {
       return { ok: false, error: `生成超时（${GENERATE_TIMEOUT_MS / 1000}s），已中止` }
     }
