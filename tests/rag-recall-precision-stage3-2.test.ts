@@ -4,6 +4,8 @@
 // 2) 本地词面重排兜底：未配 LLM 重排或 LLM 真正降级时，把词面命中高的片段提上来；LLM 成功时不叠加；
 // 3) 粒度自适应装配：返回前把相邻同文档重叠块合并、同内容重复块只留最高分，保证编号与 sources 一致。
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import Database from 'better-sqlite3-multiple-ciphers'
+import { buildFtsMatchQuery } from '../src/main/knowledge/fts-query'
 
 const H = vi.hoisted(() => ({
   kbs: {} as Record<string, unknown>,
@@ -210,6 +212,36 @@ describe('lexicalRerank — 本地词面重排兜底', () => {
     const terms = extractQueryTerms('Ollama 3.5 模型')
     expect(terms.some((t) => t.term === 'ollama')).toBe(true)
     expect(terms.some((t) => t.term === '模型')).toBe(true)
+  })
+
+  it('重复堆词折减：反复堆叠同一短语的长块得分低于精准短块，正常提及两次仍保留分值', () => {
+    const q = 'WebDAV 备份增量上传与附件去重'
+    const exact = lexicalScore(q, 'WebDAV 备份增量上传与附件去重')
+    const stuffed = lexicalScore(q, 'WebDAV 备份增量上传与附件去重 '.repeat(12) + '运维手册目录索引说明配置步骤'.repeat(6))
+    const twice = lexicalScore(q, 'WebDAV 备份增量上传与附件去重；另见 WebDAV 备份增量上传与附件去重 的历史记录')
+    expect(stuffed).toBeLessThan(exact)
+    expect(twice).toBeGreaterThan(0)
+    expect(twice).toBeLessThanOrEqual(exact)
+  })
+
+  it('SEC-18 短板①：FTS5 OR 滑窗让堆砌长块排前，词面重排把精准短块提回第一', () => {
+    const q = 'WebDAV 备份增量上传与附件去重'
+    const match = buildFtsMatchQuery(q)!
+    const db = new Database(':memory:')
+    db.exec("CREATE VIRTUAL TABLE t USING fts5(content, tokenize='trigram')")
+    const docs = [
+      'WebDAV 备份增量上传与附件去重',
+      'WebDAV 备份增量上传与附件去重 '.repeat(12) + '运维手册目录索引说明配置步骤'.repeat(6),
+      'WebDAV 备份增量上传 附件去重 数据同步 版本管理 配置说明'.repeat(3)
+    ]
+    for (let i = 0; i < 40; i++) docs.push(`普通笔记条目 ${i} 日常记录 配置说明 运维手册目录索引说明`)
+    const ins = db.prepare('INSERT INTO t(rowid, content) VALUES (?, ?)')
+    docs.forEach((d, i) => ins.run(i + 1, d))
+    const rows = db.prepare('SELECT rowid, content FROM t WHERE t MATCH ? ORDER BY bm25(t) ASC LIMIT 5').all(match) as Array<{ rowid: number; content: string }>
+    expect(rows.map((r) => r.rowid)[0]).toBe(2) // 复现：bm25 把堆砌长块排在精准短块前
+    const chunks = rows.map((r) => chunk({ chunkId: String(r.rowid), content: r.content }))
+    expect(lexicalRerank(q, chunks).map((c) => c.chunkId)[0]).toBe('1')
+    db.close()
   })
 })
 

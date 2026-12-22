@@ -14,6 +14,10 @@ export const RANK_PRIOR_WEIGHT = 0.3
 const MAX_QUERY_CHARS = 200
 /** 单块参与打分的正文长度上限（超出部分对词面覆盖几乎无贡献，还拖慢速度） */
 const MAX_CONTENT_CHARS = 4000
+/** 单查询词重复计数上限：只为惩罚「堆词」，不为长文线性增长开销 */
+const MAX_REPEAT_COUNT = 16
+/** 重复堆词折减系数：每个词平均多出现 1 次，词面分乘 1/(1+0.15) */
+const REPEAT_PENALTY = 0.15
 /** 词项权重：三字词比二字词更具区分度；英文/数字词按整词匹配 */
 const TERM_WEIGHTS = { bigram: 1, trigram: 1.5, word: 1.2 } as const
 
@@ -46,7 +50,9 @@ export function extractQueryTerms(query: string): QueryTerm[] {
 /**
  * 词面得分（0~1）：查询词项在正文中的加权覆盖率。
  * - 位置加权：越靠前出现越加分（正文开头通常是主题句）；
- * - 长度归一：长片段天然更容易「碰巧包含」查询词，按对数长度轻微折减。
+ * - 长度归一：长片段天然更容易「碰巧包含」查询词，按对数长度轻微折减；
+ * - 重复堆词折减：FTS5 OR 滑窗把同一短语反复堆砌的长块因多窗口累加占优，
+ *   按词项平均重复次数折减，保住精准命中的短块（SEC-18 已知短板 ①）。
  */
 export function lexicalScore(query: string, content: string, terms?: QueryTerm[]): number {
   const list = terms ?? extractQueryTerms(query)
@@ -55,18 +61,30 @@ export function lexicalScore(query: string, content: string, terms?: QueryTerm[]
   if (!text) return 0
   let total = 0
   let matched = 0
+  let repeatExcess = 0
   for (const { term, weight } of list) {
     total += weight
-    const idx = text.indexOf(term)
+    let idx = text.indexOf(term)
     if (idx < 0) continue
+    const firstIdx = idx
     // 位置加权：命中在开头给 1.0，命中在末尾给 0.8（不让位置完全盖过覆盖率）
-    const posBonus = 1 - 0.2 * Math.min(1, idx / Math.max(1, text.length))
+    const posBonus = 1 - 0.2 * Math.min(1, firstIdx / Math.max(1, text.length))
     matched += weight * posBonus
+    let count = 1
+    let from = firstIdx + term.length
+    while (count < MAX_REPEAT_COUNT) {
+      idx = text.indexOf(term, from)
+      if (idx < 0) break
+      count++
+      from = idx + term.length
+    }
+    repeatExcess += (count - 1) * weight
   }
   if (total === 0 || matched === 0) return 0
   const coverage = matched / total
   const lengthFactor = 1 / (1 + 0.1 * Math.log1p(text.length / 500))
-  return Math.min(1, coverage * lengthFactor)
+  const repeatFactor = 1 / (1 + REPEAT_PENALTY * (repeatExcess / total))
+  return Math.min(1, coverage * lengthFactor * repeatFactor)
 }
 
 /**
