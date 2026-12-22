@@ -266,6 +266,8 @@ export const DB_PATH = path.join(DATA_DIR, 'app.db')
 // 却支撑着数据健康的「向量库」体积桶 ⇒ 那张卡片恒为空，已按真实指标改写（V4-Iter-107）。
 export const CONFIG_PATH = path.join(DATA_DIR, 'config.json')
 export const ATTACHMENTS_DIR = path.join(DATA_DIR, 'attachments')
+/** 绘图模块落盘目录（images/yyyy-MM/*.png 与 .thumbs/ 缩略图），随备份一起打包 */
+export const IMAGES_DIR = path.join(DATA_DIR, 'images')
 /**
  * 内置数据（assistants/skills）目录：打包后跟随 asar 走（只读），
  * 不能用 APP_ROOT（exe 同级目录在 asar 外，找不到内置数据）。

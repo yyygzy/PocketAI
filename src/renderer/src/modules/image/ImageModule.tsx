@@ -119,7 +119,11 @@ export const ImageModule: React.FC = () => {
       setProvidersUnread(null)
       setProviders(list)
       const first = list.find((p) => p.enabled)
-      if (first) setProviderId(first.id)
+      if (first) {
+        setProviderId(first.id)
+        // 首次进入时回填该服务商的首个启用模型，否则生成键因 model 为空一直禁用
+        setModel((cur) => cur || (enabledModelsOf(first)[0] ?? ''))
+      }
     }).catch((e: unknown) => {
       // reject 面同一张脸（旧写法 `.catch(reportIpcError(...))`＝只进 console）
       setProvidersUnread({ error: errText(e, '') })
@@ -233,17 +237,25 @@ export const ImageModule: React.FC = () => {
     const requestId = `img-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
     requestIdRef.current = requestId
 
-    const res = await window.pocketai.generateImage({
-      requestId,
-      providerId,
-      model: model.trim(),
-      prompt: text,
-      size
-    })
-
-    runningRef.current = false
-    setRunning(false)
-    requestIdRef.current = null
+    // IPC 本身 reject（handler 异常/通道缺失）时也必须收尾 running，否则界面永久卡在「生成中」
+    let res: Awaited<ReturnType<typeof window.pocketai.generateImage>>
+    try {
+      res = await window.pocketai.generateImage({
+        requestId,
+        providerId,
+        model: model.trim(),
+        prompt: text,
+        size
+      })
+    } catch (e: unknown) {
+      flash(false, `${t('image.generateFailed')}: ${errText(e, t('common.unknownError'))}`)
+      logIpcError('image.generateImage', e)
+      return
+    } finally {
+      runningRef.current = false
+      setRunning(false)
+      requestIdRef.current = null
+    }
 
     if (res.ok) {
       flash(true, t('image.generateDone'))
@@ -300,19 +312,34 @@ export const ImageModule: React.FC = () => {
   // ---------- 历史操作 ----------
   const handleDelete = useCallback(
     async (id: string) => {
-      const rec = gallery.find((g) => g.id === id)
+      // 预览可能来自 latest（画廊刷新在途/失败时还没进 gallery），查找要兜底到 latest
+      const rec = gallery.find((g) => g.id === id) ?? (latest?.id === id ? latest : null)
       if (!rec) return
       if (!(await confirm({ message: t('image.deleteConfirm'), danger: true }))) return
-      const res = await window.pocketai.deleteImage(id)
+      let res: Awaited<ReturnType<typeof window.pocketai.deleteImage>>
+      try {
+        res = await window.pocketai.deleteImage(id)
+      } catch (e: unknown) {
+        flash(false, `${t('image.generateFailed')}: ${errText(e, t('common.unknownError'))}`)
+        logIpcError('image.deleteImage', e)
+        return
+      }
       if (res.ok) {
         setGallery((prev) => prev.filter((g) => g.id !== id))
         setPreviewId((cur) => (cur === id ? null : cur))
         setLatest((cur) => (cur?.id === id ? null : cur))
+        // 删除最新结果时一并清掉大图/失败态，避免旧 dataURL 残留在内存里
+        if (latest?.id === id) {
+          latestIdRef.current = null
+          setLatestDataUrl(null)
+          setLatestFail(null)
+          setLatestDuration(0)
+        }
       } else {
         flash(false, res.error ?? t('image.generateFailed'))
       }
     },
-    [gallery, t, flash]
+    [gallery, latest, t, flash]
   )
 
   const handleRegenerate = useCallback(

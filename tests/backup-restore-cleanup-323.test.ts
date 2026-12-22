@@ -215,13 +215,20 @@ beforeAll(async () => {
 
 // 「故意让清理抛」那两条会真的留下临时目录（判据要的就是这份残留），收尾自己扫干净——
 // 这个前缀只有 restoreBackupBlob 在用（其余测试各用 pocketai-drag-test-／pocketai-local-restore-test-）
+// 只清本用例期间新出现的目录：其他测试文件可能在同一 tmpdir 里并发跑真恢复
+let preexistingRestoreDirs = new Set<string>()
 afterEach(() => {
   for (const d of realFs.readdirSync(tmpdir())) {
-    if (d.startsWith('pocketai-restore-')) realFs.rmSync(join(tmpdir(), d), { recursive: true, force: true })
+    if (d.startsWith('pocketai-restore-') && !preexistingRestoreDirs.has(d)) {
+      realFs.rmSync(join(tmpdir(), d), { recursive: true, force: true })
+    }
   }
 })
 
 beforeEach(() => {
+  preexistingRestoreDirs = new Set(
+    realFs.readdirSync(tmpdir()).filter((d) => d.startsWith('pocketai-restore-'))
+  )
   H.reset()
   H.dbKey = H.PREV
   // 每个用例从干净的磁盘状态开始（附件与主库都不留上一次的痕迹）

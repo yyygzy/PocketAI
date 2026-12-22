@@ -65,6 +65,33 @@ function deleteQuiet(abs: string): void {
 }
 
 /** 拒绝下载内网/环回地址的图片链接（快速失败给出友好报错；逐跳 SSRF 防护由 safeFetch 统一执行） */
+/**
+ * 按文件头魔数识别真实图片格式，返回落盘扩展名；无法识别返回 null。
+ * 只信扩展名/Content-Type 会被网关返回的 JPEG/WebP base64 或伪造响应头带偏。
+ */
+export function sniffImageExt(buf: Buffer): '.png' | '.jpg' | '.webp' | '.gif' | null {
+  if (
+    buf.length >= 8 &&
+    buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47 &&
+    buf[4] === 0x0d && buf[5] === 0x0a && buf[6] === 0x1a && buf[7] === 0x0a
+  ) {
+    return '.png'
+  }
+  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return '.jpg'
+  if (buf.length >= 6) {
+    const sig = buf.subarray(0, 6).toString('ascii')
+    if (sig === 'GIF87a' || sig === 'GIF89a') return '.gif'
+  }
+  if (
+    buf.length >= 12 &&
+    buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buf.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return '.webp'
+  }
+  return null
+}
+
 export function isPrivateHostUrl(raw: string): boolean {
   try {
     const u = new URL(raw)
@@ -178,7 +205,7 @@ export async function runImageGenerate(payload: ImageGeneratePayload): Promise<I
 
     // ---------- 取图：b64 直接解码；url 主进程下载（防渲染端跨域与链接失效） ----------
     let buf: Buffer
-    let ext = '.png'
+    let ext: string
     if (result.b64) {
       if (result.b64.length > (MAX_IMAGE_BYTES / 3) * 4 + 4) {
         return { ok: false, error: '图片超过 20MB 上限' }
@@ -187,6 +214,9 @@ export async function runImageGenerate(payload: ImageGeneratePayload): Promise<I
       if (buf.length === 0 || buf.length > MAX_IMAGE_BYTES) {
         return { ok: false, error: '图片超过 20MB 上限或数据无效' }
       }
+      const sniffed = sniffImageExt(buf)
+      if (!sniffed) return { ok: false, error: '图片数据不是有效格式（仅支持 PNG/JPEG/WebP/GIF）' }
+      ext = sniffed
     } else if (result.url) {
       if (!/^https?:\/\//i.test(result.url) || isPrivateHostUrl(result.url)) {
         return { ok: false, error: '图片链接不被允许' }
@@ -199,15 +229,11 @@ export async function runImageGenerate(payload: ImageGeneratePayload): Promise<I
       })
       if (res.status < 200 || res.status >= 300) return { ok: false, error: `下载图片失败 HTTP ${res.status}` }
       const contentType = (res.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase()
-      const allowedMime: Record<string, string> = {
-        'image/png': '.png',
-        'image/jpeg': '.jpg',
-        'image/webp': '.webp',
-        'image/gif': '.gif'
-      }
-      ext = allowedMime[contentType] ?? ''
-      if (!ext) return { ok: false, error: `不支持的图片类型: ${contentType || '未知'}` }
       buf = res.body
+      // 以实际字节为准判定格式（兼容 octet-stream 等不规范的响应头，也拦截伪造 image/* 的非图片内容）
+      const sniffed = sniffImageExt(buf)
+      if (!sniffed) return { ok: false, error: `不支持的图片类型: ${contentType || '未知'}` }
+      ext = sniffed
     } else {
       return { ok: false, error: '响应中没有图片数据' }
     }

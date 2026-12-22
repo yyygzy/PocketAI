@@ -329,6 +329,8 @@ describe('G 手抄 field-encrypt 桩的那几份测试必须带上 hasUndecrypta
   it('现数名单：谁手抄了这层，就得连新那颗一起抄（或把这行改掉并写明理由）', () => {
     expect(stubbers, `手抄 field-encrypt 的测试文件现数 ${stubbers.length} 份：${stubbers.join(', ')}`).toEqual([
       'backup-crypto-v2.test.ts',
+      // 图片备份用例复用备份服务，同样手抄了 field-encrypt 桩
+      'backup-images.test.ts',
       'backup-kdf-tier.test.ts',
       'backup-local-restore.test.ts',
       'backup-restore-cleanup-323.test.ts',

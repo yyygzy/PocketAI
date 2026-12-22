@@ -3543,6 +3543,8 @@ export interface MergeConflictReport {
   tables: MergeTableConflict[]
   /** 附件将新增的数量（云端有本地无） */
   attachmentsToAdd: number
+  /** 绘图图片将新增的数量（云端有本地无；旧备份无图片目录时为 0） */
+  imagesToAdd?: number
   /** 解密三态：needBackupPassword 需输入备份密码；badPassword 密码错误；legacyNoCross 旧包不支持异机 */
   code?: 'needBackupPassword' | 'badPassword' | 'legacyNoCross'
 }

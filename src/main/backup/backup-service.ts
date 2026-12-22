@@ -3,6 +3,7 @@
 // 备份内容：
 // - app.db（SQLite3MultipleCiphers，明文或加密都支持）
 // - attachments/ 目录（用户上传的文档等）
+// - images/ 目录（绘图模块生成的原图与缩略图）
 // - 备份清单 manifest.json（版本、时间、加密状态）
 //
 // 安全保障：
@@ -18,7 +19,7 @@ import { sha256File } from '../hash-file'
 import { readFileSync, writeFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, statSync, readdirSync, rmSync, unlinkSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { writeFileAtomicSync } from '../files/atomic-write'
-import { join } from 'node:path'
+import { join, dirname } from 'node:path'
 import { tmpdir } from 'node:os'
 // archiver 是 CJS 模块（module.exports = function），@types 未声明 default 导出，
 // 用 require 避免 esbuild 将命名空间导入包装为不可调用对象
@@ -178,6 +179,9 @@ export interface BackupManifest {
   masterKeySaltB64?: string  // 加密备份时用的 salt（解密时需要）
   attachmentsCount: number
   attachmentsBytes: number
+  // 旧版备份没有 images 字段；新包写入图片数量与总字节数，便于恢复前展示/校验
+  imagesCount?: number
+  imagesBytes?: number
   dbSize: number
 }
 
@@ -243,6 +247,61 @@ function collectAttachmentFiles(): { file: string; name: string }[] {
   return files
 }
 
+/**
+ * 递归列出 root 下所有普通文件，name 统一用 `/` 分隔的相对路径（供 zip 条目与增量索引使用）。
+ * 跳过符号链接：备份不应跟随链接把数据目录外的文件打进包里。
+ */
+export function collectFilesRecursive(root: string): { file: string; name: string }[] {
+  const files: { file: string; name: string }[] = []
+  if (!root || !existsSync(root)) return files
+  const walk = (dir: string, rel: string): void => {
+    try {
+      const entries = readdirSync(dir, { withFileTypes: true })
+      for (const ent of entries) {
+        if (ent.isSymbolicLink()) continue
+        const abs = join(dir, ent.name)
+        const name = rel ? `${rel}/${ent.name}` : ent.name
+        if (ent.isDirectory()) walk(abs, name)
+        else if (ent.isFile()) files.push({ file: abs, name })
+      }
+    } catch { /* 目录读失败跳过该项，不阻断整包备份 */ }
+  }
+  walk(root, '')
+  return files
+}
+
+function collectImageFiles(): { file: string; name: string }[] {
+  return collectFilesRecursive(imagesDirPath())
+}
+
+/**
+ * 图片目录与 attachments 同级（DATA_DIR/images）。
+ * 从 ATTACHMENTS_DIR 推导而不是直接 import IMAGES_DIR：测试里的 portable mock 只提供旧导出。
+ */
+function imagesDirPath(): string {
+  return ATTACHMENTS_DIR ? join(dirname(ATTACHMENTS_DIR), 'images') : ''
+}
+
+/** 增量索引里的图片相对名必须落在 images 目录内（允许 yyyy-MM/xxx.png 与 yyyy-MM/.thumbs/xxx.jpg 这类子路径） */
+export function isSafeImageRelName(raw: string): boolean {
+  const name = String(raw ?? '')
+  if (!name || name.length > 260) return false
+  if (name.includes('\\') || name.startsWith('/') || /^[a-zA-Z]:/.test(name)) return false
+  return name.split('/').every((seg) => seg !== '' && seg !== '.' && seg !== '..')
+}
+
+/** 递归复制目录（跳过符号链接；目标目录不存在时自动创建） */
+export function copyDirRecursive(src: string, dst: string): void {
+  mkdirSync(dst, { recursive: true })
+  for (const ent of readdirSync(src, { withFileTypes: true })) {
+    if (ent.isSymbolicLink()) continue
+    const s = join(src, ent.name)
+    const d = join(dst, ent.name)
+    if (ent.isDirectory()) copyDirRecursive(s, d)
+    else if (ent.isFile()) copyFileSync(s, d)
+  }
+}
+
 async function createZipBuffer(): Promise<{ zip: Buffer; manifest: BackupManifest }> {
   // 1. 先 checkpoint
   checkpointDB()
@@ -256,11 +315,16 @@ async function createZipBuffer(): Promise<{ zip: Buffer; manifest: BackupManifes
     const dbFile = join(tmp, 'app.db')
     withDbSnapshotLock(() => copyFileSync(DB_PATH, dbFile))
 
-    // 3. 数 attachments
+    // 3. 数 attachments 与 images
     const atts = collectAttachmentFiles()
     let attBytes = 0
     for (const a of atts) {
       try { attBytes += statSync(a.file).size } catch { /* ignore */ }
+    }
+    const imgs = collectImageFiles()
+    let imgBytes = 0
+    for (const img of imgs) {
+      try { imgBytes += statSync(img.file).size } catch { /* ignore */ }
     }
 
     // 4. manifest
@@ -273,6 +337,8 @@ async function createZipBuffer(): Promise<{ zip: Buffer; manifest: BackupManifes
       dbCipher: 'sqlcipher',
       attachmentsCount: atts.length,
       attachmentsBytes: attBytes,
+      imagesCount: imgs.length,
+      imagesBytes: imgBytes,
       // 以副本为准：manifest 描述的是包内这份 app.db，不能受复制后主库继续写入影响
       dbSize: statSync(dbFile).size
     }
@@ -291,6 +357,12 @@ async function createZipBuffer(): Promise<{ zip: Buffer; manifest: BackupManifes
     if (atts.length > 0) {
       for (const a of atts) {
         archive.append(readFileSync(a.file), { name: `attachments/${a.name}` })
+      }
+    }
+    // images 保留月目录与 .thumbs 层级
+    if (imgs.length > 0) {
+      for (const img of imgs) {
+        archive.append(readFileSync(img.file), { name: `images/${img.name}` })
       }
     }
 
@@ -481,6 +553,8 @@ export interface IncrementalIndex {
     size: number
   }
   attachments: IncrementalAttachment[]
+  /** 绘图模块图片（相对 images 目录的路径，含月目录与 .thumbs 缩略图）；旧索引无此字段 */
+  images?: IncrementalAttachment[]
 }
 
 export { sha256Hex }
@@ -528,8 +602,9 @@ async function doCreateWebDAVIncrementalBackup(
   // 2. 附件按需处理：先流式算 sha256 探测远端，远端确认已有就跳过、不读整块进内存；
   //    多个附件有限并发（4 路），避免把全部附件同时读进内存，也避免逐个串行等网络
   const files = collectAttachmentFiles()
+  const imageFiles = collectImageFiles()
   const blobBySha = new Map<string, Promise<string>>()
-  const handleAttachment = async (a: { file: string; name: string }): Promise<IncrementalAttachment> => {
+  const handleFile = async (a: { file: string; name: string }): Promise<IncrementalAttachment> => {
     const sha256 = (await sha256File(a.file)).toString('hex')
     const size = statSync(a.file).size
     let blobPromise = blobBySha.get(sha256)
@@ -598,7 +673,9 @@ async function doCreateWebDAVIncrementalBackup(
   const dbBlob = await uploadBlob(dbSha, 'db', dbBuf)
 
   // 4. 附件 blob（相同 sha256 直接命中远端/本次已传的 blob，去重；顺序与索引保持一致）
-  const indexAtts = await mapLimit(atts, 4, handleAttachment)
+  const indexAtts = await mapLimit(atts, 4, handleFile)
+  // 4.5 图片 blob（与附件共用内容寻址池，相同内容只传一次）
+  const indexImages = await mapLimit(imageFiles, 4, handleFile)
 
   // 5. 组装并上传增量索引
   const index: IncrementalIndex = {
@@ -608,7 +685,8 @@ async function doCreateWebDAVIncrementalBackup(
     encrypted,
     dbEncrypted: masterKeyManager.isDbEncrypted(),
     db: { blob: dbBlob, sha256: dbSha, size: dbBuf.length },
-    attachments: indexAtts
+    attachments: indexAtts,
+    images: indexImages
   }
   const indexJson = Buffer.from(JSON.stringify(index), 'utf8')
   const ts = new Date().toISOString().replace(/[:.]/g, '')
@@ -618,7 +696,7 @@ async function doCreateWebDAVIncrementalBackup(
   bytesUploaded += indexPayload.length
 
   log.info(
-    `WebDAV 增量备份: ${indexName}（附件 ${atts.length}，新传 ${blobsUploaded} blob，跳过 ${blobsSkipped}，探测未确认 ${blobsProbeUnknown}，共 ${bytesUploaded} bytes）`
+    `WebDAV 增量备份: ${indexName}（附件 ${atts.length}，图片 ${imageFiles.length}，新传 ${blobsUploaded} blob，跳过 ${blobsSkipped}，探测未确认 ${blobsProbeUnknown}，共 ${bytesUploaded} bytes）`
   )
   return {
     filename: indexName,
@@ -775,6 +853,42 @@ export async function restoreIncrementalFromWebDAV(
         return { ok: false, code: res.code, error: res.error }
       }
       attachmentBackups.push({ path: local, original })
+      writeFileSync(local, res.data)
+    }
+
+    // 3.5 图片：保留 yyyy-MM 与 .thumbs 子目录层级；旧索引无 images 字段则跳过
+    const indexImages = index.images ?? []
+    const imagesDir = imagesDirPath()
+    if (indexImages.length > 0 && !imagesDir) {
+      if (!dbReplaced) restoreAttachmentSnapshots()
+      restoreSessionKey()
+      return { ok: false, error: '图片目录不可用，无法恢复备份中的图片' }
+    }
+    for (const img of indexImages) {
+      if (!isSafeImageRelName(img.name)) {
+        if (!dbReplaced) restoreAttachmentSnapshots()
+        restoreSessionKey()
+        return { ok: false, error: `非法的图片路径：${img.name}` }
+      }
+      const local = join(imagesDir, ...img.name.split('/'))
+      let original: Buffer | null = null
+      if (existsSync(local)) {
+        try {
+          const cur = readFileSync(local)
+          if (sha256Hex(cur) === img.sha256) continue
+          original = cur
+        } catch {
+          /* 同附件：读取失败按「原本没有」处理 */
+        }
+      }
+      const res = await fetchBlobVerified(img.blob, img.sha256)
+      if (!res.ok || !res.data) {
+        if (!dbReplaced) restoreAttachmentSnapshots()
+        restoreSessionKey()
+        return { ok: false, code: res.code, error: res.error }
+      }
+      attachmentBackups.push({ path: local, original })
+      mkdirSync(dirname(local), { recursive: true })
       writeFileSync(local, res.data)
     }
 
@@ -1100,6 +1214,14 @@ export async function restoreBackupBlob(
         const src = join(attDir, f)
         if (statSync(src).isFile()) copyFileSync(src, join(ATTACHMENTS_DIR, f))
       }
+    }
+
+    // 9.5 替换 images（备份含图片目录时整目录对齐，避免旧图残留；旧备份无此目录则保留本地图片）
+    const imagesInBackup = join(tmp, 'images')
+    const localImagesDir = imagesDirPath()
+    if (localImagesDir && existsSync(imagesInBackup)) {
+      rmSync(localImagesDir, { recursive: true, force: true })
+      copyDirRecursive(imagesInBackup, localImagesDir)
     }
 
     // 10. 重新打开 DB（预检保证此处的密钥状态与备份库一致）

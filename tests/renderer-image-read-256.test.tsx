@@ -185,7 +185,7 @@ describe('④ 接线计数：旧写法只剩设计内那一条，且它头上必
   it('三处新落点逐条数得出', () => {
     expect(count(/setGalleryFail\(/g), '画廊：resolve 失败＋清位＋reject').toBe(3)
     expect(count(/setPreviewFail\(/g), '预览：两档清位＋resolve 失败＋reject').toBe(4)
-    expect(count(/setLatestFail\(/g), '最新结果：清位＋resolve 失败＋reject').toBe(3)
+    expect(count(/setLatestFail\(/g), '最新结果：清位＋resolve 失败＋reject＋删除清位').toBe(4)
     expect(count(/LoadFailNotice msg=/g), '三张「读不到」脸').toBe(3)
     expect(count(/gallery\.length === 0 && galleryFail \? '\?' : gallery\.length/g), '读不到且屏上空着时才用 ? 顶替计数').toBe(1)
     // §355 起那句旁边多了一颗同级重试键 ⇒ 那句不再是裸 JSX，锚点跟着改到块首（判据没变：仍只在"空屏且读不到"那一支）

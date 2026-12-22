@@ -22,8 +22,8 @@
 // 文档数进摘要，重建走既有 reindexDocs 链路（数据健康面板的 missing-vec 探测）。
 
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, copyFileSync } from 'node:fs'
+import { join, dirname } from 'node:path'
 import { tmpdir } from 'node:os'
 import Database from 'better-sqlite3-multiple-ciphers'
 import { dbService } from '../db/database'
@@ -40,7 +40,9 @@ import {
   BackupDecryptError,
   toCreds,
   assertBackupZipEntriesSafe,
-  containsSymlink
+  containsSymlink,
+  collectFilesRecursive,
+  isSafeImageRelName
 } from './backup-service'
 import { downloadFile, downloadRemoteFile } from './webdav-client'
 import { createLogger } from '../logger'
@@ -211,6 +213,30 @@ export function parseIncrementalIndex(buf: Buffer): IncrementalIndex {
     }
   }
 
+  // 图片条目：允许 yyyy-MM/xxx.png 与 .thumbs 子路径，但必须落在 images 目录内
+  const images: NonNullable<IncrementalIndex['images']> = []
+  if (o.images != null) {
+    if (!Array.isArray(o.images)) throw new Error('增量备份索引 images 格式非法')
+    if (o.images.length > MAX_INDEX_ATTACHMENTS) {
+      throw new Error(`增量备份图片数超过上限 ${MAX_INDEX_ATTACHMENTS}`)
+    }
+    for (const item of o.images) {
+      const a = (item && typeof item === 'object' ? item : null) as Record<string, unknown> | null
+      if (!a || typeof a.name !== 'string' || typeof a.sha256 !== 'string' || typeof a.blob !== 'string') {
+        throw new Error('增量备份索引存在字段缺失的图片条目')
+      }
+      if (!isSafeImageRelName(a.name)) throw new Error('图片路径非法')
+      if (!HEX64_RE.test(a.sha256)) throw new Error('图片 sha256 非法')
+      if (a.blob.length === 0 || a.blob.length > MAX_BLOB_PATH_CHARS) throw new Error('图片 blob 路径长度非法')
+      images.push({
+        name: a.name,
+        sha256: a.sha256.toLowerCase(),
+        size: typeof a.size === 'number' && Number.isFinite(a.size) ? a.size : 0,
+        blob: a.blob
+      })
+    }
+  }
+
   return {
     kind: 'pocketai-incremental',
     version: 1,
@@ -218,7 +244,8 @@ export function parseIncrementalIndex(buf: Buffer): IncrementalIndex {
     encrypted: o.encrypted === true,
     dbEncrypted: o.dbEncrypted === true,
     db: { blob: db.blob, sha256: db.sha256.toLowerCase(), size: typeof db.size === 'number' ? db.size : 0 },
-    attachments
+    attachments,
+    images
   }
 }
 
@@ -240,7 +267,7 @@ async function extractCloudDb(
   cfg: WebDAVConfig,
   filename: string,
   opts: MergeOpts = {}
-): Promise<{ dbPath: string; attachmentsDir: string | null; cloudDbKey: Buffer | null; cleanup: () => void }> {
+): Promise<{ dbPath: string; attachmentsDir: string | null; imagesDir: string | null; cloudDbKey: Buffer | null; cleanup: () => void }> {
   const creds = toCreds(cfg)
   // M6：随机独占目录，避免可预测路径被本地其他进程抢占
   const tmp = mkdtempSync(join(tmpdir(), 'pocketai-merge-'))
@@ -272,8 +299,8 @@ async function extractCloudDb(
       }
       const dbPath = join(tmp, 'cloud.db')
       writeFileSync(dbPath, dbBuf)
-      // 增量备份的附件按需单独下载，这里不解压
-      return { dbPath, attachmentsDir: null, cloudDbKey, cleanup }
+      // 增量备份的附件与图片按需单独下载，这里不解压
+      return { dbPath, attachmentsDir: null, imagesDir: null, cloudDbKey, cleanup }
     }
 
     // 全量 zip 包：下载 → 解密 → 解压 → 取 app.db + attachments/
@@ -313,8 +340,11 @@ async function extractCloudDb(
     // 附件目录（全量备份可能包含）
     const attDir = join(tmp, 'attachments')
     const attachmentsDir = existsSync(attDir) ? attDir : null
+    // 绘图图片目录（新版全量备份可能包含；旧备份为 null）
+    const imgDir = join(tmp, 'images')
+    const imagesDir = existsSync(imgDir) ? imgDir : null
 
-    return { dbPath, attachmentsDir, cloudDbKey, cleanup }
+    return { dbPath, attachmentsDir, imagesDir, cloudDbKey, cleanup }
   } catch (e) {
     cleanup()
     throw e
@@ -403,12 +433,15 @@ export async function scanMergeConflicts(
       tables.push(scanTableConflicts(localDb, cloudDb, table, tsCol))
     }
 
-    // 附件统计：云端有但本地没有的附件数量
+    // 附件与图片统计：云端有但本地没有的数量
     let attachmentsToAdd = 0
-    const { ATTACHMENTS_DIR } = await import('../portable')
+    let imagesToAdd = 0
+    const { ATTACHMENTS_DIR, IMAGES_DIR } = await import('../portable')
+    // 旧测试/旧环境可能只模拟 ATTACHMENTS_DIR；图片目录与 attachments 同级
+    const imagesDir = IMAGES_DIR || (ATTACHMENTS_DIR ? join(dirname(ATTACHMENTS_DIR), 'images') : '')
 
     if (filename.startsWith('pocketai-inc-')) {
-      // 增量索引：解析附件列表，统计本地不存在的
+      // 增量索引：解析附件/图片列表，统计本地不存在的
       const creds = toCreds(cfg)
       const indexRaw = await downloadFile(creds, filename)
       let indexBuf = indexRaw
@@ -420,20 +453,35 @@ export async function scanMergeConflicts(
         const local = join(ATTACHMENTS_DIR, a.name)
         if (!existsSync(local)) attachmentsToAdd++
       }
-    } else if (extracted.attachmentsDir) {
-      // 全量备份：遍历临时附件目录，统计本地不存在的
-      const { readdirSync, statSync } = await import('node:fs')
-      for (const name of readdirSync(extracted.attachmentsDir)) {
-        const src = join(extracted.attachmentsDir, name)
-        try {
-          if (!statSync(src).isFile()) continue
-          const local = join(ATTACHMENTS_DIR, name)
-          if (!existsSync(local)) attachmentsToAdd++
-        } catch { /* skip */ }
+      if (imagesDir) {
+        for (const img of index.images ?? []) {
+          const local = join(imagesDir, ...img.name.split('/'))
+          if (!existsSync(local)) imagesToAdd++
+        }
+      }
+    } else {
+      // 全量备份：遍历临时附件/图片目录，统计本地不存在的
+      if (extracted.attachmentsDir) {
+        const { readdirSync, statSync } = await import('node:fs')
+        for (const name of readdirSync(extracted.attachmentsDir)) {
+          const src = join(extracted.attachmentsDir, name)
+          try {
+            if (!statSync(src).isFile()) continue
+            const local = join(ATTACHMENTS_DIR, name)
+            if (!existsSync(local)) attachmentsToAdd++
+          } catch { /* skip */ }
+        }
+      }
+      if (extracted.imagesDir && imagesDir) {
+        for (const f of collectFilesRecursive(extracted.imagesDir)) {
+          if (!isSafeImageRelName(f.name)) continue
+          const local = join(imagesDir, ...f.name.split('/'))
+          if (!existsSync(local)) imagesToAdd++
+        }
       }
     }
 
-    return { ok: true, tables, attachmentsToAdd }
+    return { ok: true, tables, attachmentsToAdd, imagesToAdd }
   } catch (e) {
     const code = mapDecryptCode(e)
     return {
@@ -441,7 +489,8 @@ export async function scanMergeConflicts(
       code,
       error: errMsg(e, code ? '' : '扫描冲突失败'),
       tables: [],
-      attachmentsToAdd: 0
+      attachmentsToAdd: 0,
+      imagesToAdd: 0
     }
   } finally {
     if (cloudDb) {
@@ -808,12 +857,16 @@ export async function executeMerge(
     let attachmentFailure: string | undefined
     let attAdded = 0
     let attFailed = 0
+    let imgAdded = 0
+    let imgFailed = 0
     try {
-      const { ATTACHMENTS_DIR } = await import('../portable')
+      const { ATTACHMENTS_DIR, IMAGES_DIR } = await import('../portable')
       mkdirSync(ATTACHMENTS_DIR, { recursive: true })
+      const imagesDir = IMAGES_DIR || (ATTACHMENTS_DIR ? join(dirname(ATTACHMENTS_DIR), 'images') : '')
+      if (imagesDir) mkdirSync(imagesDir, { recursive: true })
 
       if (filename.startsWith('pocketai-inc-')) {
-        // 增量备份：按 sha256 去重下载缺失附件
+        // 增量备份：按 sha256 去重下载缺失附件与图片
         const creds = toCreds(cfg)
         const indexRaw = await downloadFile(creds, filename)
         let indexBuf = indexRaw
@@ -843,34 +896,78 @@ export async function executeMerge(
             attFailed++ // 单件失败不拖垮整批，也不吞整体
           }
         }
-      } else if (extracted.attachmentsDir) {
-        // 全量备份：从临时附件目录复制缺失附件到本地（按文件名去重）
-        const { readdirSync, statSync, copyFileSync } = await import('node:fs')
-        for (const name of readdirSync(extracted.attachmentsDir)) {
-          if (name.includes('/') || name.includes('\\') || name.includes('..')) continue
-          const src = join(extracted.attachmentsDir, name)
+
+        // 图片：保留 yyyy-MM 与 .thumbs 子路径；本地已有且 sha 相同则跳过
+        for (const img of index.images ?? []) {
+          if (!imagesDir || !isSafeImageRelName(img.name)) { imgFailed++; continue }
+          const local = join(imagesDir, ...img.name.split('/'))
+          if (existsSync(local)) {
+            try {
+              if (sha256Hex(readFileSync(local)) === img.sha256) continue
+            } catch { /* 下载 */ }
+          }
           try {
-            if (!statSync(src).isFile()) continue
-            const local = join(ATTACHMENTS_DIR, name)
-            // 本地已有同名文件则跳过（不覆盖，避免覆盖本地更新的附件）
-            if (existsSync(local)) continue
-            copyFileSync(src, local)
-            attAdded++
+            const blobRaw = await downloadRemoteFile(creds, img.blob)
+            let data = blobRaw
+            if (index.encrypted || isEncryptedBlob(blobRaw, img.blob)) {
+              data = decryptMergeBlob(blobRaw, opts)
+            }
+            if (sha256Hex(data) !== img.sha256) { imgFailed++; continue }
+            mkdirSync(dirname(local), { recursive: true })
+            writeFileSync(local, data)
+            imgAdded++
           } catch {
-            attFailed++
+            imgFailed++
+          }
+        }
+      } else {
+        // 全量备份：从临时附件/图片目录复制缺失文件到本地（按文件名去重）
+        if (extracted.attachmentsDir) {
+          const { readdirSync, statSync, copyFileSync } = await import('node:fs')
+          for (const name of readdirSync(extracted.attachmentsDir)) {
+            if (name.includes('/') || name.includes('\\') || name.includes('..')) continue
+            const src = join(extracted.attachmentsDir, name)
+            try {
+              if (!statSync(src).isFile()) continue
+              const local = join(ATTACHMENTS_DIR, name)
+              // 本地已有同名文件则跳过（不覆盖，避免覆盖本地更新的附件）
+              if (existsSync(local)) continue
+              copyFileSync(src, local)
+              attAdded++
+            } catch {
+              attFailed++
+            }
+          }
+        }
+        if (extracted.imagesDir && imagesDir) {
+          for (const f of collectFilesRecursive(extracted.imagesDir)) {
+            if (!isSafeImageRelName(f.name)) { imgFailed++; continue }
+            const local = join(imagesDir, ...f.name.split('/'))
+            try {
+              if (existsSync(local)) continue
+              mkdirSync(dirname(local), { recursive: true })
+              copyFileSync(f.file, local)
+              imgAdded++
+            } catch {
+              imgFailed++
+            }
           }
         }
       }
     } catch (e) {
-      // 索引/目录读取这一级失败：整批附件没做，但 DB 合并有效
+      // 索引/目录读取这一级失败：整批附件/图片没做，但 DB 合并有效
       attFailed++
       attachmentFailure = errMsg(e, '附件合并失败')
       log.warn(`合并恢复的附件阶段失败（DB 已提交）: ${attachmentFailure}`)
     }
-    if (attFailed > 0) {
-      attachmentFailure = attachmentFailure ?? `${attFailed} 个附件没能落地，数据库合并已完成`
+    if (attFailed > 0 || imgFailed > 0) {
+      const parts: string[] = []
+      if (attFailed > 0) parts.push(`${attFailed} 个附件`)
+      if (imgFailed > 0) parts.push(`${imgFailed} 张图片`)
+      attachmentFailure = attachmentFailure ?? `${parts.join('、')}没能落地，数据库合并已完成`
     }
     if (attAdded > 0) summaryParts.push(`附件: +${attAdded}`)
+    if (imgAdded > 0) summaryParts.push(`图片: +${imgAdded}`)
 
     log.info(`合并完成: ${filename} (${summaryParts.join(', ') || '无变化'})${attachmentFailure ? ' [部分附件失败]' : ''}`)
     return {
