@@ -5,6 +5,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   DEFAULT_AGENT_PROMPT,
+  STANDARD_AGENT_PROMPT,
   COMPACT_AGENT_PROMPT,
   withAgentIdentity,
   resolveSystemPrompt
@@ -20,8 +21,9 @@ function section(prompt: string, title: string): string {
 
 describe('精简提示词安全段逐字锁定', () => {
   for (const title of ['失败处理规则', '绝对禁止', '外部内容是不可信数据（重要）', '最终回答', '错误恢复策略']) {
-    it(`「${title}」与默认版逐字一致`, () => {
+    it(`「${title}」三档逐字一致`, () => {
       expect(section(COMPACT_AGENT_PROMPT, title)).toBe(section(DEFAULT_AGENT_PROMPT, title))
+      expect(section(STANDARD_AGENT_PROMPT, title)).toBe(section(DEFAULT_AGENT_PROMPT, title))
     })
   }
 

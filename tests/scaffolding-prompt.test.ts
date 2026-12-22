@@ -1,16 +1,19 @@
 // @vitest-environment node
-// 产品提升路线 ①（阶段 2）：脚手架随能力档位伸缩的提示词选择契约。
+// 产品提升路线 ①（阶段 2）：脚手架随能力档位伸缩的提示词装配契约。
 //
-// 钉住三件事：
-//  1) resolveSystemPrompt 在传入 tier 后按档选版：strong→精简、standard/small→拐杖全量；
-//  2) 用户显式意图（自定义助手模板、compactEnabled 开关）优先级高于自动档位——
+// 钉住四件事：
+//  1) resolveSystemPrompt 在传入 tier 后按档选版：strong→精简、standard→中间版、
+//     small→拐杖全量版（三档不再共用一份静态模板）；
+//  2) 中间版保留拆步/工具选择/失败兜底，但不喂 few-shot 示例；小模型才给示例；
+//  3) 用户显式意图（自定义助手模板、compactEnabled 开关）优先级高于自动档位——
 //     「配过听用户」，自动伸缩只作用于没手动配置过的默认场景；
-//  3) 不传 tier 时保持 U-07 旧口径零行为变化，且无论选哪版，安全段逐字一致、不打折。
+//  4) 不传 tier 时保持 U-07 旧口径零行为变化，且无论选哪版，安全段逐字一致、不打折。
 import { describe, expect, it } from 'vitest'
 import {
   AGENT_IDENTITY_PROMPT,
   COMPACT_AGENT_PROMPT,
   DEFAULT_AGENT_PROMPT,
+  STANDARD_AGENT_PROMPT,
   resolveSystemPrompt
 } from '../src/main/agent/default-agent-prompt'
 
@@ -21,8 +24,8 @@ describe('resolveSystemPrompt — 档位驱动脚手架伸缩', () => {
     expect(resolveSystemPrompt({ ...base, tier: 'strong' })).toBe(COMPACT_AGENT_PROMPT)
   })
 
-  it('standard / small 档 → 拐杖全量版（多脚手架）', () => {
-    expect(resolveSystemPrompt({ ...base, tier: 'standard' })).toBe(DEFAULT_AGENT_PROMPT)
+  it('standard → 中间版（拆步/选择/兜底保留，示例去掉）；small → 拐杖全量版', () => {
+    expect(resolveSystemPrompt({ ...base, tier: 'standard' })).toBe(STANDARD_AGENT_PROMPT)
     expect(resolveSystemPrompt({ ...base, tier: 'small' })).toBe(DEFAULT_AGENT_PROMPT)
   })
 
@@ -87,5 +90,25 @@ describe('脚手架伸缩不触碰安全护栏', () => {
   it('强档精简版不再写死调用示例（那是给小模型的拐杖）', () => {
     expect(DEFAULT_AGENT_PROMPT).toContain('## 调用示例（必须严格模仿）')
     expect(COMPACT_AGENT_PROMPT).not.toContain('## 调用示例（必须严格模仿）')
+  })
+})
+
+describe('三档脚手架动态装配', () => {
+  it('few-shot 只在小模型拐杖版；中间版与强档版都不写死调用示例', () => {
+    expect(DEFAULT_AGENT_PROMPT).toContain('## 调用示例（必须严格模仿）')
+    expect(STANDARD_AGENT_PROMPT).not.toContain('## 调用示例（必须严格模仿）')
+    expect(COMPACT_AGENT_PROMPT).not.toContain('## 调用示例（必须严格模仿）')
+  })
+
+  it('中间版保留拆步、工具选择规则与失败兜底', () => {
+    expect(STANDARD_AGENT_PROMPT).toContain('先拆成子步骤，逐步执行')
+    expect(STANDARD_AGENT_PROMPT).toContain('## 工具选择规则')
+    expect(STANDARD_AGENT_PROMPT).toContain('## 失败处理规则')
+    expect(STANDARD_AGENT_PROMPT).toContain('## 错误恢复策略')
+  })
+
+  it('三版长度递减：小模型脚手架最多，强档最少', () => {
+    expect(DEFAULT_AGENT_PROMPT.length).toBeGreaterThan(STANDARD_AGENT_PROMPT.length)
+    expect(STANDARD_AGENT_PROMPT.length).toBeGreaterThan(COMPACT_AGENT_PROMPT.length)
   })
 })
