@@ -708,7 +708,7 @@ export const TranslateModule: React.FC = () => {
                   </div>
                 </div>
                 <p className="text-xs truncate mt-0.5">{h.sourceText}</p>
-                <p className="text-[10px] truncate mt-0.5 text-[var(--color-text-muted)]">
+                <p className="text-[10px] truncate mt-0.5 text-[var(--color-text-muted)]" title={`${h.providerName} · ${h.model}`}>
                   {h.providerName} · {h.model}
                 </p>
               </div>
@@ -1127,7 +1127,7 @@ const GlossaryPanel: React.FC<{
                 className="group flex items-center justify-between text-xs px-2 py-1.5 rounded hover:bg-[var(--color-hover-overlay)]"
               >
                 <div className="flex flex-col min-w-0">
-                  <span className="truncate">
+                  <span className="truncate" title={`${g.sourceTerm} = ${g.targetTerm}`}>
                     <span className="text-[var(--color-text)]">{g.sourceTerm}</span>
                     <span className="mx-1.5 text-[var(--color-text-muted)]">=</span>
                     <span>{g.targetTerm}</span>

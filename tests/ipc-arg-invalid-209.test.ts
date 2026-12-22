@@ -119,7 +119,10 @@ describe('主进程产出 → 渲染层解析：两侧话术逐字对齐', () =>
   it('真 schema 走一遍：GLOSSARY_SAVE 的超长术语是这条链上唯一"没自定义文案"的门槛（四语 key 不是死键）', async () => {
     mocks.handlers.clear()
     safeHandle(CH, () => ({ ok: true as const }), argsSchema(glossarySaveSchema))
-    const f = await invoke({ sourceTerm: 'x'.repeat(201), targetTerm: 'ok' })
+    const f = await invoke({
+      sourceLang: 'zh', targetLang: 'en',
+      sourceTerm: 'x'.repeat(201), targetTerm: 'ok'
+    })
     expect(f).toEqual({
       ok: false,
       error: 'sourceTerm过长，最多 200 个字符',
@@ -130,7 +133,10 @@ describe('主进程产出 → 渲染层解析：两侧话术逐字对齐', () =>
     expect(ipcFailureText(f, tEn)).toBe('sourceTerm is too long — max 200 characters')
     expect(ipcFailureText(f, tZh)).toBe('sourceTerm过长，最多 200 个字符')
     // 同一门槛的短术语走自定义文案 ⇒ 无回码 ⇒ 界面保持中文（术语表那条链的常见失败是 GLOSSARY_TERM_EMPTY，由 206 的登记表翻译）
-    const g = await invoke({ sourceTerm: '', targetTerm: 'ok' })
+    const g = await invoke({
+      sourceLang: 'zh', targetLang: 'en',
+      sourceTerm: '', targetTerm: 'ok'
+    })
     expect(g.ipcCode).toBeUndefined()
     expect(g.error).toBe('源术语不能为空')
   })
@@ -209,13 +215,16 @@ describe('走翻译那几个文件的调用点：接线形状闸门', () => {
     }
   }
 
-  it('正好六处在调这两个 helper（少一处＝闸门空转，多一处＝没登记）', () => {
+  it('正好十一处在调这两个 helper（少一处＝闸门空转，多一处＝没登记）', () => {
     // 4 → 7：V4-Iter-217 给 TranslateModule 的删除翻译／清空历史／删除术语表词条三处补上了失败判定，
     // 用的是本文件立的同一个收口 helper（而不是 ipcFailText），这样将来这些通道回码化时界面不用再改。
     // 7 → 8：V4-Iter-238 的插队失败那一发（RUN_NOT_FOUND 与 zod 挡下来都走同一条口）。
     // 8 → 6：P4 批次 2 删掉 Agent 壳后，useAgentChat 那两处随文件一起消失。
-    expect(sites.length).toBe(6)
-    expect(sites.map((s) => s.arg).sort()).toEqual(['msg', 'msg', 'r', 'r', 'r', 'term'])
+    // 6 → 11：翻译模块深化（文档导入/导出、术语增删改与导入/导出、翻译历史重试）逐条接入同一收口 helper。
+    expect(sites.length).toBe(11)
+    expect(sites.map((s) => s.arg).sort()).toEqual([
+      'msg', 'msg', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'term', 'term'
+    ])
   })
 
   it('每处都带 `|| t(…)` 兜底（error 为空时不许弹一句空 toast）', () => {

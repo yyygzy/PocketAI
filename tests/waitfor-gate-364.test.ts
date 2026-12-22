@@ -608,6 +608,11 @@ describe('§364 闸门：waitFor 的门不许等 A、断言却读 B（屏）', (
       // 上限＝现数 6，不留余量。
       'tests/renderer-i18n-screens-a1-a6.test.tsx': 6,
       'tests/renderer-image-read-256.test.tsx': 11,
+      // 绘图模块三批改进补的渲染端测试：读服务商/尺寸/质量等异步回执上屏后再断言，
+      // 上限＝现数 7 / 1 / 1，不留余量。
+      'tests/renderer-image-batch1.test.tsx': 7,
+      'tests/renderer-image-batch2.test.tsx': 1,
+      'tests/renderer-image-batch3.test.tsx': 1,
       'tests/renderer-kb-ask-search-332.test.tsx': 26,
       'tests/renderer-kb-ask-title-331.test.tsx': 8,
       'tests/renderer-kb-detail-batch.test.tsx': 42,
