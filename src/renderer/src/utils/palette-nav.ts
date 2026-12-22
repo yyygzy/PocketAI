@@ -1,10 +1,12 @@
 // 命令面板跨模块导航总线（聊天会话 / 助手 / 知识库）。
 // 仿 knowledge/source-jump.ts 模式：先写 sessionStorage pending（目标模块未挂载时兜底），
-// 再广播 'pocketai:switch-module'（复用 App 既有机制）与目标事件（已挂载即时消费）。
+// 再广播 SWITCH_MODULE_EVENT（复用 App 既有机制）与目标事件（已挂载即时消费）。
 //
 // P1（V4-Iter-457）：不再把「Agent 会话」当第二种入口——所有会话跳转一律落到对话模块；
 // P4 批次 1（V4-Iter-461）：旧结构 `isAgent` 读写一并摘除。sessionStorage pending 只活到刷新
 // （关窗/重启即清），升级后不存在需要兼容的旧值；读到旧结构按「缺能力口径」清除并忽略。
+
+import { SWITCH_MODULE_EVENT } from './app-events'
 
 export const OPEN_CONVERSATION_EVENT = 'pocketai:open-conversation'
 export const OPEN_KB_EVENT = 'pocketai:palette-open-kb'
@@ -43,7 +45,7 @@ export function requestOpenConversation(detail: OpenConversationDetail): void {
   }
   writePending(PENDING_CONV_KEY, next)
   window.dispatchEvent(
-    new CustomEvent('pocketai:switch-module', { detail: { moduleId: 'chat' } })
+    new CustomEvent(SWITCH_MODULE_EVENT, { detail: { moduleId: 'chat' } })
   )
   window.dispatchEvent(new CustomEvent(OPEN_CONVERSATION_EVENT, { detail: next }))
 }
@@ -100,7 +102,7 @@ export function consumePendingOpenConversation(
 export function requestOpenKb(kbId: string): void {
   writePending(PENDING_KB_KEY, kbId)
   window.dispatchEvent(
-    new CustomEvent('pocketai:switch-module', { detail: { moduleId: 'knowledge' } })
+    new CustomEvent(SWITCH_MODULE_EVENT, { detail: { moduleId: 'knowledge' } })
   )
   window.dispatchEvent(new CustomEvent(OPEN_KB_EVENT, { detail: { kbId } }))
 }

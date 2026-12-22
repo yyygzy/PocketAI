@@ -18,6 +18,7 @@ import { requestOpenConversation } from './utils/palette-nav'
 import { ShowingDefaultsNotice } from './components/ShowingDefaultsNotice'
 import { MainProcessHandshakeNotice } from './components/MainProcessHandshakeNotice'
 import { startLongTaskObserver } from './utils/longtask'
+import { SWITCH_MODULE_EVENT } from './utils/app-events'
 import { useAppStore } from './store/app-store'
 import { getChatFontLoadError } from './chat-font'
 import { getCodeCollapseLoadError } from './code-collapse'
@@ -188,8 +189,8 @@ export default function App() {
       const detail = (e as CustomEvent<{ moduleId: ModuleId }>).detail
       if (detail?.moduleId) handleModuleChange(detail.moduleId)
     }
-    window.addEventListener('pocketai:switch-module', handler)
-    return () => window.removeEventListener('pocketai:switch-module', handler)
+    window.addEventListener(SWITCH_MODULE_EVENT, handler)
+    return () => window.removeEventListener(SWITCH_MODULE_EVENT, handler)
   }, [handleModuleChange])
 
   async function handleUnlock() {

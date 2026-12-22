@@ -35,6 +35,7 @@ import { useI18n } from '../../i18n'
 import { useToast } from '../../components/ToastProvider'
 import { chatSendFailureText, hasIpcFailed, ipcFailText, logIpcError, reportIpcError, type IpcFailureInput } from '../../utils/ipc'
 import { errText } from '../../utils/error'
+import { REMINDERS_CHANGED_EVENT } from '../../utils/app-events'
 import { useConfirm } from '../../components/ConfirmDialog'
 import { buildConversationHtml } from '../../utils/export-html'
 import { buildChatSendPayload } from './send-payload'
@@ -2377,7 +2378,7 @@ export const ChatModule: React.FC = () => {
         return
       }
       // 通知 Sidebar 角标即时刷新（创建无 IPC 广播，本地事件轻量通知）
-      window.dispatchEvent(new Event('pocketai:reminders-changed'))
+      window.dispatchEvent(new Event(REMINDERS_CHANGED_EVENT))
       toast.success(
         t(reminderCreatedToastKey(repeatRule), {
           time: formatDateTime(fireAt)

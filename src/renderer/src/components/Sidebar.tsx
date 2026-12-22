@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { useI18n } from '../i18n'
 import { hasIpcFailed, ipcFailText, logIpcError, reportIpcError } from '../utils/ipc'
 import { errText } from '../utils/error'
+import { REMINDERS_CHANGED_EVENT } from '../utils/app-events'
 import { ThemeLangControls } from './ThemeLangControls'
 import { ShowingDefaultsNotice } from './ShowingDefaultsNotice'
 import { useToast } from './ToastProvider'
@@ -82,10 +83,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
     const off = window.pocketai.onReminderFired(() => refresh())
     // 消息右键新建提醒后 ReminderMenu 派发的本地变更事件（无 IPC 广播，用 CustomEvent 轻量通知）
     const onLocalChanged = () => refresh()
-    window.addEventListener('pocketai:reminders-changed', onLocalChanged)
+    window.addEventListener(REMINDERS_CHANGED_EVENT, onLocalChanged)
     return () => {
       off()
-      window.removeEventListener('pocketai:reminders-changed', onLocalChanged)
+      window.removeEventListener(REMINDERS_CHANGED_EVENT, onLocalChanged)
     }
   }, [onOpenReminders])
 

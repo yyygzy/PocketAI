@@ -175,13 +175,22 @@ function portableExePath(): string | null {
   return path.resolve(p)
 }
 
+/**
+ * 便携版更新脚本用的 PowerShell 绝对路径。
+ * 直接 spawn('powershell') 会按 PATH 查找，可能被同名伪造 exe 劫持；固定走 SystemRoot 下的系统自带副本。
+ */
+export function resolvePowerShellExe(env: NodeJS.ProcessEnv = process.env): string {
+  const root = env.SystemRoot || env.WINDIR || 'C:\\Windows'
+  return path.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+}
+
 function launchPortableUpdate(target: string, staged: string): void {
   const dir = path.join(DATA_DIR, 'updates')
   fs.mkdirSync(dir, { recursive: true })
   const script = path.join(dir, 'apply-portable-update.ps1')
   fs.writeFileSync(script, portableUpdateScript(), 'utf8')
   const child = spawn(
-    'powershell',
+    resolvePowerShellExe(),
     ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script,
       '-Target', target, '-Staged', staged, '-ParentPid', String(process.pid)],
     { detached: true, stdio: 'ignore', windowsHide: true }

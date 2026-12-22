@@ -8,6 +8,7 @@ import { reportIpcError, hasIpcFailed, ipcFailText } from '../utils/ipc'
 import { LoadFailNotice } from './LoadFailNotice'
 import { StaleValueNotice } from './StaleValueNotice'
 import { errText } from '../utils/error'
+import { REMINDERS_CHANGED_EVENT } from '../utils/app-events'
 import { repeatRuleLabel } from '../../../shared/reminder-rule'
 import { isValidCronExpression } from '../../../shared/cron'
 import type { ReminderRecord, ReminderRepeatRule, ReminderStatus, ReminderHistoryPage } from '../../../shared/types'
@@ -58,7 +59,7 @@ function fromDatetimeLocal(s: string): number {
 
 /** 提醒数据变更（取消/创建）后通知角标等外部 UI 刷新 */
 function notifyChanged(): void {
-  window.dispatchEvent(new Event('pocketai:reminders-changed'))
+  window.dispatchEvent(new Event(REMINDERS_CHANGED_EVENT))
 }
 
 /** 历史行右侧状态徽标样式（终态三色弱化） */
@@ -175,10 +176,10 @@ export const RemindersModal: React.FC<Props> = ({ onClose }) => {
       void reload(tab)
     })
     const onLocalChanged = () => void reload(tab)
-    window.addEventListener('pocketai:reminders-changed', onLocalChanged)
+    window.addEventListener(REMINDERS_CHANGED_EVENT, onLocalChanged)
     return () => {
       off()
-      window.removeEventListener('pocketai:reminders-changed', onLocalChanged)
+      window.removeEventListener(REMINDERS_CHANGED_EVENT, onLocalChanged)
     }
   }, [tab, reload])
 

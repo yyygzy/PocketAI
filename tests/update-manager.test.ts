@@ -22,6 +22,7 @@ import {
   parsePortableAsset,
   parseTrustedPortableUrl,
   portableUpdateScript,
+  resolvePowerShellExe,
   sha256File
 } from '../src/main/update-manager'
 
@@ -699,6 +700,17 @@ describe('便携版自更新纯函数', () => {
     expect(script).toContain('Copy-Item -LiteralPath $Staged -Destination $Target -Force')
     expect(script).toContain('Start-Process -FilePath $Target')
     expect(script).toContain('apply-error.log')
+  })
+
+  it('便携更新脚本走 SystemRoot 下的 PowerShell 绝对路径（防 PATH 劫持）', () => {
+    const norm = (p: string) => p.replace(/[\\/]+/g, '/').toLowerCase()
+    expect(norm(resolvePowerShellExe({ SystemRoot: 'D:\\Win' }))).toBe(
+      'd:/win/system32/windowspowershell/v1.0/powershell.exe'
+    )
+    expect(norm(resolvePowerShellExe({ WINDIR: 'E:\\Win' }))).toBe(
+      'e:/win/system32/windowspowershell/v1.0/powershell.exe'
+    )
+    expect(norm(resolvePowerShellExe({}))).toBe('c:/windows/system32/windowspowershell/v1.0/powershell.exe')
   })
 
   it('sha256File 与文件内容一致', () => {

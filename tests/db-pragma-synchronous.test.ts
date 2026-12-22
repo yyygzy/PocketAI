@@ -66,4 +66,29 @@ describe('DB 连接 PRAGMA（真库）', () => {
     // 不允许退回无索引的全表扫
     expect(details.some((d) => /^SCAN (agent_traces|t)$/.test(d.trim()))).toBe(false)
   })
+
+  it('v105：消息离开 done 状态后 FTS 同步清理，回到 done 再恢复', () => {
+    const db = dbService.getHandle()
+    db.prepare('INSERT INTO conversations (id, title, created_at, updated_at) VALUES (?,?,?,?)').run(
+      'c-fts',
+      'fts 状态同步',
+      1,
+      1
+    )
+    db.prepare(
+      'INSERT INTO messages (id, conversation_id, role, content, status, created_at) VALUES (?,?,?,?,?,?)'
+    ).run('m-fts', 'c-fts', 'assistant', '流式完成后的内容', 'done', 1)
+    const ftsRows = () =>
+      (db.prepare('SELECT COUNT(*) AS n FROM messages_fts WHERE message_id = ?').get('m-fts') as { n: number }).n
+
+    expect(ftsRows()).toBe(1)
+
+    db.prepare('UPDATE messages SET status = ? WHERE id = ?').run('error', 'm-fts')
+    expect(ftsRows()).toBe(0)
+
+    db.prepare('UPDATE messages SET content = ?, status = ? WHERE id = ?').run('重新生成的内容', 'done', 'm-fts')
+    expect(ftsRows()).toBe(1)
+    const row = db.prepare('SELECT content FROM messages_fts WHERE message_id = ?').get('m-fts') as { content: string }
+    expect(row.content).toBe('重新生成的内容')
+  })
 })

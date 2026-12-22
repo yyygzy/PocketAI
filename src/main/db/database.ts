@@ -2402,6 +2402,30 @@ const MIGRATIONS: Migration[] = [
         ON agent_traces(cold_ref, message_id)
         WHERE cold_ref IS NOT NULL;
     `
+  },
+  {
+    version: 105,
+    name: 'messages_fts_status_rollback',
+    // 旧 messages_au 只在 new.status='done' 时同步 FTS：已入库的 done 消息若被改回
+    // error/stopped，FTS 行会残留（搜索命中幽灵消息）。补「离开 done」清理触发器并清历史残留。
+    up: `
+      DROP TRIGGER IF EXISTS messages_au;
+      CREATE TRIGGER messages_au AFTER UPDATE OF content, status ON messages
+        WHEN new.status = 'done' BEGIN
+        DELETE FROM messages_fts WHERE message_id = new.id;
+        INSERT INTO messages_fts(content, conversation_id, message_id)
+          VALUES (new.content, new.conversation_id, new.id);
+      END;
+
+      DROP TRIGGER IF EXISTS messages_au_leave_done;
+      CREATE TRIGGER messages_au_leave_done AFTER UPDATE OF status ON messages
+        WHEN old.status = 'done' AND new.status IS NOT 'done' BEGIN
+        DELETE FROM messages_fts WHERE message_id = old.id;
+      END;
+
+      DELETE FROM messages_fts
+        WHERE message_id IN (SELECT id FROM messages WHERE status IS NULL OR status <> 'done');
+    `
   }
 ]
 

@@ -1,7 +1,9 @@
 // 来源跳转原文：跨模块导航（聊天/KB 问答 → 知识库模块定位分块）。
 // 先写 sessionStorage pending（知识库模块未挂载时兜底），再广播模块切换事件
-// （复用 App 既有 'pocketai:switch-module' 机制）与 KB_SOURCE_JUMP_EVENT
+// （复用 App 既有 SWITCH_MODULE_EVENT 机制）与 KB_SOURCE_JUMP_EVENT
 // （KnowledgeModule 已挂载时即时消费；未挂载时挂载后 consumePendingSourceJump）。
+import { SWITCH_MODULE_EVENT } from '../../utils/app-events'
+
 export const KB_SOURCE_JUMP_EVENT = 'kb-open-source'
 
 export interface KbSourceJumpDetail {
@@ -20,7 +22,7 @@ export function requestSourceJump(detail: KbSourceJumpDetail): void {
     // 存储不可用时已挂载场景仍可工作
   }
   window.dispatchEvent(
-    new CustomEvent('pocketai:switch-module', { detail: { moduleId: 'knowledge' } })
+    new CustomEvent(SWITCH_MODULE_EVENT, { detail: { moduleId: 'knowledge' } })
   )
   window.dispatchEvent(new CustomEvent(KB_SOURCE_JUMP_EVENT))
 }

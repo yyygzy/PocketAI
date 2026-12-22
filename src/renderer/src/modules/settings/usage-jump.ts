@@ -1,6 +1,8 @@
 // 用量排行点击跳转：跨模块导航（设置/用量面板 → 聊天模块定位会话/助手）。
 // 先写 sessionStorage pending（聊天模块未挂载时兜底），再请求切模块 + 广播事件
 // （ChatModule 已挂载时即时消费；未挂载时挂载后 consumePendingUsageJump）。
+import { SWITCH_MODULE_EVENT } from '../../utils/app-events'
+
 export const USAGE_JUMP_EVENT = 'usage-open-target'
 
 export type UsageJumpDetail =
@@ -17,7 +19,7 @@ export function requestUsageJump(detail: UsageJumpDetail): void {
     // 存储不可用时已挂载场景仍可工作
   }
   window.dispatchEvent(
-    new CustomEvent('pocketai:switch-module', { detail: { moduleId: 'chat' } })
+    new CustomEvent(SWITCH_MODULE_EVENT, { detail: { moduleId: 'chat' } })
   )
   window.dispatchEvent(new CustomEvent(USAGE_JUMP_EVENT))
 }

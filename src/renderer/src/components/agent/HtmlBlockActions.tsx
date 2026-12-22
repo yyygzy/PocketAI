@@ -6,6 +6,7 @@ import { useToast } from '../../components/ToastProvider'
 import { requestSandboxOpenApps } from '../../modules/sandbox/SandboxModule'
 import { errText } from '../../utils/error'
 import { hasIpcFailed, ipcFailText } from '../../utils/ipc'
+import { SWITCH_MODULE_EVENT } from '../../utils/app-events'
 
 export const HtmlBlockActions: React.FC<{ htmlBlock: string }> = ({ htmlBlock }) => {
   const { t } = useI18n()
@@ -58,7 +59,7 @@ export const HtmlBlockActions: React.FC<{ htmlBlock: string }> = ({ htmlBlock })
       // 跳转沙箱模块并直接落到应用库视图
       requestSandboxOpenApps()
       window.dispatchEvent(
-        new CustomEvent('pocketai:switch-module', { detail: { moduleId: 'sandbox' } })
+        new CustomEvent(SWITCH_MODULE_EVENT, { detail: { moduleId: 'sandbox' } })
       )
     } catch (err) {
       toast.error(errText(err))
