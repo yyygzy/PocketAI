@@ -6,6 +6,8 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 import {
   beginWorkspaceChangeAudit,
@@ -17,7 +19,12 @@ import {
   type ChangeSetLimits
 } from '../src/main/agent/workspace-changes'
 import type { WorkspaceChangeSet } from '../src/shared/types'
-import { parseWorkspaceChangeSet } from '../src/shared/workspace-changes'
+import {
+  parseWorkspaceChangeSet,
+  ROLLBACK_BOUNDARY,
+  RESTORE_PAYLOAD_KEY_HINTS,
+  hasRestorePayload
+} from '../src/shared/workspace-changes'
 
 let dir = ''
 
@@ -289,5 +296,58 @@ describe('单步聚合：多条已批准的调用 → 一份清单', () => {
       const parsed = parseWorkspaceChangeSet(JSON.stringify({ ...base, scannedFiles: bad }))!
       expect(parsed.scannedFiles).toBeUndefined()
     }
+  })
+})
+
+// 新增范围，台账 V4-Iter-426/427 明确排除回滚、无单独条目：只钉住边界，不引入回滚能力
+describe('执行回滚边界：只读清单不携带恢复载荷、不自动回滚', () => {
+  it('契约声明不提供还原/自动回滚，且真实采集结果只落在白名单字段内', () => {
+    expect(ROLLBACK_BOUNDARY.version).toBe(1)
+    expect(ROLLBACK_BOUNDARY.providesRestore).toBe(false)
+    expect(ROLLBACK_BOUNDARY.automaticRollback).toBe(false)
+    expect(ROLLBACK_BOUNDARY.explicitRecoveryOnly).toBe(true)
+    expect(RESTORE_PAYLOAD_KEY_HINTS.length).toBeGreaterThan(0)
+
+    write('a.txt', 'a')
+    const audit = beginWorkspaceChangeAudit(dir)!
+    write('b.txt', 'bb')
+    const cs = finishWorkspaceChangeAudit(audit)
+    const topKeys = ROLLBACK_BOUNDARY.changeSetKeys as readonly string[]
+    const entryKeys = ROLLBACK_BOUNDARY.changeEntryKeys as readonly string[]
+    expect(Object.keys(cs).every((k) => topKeys.includes(k))).toBe(true)
+    expect(cs.entries.length).toBeGreaterThan(0)
+    for (const e of cs.entries) {
+      expect(Object.keys(e).every((k) => entryKeys.includes(k))).toBe(true)
+    }
+    expect(hasRestorePayload(JSON.parse(serializeWorkspaceChangeSet(cs)))).toBe(false)
+  })
+
+  it('parse 剥离夹带的恢复载荷，NULL/degraded 语义不变', () => {
+    const poisoned = JSON.stringify({
+      status: 'ok',
+      entries: [{
+        path: 'a.txt', kind: 'added', size: 1, content: 'hashed', afterSha: 'f'.repeat(64),
+        snapshotPath: 'workspace/.snapshots/a.bak', undoToken: 't'
+      }],
+      counts: { added: 1, modified: 0, deleted: 0 },
+      scanMs: 1,
+      restoreCommand: 'git checkout -- a.txt',
+      backupPath: 'app.db.pre-restore.bak'
+    })
+    expect(hasRestorePayload(JSON.parse(poisoned))).toBe(true)
+    const parsed = parseWorkspaceChangeSet(poisoned)!
+    expect(hasRestorePayload(parsed)).toBe(false)
+    const allowedTop = new Set<string>(ROLLBACK_BOUNDARY.changeSetKeys)
+    expect(Object.keys(parsed).every((k) => allowedTop.has(k))).toBe(true)
+    expect(Object.keys(parsed.entries[0]!).sort()).toEqual([...ROLLBACK_BOUNDARY.changeEntryKeys].sort())
+    expect(parseWorkspaceChangeSet(null)).toBeNull()
+    expect(parseWorkspaceChangeSet('{"status":"degraded","degradedReason":"timeout"}')).toMatchObject({
+      status: 'degraded', degradedReason: 'timeout', entries: []
+    })
+  })
+
+  it('只读采集器不含回滚/还原/快照生成分支', () => {
+    const collector = readFileSync(resolve(process.cwd(), 'src/main/agent/workspace-changes.ts'), 'utf8')
+    expect(collector).not.toMatch(/restore|rollback|undo|snapshot|backup/i)
   })
 })
