@@ -1,11 +1,14 @@
 // @vitest-environment node
-// 脚手架能力档位（阶段 1）——统一判定层的行为契约。
+// 脚手架能力档位——统一判定层与阶段 2 接线契约。
 //
-// 钉住两件事：
+// 钉住三件事：
 //  1) resolveScaffoldingTier 的判据优先级与边界值（用户配置 > 窗口 > B 数 > 端点），
 //     阈值改动必须先改这里，避免"调个数字悄悄改变全平台脚手架”。
-//  2) 档位→工具面映射的等价性：resolveToolSurfacePlan 接入档位层后，对外行为与
-//     改造前逐条一致（≤13B grouped / ≥14B full / 认不出走端点 / 用户配置优先）。
+//  2) 档位→工具面映射的三参数调用仍与改造前逐条一致（≤13B grouped / ≥14B full /
+//     认不出走端点 / 用户配置优先），防止阶段 2 接线悄悄改变老行为。
+//  3) 传入真实窗口后，工具面按窗口优先于 B 数判定；引擎确实把探测值传了进去。
+import fs from 'node:fs'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { resolveScaffoldingTier } from '../src/shared/scaffolding-tier'
 import { resolveToolSurfacePlan } from '../src/shared/tool-groups'
@@ -71,5 +74,38 @@ describe('resolveToolSurfacePlan — 接入档位层后行为等价', () => {
       mode: 'grouped',
       fallbackToFull: true
     })
+  })
+})
+
+describe('resolveToolSurfacePlan — 真实窗口优先于 B 数（阶段 2 接线）', () => {
+  it('大窗口 + 小 B 数 → full，小窗口 + 大 B 数 → grouped', () => {
+    expect(resolveToolSurfacePlan(null, true, 'qwen3:8b', 65536)).toMatchObject({
+      mode: 'full',
+      fallbackToFull: false
+    })
+    expect(resolveToolSurfacePlan(null, false, 'llama-3.1-70b', 4096)).toMatchObject({
+      mode: 'grouped',
+      fallbackToFull: true
+    })
+  })
+
+  it('用户手动配置仍最高优先，不被真实窗口覆盖', () => {
+    expect(resolveToolSurfacePlan('grouped', false, 'gpt-4o', 131072)).toMatchObject({
+      mode: 'grouped',
+      fallbackToFull: true
+    })
+    expect(resolveToolSurfacePlan('full', true, 'deepseek-v3', 4096)).toMatchObject({
+      mode: 'full',
+      fallbackToFull: false
+    })
+  })
+
+  it('引擎把 getModelCapabilitiesSync 探测到的 contextTokens 传入工具面计划', () => {
+    const src = fs
+      .readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'agent', 'engine.ts'), 'utf-8')
+      .replace(/\r\n/g, '\n')
+    const call = src.match(/resolveToolSurfacePlan\([\s\S]*?\n\s*\)/)?.[0] ?? ''
+    expect(src).toContain('const scaffoldingCaps = getModelCapabilitiesSync(target.providerId, target.model)')
+    expect(call).toContain('scaffoldingCaps?.contextTokens ?? null')
   })
 })

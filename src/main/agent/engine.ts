@@ -1874,11 +1874,16 @@ class AgentEngine {
       /**
        * v79 第二批：按模型档位自动选面（用户手动配置优先，见 resolveToolSurfacePlan）。
        * ≤13B（含 8B 及以下）走收窄+兜底；≥14B 走全量；认不出参数量沿用"云端全量/本地收窄"。
+       * 阶段 2：真实窗口优先于 B 数，探测不到时仍走原来的 B 数 + 端点口径。
        */
+      // 能力快照在工具面与运行预算之间共用，避免同一 run 内两次读取缓存。
+      // 云端 OpenAI-compatible /models 探测到窗口时同样生效，不再只有本地 Ollama 有。
+      const scaffoldingCaps = getModelCapabilitiesSync(target.providerId, target.model)
       const surfacePlan = resolveToolSurfacePlan(
         readToolSurfaceModePref(),
         providerEndpointLocal(target.providerId),
-        target.model
+        target.model,
+        scaffoldingCaps?.contextTokens ?? null
       )
       /**
        * U-07 第三步：目录模式开关（默认关）。grouped 面 + 用户显式开启才生效；
@@ -1896,8 +1901,6 @@ class AgentEngine {
       // 步数上限、重规划次数、是否前置规划。提到 prompt 分支之外算一次，全 run 复用。
       // userPref 传 null——工具面宽窄偏好（grouped/full）不等于模型能力强弱，档位只从
       // 模型自身信号判定；用户显式精简开关在 resolveSystemPrompt 内仍是最高优先。
-      // contextTokens 来自 /api/show 探测（仅本地 Ollama 有），探测不到走 B 数+端点。
-      const scaffoldingCaps = getModelCapabilitiesSync(target.providerId, target.model)
       const scaffoldingTier = resolveScaffoldingTier({
         userPref: null,
         paramsB: surfacePlan.paramsB,

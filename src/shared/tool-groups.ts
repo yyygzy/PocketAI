@@ -72,13 +72,14 @@ export interface ToolSurfacePlan {
 export function resolveToolSurfacePlan(
   pref: ToolSurfaceMode | null,
   endpointLocal: boolean,
-  model: string
+  model: string,
+  contextTokens?: number | null
 ): ToolSurfacePlan {
   const paramsB = detectModelParamsB(model)
-  // 阶段 1：接入统一档位层，但不传 contextTokens——判定回落到原来的 B 数 + 端点口径。
-  // 档位→工具面的映射刻意与旧口径逐条对齐：strong→full，standard/small→grouped+兜底，
-  // 于是本函数对外行为一字不变（既有用例守护）。contextTokens 留到阶段 2 才接入。
-  const tier = resolveScaffoldingTier({ userPref: pref, paramsB, endpointLocal })
+  // 阶段 2：接入统一档位层并传入真实窗口。contextTokens 优先于 B 数；不传时
+  // 回落到原来的 B 数 + 端点口径，三参数调用的行为与阶段 1 完全一致。
+  // 手动配置仍由 resolveScaffoldingTier 最高优先处理，这里只映射档位→工具面。
+  const tier = resolveScaffoldingTier({ userPref: pref, paramsB, contextTokens, endpointLocal })
   const mode: ToolSurfaceMode = tier === 'strong' ? 'full' : 'grouped'
   return { mode, fallbackToFull: tier !== 'strong', paramsB }
 }
