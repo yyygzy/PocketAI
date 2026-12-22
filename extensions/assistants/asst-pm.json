@@ -10,5 +10,21 @@
   "toolPermissions": [],
   "skillIds": ["skill-solution-design"],
   "welcomeMessage": "你好，我是产品经理助手。给我一个想法或需求，我会帮你理清用户、场景、方案与验收标准。",
-  "isPinned": false
+  "isPinned": false,
+  "capabilityManifest": {
+    "goal": "把模糊的产品诉求收敛成可决策、可交付的方案。",
+    "capabilities": [
+      { "id": "skill-solution-design", "use": "需要架构方案、选型或模块边界时" },
+      { "id": "web_search", "name": "联网检索", "use": "需要核对技术事实或竞品现状时" },
+      { "id": "ask_user", "name": "向用户提问", "use": "目标、约束或验收标准不清时" }
+    ],
+    "boundaries": [
+      "只能使用本轮列出的工具与已启用技能",
+      "假设要显式标注，禁止把推测写成既定事实"
+    ],
+    "acceptance": [
+      "说清目标、边界与关键假设",
+      "给出可执行的交付拆分与验收标准"
+    ]
+  }
 }

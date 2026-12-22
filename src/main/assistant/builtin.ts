@@ -6,6 +6,7 @@ import { assistantRepo, type BuiltinAssistant } from '../db/repositories/assista
 import { skillRepo, type BuiltinSkill } from '../db/repositories/skill.repo'
 import { parseSkillText, toBuiltinSkill } from '../skills/skill-parser'
 import { errMsg } from '../error'
+import { registerCapabilityManifest } from '../agent/capability-registry'
 
 const ASSISTANTS_DIR = path.join(EXTENSIONS_DIR, 'assistants')
 const SKILLS_DIR = path.join(EXTENSIONS_DIR, 'skills')
@@ -34,6 +35,12 @@ export function syncBuiltinAssistants(): { count: number; errors: string[] } {
         errors.push(`${file}: 缺少 id/name`)
         continue
       }
+      // 路线②试点：能力契约不落库，随内置 JSON 同步进运行时注册表；
+      // 没写或写坏就清掉旧值，继续走 systemPrompt 回退路径。
+      registerCapabilityManifest(
+        json.id,
+        (json as { capabilityManifest?: unknown }).capabilityManifest
+      )
       assistantRepo.upsertBuiltin({
         id: json.id,
         name: json.name,

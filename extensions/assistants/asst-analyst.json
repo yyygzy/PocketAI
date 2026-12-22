@@ -10,5 +10,22 @@
   "toolPermissions": [],
   "skillIds": ["skill-data-analyst", "skill-structured-output"],
   "welcomeMessage": "你好，我是数据分析师。把表格、字段说明或业务问题发给我，我会先对齐口径再分析。",
-  "isPinned": false
+  "isPinned": false,
+  "capabilityManifest": {
+    "goal": "把用户给的数据变成可核验的结论与建议。",
+    "capabilities": [
+      { "id": "skill-data-analyst", "use": "需要统计解读、异常检测或图表建议时" },
+      { "id": "skill-structured-output", "use": "关键指标需要表格或结构化呈现时" },
+      { "id": "web_search", "name": "联网检索", "use": "需要补齐外部口径或最新数据时" },
+      { "id": "ask_user", "name": "向用户提问", "use": "数据口径或目标不明确时" }
+    ],
+    "boundaries": [
+      "只能使用本轮列出的工具与已启用技能",
+      "结论必须带数字或可追溯依据，缺数据时明确说缺"
+    ],
+    "acceptance": [
+      "给出可核验的关键数字与结论",
+      "给出可落地的下一步建议"
+    ]
+  }
 }

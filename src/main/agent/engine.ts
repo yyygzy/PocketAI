@@ -54,6 +54,7 @@ import { renderPrompt } from '../assistant/prompt-template'
 import { buildSkillsContext } from '../assistant/skills'
 import { configuredSkillRouting } from '../assistant/skill-routing-config'
 import { buildMemoryContext } from '../assistant/memory'
+import { buildAssistantCapabilityBlock, getCapabilityManifest } from './capability-contract'
 import { ragService } from '../knowledge/rag'
 import { chunksToSources } from '../../shared/kb-sources'
 import { noteRetrievalDegradation } from '../knowledge/retrieval-degrade'
@@ -1751,7 +1752,12 @@ class AgentEngine {
       let defaultParams: Record<string, unknown> | null = null
       let assistant: ReturnType<typeof assistantRepo.get> = null
       if (assistantId) assistant = assistantRepo.get(assistantId) ?? null
-      effectivePrompt = assistant?.systemPrompt ?? ''
+      // 路线②试点：有登记能力契约的内置助手不再把固定步骤链当脚本；
+      // 稳定前缀只留目标，能力/边界/验收以动态 system 块注入（见下方 dynamicSystemBlocks）。
+      const capabilityManifest = assistantId ? getCapabilityManifest(assistantId) : null
+      effectivePrompt = capabilityManifest
+        ? `你是一名按能力契约工作的助手。目标：${capabilityManifest.goal}\n当前日期：{{date}}（{{weekday}}）`
+        : (assistant?.systemPrompt ?? '')
       const assistantKbIds = assistant?.knowledgeBaseIds ?? []
       // ① 用户显式 @ 引用的知识库（kbRefs）并入检索范围并去重——口径与普通对话
       // （chat-service 的 allKbIds）对齐：Agent 会话里 @ 一个知识库同样触发检索。
@@ -2147,6 +2153,12 @@ class AgentEngine {
       }
       if (skillsContext.trim()) dynamicSystemBlocks.push(skillsContext)
       if (memoryContext.trim()) dynamicSystemBlocks.push(memoryContext)
+      // 路线②：能力契约跟工具/技能/记忆同属动态 system 层，不污染稳定前缀；
+      // 只按本轮实际生效的授权与已启用技能渲染，未列出的能力明确不可用。
+      if (assistantId && capabilityManifest) {
+        const capabilityBlock = buildAssistantCapabilityBlock(assistantId, skillIds, toolPermissions)
+        if (capabilityBlock) dynamicSystemBlocks.push(capabilityBlock)
+      }
       /**
        * 动态工具面（v78 第 4 批）：默认提示词里那份「工具使用场景」是静态写死的，
        * 而真正下发的 tools 可能因分组裁剪/未配工作目录/MCP 未授权而少几枚——模型照着
