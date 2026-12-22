@@ -86,6 +86,82 @@ export function memorySimilarity(a: string, b: string): number {
   return Math.max(0, 1 - dist / maxLen)
 }
 
+/** 注入审计最多暴露的冲突/近重复对数：记忆上限 1000 行，避免 O(n²) 结果本身再撑爆上下文 */
+const MAX_CONFLICT_AUDIT = 200
+
+export interface MemoryConflictFinding {
+  leftId: string
+  rightId: string
+  /** 否定翻转＝真正口径冲突；近重复＝两行在说同一句话，注入侧应只保留一条 */
+  kind: 'negation-flip' | 'near-duplicate'
+  similarity: number
+}
+
+/**
+ * 只读审计现有记忆里互相打架/重复的行，不改变任何写入判定。
+ * 口径与 classifyMemoryWrite 一致：否定极性翻转且相似度 ≥ 0.6 才算冲突；
+ * 「喜欢猫 / 喜欢狗」「住在北京 / 住在上海」这类同句式不同取值不误报。
+ */
+export function detectMemoryConflicts(rows: MemoryLike[]): MemoryConflictFinding[] {
+  const findings: MemoryConflictFinding[] = []
+  for (let i = 0; i < rows.length; i++) {
+    for (let j = i + 1; j < rows.length; j++) {
+      const a = rows[i]!
+      const b = rows[j]!
+      const similarity = memorySimilarity(a.content, b.content)
+      if (similarity >= 1) continue
+      const flip = hasNegation(a.content) !== hasNegation(b.content)
+      if (flip && similarity >= MEMORY_CONFLICT_SIMILARITY) {
+        findings.push({ leftId: a.id, rightId: b.id, kind: 'negation-flip', similarity })
+      } else if (!flip && similarity >= MEMORY_NEAR_DUPLICATE_THRESHOLD) {
+        findings.push({ leftId: a.id, rightId: b.id, kind: 'near-duplicate', similarity })
+      }
+    }
+  }
+  findings.sort(
+    (a, b) =>
+      b.similarity - a.similarity ||
+      a.leftId.localeCompare(b.leftId) ||
+      a.rightId.localeCompare(b.rightId)
+  )
+  return findings.slice(0, MAX_CONFLICT_AUDIT)
+}
+
+/** 召回审计：注入覆盖率 + 被预算裁掉但仍与本轮查询相关的条目（对齐 kb-eval 的 missingSources 口径） */
+export interface MemoryRecallAudit {
+  candidateCount: number
+  injectedCount: number
+  /** 注入条数 / 候选条数；空候选取 0，与 kb-eval 空卷零值一致 */
+  coverageAtK: number
+  injectedIds: string[]
+  droppedIds: string[]
+  missingSources: Array<{ id: string; relevance: number; updatedAt: number }>
+}
+
+export function auditMemoryRecall(
+  rows: MemoryLike[],
+  query: string,
+  injectedIds: ReadonlySet<string> | string[]
+): MemoryRecallAudit {
+  const injected = injectedIds instanceof Set ? injectedIds : new Set(injectedIds)
+  const used = rows.filter((r) => injected.has(r.id))
+  const dropped = rows.filter((r) => !injected.has(r.id))
+  const q = query.trim()
+  return {
+    candidateCount: rows.length,
+    injectedCount: used.length,
+    coverageAtK: rows.length === 0 ? 0 : used.length / rows.length,
+    injectedIds: used.map((r) => r.id),
+    droppedIds: dropped.map((r) => r.id),
+    missingSources: q
+      ? dropped.flatMap((r) => {
+          const relevance = memoryRelevance(query, r.content)
+          return relevance > 0 ? [{ id: r.id, relevance, updatedAt: r.updatedAt }] : []
+        })
+      : []
+  }
+}
+
 export type MemoryWriteDecision =
   | { kind: 'duplicate'; target: MemoryLike }
   | { kind: 'update'; target: MemoryLike; similarity: number }

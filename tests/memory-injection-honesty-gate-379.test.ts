@@ -38,18 +38,25 @@ function findFn(file: ts.SourceFile, name: string): ts.FunctionDeclaration | und
   return hit
 }
 
-/** 取"总预算那道判断"＝条件里同时读到 total 与 line.length 的那颗 IfStatement */
-function findBudgetIf(src: string): { node: ts.IfStatement; file: ts.SourceFile } | undefined {
+/** 取"总预算那道判断"＝条件里同时读到 total 与 line.length 的那颗 IfStatement。
+ *  路线③增量：预算循环搬到 buildMemoryContextWithDiagnostics，buildMemoryContext 只取 .text；
+ *  两个名字都认，先找带诊断的规范实现，找不到再看老实现。 */
+function findBudgetIf(src: string): { node: ts.IfStatement; file: ts.SourceFile; fn: ts.FunctionDeclaration } | undefined {
   const file = sf('memory-probe.ts', src)
-  const fn = findFn(file, 'buildMemoryContext')
-  if (!fn) throw new Error('找不到 buildMemoryContext（读法失效，不是代码失效）')
-  let hit: ts.IfStatement | undefined
-  walk(fn, (n) => {
-    if (!ts.isIfStatement(n)) return
-    const cond = n.expression.getText(file)
-    if (cond.includes('total') && cond.includes('line.length')) hit = n
-  })
-  return hit ? { node: hit, file } : undefined
+  const fns = ['buildMemoryContextWithDiagnostics', 'buildMemoryContext']
+    .map((name) => findFn(file, name))
+    .filter((fn): fn is ts.FunctionDeclaration => !!fn)
+  if (fns.length === 0) throw new Error('找不到 buildMemoryContext（读法失效，不是代码失效）')
+  for (const fn of fns) {
+    let hit: ts.IfStatement | undefined
+    walk(fn, (n) => {
+      if (!ts.isIfStatement(n)) return
+      const cond = n.expression.getText(file)
+      if (cond.includes('total') && cond.includes('line.length')) hit = n
+    })
+    if (hit) return { node: hit, file, fn }
+  }
+  return undefined
 }
 
 const BUDGET_BEFORE =
@@ -93,10 +100,9 @@ describe('A：总预算那一圈放行的是「逐条试放」，不是「整批
   })
 
   it('整个函数里不许出现任何 break（换个地方整批放弃）', () => {
-    const file = sf('memory.ts', MEMORY)
-    const fn = findFn(file, 'buildMemoryContext')!
+    const hit = findBudgetIf(MEMORY)!
     let breaks = 0
-    walk(fn, (n) => {
+    walk(hit.fn, (n) => {
       if (ts.isBreakStatement(n)) breaks++
     })
     expect(breaks, '注入循环里还有 break').toBe(0)
