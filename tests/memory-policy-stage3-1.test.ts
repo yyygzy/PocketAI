@@ -194,10 +194,10 @@ describe('buildMemoryContext(query)：相关度+衰减注入，且不破坏预�
 })
 
 describe('接线契约：Agent 注入把本轮用户输入作为 query', () => {
-  it('engine.ts 调用 buildMemoryContext(content)', () => {
+  it('engine.ts 调用 buildMemoryContextWithDiagnostics(content)（原 buildMemoryContext 只取 .text）', () => {
     const src = fs
       .readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'agent', 'engine.ts'), 'utf-8')
       .replace(/\r\n/g, '\n')
-    expect(src).toMatch(/buildMemoryContext\(content\)/)
+    expect(src).toMatch(/buildMemoryContextWithDiagnostics\(content\)/)
   })
 })

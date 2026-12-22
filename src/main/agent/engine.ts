@@ -53,7 +53,7 @@ import { agentTraceRepo } from '../db/repositories/agent-trace.repo'
 import { renderPrompt } from '../assistant/prompt-template'
 import { buildSkillsContext } from '../assistant/skills'
 import { configuredSkillRouting } from '../assistant/skill-routing-config'
-import { buildMemoryContext } from '../assistant/memory'
+import { buildMemoryContextWithDiagnostics } from '../assistant/memory'
 import { buildAssistantCapabilityBlock, getCapabilityManifest } from './capability-contract'
 import { ragService } from '../knowledge/rag'
 import { chunksToSources } from '../../shared/kb-sources'
@@ -2135,7 +2135,9 @@ class AgentEngine {
         taskDescription: content,
         routing: configuredSkillRouting(content)
       })
-      const memoryContext = buildMemoryContext(content)
+      const memoryDiag = buildMemoryContextWithDiagnostics(content)
+      const memoryContext = memoryDiag.text
+      retrieval.memory = memoryDiag.audit
       // P0-3：稳定前缀只留角色/规则/工具协议等跨轮稳定内容；日期时间、知识、技能、记忆
       // 这类每轮/每分钟可能变化的内容移到独立 system 块（首条 system 之后），不破坏缓存前缀。
       const renderedPrompt = renderPrompt(effectivePrompt, {

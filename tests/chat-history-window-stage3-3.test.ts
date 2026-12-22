@@ -438,7 +438,7 @@ describe('知识注入字符预算接入', () => {
     expect(allSystem).toContain('[预算内仅注入第1条]')
     const updated = state.updateCalls.find((c) => c.status === 'done')!
     expect((updated.sources as Array<{ chunkId: string }>).map((s) => s.chunkId)).toEqual(['c1'])
-    expect(updated.retrieval).toEqual({ searched: true, hits: 3, kbCount: 1 })
+    expect(updated.retrieval).toMatchObject({ searched: true, hits: 3, kbCount: 1 })
     const done = state.doneEvents[0]!
     expect((done.sources as Array<{ chunkId: string }>).map((s) => s.chunkId)).toEqual(['c1'])
   })

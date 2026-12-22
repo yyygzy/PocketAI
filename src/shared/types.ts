@@ -853,6 +853,8 @@ export interface MessageRetrieval {
   failed?: boolean
   /** 本次参与检索的知识库数量 */
   kbCount?: number
+  /** 路线③增量：本轮记忆注入审计；旧消息没有该字段，optional 保持兼容 */
+  memory?: MemoryRecallAudit
 }
 
 // ---------- KB 问答模式（知识库详情页内选库即聊，轻量流式） ----------
@@ -1130,6 +1132,18 @@ export interface RetrievalDegradation {
   kbId?: string
   /** 人话原因，直接取自错误信息或固定文案 */
   reason: string
+}
+
+/** 路线③增量：记忆注入审计（与知识检索审计并列，挂在消息 retrieval 上） */
+export interface MemoryRecallAudit {
+  candidateCount: number
+  injectedCount: number
+  /** 注入条数 / 候选条数；空候选取 0 */
+  coverageAtK: number
+  injectedIds: string[]
+  droppedIds: string[]
+  /** 被预算裁掉但与本轮查询仍相关的条目 */
+  missingSources: Array<{ id: string; relevance: number; updatedAt: number }>
 }
 
 /** 检索诊断信息（检索测试面板用，聊天主链路不产出） */

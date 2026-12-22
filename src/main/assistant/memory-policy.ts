@@ -5,7 +5,9 @@
 //    否定极性翻转且高度相似（≥ 0.6）才覆盖旧条目，其余一律按新条目写入；
 //  ② 时间衰减只影响注入排序与预算竞争（旧且无关的排到后面、被预算裁掉），不删数据库里的任何一行；
 //  ③ 文本规范化只用于比较，不改写落库原文。
-import type { UserMemoryRecord } from '../../shared/types'
+import type { MemoryRecallAudit, UserMemoryRecord } from '../../shared/types'
+
+export type { MemoryRecallAudit }
 
 /** 参与比较的记忆行最小形状（repo 记录与测试桩都满足） */
 export interface MemoryLike {
@@ -128,16 +130,6 @@ export function detectMemoryConflicts(rows: MemoryLike[]): MemoryConflictFinding
 }
 
 /** 召回审计：注入覆盖率 + 被预算裁掉但仍与本轮查询相关的条目（对齐 kb-eval 的 missingSources 口径） */
-export interface MemoryRecallAudit {
-  candidateCount: number
-  injectedCount: number
-  /** 注入条数 / 候选条数；空候选取 0，与 kb-eval 空卷零值一致 */
-  coverageAtK: number
-  injectedIds: string[]
-  droppedIds: string[]
-  missingSources: Array<{ id: string; relevance: number; updatedAt: number }>
-}
-
 export function auditMemoryRecall(
   rows: MemoryLike[],
   query: string,

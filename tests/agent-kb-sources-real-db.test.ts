@@ -273,7 +273,7 @@ describe('A2：Agent 引用来源带 kbId/seq（跳转原文的前提）', () =>
     const done = await run('退款政策是什么')
     expect(done).not.toBeNull()
     // 注入的是预算内 1 条，但检索事实仍如实记录命中 3 条
-    expect(done!.retrieval).toEqual({ searched: true, hits: 3, kbCount: 2 })
+    expect(done!.retrieval).toMatchObject({ searched: true, hits: 3, kbCount: 2 })
     expect(finalSources().map((s) => s.chunkId)).toEqual(['c1'])
     expect(done!.sources?.map((s) => s.chunkId)).toEqual(['c1'])
     const allMessages = bodies.flatMap((b) => ((b.messages ?? []) as Array<{ role: string; content: unknown }>))
@@ -344,14 +344,14 @@ describe('缺口①②：kbRefs 在 Agent 模式生效 + kb_search 补记检索�
     expect(done).not.toBeNull()
     // 一次检索，库列表 = 绑定 ∪ @引用（保序去重）
     expect(R.calls).toEqual([['kb-alpha', 'kb-beta', 'kb-gamma']])
-    expect(done!.retrieval).toEqual({ searched: true, hits: 1, kbCount: 3 })
+    expect(done!.retrieval).toMatchObject({ searched: true, hits: 1, kbCount: 3 })
   })
 
   it('缺口①：kbRefs 触发但模板不含 {{knowledge}} → 检索结果走独立 system 消息注入', async () => {
     R.queue = [[chunk('c1', 'kb-x', 0)]]
     const done = await run('退款政策是什么', { kbRefs: ['kb-x'], assistantId: asstNoKbId })
     expect(done).not.toBeNull()
-    expect(done!.retrieval).toEqual({ searched: true, hits: 1, kbCount: 1 })
+    expect(done!.retrieval).toMatchObject({ searched: true, hits: 1, kbCount: 1 })
     // 某条 system 消息带上了检索上下文（模板无占位，只能独立注入）
     const allMessages = bodies.flatMap((b) => ((b.messages ?? []) as Array<{ role: string; content: unknown }>))
     const injected = allMessages.some(
@@ -367,7 +367,7 @@ describe('缺口①②：kbRefs 在 Agent 模式生效 + kb_search 补记检索�
     const done = await run('再查一下退款政策', { assistantId: asstNoPlaceholderId })
     expect(done).not.toBeNull()
     expect(done!.usedTools).toBe(true)
-    expect(done!.retrieval).toEqual({ searched: true, hits: 1, kbCount: 1, failed: false })
+    expect(done!.retrieval).toMatchObject({ searched: true, hits: 1, kbCount: 1, failed: false })
     // 引用来源照旧并入
     expect(finalSources().map((s) => s.chunkId)).toEqual(['c9'])
   })
@@ -378,7 +378,7 @@ describe('缺口①②：kbRefs 在 Agent 模式生效 + kb_search 补记检索�
     const done = await run('再查一下退款政策', { assistantId: asstNoPlaceholderId })
     expect(done).not.toBeNull()
     expect(done!.usedTools).toBe(true)
-    expect(done!.retrieval).toEqual({ searched: true, hits: 0, kbCount: 1 })
+    expect(done!.retrieval).toMatchObject({ searched: true, hits: 0, kbCount: 1 })
     expect(finalSources()).toEqual([])
   })
 })

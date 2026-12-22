@@ -23,6 +23,7 @@ import { messageRepo } from '../db/repositories/message.repo'
 import { assistantRepo } from '../db/repositories/assistant.repo'
 import { kbRepo } from '../db/repositories/kb.repo'
 import { renderPrompt } from '../assistant/prompt-template'
+import { buildMemoryContextWithDiagnostics } from '../assistant/memory'
 import { buildSkillsContext } from '../assistant/skills'
 import { configuredSkillRouting } from '../assistant/skill-routing-config'
 import { ragService } from '../knowledge/rag'
@@ -661,6 +662,22 @@ class ChatService {
       dynamicSystemParts.push(knowledgeContext)
     }
     if (skillsContext.trim()) dynamicSystemParts.push(skillsContext)
+    // 路线③增量：普通聊天也注入用户记忆，并把审计挂到消息 retrieval 上。
+    // 记忆是增强项，数据库不可用时降级为空审计，不影响主对话链路。
+    let memoryDiag: ReturnType<typeof buildMemoryContextWithDiagnostics> = {
+      text: '',
+      injectedIds: [],
+      droppedIds: [],
+      truncated: false,
+      audit: { candidateCount: 0, injectedCount: 0, coverageAtK: 0, injectedIds: [], droppedIds: [], missingSources: [] }
+    }
+    try {
+      memoryDiag = buildMemoryContextWithDiagnostics(content)
+    } catch (err) {
+      logger.warn(`[chat] 记忆上下文构建失败，本轮跳过记忆注入：${String(err)}`)
+    }
+    if (memoryDiag.text.trim()) dynamicSystemParts.push(memoryDiag.text)
+    retrieval.memory = memoryDiag.audit
     const dynamicSystemPrompt = dynamicSystemParts.join('\n\n')
 
     // 普通对话同样受模型策略约束；硬失败必须在任何消息落库前抛出。
