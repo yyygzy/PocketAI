@@ -2391,6 +2391,17 @@ const MIGRATIONS: Migration[] = [
       ALTER TABLE translation_glossary ADD COLUMN source_lang TEXT NOT NULL DEFAULT 'auto';
       ALTER TABLE translation_glossary ADD COLUMN target_lang TEXT NOT NULL DEFAULT '';
     `
+  },
+  {
+    version: 104,
+    name: 'agent_traces_cold_ref_partial_index',
+    // 冷 blob 活引用查询（listLiveColdRefs）原先全表扫 agent_traces；
+    // 部分索引只覆盖有 cold_ref 的行，并带 message_id 形成覆盖索引
+    up: `
+      CREATE INDEX IF NOT EXISTS idx_agent_traces_cold_ref
+        ON agent_traces(cold_ref, message_id)
+        WHERE cold_ref IS NOT NULL;
+    `
   }
 ]
 

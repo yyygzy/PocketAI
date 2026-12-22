@@ -69,7 +69,8 @@ function rewindToBeforeV54(): void {
     const stmt = db.prepare(`INSERT INTO agent_traces (${kept.join(', ')}) VALUES (${kept.map(() => '?').join(', ')})`)
     for (const r of rows) stmt.run(...kept.map((k) => r[k] as string | number | null))
   }
-  for (const i of idx) db.exec(i.sql)
+  // v104 的部分索引引用 cold_ref/message_id，v53 形状的表没有这两列，不能原样重建
+  for (const i of idx) if (!/cold_ref|message_id/.test(i.sql)) db.exec(i.sql)
   db.exec('DELETE FROM schema_migrations WHERE version = 54')
 }
 

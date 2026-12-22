@@ -25,6 +25,7 @@ describe('DB 连接 PRAGMA（真库）', () => {
   beforeAll(() => {
     fs.rmSync(P.dir, { recursive: true, force: true })
     dbService.open()
+    dbService.runMigrations()
   })
 
   afterAll(() => {
@@ -41,5 +42,28 @@ describe('DB 连接 PRAGMA（真库）', () => {
     expect(db.pragma('journal_mode', { simple: true })).toBe('wal')
     expect(db.pragma('synchronous', { simple: true })).toBe(1)
     expect(db.pragma('foreign_keys', { simple: true })).toBe(1)
+  })
+
+  it('v104 部分索引就位：冷 blob 活引用查询走覆盖索引，不再全表扫 agent_traces', () => {
+    const db = dbService.getHandle()
+    const idx = db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_agent_traces_cold_ref'")
+      .get() as { name: string } | undefined
+    expect(idx?.name).toBe('idx_agent_traces_cold_ref')
+
+    // 与 agent-trace.repo.ts listLiveColdRefs 的 SQL 保持一致
+    const plan = db
+      .prepare(
+        `EXPLAIN QUERY PLAN
+         SELECT DISTINCT t.cold_ref AS ref
+         FROM agent_traces t
+         JOIN messages m ON m.id = t.message_id
+         WHERE t.cold_ref IS NOT NULL AND t.message_id IS NOT NULL`
+      )
+      .all() as Array<{ detail: string }>
+    const details = plan.map((p) => p.detail)
+    expect(details.some((d) => d.includes('idx_agent_traces_cold_ref'))).toBe(true)
+    // 不允许退回无索引的全表扫
+    expect(details.some((d) => /^SCAN (agent_traces|t)$/.test(d.trim()))).toBe(false)
   })
 })

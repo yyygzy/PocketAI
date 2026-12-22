@@ -34,6 +34,10 @@ const INDEXES = {
   idx_agent_traces_parent_request: ['parent_request_id']
 } as const
 
+// v104 追加的冷 blob 部分索引不属于 v49 这三张，断言 v49 集合时把它排除
+const V104_INDEX = 'idx_agent_traces_cold_ref'
+const v49IndexNames = (): string[] => Object.keys(indexesOn('agent_traces')).filter((n) => n !== V104_INDEX).sort()
+
 /** 真实仓储在用 / 新增的查询形状（改一处仓储就该在这里跟着改） */
 const SHAPES: Array<{ label: string; sql: string; args: string[] }> = [
   { label: 'listByRequest', sql: 'SELECT * FROM agent_traces WHERE request_id = ? ORDER BY step_index ASC', args: ['req-1'] },
@@ -95,18 +99,18 @@ describe('v49：agent_traces 的三张索引', () => {
 
   it('幂等：重复跑迁移不抛（IF NOT EXISTS 的用处）', () => {
     expect(() => dbService.runMigrations()).not.toThrow()
-    expect(Object.keys(indexesOn('agent_traces')).sort()).toEqual(Object.keys(INDEXES).sort())
+    expect(v49IndexNames()).toEqual(Object.keys(INDEXES).sort())
   })
 
   it('升级路径：v48 形状的库（无这三张索引）跑完迁移能补上', () => {
     const db = dbService.getHandle()
     for (const name of Object.keys(INDEXES)) db.prepare(`DROP INDEX ${name}`).run()
     db.prepare('DELETE FROM schema_migrations WHERE version = 49').run()
-    expect(Object.keys(indexesOn('agent_traces')).length).toBe(0)
+    expect(v49IndexNames().length).toBe(0)
 
     dbService.runMigrations()
 
-    expect(Object.keys(indexesOn('agent_traces')).sort()).toEqual(Object.keys(INDEXES).sort())
+    expect(v49IndexNames()).toEqual(Object.keys(INDEXES).sort())
     expect((db.prepare('SELECT version FROM schema_migrations WHERE version = 49').get() as { version: number }).version).toBe(49)
   })
 

@@ -206,6 +206,33 @@ function restoreJournalMode(): void {
   try { db.pragma('journal_mode = WAL') } catch { /* ignore */ }
 }
 
+/**
+ * 在写锁保护下执行 DB 快照读取/复制（全量、增量备份共用）。
+ *
+ * checkpoint + 切 DELETE journal_mode 之后仍存在并发写入窗口：其他连接/进程可写入；
+ * 若 journal_mode 切换失败仍处 WAL，别的写者触发的自动 checkpoint 也会改主库文件。
+ * 直接 copy/read 可能拷到「写了一半」的页。这里用 IMMEDIATE 事务拿住写锁挡住一切写入，
+ * 复制完成后立即提交释放。
+ */
+function withDbSnapshotLock<T>(fn: () => T): T {
+  const db = dbService.getHandle()
+  let locked = false
+  try {
+    db.exec('BEGIN IMMEDIATE')
+    locked = true
+  } catch (e) {
+    // 拿不到写锁（如其他连接长事务占锁）时退化为无锁读取：留痕但不阻断备份
+    log.warn('备份快照未能取得写锁，退化为无锁读取:', errMsg(e))
+  }
+  try {
+    return fn()
+  } finally {
+    if (locked) {
+      try { db.exec('COMMIT') } catch (e) { log.warn('备份快照释放写锁失败:', errMsg(e)) }
+    }
+  }
+}
+
 function collectAttachmentFiles(): { file: string; name: string }[] {
   const files: { file: string; name: string }[] = []
   if (!existsSync(ATTACHMENTS_DIR)) return files
@@ -225,9 +252,9 @@ async function createZipBuffer(): Promise<{ zip: Buffer; manifest: BackupManifes
   const tmp = mkdtempSync(join(tmpdir(), 'pocketai-backup-'))
   try {
 
-    // 2. 复制 DB 到临时目录（避免打包锁住文件）
+    // 2. 复制 DB 到临时目录（避免打包锁住文件）；写锁内复制，保证副本是一致快照
     const dbFile = join(tmp, 'app.db')
-    copyFileSync(DB_PATH, dbFile)
+    withDbSnapshotLock(() => copyFileSync(DB_PATH, dbFile))
 
     // 3. 数 attachments
     const atts = collectAttachmentFiles()
@@ -246,7 +273,8 @@ async function createZipBuffer(): Promise<{ zip: Buffer; manifest: BackupManifes
       dbCipher: 'sqlcipher',
       attachmentsCount: atts.length,
       attachmentsBytes: attBytes,
-      dbSize: statSync(DB_PATH).size
+      // 以副本为准：manifest 描述的是包内这份 app.db，不能受复制后主库继续写入影响
+      dbSize: statSync(dbFile).size
     }
     writeFileSync(join(tmp, 'manifest.json'), JSON.stringify(manifest, null, 2), 'utf8')
 
@@ -487,11 +515,11 @@ async function doCreateWebDAVIncrementalBackup(
     ? createHash('sha256').update(dbKey).digest('hex').slice(0, 12)
     : undefined
 
-  // 1. checkpoint + 复制 DB（与全量备份一致的一致性保障）
+  // 1. checkpoint + 复制 DB（与全量备份一致：写锁内读快照，防并发写入拷到半页）
   checkpointDB()
   let dbBuf: Buffer
   try {
-    dbBuf = readFileSync(DB_PATH)
+    dbBuf = withDbSnapshotLock(() => readFileSync(DB_PATH))
   } finally {
     restoreJournalMode()
   }
