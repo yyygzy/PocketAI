@@ -5,7 +5,8 @@
 //  ① 用户显式配置永远优先；
 //  ② 本地 Ollama / LM Studio 探测到的真实窗口能被同步的 resolveContextWindow 读到；
 //  ③ 读不到时给保守默认窗口（不再返回 null 退回「最近 30 条」）；
-//  ④ 懒触发只对本地端点出网，云端未知模型只走保守默认、不产生任何探测请求。
+//  ④ 懒触发只对可探测端点出网（本地 Ollama/LM Studio + 带窗口元数据的云端）；
+//     完全无记录的云端模型仍走保守默认、不产生任何探测请求。
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { ProviderRecord } from '../src/shared/types'
 
@@ -205,22 +206,30 @@ describe('Ollama / LM Studio 真实窗口探测', () => {
     })
   })
 
-  it('云端未知模型只走保守默认，懒触发不产生探测请求', () => {
+  it('云端 OpenAI-compatible：懒触发 /models 元数据探测，下一轮读到真实窗口', async () => {
     h.records = [
       provider({
         id: 'p-cloud',
         type: 'openai-compatible',
-        baseUrl: 'https://api.example.com/v1',
+        baseUrl: 'https://openrouter.ai/api/v1',
+        apiKeys: ['sk-test'],
         models: ['my-custom-model']
       })
     ]
-    h.impl = () => {
-      throw new Error('should not fetch')
+    h.impl = async (url: string) => {
+      if (url === 'https://openrouter.ai/api/v1/models') {
+        return { ok: true, json: async () => ({ data: [{ id: 'my-custom-model', context_length: 200000 }] }) }
+      }
+      return { ok: false, status: 404, json: async () => ({}) }
     }
     expect(resolveContextWindow('p-cloud', 'my-custom-model')).toEqual({
       tokens: CONSERVATIVE_UNKNOWN_WINDOW_TOKENS,
       source: 'conservative'
     })
-    expect(h.calls).toHaveLength(0)
+    await vi.waitFor(() => expect(resolveContextWindow('p-cloud', 'my-custom-model')).toEqual({
+      tokens: 200000,
+      source: 'detected'
+    }))
+    expect(h.calls).toEqual(['https://openrouter.ai/api/v1/models'])
   })
 })

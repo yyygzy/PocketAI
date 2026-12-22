@@ -4,7 +4,7 @@ import type { ProviderRecord } from '../src/shared/types'
 
 const mocks = vi.hoisted(() => ({
   record: null as ProviderRecord | null,
-  calls: [] as Array<{ url: string; body: unknown; opts: unknown }>,
+  calls: [] as Array<{ url: string; body: unknown; opts: unknown; headers?: Record<string, string> }>,
   impl: null as null | ((url: string) => Promise<unknown>),
   reset() {
     this.record = null
@@ -25,7 +25,8 @@ vi.mock('../src/main/net/provider-fetch', () => ({
     mocks.calls.push({
       url,
       body: JSON.parse(String(init?.body ?? '{}')),
-      opts
+      opts,
+      headers: (init?.headers ?? undefined) as Record<string, string> | undefined
     })
     return mocks.impl?.(url) ?? Promise.reject(new Error('no fetch impl'))
   }
@@ -36,6 +37,7 @@ import {
   invalidateModelCapabilities,
   refreshModelCapabilities
 } from '../src/main/agent/model-capability-cache'
+import { getDetectedModelWindow } from '../src/main/agent/detected-model-window'
 
 function localRecord(baseUrl = 'http://localhost:11434/v1'): ProviderRecord {
   return {
@@ -216,16 +218,117 @@ describe('model-capability-cache', () => {
     expect(snap).toMatchObject({ contextTokens: 8192, contextSource: 'lmstudio-max' })
   })
 
-  it('云端 provider 不做出网探测（只认本地回环）', async () => {
+  it('云端 OpenAI-compatible：只采信 /models 条目里明确的窗口字段（OpenRouter 口径）', async () => {
+    mocks.record = {
+      ...localRecord('https://openrouter.ai/api/v1'),
+      id: 'cloud-1',
+      type: 'openai-compatible',
+      apiKeys: ['sk-test'],
+      models: ['openai/gpt-4o']
+    }
+    mocks.impl = async () => ({
+      ok: true,
+      json: async () => ({
+        data: [
+          { id: 'openai/gpt-4o', context_length: 128000 },
+          { id: 'meta/llama', context_length: 8192 }
+        ]
+      })
+    })
+
+    const snap = await refreshModelCapabilities('cloud-1', 'openai/gpt-4o')
+    expect(snap).toMatchObject({
+      tools: false,
+      vision: false,
+      capabilitiesDeclared: false,
+      contextTokens: 128000,
+      contextSource: 'provider-models-metadata'
+    })
+    expect(mocks.calls).toHaveLength(1)
+    expect(mocks.calls[0]!.url).toBe('https://openrouter.ai/api/v1/models')
+    expect(mocks.calls[0]!.headers).toMatchObject({ Authorization: 'Bearer sk-test' })
+    expect(mocks.calls[0]!.opts).toMatchObject({ timeoutMs: 4000, maxBytes: 2 * 1024 * 1024 })
+    expect(getDetectedModelWindow('cloud-1', 'openai/gpt-4o')).toBe(128000)
+  })
+
+  it('标准 OpenAI /models 没有窗口字段时不下结论，也不伪装成不支持', async () => {
+    mocks.record = {
+      ...localRecord('https://api.openai.com/v1'),
+      id: 'cloud-oa',
+      type: 'openai-compatible',
+      apiKeys: ['sk-test'],
+      models: ['gpt-4o']
+    }
+    mocks.impl = async () => ({
+      ok: true,
+      json: async () => ({ data: [{ id: 'gpt-4o', owned_by: 'openai' }] })
+    })
+
+    expect(await refreshModelCapabilities('cloud-oa', 'gpt-4o')).toBeNull()
+    expect(getModelCapabilitiesSync('cloud-oa', 'gpt-4o')).toBeUndefined()
+    expect(getDetectedModelWindow('cloud-oa', 'gpt-4o')).toBeUndefined()
+  })
+
+  it('云端没有 API Key 时不出网', async () => {
     mocks.record = {
       ...localRecord('https://api.example.com/v1'),
-      id: 'cloud-1',
+      id: 'cloud-nk',
       type: 'openai-compatible'
     }
-    mocks.impl = async () => {
-      throw new Error('should not fetch')
-    }
-    expect(await refreshModelCapabilities('cloud-1', 'm1')).toBeNull()
+    mocks.impl = async () => { throw new Error('should not fetch') }
+    expect(await refreshModelCapabilities('cloud-nk', 'm1')).toBeNull()
     expect(mocks.calls).toHaveLength(0)
+  })
+
+  it('Gemini 模型元数据读 inputTokenLimit；Key 只进 x-goog-api-key 头', async () => {
+    mocks.record = {
+      ...localRecord('https://generativelanguage.googleapis.com'),
+      id: 'gemini-1',
+      type: 'gemini',
+      apiKeys: ['goog-test'],
+      models: ['gemini-2.5-flash']
+    }
+    mocks.impl = async () => ({
+      ok: true,
+      json: async () => ({
+        name: 'models/gemini-2.5-flash',
+        inputTokenLimit: 1048576,
+        outputTokenLimit: 65536,
+        supportedGenerationMethods: ['generateContent']
+      })
+    })
+
+    const snap = await refreshModelCapabilities('gemini-1', 'gemini-2.5-flash')
+    expect(snap).toMatchObject({
+      contextTokens: 1048576,
+      contextSource: 'gemini-model-info',
+      tools: false,
+      vision: false,
+      capabilitiesDeclared: false
+    })
+    expect(mocks.calls[0]!.url).toBe(
+      'https://generativelanguage.googleapis.com/v1/models/gemini-2.5-flash'
+    )
+    expect(mocks.calls[0]!.headers).toMatchObject({ 'x-goog-api-key': 'goog-test' })
+    expect(getDetectedModelWindow('gemini-1', 'gemini-2.5-flash')).toBe(1048576)
+  })
+
+  it('冷缓存同步读也会后台探测：内置窗口模型有机会升级为真实窗口', async () => {
+    mocks.record = {
+      ...localRecord('https://openrouter.ai/api/v1'),
+      id: 'cloud-cold',
+      type: 'openai-compatible',
+      apiKeys: ['sk-test']
+    }
+    mocks.impl = async () => ({
+      ok: true,
+      json: async () => ({ data: [{ id: 'm1', context_length: 200000 }] })
+    })
+
+    expect(getModelCapabilitiesSync('cloud-cold', 'm1')).toBeUndefined()
+    await vi.waitFor(() => {
+      expect(getModelCapabilitiesSync('cloud-cold', 'm1')?.contextTokens).toBe(200000)
+    })
+    expect(mocks.calls.map((c) => c.url)).toEqual(['https://openrouter.ai/api/v1/models'])
   })
 })

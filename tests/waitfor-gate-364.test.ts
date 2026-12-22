@@ -567,6 +567,10 @@ describe('§364 闸门：waitFor 的门不许等 A、断言却读 B（屏）', (
       'tests/load-fail-read-retry-352.test.tsx': 7,
       'tests/load-fail-read-retry-354.test.tsx': 10,
       'tests/load-fail-read-retry-355.test.tsx': 36,
+      // 云端能力探测补测（2026-12-22）：两颗门都等后台元数据探测真正落库后再读窗口/快照，
+      // 均为存在型读屏；上限＝现数 1 / 1，不留余量。
+      'tests/local-model-window-detect.test.ts': 1,
+      'tests/model-capability-cache.test.ts': 1,
       // V4-Iter-469：手工试运行加固——展开工具列表等 2 颗、forceConfirm 弹窗/确认调用 2 颗、
       // 普通工具直接调用 1 颗、示例值写回 1 颗、结果落屏 1 颗……合计 8 颗，全部按「存在」读屏。
       // 上限＝现数，不留余量。

@@ -8,7 +8,13 @@
 // P1-2：除 Ollama /api/show 外，也识别 LM Studio 的模型列表（/api/v0/models、/api/v1/models）：
 //  - Ollama 预设（type=ollama）与用户手工配成本地 openai-compatible 的 LM Studio 都覆盖；
 //  - 读到的真实窗口写进 detected-model-window 登记表，供同步的 resolveContextWindow 使用。
+//
+// 云端补探（2026-12-22）：Gemini 的模型元数据接口返回 inputTokenLimit；OpenAI-compatible
+// 的服务（如 OpenRouter）在 /models 条目里带 context_length 时也可采信。标准 OpenAI /models
+// 没有窗口字段 → 返回 null，继续走内置表/保守默认，绝不猜。只带 API Key 的元数据 GET，
+// 不携带提示词内容；4s 超时 / 2MB 上限 / 不跟随重定向由 providerFetch 参数保证。
 import { providerRepo } from '../db/repositories/provider.repo'
+import type { ProviderRecord } from '../../shared/types'
 import { normalizeBaseUrl } from '../providers/types'
 import { providerFetch } from '../net/provider-fetch'
 import { isLoopbackHost, urlHost } from '../../shared/url-policy'
@@ -30,6 +36,8 @@ export type ModelContextSource =
   | 'ollama-modelinfo'
   | 'lmstudio-loaded'
   | 'lmstudio-max'
+  | 'gemini-model-info'
+  | 'provider-models-metadata'
 
 export interface ModelCapabilitySnapshot {
   /** /api/show 明确列出 tools 类能力 */
@@ -38,7 +46,8 @@ export interface ModelCapabilitySnapshot {
   vision: boolean
   /** false=只探到 context_length，不能据此判定工具/视觉支持 */
   capabilitiesDeclared: boolean
-  /** 真实上下文窗口；Ollama 取 num_ctx > modelinfo.context_length，LM Studio 取 loaded > max */
+  /** 真实上下文窗口；Ollama 取 num_ctx > modelinfo.context_length，LM Studio 取 loaded > max，
+   *  Gemini 取 inputTokenLimit，OpenAI-compatible 取 /models 条目显式给出的窗口字段 */
   contextTokens: number | null
   /** 窗口来源；没有 contextTokens 时不带 */
   contextSource?: ModelContextSource
@@ -151,15 +160,8 @@ function shouldTryLmStudioForOllama(baseUrl: string): boolean {
   }
 }
 
-/**
- * 解析 LM Studio 模型列表：
- *  - `loaded_context_length` 是当前已加载实例真正服务的窗口（最准）；
- *  - 未加载时只有 `max_context_length`（模型上限），按保守默认封顶，避免把 128k 当实际窗口用。
- */
-function parseLmStudioResponse(
-  raw: unknown,
-  model: string
-): { tokens: number; source: ModelContextSource } | null {
+/** 从模型列表里找目标条目；配置里常写短名，服务端 id 可能带 publisher/厂商前缀。 */
+function findModelEntry(raw: unknown, model: string): Record<string, unknown> | null {
   const list = Array.isArray(raw)
     ? raw
     : raw && typeof raw === 'object'
@@ -175,12 +177,32 @@ function parseLmStudioResponse(
     String(rec.id ?? rec.model ?? rec.name ?? '').trim().toLowerCase()
   let hit = items.find((rec) => idOf(rec) === target)
   if (!hit) {
-    // 配置里可能只写短名，LM Studio 的 id 带 publisher 前缀（publisher/model）
     hit = items.find((rec) => {
       const id = idOf(rec)
       return !!id && (id.endsWith(`/${target}`) || target.endsWith(`/${id}`))
     })
   }
+  return hit ?? null
+}
+
+function firstPositiveInt(rec: Record<string, unknown>, names: string[]): number | null {
+  for (const name of names) {
+    const n = positiveInt(rec[name])
+    if (n) return n
+  }
+  return null
+}
+
+/**
+ * 解析 LM Studio 模型列表：
+ *  - `loaded_context_length` 是当前已加载实例真正服务的窗口（最准）；
+ *  - 未加载时只有 `max_context_length`（模型上限），按保守默认封顶，避免把 128k 当实际窗口用。
+ */
+function parseLmStudioResponse(
+  raw: unknown,
+  model: string
+): { tokens: number; source: ModelContextSource } | null {
+  const hit = findModelEntry(raw, model)
   if (!hit) return null
   const loaded = positiveInt(hit.loaded_context_length ?? hit.loadedContextLength)
   if (loaded) return { tokens: loaded, source: 'lmstudio-loaded' }
@@ -202,6 +224,71 @@ function parseLmStudioSnapshot(raw: unknown, model: string): ModelCapabilitySnap
     contextSource: found.source,
     fetchedAt: Date.now()
   }
+}
+
+/** 云端元数据只采信窗口字段；工具/视觉没有明确证据就保持 false（路由侧据此不下结论）。 */
+function cloudWindowSnapshot(tokens: number, source: ModelContextSource): ModelCapabilitySnapshot {
+  return {
+    tools: false,
+    vision: false,
+    capabilitiesDeclared: false,
+    contextTokens: tokens,
+    contextSource: source,
+    fetchedAt: Date.now()
+  }
+}
+
+function parseGeminiModelInfo(raw: unknown): ModelCapabilitySnapshot | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const tokens = positiveInt((raw as Record<string, unknown>).inputTokenLimit)
+  return tokens == null ? null : cloudWindowSnapshot(tokens, 'gemini-model-info')
+}
+
+/** OpenAI-compatible /models：只有条目明确给出窗口字段时才采信（OpenRouter 等）。 */
+function parseOpenAiModelsInfo(raw: unknown, model: string): ModelCapabilitySnapshot | null {
+  const hit = findModelEntry(raw, model)
+  if (!hit) return null
+  const tokens = firstPositiveInt(hit, [
+    'context_length', 'contextLength', 'context_window', 'contextWindow',
+    'max_context_length', 'maxContextLength'
+  ])
+  return tokens == null ? null : cloudWindowSnapshot(tokens, 'provider-models-metadata')
+}
+
+/**
+ * 云端补探：只发带 API Key 的元数据 GET，不携带任何提示词内容。
+ * 读不到就返回 null（短 TTL 冷却），绝不把「探测不到」伪装成「模型不支持」。
+ */
+async function probeCloudCapabilities(
+  record: ProviderRecord,
+  model: string
+): Promise<ModelCapabilitySnapshot | null> {
+  const key = record.apiKeys.find((k) => typeof k === 'string' && k.trim())?.trim()
+  if (!key) return null
+  const base = normalizeBaseUrl(record.baseUrl).replace(/\/$/, '')
+  const extra = { timeoutMs: FETCH_TIMEOUT_MS, maxBytes: FETCH_MAX_BYTES }
+  try {
+    if (record.type === 'gemini') {
+      const name = model.startsWith('models/') ? model.slice('models/'.length) : model
+      const res = await providerFetch(
+        `${base}/models/${encodeURIComponent(name)}`,
+        { method: 'GET', headers: { 'x-goog-api-key': key } },
+        extra
+      )
+      return res.ok ? parseGeminiModelInfo(await res.json()) : null
+    }
+    if (record.type === 'openai-compatible') {
+      const res = await providerFetch(
+        `${base}/models`,
+        { method: 'GET', headers: { Authorization: `Bearer ${key}` } },
+        extra
+      )
+      return res.ok ? parseOpenAiModelsInfo(await res.json(), model) : null
+    }
+  } catch {
+    // 网络/解析异常只做冷却，不下结论
+  }
+  return null
 }
 
 async function probeLmStudio(baseUrl: string, model: string): Promise<ModelCapabilitySnapshot | null> {
@@ -283,6 +370,12 @@ export async function refreshModelCapabilities(
         } else if (record.type === 'openai-compatible' && isLocalBaseUrl(record.baseUrl)) {
           // 用户手工把 LM Studio 配成 openai-compatible（本地回环）时同样尝试读真实窗口
           snapshot = await probeLmStudio(record.baseUrl, model)
+        } else if (
+          record.type === 'gemini' ||
+          (record.type === 'openai-compatible' && !isLocalBaseUrl(record.baseUrl))
+        ) {
+          // 云端：只采信服务端明确给出的窗口元数据，读不到就继续走内置表/保守默认
+          snapshot = await probeCloudCapabilities(record, model)
         }
       }
     } catch {
@@ -302,13 +395,20 @@ export async function refreshModelCapabilities(
   return task
 }
 
-/** 路由用的同步读：命中即返回；过期仍先返回旧值，同时后台去重刷新。 */
+/** 路由用的同步读：命中即返回；冷缓存或过期时后台去重刷新（stale-while-revalidate）。 */
 export function getModelCapabilitiesSync(
   providerId: string,
   model: string,
 ): ModelCapabilitySnapshot | undefined {
-  const entry = entries.get(keyOf(providerId, model))
-  if (!entry?.snapshot) return undefined
+  const key = keyOf(providerId, model)
+  const entry = entries.get(key)
+  if (!entry) {
+    // 云端已知模型走内置窗口时不会触发 model-window-prefs 的懒探测，
+    // 这条冷缓存路径才让 /models 元数据有机会把内置估值升级成真实窗口。
+    void refreshModelCapabilities(providerId, model)
+    return undefined
+  }
+  if (!entry.snapshot) return undefined
   if (!entry.inflight && Date.now() >= entry.nextProbeAt) {
     void refreshModelCapabilities(providerId, model)
   }
@@ -349,7 +449,7 @@ export function invalidateModelCapabilities(providerId?: string, model?: string)
   clearDetectedModelWindows(providerId, model)
 }
 
-// P1-2：窗口解析发现本地模型还没有探测结果时懒触发一次（只对本地端点出网）。
+// P1-2：窗口解析发现本地/未知模型还没有探测结果时懒触发一次（本地端点与可探测云端端点）。
 registerModelWindowProbeTrigger((providerId, model) => {
   try {
     const record = providerRepo.get(providerId)
@@ -357,7 +457,10 @@ registerModelWindowProbeTrigger((providerId, model) => {
     const local =
       record.type === 'ollama' ||
       (record.type === 'openai-compatible' && isLocalBaseUrl(record.baseUrl))
-    if (!local) return
+    const cloud =
+      record.type === 'gemini' ||
+      (record.type === 'openai-compatible' && !isLocalBaseUrl(record.baseUrl))
+    if (!local && !cloud) return
     void refreshModelCapabilities(providerId, model)
   } catch {
     // provider 记录读不到时静默，窗口解析继续走保守默认

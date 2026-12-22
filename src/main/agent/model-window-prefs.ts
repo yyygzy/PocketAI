@@ -11,8 +11,8 @@
 //
 // P1-2：未设时不再退回「最近 30 条」的条数口径——
 //   ① 用户显式配置永远优先；
-//   ② 本地模型（Ollama / LM Studio）用能力探测读到的真实上下文窗口；
-//   ③ 云端已知模型用内置表；
+//   ② 本地模型与可探测的云端模型用能力探测读到的真实上下文窗口；
+//   ③ 其他云端已知模型用内置表；
 //   ④ 都拿不到时给保守默认窗口（CONSERVATIVE_UNKNOWN_WINDOW_TOKENS）并懒触发一次后台探测。
 //
 // ⚠️ 这个数只决定墨匣每轮发多少历史，**不会替用户改服务端的 num_ctx**：
@@ -76,8 +76,8 @@ export function getModelContextWindow(providerId: string, model: string): number
 export interface ResolvedContextWindow {
   tokens: number
   /**
-   * configured=用户在模型栏里填过；detected=从 Ollama / LM Studio 探测到的真实窗口；
-   * builtin=按模型名推断的内置默认；conservative=读不到时的保守默认窗口
+   * configured=用户在模型栏里填过；detected=能力探测读到的真实窗口（本地 Ollama/LM Studio、
+   * 云端模型元数据）；builtin=按模型名推断的内置默认；conservative=读不到时的保守默认窗口
    */
   source: 'configured' | 'detected' | 'builtin' | 'conservative'
 }
