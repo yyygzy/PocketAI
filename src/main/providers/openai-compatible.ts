@@ -22,6 +22,47 @@ import { providerFetch } from '../net/provider-fetch'
  *  不会对 API 端点发 3xx，因此直接拒绝重定向最安全。 */
 const NO_REDIRECT: RequestInit = { redirect: 'manual' }
 
+/** 图像生成：429/5xx 有限指数退避并换 Key 重试，401/403 直接换下一个 Key。 */
+const IMAGE_MAX_ATTEMPTS = 3
+const IMAGE_RETRY_BASE_MS = 400
+const IMAGE_RETRY_MAX_MS = 4000
+
+/** 把图像生成的 HTTP/审核错误翻成人能看懂的提示（保留脱敏后的原始片段供排查） */
+export function imageGenerationErrorText(status: number, text: string): string {
+  const raw = String(text ?? '')
+  const detail = redactSecretsInText(raw).replace(/\s+/g, ' ').slice(0, 120)
+  const hint = detail ? `（${detail}）` : ''
+  if (/moderation_blocked|safety system|prompt.*(?:blocked|rejected)/i.test(raw)) {
+    return `提示词未通过内容审核，请修改后重试${hint}`
+  }
+  if (/generated image was filtered|image.*(?:filtered|blocked)/i.test(raw)) {
+    return `生成结果被内容安全策略过滤，请修改提示词后重试${hint}`
+  }
+  if (status === 429) return `图像生成请求过于频繁（HTTP 429），请稍后重试${hint}`
+  if (status >= 500 && status < 600) return `图像生成服务暂时不可用（HTTP ${status}），请稍后重试${hint}`
+  return `图像生成失败 HTTP ${status}: ${detail || '未知错误'}`
+}
+
+/** 退避等待：abort 立即结束且不残留定时器；retryDelayMs 仅供测试压缩等待 */
+async function waitForImageRetry(attempt: number, signal: AbortSignal | undefined, baseMs: number): Promise<void> {
+  const ms = Math.min(baseMs * 2 ** attempt, IMAGE_RETRY_MAX_MS)
+  if (ms <= 0) return
+  await new Promise<void>((resolve, reject) => {
+    const cleanup = () => signal?.removeEventListener('abort', onAbort)
+    const onAbort = () => {
+      clearTimeout(timer)
+      cleanup()
+      reject(signal?.reason ?? new Error('已中止'))
+    }
+    const timer = setTimeout(() => {
+      cleanup()
+      resolve()
+    }, ms)
+    signal?.addEventListener('abort', onAbort, { once: true })
+    if (signal?.aborted) onAbort()
+  })
+}
+
 /**
  * 云 API 的三种"时间"必须分开看（v78 网络层加固）：
  *  · 首字节超时：请求已发出但服务端迟迟不回响应头（排队/网关卡住）；
@@ -606,7 +647,10 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     model: string
     prompt: string
     size: string
+    quality?: string
     signal?: AbortSignal
+    /** 退避基数（毫秒），仅测试用；正常调用走默认值 */
+    retryDelayMs?: number
   }): Promise<{ b64?: string; url?: string }> {
     return withLocalSlot(
       { baseUrl: this.baseUrl, lane: 'image', label: params.model, signal: params.signal },
@@ -618,36 +662,42 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     model: string
     prompt: string
     size: string
+    quality?: string
     signal?: AbortSignal
+    retryDelayMs?: number
   }): Promise<{ b64?: string; url?: string }> {
-    const body = JSON.stringify({
+    const body: Record<string, unknown> = {
       model: params.model,
       prompt: params.prompt,
       size: params.size,
       n: 1
-    })
+    }
+    // 只下发用户明确选择的质量，避免老模型/兼容端点收到未知字段
+    if (params.quality) body.quality = params.quality
+    const payload = JSON.stringify(body)
     const errors: string[] = []
-    for (let attempt = 0; attempt < Math.max(1, this.apiKeys.length); attempt++) {
+    const maxAttempts = Math.min(IMAGE_MAX_ATTEMPTS, Math.max(1, this.apiKeys.length) + 1)
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
       const key = this.nextKey()
       try {
         const res = await providerFetch(`${this.baseUrl}/images/generations`, {
           method: 'POST',
           headers: this.authHeaders(key),
-          body,
+          body: payload,
           signal: params.signal,
           ...NO_REDIRECT
         })
         assertNoRedirect(res)
         if (!res.ok) {
           const text = await res.text().catch(() => '')
-          if ((res.status === 401 || res.status === 403 || res.status === 429) && attempt < this.apiKeys.length - 1) {
+          const retryable = res.status === 429 || (res.status >= 500 && res.status < 600)
+          const switchKey = res.status === 401 || res.status === 403 || retryable
+          if (switchKey && attempt < maxAttempts - 1) {
             errors.push(`HTTP ${res.status}`)
+            if (retryable) await waitForImageRetry(attempt, params.signal, params.retryDelayMs ?? IMAGE_RETRY_BASE_MS)
             continue
           }
-          throw new ProviderError(
-            `图像生成失败 HTTP ${res.status}: ${redactSecretsInText(text).slice(0, 200)}`,
-            res.status
-          )
+          throw new ProviderError(imageGenerationErrorText(res.status, text), res.status)
         }
         const json = (await res.json()) as ImagesGenerationResponse
         const item = json.data?.[0]

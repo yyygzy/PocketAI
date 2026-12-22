@@ -3438,6 +3438,8 @@ export const ja = {
   'image.ollamaHint': 'ローカルモデルは通常描画できません',
   'image.modelPlaceholder': '画像モデル、例: stabilityai/sd3.5',
   'image.sizeHint': '画像サイズ（プロバイダーにより対応サイズが制限されます）',
+  'image.qualityHint': '画質（未指定の場合はモデルが決定、非対応モデルもあります）',
+  'image.qualityDefault': 'デフォルト画質',
   'image.promptPlaceholder': '生成したい画像を説明してください。具体的なほど良い結果になります…',
   'image.generate': '生成',
   'image.stop': '停止',

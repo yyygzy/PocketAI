@@ -3520,6 +3520,8 @@ export const zh = {
   'image.ollamaHint': '本地模型通常不支持绘图',
   'image.modelPlaceholder': '图像模型，如 stabilityai/sd3.5',
   'image.sizeHint': '生成尺寸（部分服务商仅支持特定尺寸）',
+  'image.qualityHint': '生成质量（留空则由模型决定，部分模型不支持）',
+  'image.qualityDefault': '默认质量',
   'image.promptPlaceholder': '描述你想生成的画面，越具体效果越好…',
   'image.generate': '生成',
   'image.stop': '停止',

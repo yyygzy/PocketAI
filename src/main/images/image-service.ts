@@ -6,7 +6,7 @@
 //  - 图片落盘 DATA_DIR/images/{yyyy-MM}/{uuid}.png，缩略图缓存 images/.thumbs/{uuid}.jpg；
 //  - 成功写历史（v13 images 表），失败/中止不写；
 //  - 历史超 200 条滚动删除最旧记录并连带删文件；
-//  - 支持用户中止（requestId 维度）与 120s 超时。
+//  - 支持用户中止（requestId 维度）与 300s 超时。
 import path from 'node:path'
 import fs from 'node:fs'
 import { randomUUID } from 'node:crypto'
@@ -18,7 +18,7 @@ import { providerManager } from '../providers/manager'
 import { OpenAICompatibleAdapter } from '../providers/openai-compatible'
 import { imageRepo, IMAGE_HISTORY_LIMIT } from '../db/repositories/image.repo'
 import { safeFetch } from '../net/safe-fetch'
-import { IMAGE_SIZES } from '../../shared/types'
+import { IMAGE_SIZES, imageSizesForModel, isImageSizeSupportedByModel } from '../../shared/types'
 import { errMsg } from '../error'
 import { hasSensitiveContent } from '../../shared/privacy-signal'
 import { appConfigRepo } from '../db/repositories/app-config.repo'
@@ -27,7 +27,7 @@ import { imageGenerateSchema } from '../../shared/schemas/images'
 
 const MAX_PROMPT_CHARS = 4000
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024 // 单图 20MB 上限
-const GENERATE_TIMEOUT_MS = 120_000
+const GENERATE_TIMEOUT_MS = 300_000
 const THUMB_WIDTH = 256
 const THUMB_QUALITY = 70
 
@@ -199,6 +199,13 @@ export async function runImageGenerate(payload: ImageGeneratePayload): Promise<I
     if (!(IMAGE_SIZES as readonly string[]).includes(size)) {
       return { ok: false, error: `不支持的尺寸: ${size}` }
     }
+    // 已知模型按各自约束拦截；未知模型沿用全集，由服务商自行判定
+    if (!isImageSizeSupportedByModel(model, size)) {
+      return {
+        ok: false,
+        error: `模型 ${model} 不支持尺寸 ${size}，可用尺寸：${imageSizesForModel(model).join(' / ')}`
+      }
+    }
 
     // ---------- 服务商校验 + 调适配器 ----------
     // 先按当前记录校验启用状态：getAdapter 对已缓存实例直接返回，
@@ -214,9 +221,9 @@ export async function runImageGenerate(payload: ImageGeneratePayload): Promise<I
     if (!(adapter instanceof OpenAICompatibleAdapter)) {
       return { ok: false, error: '当前 Provider 类型不支持图像生成' }
     }
-    // 用户中止与 120s 超时合并为一个信号
+    // 用户中止与 300s 超时合并为一个信号
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(GENERATE_TIMEOUT_MS)])
-    const result = await adapter.generateImages({ model, prompt, size, signal })
+    const result = await adapter.generateImages({ model, prompt, size, quality: data.quality, signal })
 
     // ---------- 取图：b64 直接解码；url 主进程下载（防渲染端跨域与链接失效） ----------
     let buf: Buffer

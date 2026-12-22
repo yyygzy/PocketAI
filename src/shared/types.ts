@@ -3324,9 +3324,42 @@ export interface TranslatePrivacyDivert {
 }
 
 // ---------- 绘图（图像生成，v13 images 表） ----------
-/** 允许的生成尺寸（OpenAI Images 兼容取值域） */
-export const IMAGE_SIZES = ['512x512', '768x768', '1024x1024', '1024x1792', '1792x1024'] as const
+/** 允许的生成尺寸（OpenAI Images 兼容取值域；旧值保留以兼容第三方兼容端点与历史记录） */
+export const IMAGE_SIZES = [
+  '512x512',
+  '768x768',
+  '1024x1024',
+  '1024x1536',
+  '1536x1024',
+  '1024x1792',
+  '1792x1024',
+  'auto'
+] as const
 export type ImageSize = (typeof IMAGE_SIZES)[number]
+
+/** 生成质量：只在调用方明确选择时下发，未指定时由服务端按模型决定 */
+export const IMAGE_QUALITIES = ['low', 'medium', 'high'] as const
+export type ImageQuality = (typeof IMAGE_QUALITIES)[number]
+
+/** 已知模型的尺寸约束；gpt-image-2 支持任意分辨率，这里仍按白名单给出可选项。
+ *  未知模型（第三方兼容端点/自定义模型）沿用全集，不做臆测。 */
+const MODEL_IMAGE_SIZES: Record<string, readonly ImageSize[]> = {
+  'gpt-image-2': IMAGE_SIZES,
+  'gpt-image-1.5': ['1024x1024', '1024x1536', '1536x1024', 'auto'],
+  'gpt-image-1': ['1024x1024', '1024x1536', '1536x1024', 'auto'],
+  'dall-e-3': ['1024x1024', '1024x1792', '1792x1024'],
+  'dall-e-2': ['512x512', '1024x1024']
+}
+
+/** 按模型取可用尺寸（未知模型返回全集） */
+export function imageSizesForModel(model: string): readonly ImageSize[] {
+  return MODEL_IMAGE_SIZES[model.trim().toLowerCase()] ?? IMAGE_SIZES
+}
+
+/** 已知模型拒绝其不支持的尺寸；未知模型放行（由服务端自行校验） */
+export function isImageSizeSupportedByModel(model: string, size: ImageSize): boolean {
+  return (imageSizesForModel(model) as readonly string[]).includes(size)
+}
 
 /** 生成请求载荷 */
 export interface ImageGeneratePayload {
@@ -3335,6 +3368,8 @@ export interface ImageGeneratePayload {
   model: string
   prompt: string
   size: ImageSize
+  /** 可选质量；只在用户明确选择时下发，避免老模型/兼容端点收到未知字段 */
+  quality?: ImageQuality
 }
 
 /** 图片历史记录（文件存 DATA_DIR/images/，DB 只存相对路径） */

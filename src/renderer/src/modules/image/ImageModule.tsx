@@ -9,11 +9,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   ImageListItem,
+  ImageQuality,
   ImageRecord,
   ImageSize,
   ProviderRecord
 } from '../../../../shared/types'
-import { IMAGE_SIZES } from '../../../../shared/types'
+import { IMAGE_QUALITIES, imageSizesForModel } from '../../../../shared/types'
 import { enabledModelsOf } from '../../../../shared/provider-models'
 import { useI18n } from '../../i18n'
 import { useCopyFeedback } from '../../hooks/useCopyFeedback'
@@ -49,6 +50,8 @@ export const ImageModule: React.FC = () => {
   const [providerId, setProviderId] = useState('')
   const [model, setModel] = useState('')
   const [size, setSize] = useState<ImageSize>('1024x1024')
+  /** 空串＝不指定，交给服务端按模型决定；避免老模型收到未知 quality 字段 */
+  const [quality, setQuality] = useState<ImageQuality | ''>('')
   const [prompt, setPrompt] = useState('')
 
   // ---------- 请求状态 ----------
@@ -102,6 +105,11 @@ export const ImageModule: React.FC = () => {
   )
   /** 模型 datalist 只列设置里确认启用的模型；图像模型常不在 /models 列表，输入框仍保留手输 */
   const modelOptions = activeProvider ? enabledModelsOf(activeProvider) : []
+  // 已知模型只列其支持的尺寸；未知模型列全集。切换模型后纠正越界的当前尺寸
+  const sizeOptions = useMemo(() => imageSizesForModel(model), [model])
+  useEffect(() => {
+    if (!sizeOptions.includes(size)) setSize(sizeOptions[0]!)
+  }, [sizeOptions, size])
 
   const flash = useCallback((ok: boolean, text: string) => showNotice({ ok, text }), [showNotice])
 
@@ -241,7 +249,8 @@ export const ImageModule: React.FC = () => {
         providerId,
         model: model.trim(),
         prompt: text,
-        size
+        size,
+        quality: quality || undefined
       })
     } catch (e: unknown) {
       flash(false, `${t('image.generateFailed')}: ${errText(e, t('common.unknownError'))}`)
@@ -284,7 +293,7 @@ export const ImageModule: React.FC = () => {
     } else {
       flash(false, `${t('image.generateFailed')}: ${res.error}`)
     }
-  }, [enabledProviders, providerId, model, prompt, size, flash, t])
+  }, [enabledProviders, providerId, model, prompt, size, quality, flash, t])
 
   /** §266：停止指令送没送到，屏上要说一句（两条失败路同一张脸；成功即收回）。不打断界面——running 由那一发的 resolve 收尾 */
   const handleStop = useCallback(() => {
@@ -357,7 +366,7 @@ export const ImageModule: React.FC = () => {
         }
       }
       setPrompt(rec.prompt)
-      if ((IMAGE_SIZES as readonly string[]).includes(rec.size)) setSize(rec.size as ImageSize)
+      if ((imageSizesForModel(rec.model) as readonly string[]).includes(rec.size)) setSize(rec.size as ImageSize)
       setPreviewId(null)
       rootRef.current?.scrollTo({ top: 0 })
     },
@@ -470,7 +479,18 @@ export const ImageModule: React.FC = () => {
             disabled={running}
             onChange={(v) => setSize(v as ImageSize)}
             title={t('image.sizeHint')}
-            options={IMAGE_SIZES.map((s) => ({ value: s, label: s }))}
+            options={sizeOptions.map((s) => ({ value: s, label: s }))}
+          />
+          <Select
+            className="input text-xs py-1 w-auto"
+            value={quality}
+            disabled={running}
+            onChange={(v) => setQuality(v as ImageQuality | '')}
+            title={t('image.qualityHint')}
+            options={[
+              { value: '', label: t('image.qualityDefault') },
+              ...IMAGE_QUALITIES.map((q) => ({ value: q, label: q }))
+            ]}
           />
         </div>
         <div className="relative">

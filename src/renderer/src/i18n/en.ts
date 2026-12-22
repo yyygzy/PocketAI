@@ -3526,6 +3526,8 @@ export const en = {
   'image.ollamaHint': 'local models usually cannot draw',
   'image.modelPlaceholder': 'Image model, e.g. stabilityai/sd3.5',
   'image.sizeHint': 'Image size (some providers support limited sizes)',
+  'image.qualityHint': 'Image quality (empty = decided by the model; unsupported by some models)',
+  'image.qualityDefault': 'Default quality',
   'image.promptPlaceholder': 'Describe the image you want. The more specific, the better…',
   'image.generate': 'Generate',
   'image.stop': 'Stop',

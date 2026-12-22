@@ -3438,6 +3438,8 @@ export const ko = {
   'image.ollamaHint': '로컬 모델은 일반적으로 그림을 그릴 수 없습니다',
   'image.modelPlaceholder': '이미지 모델, 예: stabilityai/sd3.5',
   'image.sizeHint': '이미지 크기 (공급자에 따라 지원 크기가 제한됨)',
+  'image.qualityHint': '이미지 품질 (미지정 시 모델이 결정, 일부 모델은 미지원)',
+  'image.qualityDefault': '기본 품질',
   'image.promptPlaceholder': '생성할 이미지를 설명하세요. 구체적일수록 좋은 결과가 나옵니다…',
   'image.generate': '생성',
   'image.stop': '중지',

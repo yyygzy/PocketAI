@@ -216,6 +216,17 @@ describe('translate / images schema — 上限', () => {
       imageGenerateSchema.safeParse({ ...iReq, prompt: 'p'.repeat(4001) }).success
     ).toBe(false)
   })
+
+  it('images 新增尺寸与可选质量白名单', () => {
+    for (const size of ['1024x1536', '1536x1024', 'auto'] as const) {
+      expect(imageGenerateSchema.safeParse({ ...iReq, size }).success).toBe(true)
+    }
+    expect(imageGenerateSchema.safeParse({ ...iReq, size: '2048x2048' }).success).toBe(false)
+    for (const quality of ['low', 'medium', 'high'] as const) {
+      expect(imageGenerateSchema.safeParse({ ...iReq, quality }).success).toBe(true)
+    }
+    expect(imageGenerateSchema.safeParse({ ...iReq, quality: 'ultra' }).success).toBe(false)
+  })
 })
 
 // ── providers ────────────────────────────────────────────
