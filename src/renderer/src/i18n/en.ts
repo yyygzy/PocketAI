@@ -3549,6 +3549,9 @@ export const en = {
   'image.openExternal': 'Open',
   'image.deleteConfirm': 'Delete this image and its history record?',
   'image.loadFailed': 'Failed to load image or the file no longer exists',
+  'image.deleteFailed': 'Delete failed',
+  'image.saveFailed': 'Save failed',
+  'image.providerUnavailable': 'The original provider is disabled or missing; switched to an available provider',
 
   // ── System prompt override ──
   'chat.sysOverride.button': 'System prompt',

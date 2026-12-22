@@ -22,7 +22,7 @@ import { IMAGE_SIZES } from '../../shared/types'
 import { errMsg } from '../error'
 import { hasSensitiveContent } from '../../shared/privacy-signal'
 import { appConfigRepo } from '../db/repositories/app-config.repo'
-import type { ImageGeneratePayload, ImageRecord, ImageResult, ImageListItem } from '../../shared/types'
+import type { ImageGeneratePayload, ImageRecord, ImageResult, ImageListItem, ProviderRecord } from '../../shared/types'
 import { imageGenerateSchema } from '../../shared/schemas/images'
 
 const MAX_PROMPT_CHARS = 4000
@@ -30,6 +30,15 @@ const MAX_IMAGE_BYTES = 20 * 1024 * 1024 // 单图 20MB 上限
 const GENERATE_TIMEOUT_MS = 120_000
 const THUMB_WIDTH = 256
 const THUMB_QUALITY = 70
+
+/** 另存为对话框按扩展名给出的文件类型过滤器 */
+const SAVE_AS_EXT_LABELS: Record<string, string> = {
+  '.png': 'PNG',
+  '.jpg': 'JPEG',
+  '.jpeg': 'JPEG',
+  '.webp': 'WebP',
+  '.gif': 'GIF'
+}
 
 /** 进行中的生成请求：requestId → AbortController（用户「停止」用） */
 const controllers = new Map<string, AbortController>()
@@ -152,24 +161,22 @@ function pruneHistory(): void {
  * 成功：落盘 + 写历史 + 返回记录；中止/超时/HTTP 错误：不写历史。
  */
 export async function runImageGenerate(payload: ImageGeneratePayload): Promise<ImageResult> {
-  imageGenerateSchema.parse(payload)
+  // 与其它失败路径同口径：入参不合法也返回 { ok:false }，不向调用方抛异常
+  const parsed = imageGenerateSchema.safeParse(payload)
+  if (!parsed.success) {
+    const issues = parsed.error.issues
+      .map((i) => (i.path.length ? `${i.path.join('.')}: ${i.message}` : i.message))
+      .join('；')
+    return { ok: false, error: `请求参数不合法${issues ? `：${issues}` : ''}` }
+  }
+  const data = parsed.data
   const started = Date.now()
   const controller = new AbortController()
-  controllers.set(payload.requestId, controller)
+  controllers.set(data.requestId, controller)
 
   try {
-    // ---------- 请求形状 + 参数校验 ----------
-    if (
-      !payload ||
-      typeof payload !== 'object' ||
-      typeof payload.requestId !== 'string' ||
-      typeof payload.providerId !== 'string' ||
-      typeof payload.model !== 'string' ||
-      typeof payload.prompt !== 'string'
-    ) {
-      return { ok: false, error: '请求参数不合法' }
-    }
-    const prompt = String(payload.prompt ?? '').trim()
+    // ---------- 参数校验 ----------
+    const prompt = data.prompt.trim()
     if (!prompt) return { ok: false, error: '提示词不能为空' }
     if (prompt.length > MAX_PROMPT_CHARS) {
       return { ok: false, error: `提示词超过 ${MAX_PROMPT_CHARS} 字符上限` }
@@ -186,22 +193,30 @@ export async function runImageGenerate(payload: ImageGeneratePayload): Promise<I
       }
     }
 
-    const model = String(payload.model ?? '').trim()
+    const model = data.model.trim()
     if (!model) return { ok: false, error: '请填写模型名称' }
-    const size = String(payload.size ?? '')
+    const size = data.size
     if (!(IMAGE_SIZES as readonly string[]).includes(size)) {
       return { ok: false, error: `不支持的尺寸: ${size}` }
     }
 
-    // ---------- 调适配器 ----------
-    const adapter = providerManager.getAdapter(payload.providerId)
+    // ---------- 服务商校验 + 调适配器 ----------
+    // 先按当前记录校验启用状态：getAdapter 对已缓存实例直接返回，
+    // 服务商被禁用后仍可能放行已缓存的适配器。
+    let provider: ProviderRecord
+    try {
+      provider = providerManager.getRecord(data.providerId)
+    } catch {
+      return { ok: false, error: '服务商不存在' }
+    }
+    if (!provider.enabled) return { ok: false, error: `服务商已禁用: ${provider.name}` }
+    const adapter = providerManager.getAdapter(data.providerId)
     if (!(adapter instanceof OpenAICompatibleAdapter)) {
       return { ok: false, error: '当前 Provider 类型不支持图像生成' }
     }
     // 用户中止与 120s 超时合并为一个信号
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(GENERATE_TIMEOUT_MS)])
     const result = await adapter.generateImages({ model, prompt, size, signal })
-    const provider = providerManager.getRecord(payload.providerId)
 
     // ---------- 取图：b64 直接解码；url 主进程下载（防渲染端跨域与链接失效） ----------
     let buf: Buffer
@@ -249,7 +264,7 @@ export async function runImageGenerate(payload: ImageGeneratePayload): Promise<I
       record = imageRepo.add({
         prompt,
         model,
-        providerId: payload.providerId,
+        providerId: data.providerId,
         providerName: provider.name,
         size,
         fileName: saved.rel,
@@ -270,7 +285,7 @@ export async function runImageGenerate(payload: ImageGeneratePayload): Promise<I
     }
     return { ok: false, error: errMsg(e) }
   } finally {
-    controllers.delete(payload.requestId)
+    controllers.delete(data.requestId)
   }
 }
 
@@ -352,8 +367,14 @@ export async function saveImageAs(
     if (!rec) return { ok: false, error: '记录不存在' }
     const abs = resolveDataPath(rec.fileName)
     if (!fs.existsSync(abs)) return { ok: false, error: '图片文件已不存在' }
+    const ext = path.extname(abs).toLowerCase()
+    const now = new Date()
+    const pad = (n: number) => String(n).padStart(2, '0')
+    const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
+    const extLabel = SAVE_AS_EXT_LABELS[ext]
     const { canceled, filePath } = await dialog.showSaveDialog(win, {
-      defaultPath: path.basename(abs)
+      defaultPath: `pocketai-${stamp}${ext || '.png'}`,
+      ...(extLabel ? { filters: [{ name: extLabel, extensions: [ext.slice(1)] }] } : {})
     })
     if (canceled || !filePath) return { ok: true } // 用户取消不算错误
     fs.copyFileSync(abs, filePath)

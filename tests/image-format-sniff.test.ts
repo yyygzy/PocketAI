@@ -52,7 +52,7 @@ vi.mock('../src/main/providers/openai-compatible', () => {
   return { OpenAICompatibleAdapter: Adapter }
 })
 vi.mock('../src/main/providers/manager', () => ({
-  providerManager: { getAdapter: () => new H.AdapterCtor(), getRecord: () => ({ name: 'P' }) }
+  providerManager: { getAdapter: () => new H.AdapterCtor(), getRecord: () => ({ name: 'P', enabled: true }) }
 }))
 vi.mock('../src/main/db/repositories/image.repo', () => ({
   IMAGE_HISTORY_LIMIT: 200,

@@ -3461,6 +3461,9 @@ export const ja = {
   'image.openExternal': '開く',
   'image.deleteConfirm': 'この画像と履歴レコードを削除しますか？',
   'image.loadFailed': '画像の読み込みに失敗したか、ファイルが存在しません',
+  'image.deleteFailed': '削除に失敗しました',
+  'image.saveFailed': '保存に失敗しました',
+  'image.providerUnavailable': '元のプロバイダーが無効または存在しないため、利用可能なプロバイダーに切り替えました',
 
   // ── システムプロンプト上書き ──
   'chat.sysOverride.button': 'システムプロンプト',

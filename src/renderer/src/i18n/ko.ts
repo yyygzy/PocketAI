@@ -3461,6 +3461,9 @@ export const ko = {
   'image.openExternal': '열기',
   'image.deleteConfirm': '이 이미지와 기록을 삭제할까요?',
   'image.loadFailed': '이미지 로드 실패 또는 파일이 존재하지 않습니다',
+  'image.deleteFailed': '삭제 실패',
+  'image.saveFailed': '저장 실패',
+  'image.providerUnavailable': '원래 프로바이더가 비활성화되었거나 존재하지 않아 사용 가능한 프로바이더로 전환했습니다',
 
   // ── 시스템 프롬프트 덮어쓰기 ──
   'chat.sysOverride.button': '시스템 프롬프트',

@@ -209,11 +209,7 @@ export const ImageModule: React.FC = () => {
   // ---------- 生成 ----------
   const handleGenerate = useCallback(async () => {
     if (runningRef.current) return
-    if (enabledProviders.length === 0) {
-      flash(false, t('image.needProvider'))
-      return
-    }
-    if (!providerId) {
+    if (enabledProviders.length === 0 || !enabledProviders.some((p) => p.id === providerId)) {
       flash(false, t('image.needProvider'))
       return
     }
@@ -288,7 +284,7 @@ export const ImageModule: React.FC = () => {
     } else {
       flash(false, `${t('image.generateFailed')}: ${res.error}`)
     }
-  }, [enabledProviders.length, providerId, model, prompt, size, flash, t])
+  }, [enabledProviders, providerId, model, prompt, size, flash, t])
 
   /** §266：停止指令送没送到，屏上要说一句（两条失败路同一张脸；成功即收回）。不打断界面——running 由那一发的 resolve 收尾 */
   const handleStop = useCallback(() => {
@@ -320,7 +316,7 @@ export const ImageModule: React.FC = () => {
       try {
         res = await window.pocketai.deleteImage(id)
       } catch (e: unknown) {
-        flash(false, `${t('image.generateFailed')}: ${errText(e, t('common.unknownError'))}`)
+        flash(false, `${t('image.deleteFailed')}: ${errText(e, t('common.unknownError'))}`)
         logIpcError('image.deleteImage', e)
         return
       }
@@ -336,7 +332,7 @@ export const ImageModule: React.FC = () => {
           setLatestDuration(0)
         }
       } else {
-        flash(false, res.error ?? t('image.generateFailed'))
+        flash(false, res.error ?? t('image.deleteFailed'))
       }
     },
     [gallery, latest, t, flash]
@@ -344,14 +340,28 @@ export const ImageModule: React.FC = () => {
 
   const handleRegenerate = useCallback(
     (rec: ImageRecord) => {
-      setProviderId(rec.providerId)
+      if (enabledProviders.some((p) => p.id === rec.providerId)) {
+        setProviderId(rec.providerId)
+        setModel(rec.model)
+      } else {
+        // 原服务商已禁用/不存在：回退到首个启用服务商，避免回填后仍可点生成
+        const first = enabledProviders[0]
+        if (first) {
+          setProviderId(first.id)
+          setModel(enabledModelsOf(first)[0] ?? '')
+          flash(false, t('image.providerUnavailable'))
+        } else {
+          setProviderId('')
+          setModel('')
+          flash(false, t('image.needProvider'))
+        }
+      }
       setPrompt(rec.prompt)
-      setModel(rec.model)
       if ((IMAGE_SIZES as readonly string[]).includes(rec.size)) setSize(rec.size as ImageSize)
       setPreviewId(null)
       rootRef.current?.scrollTo({ top: 0 })
     },
-    []
+    [enabledProviders, flash, t]
   )
 
   const handleCopyPrompt = useCallback(
@@ -361,8 +371,51 @@ export const ImageModule: React.FC = () => {
     [copyToClipboard]
   )
 
+  const handleSaveAs = useCallback(
+    async (id: string) => {
+      try {
+        const r = await window.pocketai.saveImageAs(id)
+        if (!r.ok) flash(false, r.error ?? t('image.saveFailed'))
+      } catch (e: unknown) {
+        flash(false, `${t('image.saveFailed')}: ${errText(e, t('common.unknownError'))}`)
+        logIpcError('image.saveImageAs', e)
+      }
+    },
+    [flash, t]
+  )
+
+  const handleOpenLocation = useCallback(
+    async (fileName: string) => {
+      try {
+        const r = await window.pocketai.openFileLocation(fileName)
+        // §333：失败（文件不在／系统没关联程序）要说原因，不能点了没反应
+        if (!r.ok) flash(false, t('common.opFailed', { msg: r.error ?? t('common.unknownError') }))
+      } catch (e: unknown) {
+        flash(false, t('common.opFailed', { msg: errText(e, t('common.unknownError')) }))
+        logIpcError('image.openFileLocation', e)
+      }
+    },
+    [flash, t]
+  )
+
+  const handleOpenExternal = useCallback(
+    async (fileName: string) => {
+      try {
+        const r = await window.pocketai.openFileExternal(fileName)
+        if (!r.ok) flash(false, t('common.opFailed', { msg: r.error ?? t('common.unknownError') }))
+      } catch (e: unknown) {
+        flash(false, t('common.opFailed', { msg: errText(e, t('common.unknownError')) }))
+        logIpcError('image.openFileExternal', e)
+      }
+    },
+    [flash, t]
+  )
+
   const canGenerate =
-    !running && providerId !== '' && model.trim() !== '' && prompt.trim().length <= MAX_PROMPT_CHARS
+    !running &&
+    enabledProviders.some((p) => p.id === providerId) &&
+    model.trim() !== '' &&
+    prompt.trim().length <= MAX_PROMPT_CHARS
 
   return (
     <div ref={rootRef} className="flex flex-col h-full gap-3 overflow-y-auto">
@@ -612,29 +665,19 @@ export const ImageModule: React.FC = () => {
               </button>
               <button
                 className="btn-ghost text-xs"
-                onClick={async () => {
-                  const r = await window.pocketai.saveImageAs(previewRecord.id)
-                  if (!r.ok) flash(false, r.error ?? t('image.generateFailed'))
-                }}
+                onClick={() => void handleSaveAs(previewRecord.id)}
               >
                 💾 {t('image.saveAs')}
               </button>
               <button
                 className="btn-ghost text-xs"
-                onClick={async () => {
-                  const r = await window.pocketai.openFileLocation(previewRecord.fileName)
-                  // §333：失败（文件不在／系统没关联程序）要说原因，不能点了没反应
-                  if (!r.ok) flash(false, t('common.opFailed', { msg: r.error ?? t('common.unknownError') }))
-                }}
+                onClick={() => void handleOpenLocation(previewRecord.fileName)}
               >
                 📍 {t('image.openLocation')}
               </button>
               <button
                 className="btn-ghost text-xs"
-                onClick={async () => {
-                  const r = await window.pocketai.openFileExternal(previewRecord.fileName)
-                  if (!r.ok) flash(false, t('common.opFailed', { msg: r.error ?? t('common.unknownError') }))
-                }}
+                onClick={() => void handleOpenExternal(previewRecord.fileName)}
               >
                 ↗ {t('image.openExternal')}
               </button>

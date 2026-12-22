@@ -3543,6 +3543,9 @@ export const zh = {
   'image.openExternal': '打开',
   'image.deleteConfirm': '删除这张图片及其历史记录？',
   'image.loadFailed': '图片加载失败或文件已不存在',
+  'image.deleteFailed': '删除失败',
+  'image.saveFailed': '保存失败',
+  'image.providerUnavailable': '原服务商已禁用或不存在，已切换到可用服务商',
 
   // ── 系统提示词覆盖 ──
   'chat.sysOverride.button': '系统提示词',

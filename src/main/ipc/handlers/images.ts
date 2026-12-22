@@ -35,7 +35,8 @@ export function registerImageHandlers(): void {
   safeHandle(IPC.IMAGES_DELETE, (_e, id: string) => deleteImage(String(id ?? '')), argsSchema(idSchema))
   safeHandle(IPC.IMAGES_SAVE_AS, async (e, id: string) => {
     const win = BrowserWindow.fromWebContents(e.sender) ?? BrowserWindow.getAllWindows()[0]
-    return saveImageAs(win!, String(id ?? ''))
+    if (!win) return { ok: false, error: '窗口不存在' }
+    return saveImageAs(win, String(id ?? ''))
   }, argsSchema(idSchema))
 
   // 灯箱：复制图片到系统剪贴板（Electron 44 clipboard 为异步 W3C API；统一转 PNG 兼容性最好）
@@ -56,7 +57,8 @@ export function registerImageHandlers(): void {
   safeHandle(IPC.IMAGE_SAVE_DATAURL, async (e, arg: z.infer<typeof dataUrlImageSchema>) => {
     const parsed = parseImageDataUrl(arg.dataUrl)
     const win = BrowserWindow.fromWebContents(e.sender) ?? BrowserWindow.getAllWindows()[0]
-    const { canceled, filePath } = await dialog.showSaveDialog(win!, {
+    if (!win) throw new Error('窗口不存在')
+    const { canceled, filePath } = await dialog.showSaveDialog(win, {
       title: '保存图片',
       defaultPath: defaultImageFileName(arg.defaultName, parsed.ext),
       filters: [
