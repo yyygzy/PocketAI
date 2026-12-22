@@ -1,0 +1,414 @@
+{
+  "version": 1,
+  "name": "路线④模型路由离线评测集",
+  "scope": "路线④延续/新增范围，台账无单独条目；只读离线评估，不触真实 DB/网络",
+  "decideRouteUnreachableCodes": [
+    "unknown_strategy_fallback",
+    "cloud_unreachable_to_local"
+  ],
+  "profiles": {
+    "providers": {
+      "both": [
+        { "id": "ollama-local", "type": "ollama" },
+        { "id": "cloud-main", "type": "openai-compatible" }
+      ],
+      "cloudOnly": [
+        { "id": "cloud-main", "type": "openai-compatible" }
+      ]
+    },
+    "capabilities": {
+      "none": null,
+      "full": {
+        "tools": true,
+        "vision": true,
+        "capabilitiesDeclared": true,
+        "contextTokens": 32000,
+        "fetchedAt": 0
+      },
+      "vision": {
+        "tools": false,
+        "vision": true,
+        "capabilitiesDeclared": true,
+        "contextTokens": 32000,
+        "fetchedAt": 0
+      },
+      "tools": {
+        "tools": true,
+        "vision": false,
+        "capabilitiesDeclared": true,
+        "contextTokens": 32000,
+        "fetchedAt": 0
+      }
+    },
+    "budget": {
+      "warn": { "level": "warn", "scope": "daily", "cost": 8, "limit": 10, "currency": "CNY" },
+      "hard_stop": { "level": "hard_stop", "scope": "monthly", "cost": 100, "limit": 100, "currency": "CNY" }
+    }
+  },
+  "cases": [
+    {
+      "id": "cloud_only.simple",
+      "mode": "decideRoute",
+      "strategy": "cloudOnly",
+      "originalTarget": "cloud",
+      "env": { "providers": "both", "capabilities": "full" },
+      "ctx": { "userInput": "你好", "hasAttachments": false, "agentMode": false, "estTokens": 10 },
+      "expected": { "reasonCode": "cloud_only", "localHandled": false }
+    },
+    {
+      "id": "cloud_only.privacy_switch_on_no_divert",
+      "mode": "decideRoute",
+      "strategy": "cloudOnly",
+      "originalTarget": "cloud",
+      "env": { "providers": "both", "capabilities": "full" },
+      "ctx": {
+        "userInput": "我的身份证号是110105199003071234",
+        "hasAttachments": false,
+        "agentMode": false,
+        "estTokens": 10,
+        "privacyLocalEnabled": true
+      },
+      "expected": { "reasonCode": "cloud_only", "localHandled": false }
+    },
+    {
+      "id": "local_only.selected",
+      "mode": "decideRoute",
+      "strategy": "localOnly",
+      "originalTarget": "cloud",
+      "env": { "providers": "both", "capabilities": "full" },
+      "ctx": { "userInput": "你好", "hasAttachments": false, "agentMode": false, "estTokens": 10 },
+      "expected": { "reasonCode": "local_selected", "localHandled": true, "cloudFallbackTarget": false }
+    },
+    {
+      "id": "local_only.agent_hard_fail",
+      "mode": "decideRoute",
+      "strategy": "localOnly",
+      "originalTarget": "cloud",
+      "env": { "providers": "both", "capabilities": "none" },
+      "ctx": { "userInput": "帮我查资料", "hasAttachments": false, "agentMode": true, "estTokens": 10 },
+      "expected": { "reasonCode": "local_only_agent_unsupported", "localHandled": false, "hardFail": true }
+    },
+    {
+      "id": "local_only.attachment_hard_fail",
+      "mode": "decideRoute",
+      "strategy": "localOnly",
+      "originalTarget": "cloud",
+      "env": { "providers": "both", "capabilities": "none" },
+      "ctx": { "userInput": "看看这个", "hasAttachments": true, "agentMode": false, "estTokens": 10 },
+      "expected": { "reasonCode": "local_only_attachment_unsupported", "localHandled": false, "hardFail": true }
+    },
+    {
+      "id": "local_only.ollama_missing",
+      "mode": "decideRoute",
+      "strategy": "localOnly",
+      "originalTarget": "cloud",
+      "env": { "providers": "cloudOnly", "capabilities": "none" },
+      "ctx": { "userInput": "你好", "hasAttachments": false, "agentMode": false, "estTokens": 10 },
+      "expected": { "reasonCode": "local_only_ollama_missing", "localHandled": false, "hardFail": true }
+    },
+    {
+      "id": "local_primary.selected",
+      "mode": "decideRoute",
+      "strategy": "localPrimary",
+      "originalTarget": "cloud",
+      "env": { "providers": "both", "capabilities": "full" },
+      "ctx": { "userInput": "你好", "hasAttachments": false, "agentMode": false, "estTokens": 10 },
+      "expected": { "reasonCode": "local_selected", "localHandled": true, "cloudFallbackTarget": true }
+    },
+    {
+      "id": "local_primary.agent_to_cloud",
+      "mode": "decideRoute",
+      "strategy": "localPrimary",
+      "originalTarget": "cloud",
+      "env": { "providers": "both", "capabilities": "none" },
+      "ctx": { "userInput": "帮我查资料", "hasAttachments": false, "agentMode": true, "estTokens": 10 },
+      "expected": { "reasonCode": "local_primary_agent_to_cloud", "localHandled": false }
+    },
+    {
+      "id": "local_primary.attachment_to_cloud",
+      "mode": "decideRoute",
+      "strategy": "localPrimary",
+      "originalTarget": "cloud",
+      "env": { "providers": "both", "capabilities": "none" },
+      "ctx": { "userInput": "看看这个", "hasAttachments": true, "agentMode": false, "estTokens": 10 },
+      "expected": { "reasonCode": "local_primary_attachment_to_cloud", "localHandled": false }
+    },
+    {
+      "id": "local_primary.ollama_missing",
+      "mode": "decideRoute",
+      "strategy": "localPrimary",
+      "originalTarget": "cloud",
+      "env": { "providers": "cloudOnly", "capabilities": "none" },
+      "ctx": { "userInput": "你好", "hasAttachments": false, "agentMode": false, "estTokens": 10 },
+      "expected": { "reasonCode": "local_primary_ollama_missing_fallback", "localHandled": false }
+    },
+    {
+      "id": "local_primary.privacy_blocks_cloud_fallback",
+      "mode": "decideRoute",
+      "strategy": "localPrimary",
+      "originalTarget": "cloud",
+      "env": { "providers": "both", "capabilities": "none" },
+      "ctx": {
+        "userInput": "我的身份证号是110105199003071234",
+        "hasAttachments": false,
+        "agentMode": true,
+        "estTokens": 10,
+        "privacyLocalEnabled": true
+      },
+      "expected": { "reasonCode": "local_primary_agent_to_cloud", "localHandled": false, "hardFail": true }
+    },
+    {
+      "id": "cloud_primary.explicit_local",
+      "mode": "decideRoute",
+      "strategy": "cloudPrimary",
+      "originalTarget": "local",
+      "env": { "providers": "both", "capabilities": "none" },
+      "ctx": { "userInput": "帮我重构这个架构模块", "hasAttachments": true, "agentMode": true, "estTokens": 99999 },
+      "expected": { "reasonCode": "cloud_primary_explicit_local", "localHandled": true }
+    },
+    {
+      "id": "cloud_primary.no_context",
+      "mode": "decideRoute",
+      "strategy": "cloudPrimary",
+      "originalTarget": "cloud",
+      "env": { "providers": "both", "capabilities": "full" },
+      "ctx": null,
+      "expected": { "reasonCode": "cloud_primary_no_context", "localHandled": false }
+    },
+    {
+      "id": "cloud_primary.ollama_missing",
+      "mode": "decideRoute",
+      "strategy": "cloudPrimary",
+      "originalTarget": "cloud",
+      "env": { "providers": "cloudOnly", "capabilities": "none" },
+      "ctx": { "userInput": "把这段翻译成英文", "hasAttachments": false, "agentMode": false, "estTokens": 10 },
+      "expected": { "reasonCode": "cloud_primary_ollama_missing", "localHandled": false }
+    },
+    {
+      "id": "cloud_primary.agent_unsupported",
+      "mode": "decideRoute",
+      "strategy": "cloudPrimary",
+      "originalTarget": "cloud",
+      "env": { "providers": "both", "capabilities": "none" },
+      "ctx": { "userInput": "把这段翻译成英文", "hasAttachments": false, "agentMode": true, "estTokens": 10 },
+      "expected": { "reasonCode": "cloud_primary_agent_unsupported", "localHandled": false }
+    },
+    {
+      "id": "cloud_primary.attachment_unsupported",
+      "mode": "decideRoute",
+      "strategy": "cloudPrimary",
+      "originalTarget": "cloud",
+      "env": { "providers": "both", "capabilities": "none" },
+      "ctx": { "userInput": "把这段翻译成英文", "hasAttachments": true, "agentMode": false, "estTokens": 10 },
+      "expected": { "reasonCode": "cloud_primary_attachment_unsupported", "localHandled": false }
+    },
+    {
+      "id": "cloud_primary.context_overflow",
+      "mode": "decideRoute",
+      "strategy": "cloudPrimary",
+      "originalTarget": "cloud",
+      "env": { "providers": "both", "capabilities": "full" },
+      "ctx": { "userInput": "把这段翻译成英文", "hasAttachments": false, "agentMode": false, "estTokens": 30000 },
+      "expected": { "reasonCode": "cloud_primary_context_overflow", "localHandled": false }
+    },
+    {
+      "id": "cloud_primary.complex_keyword",
+      "mode": "decideRoute",
+      "strategy": "cloudPrimary",
+      "originalTarget": "cloud",
+      "env": { "providers": "both", "capabilities": "full" },
+      "ctx": { "userInput": "帮我重构这个架构模块", "hasAttachments": false, "agentMode": false, "estTokens": 10 },
+      "expected": { "reasonCode": "cloud_primary_complex_task", "localHandled": false }
+    },
+    {
+      "id": "cloud_primary.complex_shape",
+      "mode": "decideRoute",
+      "strategy": "cloudPrimary",
+      "originalTarget": "cloud",
+      "env": { "providers": "both", "capabilities": "full" },
+      "ctx": { "userInput": "```ts\nconst a = 1\n```\n翻译一下", "hasAttachments": false, "agentMode": false, "estTokens": 10 },
+      "expected": { "reasonCode": "cloud_primary_complex_task", "localHandled": false }
+    },
+    {
+      "id": "cloud_primary.simple_task",
+      "mode": "decideRoute",
+      "strategy": "cloudPrimary",
+      "originalTarget": "cloud",
+      "env": { "providers": "both", "capabilities": "full" },
+      "ctx": { "userInput": "把这段翻译成英文", "hasAttachments": false, "agentMode": false, "estTokens": 10 },
+      "expected": { "reasonCode": "cloud_primary_simple_task", "localHandled": true }
+    },
+    {
+      "id": "cloud_primary.agent_tools_proven",
+      "mode": "decideRoute",
+      "strategy": "cloudPrimary",
+      "originalTarget": "cloud",
+      "env": { "providers": "both", "capabilities": "tools" },
+      "ctx": { "userInput": "总结一下这段话", "hasAttachments": false, "agentMode": true, "estTokens": 10 },
+      "expected": { "reasonCode": "cloud_primary_simple_task", "localHandled": true }
+    },
+    {
+      "id": "cloud_primary.vision_proven_attachment",
+      "mode": "decideRoute",
+      "strategy": "cloudPrimary",
+      "originalTarget": "cloud",
+      "env": { "providers": "both", "capabilities": "vision" },
+      "ctx": {
+        "userInput": "总结这张图",
+        "hasAttachments": true,
+        "hasImageAttachments": true,
+        "agentMode": false,
+        "estTokens": 10
+      },
+      "expected": { "reasonCode": "cloud_primary_simple_task", "localHandled": true }
+    },
+    {
+      "id": "cloud_primary.default_cloud",
+      "mode": "decideRoute",
+      "strategy": "cloudPrimary",
+      "originalTarget": "cloud",
+      "env": { "providers": "both", "capabilities": "full" },
+      "ctx": { "userInput": "你好", "hasAttachments": false, "agentMode": false, "estTokens": 10 },
+      "expected": { "reasonCode": "cloud_primary_default_cloud", "localHandled": false }
+    },
+    {
+      "id": "budget.warn_to_local",
+      "mode": "decideRoute",
+      "strategy": "cloudOnly",
+      "originalTarget": "cloud",
+      "env": { "providers": "both", "capabilities": "full" },
+      "ctx": {
+        "userInput": "你好",
+        "hasAttachments": false,
+        "agentMode": false,
+        "estTokens": 10,
+        "budget": "warn"
+      },
+      "expected": { "reasonCode": "budget_warn_to_local", "localHandled": true, "budgetDiverted": true }
+    },
+    {
+      "id": "budget.hard_stop_to_local",
+      "mode": "decideRoute",
+      "strategy": "cloudPrimary",
+      "originalTarget": "cloud",
+      "env": { "providers": "both", "capabilities": "full" },
+      "ctx": {
+        "userInput": "你好",
+        "hasAttachments": false,
+        "agentMode": false,
+        "estTokens": 10,
+        "budget": "hard_stop"
+      },
+      "expected": { "reasonCode": "budget_hard_stop_to_local", "localHandled": true, "budgetDiverted": true }
+    },
+    {
+      "id": "budget.warn_blocked_by_agent",
+      "mode": "decideRoute",
+      "strategy": "cloudOnly",
+      "originalTarget": "cloud",
+      "env": { "providers": "both", "capabilities": "none" },
+      "ctx": {
+        "userInput": "你好",
+        "hasAttachments": false,
+        "agentMode": true,
+        "estTokens": 10,
+        "budget": "warn"
+      },
+      "expected": { "reasonCode": "cloud_only", "localHandled": false, "budgetDiverted": false }
+    },
+    {
+      "id": "budget.warn_local_only_no_divert",
+      "mode": "decideRoute",
+      "strategy": "localOnly",
+      "originalTarget": "cloud",
+      "env": { "providers": "both", "capabilities": "full" },
+      "ctx": {
+        "userInput": "你好",
+        "hasAttachments": false,
+        "agentMode": false,
+        "estTokens": 10,
+        "budget": "warn"
+      },
+      "expected": { "reasonCode": "local_selected", "localHandled": true, "budgetDiverted": false }
+    },
+    {
+      "id": "privacy.sensitive_to_local",
+      "mode": "decideRoute",
+      "strategy": "cloudPrimary",
+      "originalTarget": "cloud",
+      "env": { "providers": "both", "capabilities": "full" },
+      "ctx": {
+        "userInput": "我的身份证号是110105199003071234",
+        "hasAttachments": false,
+        "agentMode": false,
+        "estTokens": 10,
+        "privacyLocalEnabled": true
+      },
+      "expected": { "reasonCode": "privacy_sensitive_to_local", "localHandled": true }
+    },
+    {
+      "id": "privacy.image_to_local",
+      "mode": "decideRoute",
+      "strategy": "cloudPrimary",
+      "originalTarget": "cloud",
+      "env": { "providers": "both", "capabilities": "vision" },
+      "ctx": {
+        "userInput": "这张图里的文字",
+        "hasAttachments": true,
+        "hasImageAttachments": true,
+        "agentMode": false,
+        "estTokens": 10,
+        "privacyLocalEnabled": true
+      },
+      "expected": { "reasonCode": "privacy_sensitive_to_local", "localHandled": true }
+    },
+    {
+      "id": "privacy.blocked_keeps_cloud",
+      "mode": "decideRoute",
+      "strategy": "cloudPrimary",
+      "originalTarget": "cloud",
+      "env": { "providers": "both", "capabilities": "none" },
+      "ctx": {
+        "userInput": "我的身份证号是110105199003071234",
+        "hasAttachments": false,
+        "agentMode": true,
+        "estTokens": 10,
+        "privacyLocalEnabled": true
+      },
+      "expected": { "reasonCode": "cloud_primary_agent_unsupported", "localHandled": false }
+    },
+    {
+      "id": "privacy.local_primary_clears_cloud_fallback",
+      "mode": "decideRoute",
+      "strategy": "localPrimary",
+      "originalTarget": "cloud",
+      "env": { "providers": "both", "capabilities": "full" },
+      "ctx": {
+        "userInput": "我的身份证号是110105199003071234",
+        "hasAttachments": false,
+        "agentMode": false,
+        "estTokens": 10,
+        "privacyLocalEnabled": true
+      },
+      "expected": { "reasonCode": "local_selected", "localHandled": true, "cloudFallbackTarget": false }
+    },
+    {
+      "id": "offline_fallback.available",
+      "mode": "offlineFallback",
+      "strategy": "cloudPrimary",
+      "originalTarget": "cloud",
+      "env": { "providers": "both", "capabilities": "full" },
+      "ctx": { "userInput": "你好", "hasAttachments": false, "agentMode": false, "estTokens": 10 },
+      "expected": { "fallbackCode": "cloud_unreachable_to_local", "localHandled": true }
+    },
+    {
+      "id": "offline_fallback.blocked_by_tools",
+      "mode": "offlineFallback",
+      "strategy": "cloudPrimary",
+      "originalTarget": "cloud",
+      "env": { "providers": "both", "capabilities": "none" },
+      "ctx": { "userInput": "你好", "hasAttachments": false, "agentMode": true, "estTokens": 10 },
+      "expected": { "fallbackCode": null, "localHandled": false }
+    }
+  ]
+}
