@@ -33,13 +33,24 @@ export interface RawIncoming {
   firstName?: unknown
 }
 
+/** 按 UTF-16 码元截断到上限且不切开代理对（emoji 落孤立半对会变乱码） */
+function sliceSafe(s: string, max: number): string {
+  if (s.length <= max) return s
+  let end = max
+  if (end > 0) {
+    const code = s.charCodeAt(end - 1)
+    if (code >= 0xd800 && code <= 0xdbff) end -= 1
+  }
+  return s.slice(0, end)
+}
+
 /** id 类字段：接受 string/number（部分平台 JSON 给数字 ID），拒绝对象/布尔/null */
 function coerceId(v: unknown, maxChars: number): string | null {
   const s = typeof v === 'number' && Number.isFinite(v) ? String(v) : typeof v === 'string' ? v : null
   if (s === null) return null
   const t = s.trim()
   if (!t) return null
-  return t.length > maxChars ? t.slice(0, maxChars) : t
+  return t.length > maxChars ? sliceSafe(t, maxChars) : t
 }
 
 /**
@@ -58,12 +69,12 @@ export function sanitizeIncoming(raw: RawIncoming): IncomingMessage | null {
 
   const boundedText =
     text.length > MAX_INCOMING_TEXT_CHARS
-      ? text.slice(0, MAX_INCOMING_TEXT_CHARS) + '\n…（消息过长已截断）'
+      ? sliceSafe(text, MAX_INCOMING_TEXT_CHARS) + '\n…（消息过长已截断）'
       : text
 
   const firstName =
     typeof raw.firstName === 'string'
-      ? raw.firstName.trim().slice(0, MAX_INCOMING_NAME_CHARS)
+      ? sliceSafe(raw.firstName.trim(), MAX_INCOMING_NAME_CHARS)
       : ''
 
   return { chatId, userId, text: boundedText, firstName }
@@ -189,7 +200,15 @@ export function splitMessage(text: string, limit: number): string[] {
   let rest = text
   while (rest.length > limit) {
     let cut = rest.lastIndexOf('\n', limit - 1)
-    if (cut < Math.floor(limit * 0.5)) cut = limit
+    if (cut < Math.floor(limit * 0.5)) {
+      cut = limit
+      // 硬切点落在 emoji 高代理项时退一位（limit=1 退到 0 会原地踏步 ⇒ 改整对吃下，宁可超 1 码元）
+      const code = rest.charCodeAt(cut - 1)
+      if (code >= 0xd800 && code <= 0xdbff) {
+        if (cut > 1) cut -= 1
+        else if (rest.length >= 2) cut = 2
+      }
+    }
     chunks.push(rest.slice(0, cut))
     rest = rest.slice(cut).replace(/^\n+/, '')
   }
@@ -219,7 +238,9 @@ export function sleep(ms: number, signal: AbortSignal): Promise<void> {
 
 /**
  * 带超时的 fetch：内部 AbortController 超时 + 可选外部 signal 合并，
- * 强制 redirect:'manual' 防止重定向泄漏凭证，finally 清理 timer。
+ * 强制 redirect:'manual' 防止重定向泄漏凭证；计时器留到**读体 Promise settle** 才清
+ * （拿到响应头 ≠ 读完 body：此前在 finally 就 cleared，服务端发完头再卡住时调用方的
+ * res.json()/res.text() 会无限挂起）。
  * 调用方不要在 init 里传 signal / redirect，由本函数统一注入。
  */
 export async function fetchWithTimeout(
@@ -233,9 +254,23 @@ export async function fetchWithTimeout(
   const merged = signal
     ? AbortSignal.any([signal, timeoutCtrl.signal])
     : timeoutCtrl.signal
+  let res: Response
   try {
-    return await fetch(url, { ...init, signal: merged, redirect: 'manual' })
-  } finally {
+    res = await fetch(url, { ...init, signal: merged, redirect: 'manual' })
+  } catch (err) {
     clearTimeout(timer)
+    throw err
   }
+  const readWithTimeout = <T>(read: () => Promise<T>): Promise<T> =>
+    read().finally(() => clearTimeout(timer))
+  return new Proxy(res, {
+    get(target, prop) {
+      if (prop === 'json') return () => readWithTimeout(() => target.json())
+      if (prop === 'text') return () => readWithTimeout(() => target.text())
+      if (prop === 'arrayBuffer') return () => readWithTimeout(() => target.arrayBuffer())
+      if (prop === 'blob') return () => readWithTimeout(() => target.blob())
+      const value = Reflect.get(target, prop, target)
+      return typeof value === 'function' ? value.bind(target) : value
+    }
+  })
 }
