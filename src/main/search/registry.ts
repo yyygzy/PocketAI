@@ -10,7 +10,7 @@ import { tavilyProvider } from './providers/tavily'
 import type { RawSearchHit, SearchHit, SearchProvider, SearchRuntimeConfig } from './types'
 import type { WebSearchProvider } from '../../shared/types'
 
-const MAX_QUERY_CHARS = 500
+export const MAX_QUERY_CHARS = 500
 const MAX_TITLE_CHARS = 200
 const MAX_SNIPPET_CHARS = 400
 const MAX_COUNT = 8
@@ -22,10 +22,19 @@ const PROVIDERS: Record<WebSearchProvider, SearchProvider> = {
   searxng: searxngProvider
 }
 
+/** 按 UTF-16 码元截断到上限且不切开代理对（emoji 落孤立半对会变乱码） */
+function sliceSafe(s: string, max: number): string {
+  if (s.length <= max) return s
+  let end = max
+  const code = s.charCodeAt(end - 1)
+  if (code >= 0xd800 && code <= 0xdbff) end--
+  return s.slice(0, end)
+}
+
 /** 摘要/标题截断（与原实现同口径：超长时追加 …） */
 function cut(text: unknown, max: number): string {
   const s = String(text ?? '').replace(/\s+/g, ' ').trim()
-  return s.length > max ? s.slice(0, max) + '…' : s
+  return s.length > max ? sliceSafe(s, max) + '…' : s
 }
 
 /** 搜索词归一化：压缩空白 + ≤500 字符 */

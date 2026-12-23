@@ -27,11 +27,14 @@ export const bochaProvider: SearchProvider = {
       timeoutMs: 15_000
     })
     if (!json || typeof json !== 'object') throw new Error('搜索响应解析失败')
-    const items = json.data?.webPages?.value ?? []
-    return items.map<RawSearchHit>((r) => ({
-      title: r.name,
-      url: r.url,
-      snippet: r.snippet ?? r.summary
-    }))
+    // value 非数组（接口变了/限流时返回对象）或数组里混进 null 时，.map 直接抛 TypeError 会把
+    // 整次搜索变成一句莫名的「r.map is not a function」；与 tavily/searxng 同口径：非数组当空、坏条目跳过
+    const raw = json.data?.webPages?.value
+    const items: unknown[] = Array.isArray(raw) ? raw : []
+    return items.flatMap<RawSearchHit>((r) => {
+      if (!r || typeof r !== 'object') return []
+      const it = r as BochaItem
+      return [{ title: it.name, url: it.url, snippet: it.snippet ?? it.summary }]
+    })
   }
 }

@@ -38,10 +38,14 @@ export class ProviderFetchError extends Error {
   }
 }
 
-/** 截断错误响应片段（不透传请求体，避免 Key 出现在错误里） */
+/** 截断错误响应片段（不透传请求体，避免 Key 出现在错误里）；不切开代理对 */
 function cut(text: string, max: number): string {
   const s = text.replace(/\s+/g, ' ').trim()
-  return s.length > max ? s.slice(0, max) + '…' : s
+  if (s.length <= max) return s
+  let end = max
+  const code = s.charCodeAt(end - 1)
+  if (code >= 0xd800 && code <= 0xdbff) end--
+  return s.slice(0, end) + '…'
 }
 
 /**

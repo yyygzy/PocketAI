@@ -36,11 +36,12 @@ export const searxngProvider: SearchProvider = {
       allowPrivateOrigin
     })
     if (!json || typeof json !== 'object') throw new Error('搜索响应解析失败')
-    const items = Array.isArray(json.results) ? json.results : []
-    return items.map<RawSearchHit>((r) => ({
-      title: r.title,
-      url: r.url,
-      snippet: r.content
-    }))
+    const items: unknown[] = Array.isArray(json.results) ? json.results : []
+    // 坏条目（null/非对象）跳过而不是整次搜索崩在 `.title` 上
+    return items.flatMap<RawSearchHit>((r) => {
+      if (!r || typeof r !== 'object') return []
+      const it = r as SearxngItem
+      return [{ title: it.title, url: it.url, snippet: it.content }]
+    })
   }
 }

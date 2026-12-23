@@ -12,7 +12,7 @@
 // 搜索结果里的链接是外部内容，不能因为「搜索走了代理」就把任意 URL 的抓取也放出去。
 import { safeFetch } from '../net/safe-fetch'
 import { extractReadableText, extractTitle } from '../net/readable'
-import { canonicalUrl, runSearch } from './registry'
+import { MAX_QUERY_CHARS, canonicalUrl, runSearch } from './registry'
 import type { SearchHit, SearchRuntimeConfig } from './types'
 
 export const DEEP_MAX_ANGLES = 3
@@ -63,6 +63,9 @@ export interface DeepSearchOutcome {
 export function buildSearchAngles(query: string): string[] {
   const q = query.trim()
   if (!q) return []
+  // 变体要追加「 最新」「 分析」：贴近 500 字上限时追加只会被注册表 cut 成同一个
+  // 「q + …」，两路变体退化成重复（且带省略号去搜），这里干脆只发原 query 一路
+  if (q.length + ' 最新'.length > MAX_QUERY_CHARS) return [q]
   const angles = [q, `${q} 最新`, `${q} 分析`]
   return [...new Set(angles)].slice(0, DEEP_MAX_ANGLES)
 }
@@ -122,10 +125,19 @@ function compactLine(text: string): string {
   return text.replace(/\s+/g, ' ').trim()
 }
 
+/** 按 UTF-16 码元截断到上限且不切开代理对（emoji 落孤立半对会变乱码） */
+function sliceSafe(s: string, max: number): string {
+  if (s.length <= max) return s
+  let end = max
+  const code = s.charCodeAt(end - 1)
+  if (code >= 0xd800 && code <= 0xdbff) end--
+  return s.slice(0, end)
+}
+
 function clipLine(text: string, maxChars: number): { text: string; cut: boolean } {
   const s = compactLine(text)
   if (s.length <= maxChars) return { text: s, cut: false }
-  return { text: s.slice(0, maxChars) + '…', cut: true }
+  return { text: sliceSafe(s, maxChars) + '…', cut: true }
 }
 
 function renderDeepTextOnce(
@@ -203,7 +215,33 @@ export function renderDeepText(results: DeepSearchHit[], angles: number): Render
 }
 
 function cut(text: string, maxChars: number): string {
-  return text.length > maxChars ? text.slice(0, maxChars) + '…' : text
+  return text.length > maxChars ? sliceSafe(text, maxChars) + '…' : text
+}
+
+/**
+ * 抓到的网页字节按 Content-Type 声明的 charset 解码：
+ * 中文站点大量仍声明 gbk/gb2312，按 UTF-8 硬读会整页变 U+FFFD，补读正文等于白抓。
+ * gbk/gb2312 一并按 gb18030 解（超集），未知/不支持的 charset 退回 UTF-8。
+ */
+export function decodeHtmlBody(body: Buffer, headers?: Record<string, string>): string {
+  let contentType = ''
+  if (headers) {
+    for (const [k, v] of Object.entries(headers)) {
+      if (k.toLowerCase() === 'content-type') contentType = String(v ?? '')
+    }
+  }
+  const m = /charset\s*=\s*["']?\s*([\w.-]+)/i.exec(contentType)
+  const charset = m?.[1]?.toLowerCase()
+  if (!charset || charset === 'utf-8' || charset === 'utf8') return body.toString('utf8')
+  const label =
+    charset === 'gbk' || charset === 'gb2312' || charset === 'x-gbk' || charset === 'gb_2312-80'
+      ? 'gb18030'
+      : charset
+  try {
+    return new TextDecoder(label).decode(body)
+  } catch {
+    return body.toString('utf8')
+  }
 }
 
 /** 把用户/引擎的 abort 信号与 30s 总预算合成一个信号，并返回清理函数 */
@@ -260,7 +298,7 @@ async function fetchBody(
     headers: { Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8' }
   })
   if (res.status < 200 || res.status >= 300) throw new Error(`HTTP ${res.status}`)
-  const html = res.body.toString('utf8')
+  const html = decodeHtmlBody(res.body, res.headers)
   return {
     title: extractTitle(html),
     text: await extractReadableText(html, DEEP_BODY_MAX_CHARS)
