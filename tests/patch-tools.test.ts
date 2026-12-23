@@ -134,6 +134,21 @@ describe('fs.apply_patch 拒绝与原子性', () => {
     expect(mocks.snapshots).toHaveLength(0)
   })
 
+  it('new 不是字符串（如 null）→ 拒绝，不把 null 转成空串静默删文本', async () => {
+    put('a.ts', 'keep\nfoo\n')
+    await expect(tool().execute({ patches: [{ path: 'a.ts', edits: [{ old: 'foo', new: null }] }] })).rejects.toThrow('new 必须是字符串')
+    expect(get('a.ts')).toBe('keep\nfoo\n')
+  })
+
+  it('同一路径重复出现在多条 patch → 拒绝，避免后写覆盖前写', async () => {
+    put('a.ts', 'A\nB\n')
+    await expect(tool().execute({ patches: [
+      { path: 'a.ts', edits: [{ old: 'A', new: 'A2' }] },
+      { path: './a.ts', edits: [{ old: 'B', new: 'B2' }] }
+    ] })).rejects.toThrow('重复出现')
+    expect(get('a.ts')).toBe('A\nB\n')
+  })
+
   it('路径越界 → 拒绝（工作目录守卫）', async () => {
     await expect(tool().execute({ patches: [
       { path: '..\\outside.ts', edits: [{ old: 'x', new: 'y' }] }

@@ -158,6 +158,8 @@ export function registerAgentHandlers(): void {
     })
     if (result.canceled || result.filePaths.length === 0) return getWorkspaceDir()
     setWorkspaceDir(result.filePaths[0]!)
+    // 运行中切换工作目录会改变 fs.* / patch.* 工具的路径守卫与提示，帧缓存必须立即重建
+    toolRegistry.invalidate()
     log.info('工作目录已设置:', result.filePaths[0])
     return getWorkspaceDir()
   })
@@ -171,7 +173,10 @@ export function registerAgentHandlers(): void {
       const patch: { enabled?: boolean; policy?: 'confirm' | 'auto-safe' } = {}
       if (typeof input?.enabled === 'boolean') patch.enabled = input.enabled
       if (input?.policy === 'confirm' || input?.policy === 'auto-safe') patch.policy = input.policy
-      return setShellConfig(patch)
+      const result = setShellConfig(patch)
+      // shell 策略变更会改变 shell.* 工具面，帧缓存必须立即重建
+      toolRegistry.invalidate()
+      return result
     },
     argsSchema(shellConfigSchema)
   )

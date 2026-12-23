@@ -2704,7 +2704,19 @@ class AgentEngine {
           // ── 闸门 2：maxSteps + 重规划（首次触顶 replan 后 continue；再次触顶 break） ──
           const replanDecision = await this.checkMaxSteps(ctx, replanned, checkpoint)
           if (replanDecision.replanned) replanned = true
-          if (replanDecision.action === 'continue') continue
+          if (replanDecision.action === 'continue') {
+            // 重规划若恰好落在 tools 态（上一步返回 tool_calls 且步数触顶），此前注入的是
+            // 一条 user 提示；若继续留在 tools 态，原生协议会因 assistant.tool_calls 与
+            // tool 消息被 user 隔开而 400，文本协议则会重复执行同一批工具。
+            // 这里把悬空的工具调用摘掉、切回 llm，让模型带着重规划提示重新决策。
+            if (state === 'tools') {
+              const dangling = ctx.messages[ctx.messages.length - 1]
+              if (dangling?.tool_calls) delete dangling.tool_calls
+              ctx.pendingToolCalls = null
+              state = 'llm'
+            }
+            continue
+          }
           if (replanDecision.action === 'break') break
 
           /**
@@ -3969,6 +3981,17 @@ class AgentEngine {
         }
       } else {
         for (const p of pendingDelegations) {
+          // 串行委派期间父级可能已中止；循环本身不挂 abort 监听，若不逐条检查，
+          // 后续子 run 会带着新 controller 继续跑成孤儿，占着本机显存。
+          if (ctx.master.signal.aborted) {
+            results[p.idx] = {
+              toolCallId: p.prepared.tc.id,
+              name: p.prepared.tc.function.name,
+              content: 'Agent 运行已中止',
+              isError: true
+            }
+            continue
+          }
           results[p.idx] = await this.runPreparedDelegation(ctx, p.prepared)
         }
       }
@@ -4966,6 +4989,9 @@ class AgentEngine {
       isError: true
     })
 
+    // 父级已经中止时 addEventListener('abort') 不会回调，直接拒绝，绝不启动孤儿子 run
+    if (ctx.master.signal.aborted) return fail('Agent 运行已中止')
+
     // 子 run 的事件不外发：144 只让用户看见"父派了谁、拿回什么"（角色标签与子步展开是 146 的界面项），
     // 而渲染层第一行就按 requestId 过滤，转发过来也只会静默丢掉。
     // 最终回答从 emit 里接 —— run() 没有返回值，DONE/ERROR 就是它既有的出口。
@@ -5016,6 +5042,17 @@ class AgentEngine {
     agent?: ToolAgentContext,
     requestId?: string
   ): Promise<ToolResult> {
+    // 已中止就不派发工具：否则中止后仍会触发 shell/MCP 等真实副作用，
+    // 忽略 signal 的工具还会一直挂到超时才收尾。
+    if (signal.aborted) {
+      return {
+        toolCallId: tc.id,
+        name: tc.function.name,
+        content: normalizeToolError(new Error('Agent 运行已中止')),
+        isError: true
+      }
+    }
+
     // 执行前参数校验（v78 第 4 批）：把"缺必填/类型不对/JSON 非法"变成模型看得懂的
     // 结构化错误（作为工具结果回注），模型可自行修正后重试；重复调用另有签名去重兜底。
     // 放在线程池/定时器之前：不合法就不该占用一次 30s 的执行预算。
@@ -5033,7 +5070,16 @@ class AgentEngine {
     // 子控制器：超时或 Agent 中止时主动 abort，让底层工具（shell 进程树、MCP 请求、
     // 网络请求等）及时清理，避免 Promise.race 超时后底层进程继续悬空运行。
     const subController = new AbortController()
-    if (signal.aborted) subController.abort()
+    // Agent 中止：主动 abort 底层工具（子控制器负责杀树/取消请求）并让 race 立即出局。
+    // 监听必须在工具启动前挂上，否则同步产生副作用的工具会先跑起来、监听才生效。
+    let onAbort: (() => void) | null = null
+    const abortPromise = new Promise<ToolResult>((_, reject) => {
+      onAbort = () => {
+        subController.abort()
+        reject(new Error('Agent 运行已中止'))
+      }
+      signal.addEventListener('abort', onAbort, { once: true })
+    })
 
     // U-08 第一步：工具执行段带 run 上下文——MCP 调用记录据此把同一次 run 的
     // 多次调用串到同一个 traceId（mcpManager.callTool 从异步上下文读回）。
@@ -5074,15 +5120,6 @@ class AgentEngine {
         },
         timeoutMs
       )
-    })
-    // Agent 中止：主动 abort 底层工具（子控制器负责杀树/取消请求）并让 race 立即出局
-    let onAbort: (() => void) | null = null
-    const abortPromise = new Promise<ToolResult>((_, reject) => {
-      onAbort = () => {
-        subController.abort()
-        reject(new Error('Agent 运行已中止'))
-      }
-      signal.addEventListener('abort', onAbort, { once: true })
     })
     try {
       return await Promise.race([toolPromise, timeoutPromise, abortPromise])

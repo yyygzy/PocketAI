@@ -134,6 +134,12 @@ export function createApproval(
     })
   }
 
+  // 已中止：不登记 pending、不建定时器，也不让会话白名单把已中止的请求放行
+  if (signal?.aborted) {
+    if (audit) writeAudit('policy_deny', 'ABORTED', 'once')
+    return Promise.resolve(false)
+  }
+
   // 危险档（risk='danger'）与显式 forceConfirm 一律逐次询问：会话白名单既不查也不写
   const forceConfirm = req.forceConfirm === true || req.risk === 'danger'
 
@@ -178,13 +184,6 @@ export function createApproval(
     }
 
     const onAbort = () => settle(false, 'abort')
-
-    // 已中止：不登记 pending、不建定时器，直接按拒绝返回
-    if (signal?.aborted) {
-      if (audit) writeAudit('policy_deny', 'ABORTED', 'once')
-      resolve(false)
-      return
-    }
 
     const entry: PendingApproval = {
       settle,

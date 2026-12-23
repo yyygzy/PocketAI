@@ -86,6 +86,25 @@ describe('tool-approval session allowlist', () => {
     expect(emit).toHaveBeenCalledTimes(1)
   })
 
+  it('会话白名单命中但信号已中止 → 仍拒绝并记 policy_deny / ABORTED', async () => {
+    const emit = vi.fn()
+    const p1 = createApproval(makeReq(), emit, undefined, '{"command":"echo hi"}')
+    const e1 = emit.mock.calls[0]![1] as { approvalId: string }
+    resolveApproval(e1.approvalId, true, true)
+    await expect(p1).resolves.toBe(true)
+
+    const calls: Array<Record<string, unknown>> = []
+    const controller = new AbortController()
+    controller.abort()
+    emit.mockClear()
+    const p2 = createApproval(makeReq(), emit, controller.signal, '{"command":"echo hi"}', {
+      record: (c: unknown) => calls.push(c as Record<string, unknown>)
+    })
+    await expect(p2).resolves.toBe(false)
+    expect(emit).not.toHaveBeenCalled()
+    expect(calls[0]).toMatchObject({ decision: 'policy_deny', reasonCode: 'ABORTED', scope: 'once' })
+  })
+
   it('clearSessionAllow 后需重新弹窗', async () => {
     const emit = vi.fn()
     const p1 = createApproval(makeReq(), emit)

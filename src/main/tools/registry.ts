@@ -393,7 +393,7 @@ class ToolRegistry {
     // 判定只留 isToolAllowedBy 一处。这里曾为 '*' 单开分支（`return builtin`），
     // 于是 `['*', 'mcp:srv:tool']` 里逐条点名的 MCP 工具也被丢掉——而提示语恰恰叫用户去勾选。
     const allowed = new Set(permissions)
-    return all.filter((t) => isToolAllowedBy(allowed, t))
+    return all.filter((t) => t.permission !== 'deny' && isToolAllowedBy(allowed, t))
   }
 
   /** 把 ToolSchema 数组格式化为可注入 SystemPrompt 的 {{tools}} 文本 */
@@ -505,6 +505,16 @@ class ToolRegistry {
         toolCallId: '',
         name: toolName,
         content: toolError('TOOL_NOT_ALLOWED', `工具 ${toolName} 不在允许列表中（id=${schema.id}）`),
+        isError: true
+      }
+    }
+    // 纵深防御：classify 把 permission='deny' 判 TOOL_DENIED，执行入口也必须一致拒绝，
+    // 避免显式授权 id 或 MCP 面板试运行等审批旁路把基线禁用的工具跑起来。
+    if (schema.permission === 'deny') {
+      return {
+        toolCallId: '',
+        name: toolName,
+        content: toolError('TOOL_DENIED', `工具 ${toolName} 已被策略禁止（id=${schema.id}）`),
         isError: true
       }
     }

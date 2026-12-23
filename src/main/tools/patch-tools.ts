@@ -59,9 +59,10 @@ function parsePatches(args: Record<string, unknown>): FilePatch[] {
       path: rel,
       edits: edits.map((e) => {
         if (!e || typeof e !== 'object') throw new Error(`patch ${rel} 的 edit 格式不正确`)
-        const oldText = String((e as PatchEdit).old ?? '')
-        const newText = typeof (e as PatchEdit).new === 'string' ? (e as PatchEdit).new : ''
-        if (!oldText) throw new Error(`patch ${rel} 的 old 不能为空`)
+        const oldText = (e as PatchEdit).old
+        const newText = (e as PatchEdit).new
+        if (typeof oldText !== 'string' || !oldText) throw new Error(`patch ${rel} 的 old 不能为空且必须是字符串`)
+        if (typeof newText !== 'string') throw new Error(`patch ${rel} 的 new 必须是字符串`)
         if (oldText.length > MAX_OLD_CHARS || newText.length > MAX_NEW_CHARS) {
           throw new Error(`patch ${rel} 的片段过长`)
         }
@@ -89,9 +90,14 @@ function occurrenceCount(haystack: string, needle: string): number {
  */
 function planPatches(patches: FilePatch[]): AppliedFile[] {
   const planned: AppliedFile[] = []
+  const seenAbs = new Set<string>()
   let totalNewBytes = 0
   for (const p of patches) {
     const abs = resolveWorkspacePath(p.path) // 工作目录守卫（含符号链接逃逸防护）
+    // 同一路径出现多条 FilePatch 时，每条都从磁盘读原文，commit 顺序写盘会让前一条静默丢失；
+    // 多 edits 应合并到同一条 patch 里，这里显式拒绝避免静默数据损失。
+    if (seenAbs.has(abs)) throw new Error(`patch ${p.path} 重复出现，请合并为一条补丁以免后写覆盖前写`)
+    seenAbs.add(abs)
     const prev = readPrevText(abs)
     if (prev === TOO_LARGE_OR_BINARY) {
       throw new Error(`patch ${p.path} 的现有文件不是可读文本（过大或二进制），不能用补丁改`)

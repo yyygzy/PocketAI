@@ -28,6 +28,7 @@ interface JsonSchemaField {
     type?: string
     enum?: unknown[]
     required?: string[]
+    properties?: Record<string, JsonSchemaField>
   }
 }
 
@@ -183,6 +184,13 @@ function validateToolArgumentsRaw(
                   return {
                     ok: false,
                     error: `参数校验失败：${key}[${i}] 缺少必填字段 ${nestedKey}。请补齐后重新调用。`
+                  }
+                }
+                const nestedType = itemsDef.properties?.[nestedKey]?.type
+                if (nestedType && !matchesType(nestedValue, nestedType)) {
+                  return {
+                    ok: false,
+                    error: `参数校验失败：${key}[${i}].${nestedKey} 必须是 ${nestedType}，收到 ${valueTypeLabel(nestedValue)}。请修正后重新调用。`
                   }
                 }
               }

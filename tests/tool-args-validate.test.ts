@@ -33,6 +33,26 @@ describe('validateToolArguments — JSON 形态', () => {
     expect(validateToolArguments(schema({}), '"abc"').ok).toBe(false)
   })
 
+  it('数组 items.properties 中嵌套字段类型不对 → 拒绝（避免非字符串被静默当空串删文本）', () => {
+    const s = schema({
+      properties: {
+        edits: {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['old', 'new'],
+            properties: { old: { type: 'string' }, new: { type: 'string' } }
+          }
+        }
+      },
+      required: ['edits']
+    })
+    expect(validateToolArguments(s, '{"edits":[{"old":"foo","new":"bar"}]}').ok).toBe(true)
+    const bad = validateToolArguments(s, '{"edits":[{"old":"foo","new":123}]}')
+    expect(bad.ok).toBe(false)
+    expect(bad.error).toContain('edits[0].new')
+  })
+
   it('空字符串参数按 {} 处理（无必填时通过）', () => {
     expect(validateToolArguments(schema({}), '').ok).toBe(true)
   })
