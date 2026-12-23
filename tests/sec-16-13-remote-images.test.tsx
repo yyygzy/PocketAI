@@ -89,7 +89,7 @@ describe('SEC-16-13 — 外域图片在渲染阶段硬拦', () => {
 })
 
 describe('SEC-16-13 — 生产 CSP 与导出图片', () => {
-  it('生产 CSP 的 img-src 去掉 https:，仅 data:/blob: 内嵌图可加载', () => {
+  it('生产 CSP 的 img-src / media-src 去掉 https:，仅 data:/blob: 内嵌资源可加载', () => {
     const saved = process.env['ELECTRON_RENDERER_URL']
     delete process.env['ELECTRON_RENDERER_URL']
     try {
@@ -103,6 +103,8 @@ describe('SEC-16-13 — 生产 CSP 与导出图片', () => {
       handler({}, (r) => { csp = r.responseHeaders['Content-Security-Policy']?.[0] ?? '' })
       expect(csp).toContain("img-src 'self' data: blob:")
       expect(csp).not.toMatch(/img-src[^;]*https:/)
+      expect(csp).toContain("media-src 'self' data: blob:")
+      expect(csp).not.toMatch(/media-src[^;]*https:/)
     } finally {
       if (saved === undefined) delete process.env['ELECTRON_RENDERER_URL']
       else process.env['ELECTRON_RENDERER_URL'] = saved

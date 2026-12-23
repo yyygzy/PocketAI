@@ -262,6 +262,26 @@ describe('⑤ 裸 token / provider 回显 / JSON 值 / 幂等 / ReDoS', () => {
     expect(twice).toBe(once)
   })
 
+  it('非字符串敏感 JSON 值：数字 token / 数组密码 / 嵌套对象凭据整值脱敏且幂等', () => {
+    const samples = [
+      '{"token":123456789012345,"ok":true}',
+      '{"password":["hunter2","secret3"],"q":"ok"}',
+      '{"clientSecret":{"a":1,"nested":["s3cret"]},"keep":42}',
+      '{"api_key":null,"q":"ok"}'
+    ]
+    const secrets = ['123456789012345', 'hunter2', 'secret3', 's3cret']
+    for (const raw of samples) {
+      const once = redactSecretsInText(raw)
+      for (const s of secrets) expect(once, raw).not.toContain(s)
+      expect(once, raw).toContain('[redacted]')
+      expect(redactSecretsInText(once), raw).toBe(once)
+    }
+    expect(redactSecretsInText('{"token":123456789012345,"ok":true}'))
+      .toBe('{"token":[redacted],"ok":true}')
+    expect(redactSecretsInText('{"q":["hunter2"],"keep":true}'))
+      .toBe('{"q":["hunter2"],"keep":true}')
+  })
+
   it('误伤反例：正文里的 risk-management / task-first / disk-usage / sk-learn 不被吃掉', () => {
     // 这四个词都含 `sk-`：前三个靠起始边界挡住（`sk-` 前还有字母），
     // 第四个靠长度（`sk-` 后只有 5 个字符，不足 8）。

@@ -56,13 +56,66 @@ const TEXT_RULES: Array<[RegExp, string]> = [
 ]
 
 /**
- * JSON 文本里的敏感键值（`"api_key":"xxx"`）：文本规则 `api_key\s*[:=]` 命中不到键名后的引号，
- * 这里就地替换值、不动格式。键名判定复用 log-redact 的 `SENSITIVE_LOG_KEY_RE`（子串、大小写不敏感），
+ * JSON 文本里的敏感键值（`"api_key":"xxx"`、`"token":123456`、`"password":["hunter2"]`）：
+ * 文本规则 `api_key\s*[:=]` 命中不到键名后的引号，这里就地替换值、不动格式。键名判定复用 log-redact 的 `SENSITIVE_LOG_KEY_RE`（子串、大小写不敏感），
  * 因此 `clientSecret` / `X-Api-Key` 这类复合键与结构化脱敏同口径。
  *
  * 不用正则：`"([^"\\]*(?:\\.[^"\\]*)*)"` 这类经典 JSON 字符串正则在 `\"\"\"…` 这种对抗性输入上
  * 会从每个引号重扫尾部（O(n²)）。这里用手写扫描器，每个字符只前进一次，最坏 O(n)，没有回溯。
  */
+/**
+ * 扫描非字符串 JSON 值（数字/布尔/null/数组/对象）的结束位置：
+ * 数组/对象按括号深度配对，内部字符串尊重转义；标量止于首个 `,` / `}` / `]` / 空白。
+ * 与手写字符串扫描一样每字符只前进一次，最坏 O(n)。
+ */
+function scanNonStringJsonValueEnd(text: string, start: number): number {
+  const n = text.length
+  let depth = 0
+  let i = start
+  while (i < n) {
+    const c = text[i]!
+    if (c === '"') {
+      i++
+      while (i < n) {
+        if (text[i] === '\\') {
+          i += 2
+          continue
+        }
+        if (text[i] === '"') {
+          i++
+          break
+        }
+        i++
+      }
+      continue
+    }
+    if (c === '{' || c === '[') {
+      depth++
+      i++
+      continue
+    }
+    if (c === '}' || c === ']') {
+      if (depth === 0) return i
+      depth--
+      i++
+      continue
+    }
+    if (depth === 0 && (c === ',' || /\s/.test(c))) return i
+    i++
+  }
+  return n
+}
+
+/** 读取 JSON 对象键（尊重转义）；转义不合法时按原样判断，宁可多脱一处也不漏 */
+function decodeJsonObjectKey(rawKey: string): string {
+  if (!rawKey.includes('\\')) return rawKey
+  try {
+    return JSON.parse(`"${rawKey}"`) as string
+  } catch {
+    return rawKey
+  }
+}
+
 function redactJsonKeyValuesInPlace(text: string): string {
   const firstQuote = text.indexOf('"')
   // 快速路径：没有引号就不可能是 JSON 键值，原样返回（绝大多数 trace 文本走这里）
@@ -99,6 +152,8 @@ function redactJsonKeyValuesInPlace(text: string): string {
       break
     }
     const rawKey = text.slice(keyStart, j)
+    const key = decodeJsonObjectKey(rawKey)
+    const sensitive = SENSITIVE_LOG_KEY_RE.test(key)
     // 必须紧跟（可带空白）冒号，才是对象键
     let k = j + 1
     while (k < n && /\s/.test(text[k]!)) k++
@@ -110,8 +165,15 @@ function redactJsonKeyValuesInPlace(text: string): string {
     k++
     while (k < n && /\s/.test(text[k]!)) k++
     if (text[k] !== '"') {
-      out += text.slice(i, k)
-      i = k
+      // 敏感键的非字符串值（数字 token / 数组密码 / 嵌套对象凭据）原本会整段明文落库
+      if (sensitive) {
+        const end = scanNonStringJsonValueEnd(text, k)
+        out += `${text.slice(i, k)}[redacted]`
+        i = end
+      } else {
+        out += text.slice(i, k)
+        i = k
+      }
       continue
     }
     // 值字符串：找到闭合引号（同样尊重转义）
@@ -129,15 +191,7 @@ function redactJsonKeyValuesInPlace(text: string): string {
       out += text.slice(i)
       break
     }
-    let key = rawKey
-    if (rawKey.includes('\\')) {
-      try {
-        key = JSON.parse(`"${rawKey}"`) as string
-      } catch {
-        // 转义不合法：按原样判断，宁可多脱一处也不漏
-      }
-    }
-    out += SENSITIVE_LOG_KEY_RE.test(key) ? `${text.slice(i, k)}"[redacted]"` : text.slice(i, v + 1)
+    out += sensitive ? `${text.slice(i, k)}"[redacted]"` : text.slice(i, v + 1)
     i = v + 1
   }
   return out

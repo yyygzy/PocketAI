@@ -21,17 +21,25 @@ export interface ShowUnlockWindowOptions {
 }
 
 let unlockWindow: BrowserWindow | null = null
+let unlockWindowMode: UnlockWindowMode | null = null
+let unlockWindowQuitOnClose = false
 
-/** 显示解锁窗（幂等：已存在时只重新置顶并抢焦点） */
+/** 显示解锁窗（幂等：同 mode/quitOnClose 时只重新置顶并抢焦点；语义不同则重建，避免沿用旧页面的模式与关窗退出语义） */
 export function showUnlockWindow(
   mode: UnlockWindowMode = 'unlock',
   options: ShowUnlockWindowOptions = {}
 ): void {
+  const quitOnClose = options.quitOnClose === true
   if (unlockWindow && !unlockWindow.isDestroyed()) {
-    unlockWindow.setAlwaysOnTop(true, 'screen-saver')
-    unlockWindow.show()
-    unlockWindow.focus()
-    return
+    if (unlockWindowMode === mode && unlockWindowQuitOnClose === quitOnClose) {
+      unlockWindow.setAlwaysOnTop(true, 'screen-saver')
+      unlockWindow.show()
+      unlockWindow.focus()
+      return
+    }
+    // 先摘掉旧 closed 监听再重建：否则启动期的 quitOnClose 会挂到运行时解锁窗上，
+    // 用户关一次解锁窗就把整个应用退出；反向则会漏掉启动期关窗退出。
+    closeUnlockWindow()
   }
 
   const win = new BrowserWindow({
@@ -55,6 +63,8 @@ export function showUnlockWindow(
     }
   })
   unlockWindow = win
+  unlockWindowMode = mode
+  unlockWindowQuitOnClose = quitOnClose
 
   // 解锁窗是启动期强制模态（关闭即退出）：置顶 + 抢焦点，
   // 防止被终端/其他窗口遮挡导致用户误以为「启动后没窗口」
@@ -89,7 +99,9 @@ export function showUnlockWindow(
   // 解锁窗口关闭 = 用户放弃（启动期解锁是强制的，app 退出）
   win.on('closed', () => {
     unlockWindow = null
-    if (options.quitOnClose) {
+    unlockWindowMode = null
+    unlockWindowQuitOnClose = false
+    if (quitOnClose) {
       unlockCoordinator.cancel()
       app.quit()
     }
@@ -103,6 +115,8 @@ export function showUnlockWindow(
 export function closeUnlockWindow(): void {
   const win = unlockWindow
   unlockWindow = null
+  unlockWindowMode = null
+  unlockWindowQuitOnClose = false
   if (!win || win.isDestroyed()) return
   win.removeAllListeners('closed')
   win.close()

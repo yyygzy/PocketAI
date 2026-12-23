@@ -16,6 +16,7 @@ import * as archiverModule from 'archiver'
 import unzipper from 'unzipper'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+import { Transform } from 'node:stream'
 
 const archiverFn: any = (archiverModule as any).default || archiverModule
 const createArchiver: any = archiverFn.create || archiverFn
@@ -242,14 +243,36 @@ export async function extractZip(input: ArchiveExtractInput): Promise<ArchiveExt
       }
 
       fs.mkdirSync(path.dirname(targetInStaging), { recursive: true })
+      //  zip 头声明的 uncompressedSize 可伪造，且损坏的 deflate 流会让 entry.stream() 发 error；
+      //  两处都收进 Promise，并按实际写出的字节数截断，防止解压炸弹与未捕获流异常打挂主进程。
+      let written = 0
+      const limiter = new Transform({
+        transform(chunk: Buffer, _enc, cb) {
+          written += chunk.length
+          if (written > MAX_EXTRACT_BYTES_PER_FILE) {
+            cb(new Error(`条目实际大小超过上限 200MB：${entry.path}`))
+          } else if (totalBytes + written > MAX_EXTRACT_TOTAL_BYTES) {
+            cb(new Error('解压总量超过上限 500MB'))
+          } else {
+            cb(null, chunk)
+          }
+        }
+      })
       await new Promise<void>((resolve, reject) => {
+        const src = entry.stream()
         const out = fs.createWriteStream(targetInStaging)
-        entry.stream().pipe(out)
-        out.on('finish', () => {
-          out.close()
-          resolve()
-        })
-        out.on('error', reject)
+        const fail = (e: Error) => {
+          src.destroy()
+          limiter.destroy()
+          out.destroy()
+          reject(e)
+        }
+        src.on('error', fail)
+        limiter.on('error', fail)
+        out.on('error', fail)
+        // Windows 上目录 rename 要求内部文件句柄已关闭：等 'close' 而非 'finish'
+        out.on('close', () => resolve())
+        src.pipe(limiter).pipe(out)
       })
 
       totalFiles++

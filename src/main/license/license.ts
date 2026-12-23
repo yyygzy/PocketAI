@@ -210,6 +210,14 @@ export class LicenseService {
       : undefined
   }
 
+  /** 加载失败一律清掉上一次的有效授权：状态回 invalid，不能继续按旧证放行 */
+  private failInvalid(message: string): { ok: false; status: LicenseStatus } {
+    this.current = null
+    this.expiredPayload = null
+    this.lastError = message
+    return { ok: false, status: this.buildStatus(false) }
+  }
+
   /** 从 license.lic 文件加载并验签 */
   loadFromFile(filePath: string): LicenseStatus {
     try {
@@ -217,8 +225,7 @@ export class LicenseService {
       const raw = fs.readFileSync(filePath, 'utf8')
       return this.loadFromString(raw)
     } catch (e) {
-      this.lastError = `读取文件失败: ${errMsg(e)}`
-      return this.buildStatus(false)
+      return this.failInvalid(`读取文件失败: ${errMsg(e)}`).status
     }
   }
 
@@ -232,8 +239,7 @@ export class LicenseService {
       const raw = await fs.promises.readFile(filePath, 'utf8')
       return await this.loadFromStringAsync(raw)
     } catch (e) {
-      this.lastError = `读取文件失败: ${errMsg(e)}`
-      return this.buildStatus(false)
+      return this.failInvalid(`读取文件失败: ${errMsg(e)}`).status
     }
   }
 
@@ -264,22 +270,19 @@ export class LicenseService {
     try {
       file = JSON.parse(content) as LicenseFile
     } catch (e) {
-      this.lastError = `JSON 解析失败: ${errMsg(e)}`
-      return { ok: false, status: this.buildStatus(false) }
+      return this.failInvalid(`JSON 解析失败: ${errMsg(e)}`)
     }
 
     // 1. 必填字段检查（v1 字段集始终必填；updates_until 可选，存在则必须合法）
     const missing = SIGN_FIELDS_V1.filter((k) => (file as unknown as Record<string, unknown>)[k] === undefined)
     if (missing.length > 0) {
-      this.lastError = `License 缺少字段: ${missing.join(', ')}`
-      return { ok: false, status: this.buildStatus(false) }
+      return this.failInvalid(`License 缺少字段: ${missing.join(', ')}`)
     }
     if (
       file.updates_until !== undefined &&
       !(typeof file.updates_until === 'number' && Number.isFinite(file.updates_until))
     ) {
-      this.lastError = 'License 的 updates_until 字段无效（应为时间戳）'
-      return { ok: false, status: this.buildStatus(false) }
+      return this.failInvalid('License 的 updates_until 字段无效（应为时间戳）')
     }
 
     const payload: LicensePayload = {
@@ -299,8 +302,7 @@ export class LicenseService {
     const signedData = canonicalize(payload)
     const signatureOk = verifySignature(signedData, file.signature)
     if (!signatureOk) {
-      this.lastError = 'License 签名校验失败（文件可能被篡改或公钥不匹配）'
-      return { ok: false, status: this.buildStatus(false) }
+      return this.failInvalid('License 签名校验失败（文件可能被篡改或公钥不匹配）')
     }
 
     return { ok: true, payload }
