@@ -70,7 +70,13 @@ export function denyNewWindows(webContents: Electron.WebContents): void {
       try {
         const cur = new URL(currentUrl)
         const tgt = new URL(targetUrl)
-        if (cur.pathname === tgt.pathname && cur.host === tgt.host) return
+        // 协议也必须一致：javascript:/<同路径> 与 file:// 的 origin/pathname 均相同，
+        // 只比路径会把 javascript: 伪协议当成"同文件导航"放行
+        if (
+          cur.protocol === tgt.protocol &&
+          cur.pathname === tgt.pathname &&
+          cur.host === tgt.host
+        ) return
       } catch {
         // 任一 URL 非法则直接阻止
       }

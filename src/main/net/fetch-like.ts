@@ -11,6 +11,18 @@ function normalizeHeaders(init?: RequestInit): Record<string, string> | undefine
   return h as Record<string, string>
 }
 
+/** safeFetch 只收字符串 body；按标准 fetch 语义转换常见类型，其余显式拒绝而非静默发空体 */
+function normalizeBody(body: RequestInit['body']): string | undefined {
+  if (body == null) return undefined
+  if (typeof body === 'string') return body
+  if (body instanceof URLSearchParams) return body.toString()
+  if (ArrayBuffer.isView(body)) {
+    return Buffer.from(body.buffer, body.byteOffset, body.byteLength).toString('utf8')
+  }
+  if (body instanceof ArrayBuffer) return Buffer.from(body).toString('utf8')
+  throw new Error('safeFetchLike 不支持的 body 类型：请传 string / URLSearchParams / ArrayBuffer / TypedArray')
+}
+
 /**
  * OAuth 端点校验明确允许本机回环用 http，但 safeFetch 默认拒私网。
  * 这里只对"实际请求 URL 本身"是回环时放行它自己的 origin；
@@ -32,12 +44,7 @@ export async function safeFetchLike(
   input: RequestInfo | URL,
   init?: RequestInit
 ): Promise<Response> {
-  const rawBody = init?.body
-  const body = typeof rawBody === 'string'
-    ? rawBody
-    : Buffer.isBuffer(rawBody)
-      ? rawBody.toString('utf8')
-      : undefined
+  const body = normalizeBody(init?.body)
   const target = input instanceof URL ? input.toString() : typeof input === 'string' ? input : input.url
   const res = await safeFetch(target, {
     method: init?.method ?? 'GET',

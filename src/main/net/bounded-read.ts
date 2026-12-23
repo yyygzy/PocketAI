@@ -7,12 +7,22 @@ export async function readTextLimited(
   maxBytes: number,
   label = '响应体'
 ): Promise<string> {
-  const declared = Number(res.headers?.get('content-length') ?? 0)
+  // 重复 Content-Length 会被合并为 "100, 100"：取首个数字，不因 NaN 漏过预检
+  const rawLength = res.headers?.get('content-length')
+  const declared = Number(rawLength?.split(',')[0]?.trim() ?? 0)
   const limitText = `${label}超过上限（${Math.round(maxBytes / 1024)}KB），已拒绝`
-  if (Number.isFinite(declared) && declared > maxBytes) throw new Error(limitText)
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    // 先取消底层响应再抛错：否则 safeFetchResponse 的流会挂着 socket / 超时定时器直到超时
+    await res.body?.cancel?.().catch(() => {})
+    throw new Error(limitText)
+  }
   const reader = res.body?.getReader?.()
-  // 某些 fetch 桩/环境只实现 text() 没有 body 流；退回 text()，真实 Response 仍走上面的流式闸
-  if (!reader) return typeof res.text === 'function' ? res.text() : ''
+  // 某些 fetch 桩/环境只实现 text() 没有 body 流；退回 text() 但仍按字节上限复核
+  if (!reader) {
+    const text = typeof res.text === 'function' ? await res.text() : ''
+    if (Buffer.byteLength(text, 'utf8') > maxBytes) throw new Error(limitText)
+    return text
+  }
   const chunks: Uint8Array[] = []
   let total = 0
   try {

@@ -97,13 +97,26 @@ const DEFAULT_DNS_TIMEOUT_MS = 5_000
 const DEFAULT_MAX_REDIRECTS = 5
 const USER_AGENT = 'PocketAI/0.1 (+local-first AI workstation)'
 
-/** 跨 origin 重定向时必须剥离的请求头（M3） */
+/** 跨 origin 重定向时必须剥离的请求头（M3；含各 Provider 私有 API Key 头） */
 const CREDENTIAL_REQUEST_HEADERS = [
   'authorization',
   'cookie',
+  'cookie2',
   'proxy-authorization',
-  'www-authenticate'
+  'www-authenticate',
+  'x-api-key',
+  'x-goog-api-key',
+  'api-key',
+  'x-auth-token',
+  'x-csrf-token',
+  'x-xsrf-token'
 ] as const
+
+/** 解析 Content-Length：重复头会被 node:http 合并成 "100, 100"，取首个数字而非 NaN */
+function declaredContentLength(raw: string | string[] | undefined): number {
+  const first = Array.isArray(raw) ? raw[0] : typeof raw === 'string' ? raw.split(',')[0] : undefined
+  return Number(first?.trim() ?? 0)
+}
 
 /**
  * 就地剥离凭据头，返回被剥离的键名（大小写保留，供审计日志）。
@@ -750,7 +763,7 @@ function readBody(
   sink?: { file: string; onProgress?: (received: number, total: number | null) => void }
 ): Promise<Buffer> {
   return new Promise<Buffer>((resolve, reject) => {
-    const declared = Number(res.headers['content-length'] ?? 0)
+    const declared = declaredContentLength(res.headers['content-length'])
     if (Number.isFinite(declared) && declared > maxBytes) {
       res.on('error', () => {})
       req.destroy()
@@ -768,7 +781,11 @@ function readBody(
       const fileStream = fs.createWriteStream(sink.file)
       let received = 0
       let lastReport = 0
+      let settled = false
+      let paused = false
       const fail = (err: unknown) => {
+        if (settled) return
+        settled = true
         clearTimeout(timer)
         fileStream.close(() => {
           fs.rm(sink.file, { force: true }, () => reject(err))
@@ -784,7 +801,15 @@ function readBody(
           req.destroy(new SafeFetchError(`响应体超过上限（${Math.round(maxBytes / 1024 / 1024)}MB）`))
           return
         }
-        fileStream.write(c)
+        // 背压：写盘跟不上网络时先暂停源流，等 drain 再续，避免 Writable 缓冲撑爆主进程
+        if (!fileStream.write(c) && !paused) {
+          paused = true
+          res.pause()
+          fileStream.once('drain', () => {
+            paused = false
+            res.resume()
+          })
+        }
         if (sink.onProgress && received - lastReport > 1_048_576) {
           lastReport = received
           sink.onProgress(received, declaredTotal)
@@ -792,10 +817,15 @@ function readBody(
       })
       res.on('end', () => {
         sink.onProgress?.(received, declaredTotal)
-        fileStream.end(() => {
+        // 等 fd 真正 close 再 resolve：Windows 上 'finish' 之后句柄可能尚未释放，
+        // 紧随其后的 staged 文件读取/重命名会撞 EPERM
+        fileStream.once('close', () => {
+          if (settled) return
+          settled = true
           clearTimeout(timer)
           resolve(Buffer.alloc(0))
         })
+        fileStream.end()
       })
       res.on('error', (e) => {
         clearTimeout(timer)
@@ -895,6 +925,9 @@ function createBoundedStream(
     },
     cancel() {
       req.destroy()
+      // WHATWG 流在调 underlyingSource.cancel() 前已将流置为 closed，
+      // 此时再 controller.close() 必然抛 TypeError，令 cancel() 的 Promise reject。
+      controller = null
       settle()
     }
   })

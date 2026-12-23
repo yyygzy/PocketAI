@@ -47,6 +47,11 @@ export function ensureNetworkGuard(): void {
   // 双保险：沙箱不需要任何 Chromium 权限（媒体/通知/剪贴板等）
   ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false))
   ses.setPermissionCheckHandler(() => false)
+  // 内存态 partition 在最后一个 WebContents 销毁后可能被 Electron 回收重建：
+  // 不监听 destroyed 复位标志，下一次拿到的新 session 就没有守卫（SEC-17 静默失效）
+  ;(ses as unknown as { on?: (event: string, listener: () => void) => void }).on?.('destroyed', () => {
+    networkGuardInstalled = false
+  })
   networkGuardInstalled = true
 }
 
