@@ -264,29 +264,45 @@ export class StdioJsonRpcClient implements McpTransportClient {
   private handleLine(line: string): void {
     const trimmed = line.trim()
     if (!trimmed) return
-    let msg: JsonRpcResponse | JsonRpcNotification
+    let msg: unknown
     try {
       msg = JSON.parse(trimmed)
     } catch {
       this.opts.onLog?.('stdout', trimmed)
       return
     }
-    // 响应：有 id 且有 result/error
-    if ('id' in msg && ('result' in msg || 'error' in msg)) {
-      const entry = this.pending.get(msg.id)
+    // 外部协议边界：JSON.parse 可能给出 null / 数字 / 字符串 / 数组，
+    // 直接 `'id' in msg` 会抛 TypeError 冲出 stdout 的 data 回调（主进程未捕获异常）。
+    // 非普通对象一律按非协议 stdout 日志行处理。
+    if (!msg || typeof msg !== 'object' || Array.isArray(msg)) {
+      this.opts.onLog?.('stdout', trimmed)
+      return
+    }
+    const id = (msg as { id?: unknown }).id
+    const jsonrpc = (msg as { jsonrpc?: unknown }).jsonrpc
+    if (jsonrpc !== '2.0') {
+      this.opts.onLog?.('stdout', trimmed)
+      return
+    }
+    // 响应：有合法 id 且有 result/error
+    if (
+      (typeof id === 'number' || typeof id === 'string') &&
+      ('result' in msg || 'error' in msg)
+    ) {
+      const entry = this.pending.get(id)
       if (entry) {
         clearTimeout(entry.timer)
-        this.pending.delete(msg.id)
+        this.pending.delete(id)
         entry.resolve(msg as JsonRpcResponse)
       }
       return
     }
-    // 通知：无 id
-    if (!('id' in msg) || (msg as JsonRpcRequest).id === undefined) {
-      this.emitter.emit('notification', msg)
+    // 通知：无 id 且 method 为字符串
+    if (id === undefined && typeof (msg as JsonRpcNotification).method === 'string') {
+      this.emitter.emit('notification', msg as JsonRpcNotification)
       return
     }
-    // 其他（带 id 的请求从 server 发来，v1 暂不处理）
+    // 其他（带 id 的请求从 server 发来，v1 暂不处理；或畸形消息）
     this.opts.onLog?.('stdout', trimmed)
   }
 
@@ -387,6 +403,8 @@ export class StdioJsonRpcClient implements McpTransportClient {
         })
       }
     }
+    // 关闭后即使 exit 事件尚未到达，也不允许再往死进程写请求
+    this.closed = true
   }
 
   /** taskkill /T /F 杀整棵进程树（与 python-env 的强杀同口径），最多等 2s */

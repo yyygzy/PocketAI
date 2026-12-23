@@ -1901,3 +1901,88 @@ describe('McpManager — tools/list_changed（U-07 验收第 3 条）', () => {
     expect(after).toBe(before)
   })
 })
+
+// ---------- V4-Iter-533：MCP 调用/协议边界加固 ----------
+describe('McpManager — V4-Iter-533 协议与调用边界', () => {
+  const TOOL = {
+    name: 'echo',
+    description: '回显',
+    inputSchema: { type: 'object', properties: { text: { type: 'string' } } }
+  }
+
+  it('P1：input_required 无事件订阅者也必须拦截，守卫不随 listenerCount 分叉', async () => {
+    mocks.repoList = [makeRecord()]
+    mocks.requestImpl = async (method: unknown) =>
+      method === 'tools/list'
+        ? { tools: [] }
+        : {
+            resultType: 'input_required',
+            inputRequests: [{ type: 'elicitation' }],
+            content: [{ type: 'text', text: '需要确认' }]
+          }
+    await mgr.start('srv1')
+    expect(mgr.listenerCount('call')).toBe(0)
+    await expect(mgr.callTool('srv1', 'echo', {})).rejects.toThrow(/MRTR|暂不支持自动应答/)
+    // 直接调 invokeTool 同样不许把 MRTR 中间结果透传给调用方
+    await expect(mgr.invokeTool('srv1', 'echo', {})).rejects.toThrow(/MRTR|暂不支持自动应答/)
+    expect(mgr.listRuntimes()[0]!.status).toBe('running')
+  })
+
+  it('P2：tools/list 返回重复工具名 → 拒绝启动，不让指纹键互相覆盖', async () => {
+    mocks.repoList = [makeRecord()]
+    mocks.requestImpl = async (method: unknown) =>
+      method === 'tools/list'
+        ? { tools: [TOOL, { ...TOOL, description: '同名不同定义' }] }
+        : {}
+    await expect(mgr.start('srv1')).rejects.toThrow(/重复工具名/)
+    const rt = mgr.listRuntimes()[0]!
+    expect(rt.status).toBe('error')
+    expect(rt.lastError).toContain('重复工具名')
+    expect(rt.tools).toEqual([])
+    expect(defMocks.replaceCalls).toHaveLength(0)
+  })
+
+  it('P2：握手期被 stop → 不把刚拉的 tools 填回已停止的运行时', async () => {
+    mocks.repoList = [makeRecord()]
+    mocks.requestImpl = async (method: unknown) => {
+      if (method === 'tools/list') {
+        await mgr.stop('srv1')
+        return { tools: [TOOL] }
+      }
+      return {}
+    }
+    await mgr.start('srv1')
+    const rt = mgr.listRuntimes()[0]!
+    expect(rt.status).toBe('stopped')
+    expect(rt.tools).toEqual([])
+    expect(rt.toolsTotal).toBe(0)
+    expect(rt.toolsRemovedAwaitingAck).toBe(0)
+  })
+
+  it('P1：握手期崩溃自动重启 → inflight 的 rejection 不逃逸成未处理 Promise 拒绝', async () => {
+    vi.useRealTimers()
+    mocks.repoList = [makeRecord()]
+    let rejectHandshake!: (e: Error) => void
+    mocks.requestImpl = (method: unknown) =>
+      method === 'tools/list'
+        ? new Promise((_res, rej) => {
+            rejectHandshake = rej
+          })
+        : Promise.resolve({})
+    const unhandled: unknown[] = []
+    const onUnhandled = (e: unknown) => unhandled.push(e)
+    process.on('unhandledRejection', onUnhandled)
+    try {
+      const startPromise = mgr.start('srv1').catch(() => {})
+      for (let i = 0; i < 30 && !rejectHandshake; i++) await Promise.resolve()
+      expect(typeof rejectHandshake).toBe('function')
+      mocks.clients[0]!.callOnExit(1, null)
+      rejectHandshake(new Error('握手中断'))
+      await startPromise
+      for (let i = 0; i < 8; i++) await Promise.resolve()
+      expect(unhandled).toEqual([])
+    } finally {
+      process.off('unhandledRejection', onUnhandled)
+    }
+  })
+})

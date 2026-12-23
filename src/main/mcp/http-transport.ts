@@ -31,6 +31,40 @@ import {
   type McpTransportClient
 } from './json-rpc'
 
+/**
+ * 解析 HTTP / SSE 回包中的 JSON-RPC 响应（外部协议边界）。
+ * null / 原始值 / 数组 / 非 2.0 / 错误体畸形一律归为 protocol 错误：
+ * 否则 `msg.error` 会抛 TypeError 被外层当成 'network'，触发 manager 无意义的 HTTP 重连重试。
+ */
+function parseJsonRpcResponse(text: string): JsonRpcResponse {
+  let msg: unknown
+  try {
+    msg = JSON.parse(text)
+  } catch {
+    throw new McpTransportError('protocol', 'JSON-RPC 响应不是合法 JSON')
+  }
+  if (!msg || typeof msg !== 'object' || Array.isArray(msg)) {
+    throw new McpTransportError('protocol', 'JSON-RPC 响应不是对象')
+  }
+  const obj = msg as Record<string, unknown>
+  if (obj.jsonrpc !== '2.0' || (!('result' in obj) && !('error' in obj))) {
+    throw new McpTransportError('protocol', 'JSON-RPC 响应格式非法')
+  }
+  if (obj.error !== undefined) {
+    const err = obj.error as { code?: unknown; message?: unknown } | null
+    if (
+      !err ||
+      typeof err !== 'object' ||
+      typeof err.code !== 'number' ||
+      typeof err.message !== 'string'
+    ) {
+      throw new McpTransportError('protocol', 'JSON-RPC 错误对象格式非法')
+    }
+    throw new McpBusinessError(err.code, err.message)
+  }
+  return obj as unknown as JsonRpcResponse
+}
+
 export interface HttpTransportOptions {
   url: string
   /** 每个请求的超时（ms），默认 30000 */
@@ -420,18 +454,14 @@ export class HttpJsonRpcClient implements McpTransportClient {
 
         // 形态 1：直接 JSON 响应（有界读取）
         if (contentType.includes('application/json')) {
-          const msg = JSON.parse(boundedText(res.body, maxBytes)) as JsonRpcResponse
-          if (msg.error) throw new McpBusinessError(msg.error.code, msg.error.message)
-          return msg.result as T
+          return parseJsonRpcResponse(boundedText(res.body, maxBytes)).result as T
         }
 
         // 形态 2：SSE 流（safeFetch 已流式收满并有界，交由 SSE 解析器提取事件）
         if (contentType.includes('text/event-stream')) {
           for await (const evt of parseSseBody(res.body, maxBytes)) {
             if (evt.event === 'result') {
-              const msg = JSON.parse(evt.data) as JsonRpcResponse
-              if (msg.error) throw new McpBusinessError(msg.error.code, msg.error.message)
-              return msg.result as T
+              return parseJsonRpcResponse(evt.data).result as T
             }
             if (evt.event === 'notification') {
               try {
@@ -455,17 +485,7 @@ export class HttpJsonRpcClient implements McpTransportClient {
 
         // 未知 Content-Type：尝试当 JSON 解析（同样有界读取）
         const text = boundedText(res.body, maxBytes)
-        try {
-          const msg = JSON.parse(text) as JsonRpcResponse
-          if (msg.error) throw new McpBusinessError(msg.error.code, msg.error.message)
-          return msg.result as T
-        } catch (e) {
-          // JSON.parse 失败：统一报不支持的 Content-Type（响应体超限错误直接透传）
-          if (e instanceof SyntaxError) {
-            throw new McpTransportError('protocol', `不支持的响应 Content-Type: ${contentType}`)
-          }
-          throw e
-        }
+        return parseJsonRpcResponse(text).result as T
       } catch (e) {
         // 已分类的错误原样透传；OAuth 服务的「需重新授权」错误也原样透传
         if (e instanceof McpTransportError || e instanceof McpBusinessError) throw e

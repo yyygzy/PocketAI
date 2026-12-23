@@ -660,7 +660,14 @@ export class McpManager extends EventEmitter {
         entry.toolsChangedUnsubscribe = undefined
         entry.sseEndpointUnsubscribe?.()
         entry.sseEndpointUnsubscribe = undefined
-        client.shutdown().catch((e) => log.warn('shutdown 失败（握手期停止）:', errMsg(e)))
+        // applyToolList 刚填过 tools：stop 期间握手落定必须一并清掉，否则停掉的连接
+        // 在 listRuntimes 里还挂着工具列表，且残留的 outputSchemaHashes 会污染下次启动对账
+        clearTimeout(entry.stableTimer)
+        entry.tools = []
+        entry.toolsTotal = 0
+        entry.outputSchemaHashes = {}
+        entry.removedAwaitingAck = 0
+        await client.shutdown().catch((e) => log.warn('shutdown 失败（握手期停止）:', errMsg(e)))
         return this.toRuntime(record)
       }
       entry.status = 'running'
@@ -1030,49 +1037,61 @@ export class McpManager extends EventEmitter {
     // U-08 收尾：异常频率只告警不阻断（调用在下面照常执行）；事件体无自报原文
     const rateAlert = noteMcpCallForRateAlert(id, name)
     if (rateAlert) this.emit('call-rate-alert', rateAlert)
-    if (this.listenerCount('call') === 0) return this.invokeTool(id, name, args)
+    // input_required 守卫在 invokeTool 内无条件执行，不能随是否有事件订阅者而改变行为：
+    // 无订阅者时也必须把 MRTR 中间结果转成可行动错误，绝不透传给 LLM。
+    const hasListener = this.listenerCount('call') > 0
     try {
       const raw = await this.invokeTool(id, name, args)
-      // U-09 剩余档（SEP-2322 MRTR）：resultType==='input_required' 是中间结果——本端不支持
-      // 自动应答（sampling/elicitation/roots），不能把半成品透传给 LLM。转成可行动的人话错误
-      // 走既有失败事件路径；server 存活，连接状态不变。
-      if (resolveResultType(raw) === 'input_required') {
-        throw new McpInputRequiredError(inputRequestKindsOf(raw))
-      }
       // isError 是 MCP 协议字段：server 正常响应但业务失败，也算调用失败
-      const bizError = !!raw && typeof raw === 'object' && (raw as { isError?: unknown }).isError === true
-      this.emit('call', {
-        serverId: id,
-        tool: name,
-        source,
-        ok: !bizError,
-        durationMs: Date.now() - t0,
-        argsPreview: summarizeMcpArgs(args),
-        resultPreview: summarizeMcpResult(raw),
-        error: bizError ? 'server 返回 isError=true' : null,
-        traceId,
-        protocolVersion: this.runtimes.get(id)?.protocolVersion ?? null
-      } satisfies McpCallEvent)
+      if (hasListener) {
+        const bizError = !!raw && typeof raw === 'object' && (raw as { isError?: unknown }).isError === true
+        this.emit('call', {
+          serverId: id,
+          tool: name,
+          source,
+          ok: !bizError,
+          durationMs: Date.now() - t0,
+          argsPreview: summarizeMcpArgs(args),
+          resultPreview: summarizeMcpResult(raw),
+          error: bizError ? 'server 返回 isError=true' : null,
+          traceId,
+          protocolVersion: this.runtimes.get(id)?.protocolVersion ?? null
+        } satisfies McpCallEvent)
+      }
       return raw
     } catch (e) {
-      this.emit('call', {
-        serverId: id,
-        tool: name,
-        source,
-        ok: false,
-        durationMs: Date.now() - t0,
-        argsPreview: summarizeMcpArgs(args),
-        resultPreview: null,
-        error: summarizeMcpError(e),
-        traceId,
-        protocolVersion: this.runtimes.get(id)?.protocolVersion ?? null
-      } satisfies McpCallEvent)
+      if (hasListener) {
+        this.emit('call', {
+          serverId: id,
+          tool: name,
+          source,
+          ok: false,
+          durationMs: Date.now() - t0,
+          argsPreview: summarizeMcpArgs(args),
+          resultPreview: null,
+          error: summarizeMcpError(e),
+          traceId,
+          protocolVersion: this.runtimes.get(id)?.protocolVersion ?? null
+        } satisfies McpCallEvent)
+      }
       throw e
     }
   }
 
-  /** 真正的工具调用（含 HTTP 断线重连重试一次） */
+  /** 调用入口：统一拦截 MRTR 中间结果，不因调用方是否订阅事件而分叉 */
   async invokeTool(id: string, name: string, args: Record<string,unknown>): Promise<unknown> {
+    const raw = await this.invokeToolRaw(id, name, args)
+    // U-09 剩余档（SEP-2322 MRTR）：resultType==='input_required' 是中间结果——本端不支持
+    // 自动应答（sampling/elicitation/roots），不能把半成品透传给 LLM。转成可行动的人话错误；
+    // server 存活，连接状态不变。
+    if (resolveResultType(raw) === 'input_required') {
+      throw new McpInputRequiredError(inputRequestKindsOf(raw))
+    }
+    return raw
+  }
+
+  /** 真正的工具调用（含 HTTP 断线重连重试一次） */
+  private async invokeToolRaw(id: string, name: string, args: Record<string,unknown>): Promise<unknown> {
     const entry = this.runtimes.get(id)
     if (!entry || !entry.client || entry.status !== 'running') {
       throw new Error('MCP Server 未运行')
@@ -1193,6 +1212,16 @@ export class McpManager extends EventEmitter {
     const normalizedTools = exposed.map((t, i) =>
       this.normalizeMcpTool(t, i, serverId, trustReadOnly)
     )
+    // 指纹与 outputSchemaHashes 均以工具名为键：同名工具会让后者悄悄覆盖前者，
+    // 定义变更对账与工具 id 唯一性都失效，因此在外部协议边界直接拒绝重复名。
+    const names = new Set<string>()
+    for (const t of normalizedTools) {
+      const key = t.remoteName ?? t.name
+      if (names.has(key)) {
+        throw new Error(`MCP Server 返回重复工具名 ${key}，指纹对账无法保证唯一性，已拒绝启动`)
+      }
+      names.add(key)
+    }
     // U-02 残余：outputSchema 只进定义指纹（不进 LLM 上下文），这里按工具收出 sha256 哈希。
     // 未声明/非对象 → 无条目（指纹 payload 里以 null 参与，与"显式空对象"区分开）；
     // 序列化超限拒绝启动——截断会让指纹对截断点之后的变化失明，口径同 inputSchema。
@@ -1323,7 +1352,9 @@ export class McpManager extends EventEmitter {
           // start 内部已 emit error；这里再落一行日志，否则重启链在 main.log 里完全静默
           log.warn(`自动重启失败: ${id}`, errMsg(e))
         })
-      if (inflight) void inflight.finally(reboot)
+      // 用 then(onFulfilled, onRejected) 而非 finally：finally 会派生出一条同样 reject 的新 Promise，
+      // 这里 void 丢弃后就是主进程未处理 Promise 拒绝（握手期崩溃时必现）。
+      if (inflight) void inflight.then(reboot, reboot)
       else void reboot()
       return
     }
