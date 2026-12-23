@@ -4140,6 +4140,7 @@ export const IPC = {
   NOTES_UPDATE: 'notes:update',
   NOTES_DELETE: 'notes:delete',
   NOTES_SEARCH: 'notes:search',
+  NOTES_EXPORT: 'notes:export',
 
   // ---------- 提示词片段 ----------
   SNIPPETS_LIST: 'snippets:list',

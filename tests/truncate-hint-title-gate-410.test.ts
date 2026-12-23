@@ -292,7 +292,10 @@ describe('§410 闸门：truncate 位上的整句说明必须带 title', () => {
     //   总数 115→116、纯数据 93→94，其余三桶不变。
     // 翻译模块深化：历史行补「服务商 · 模型」与术语行改 flex 列，净增 1 处数据截断（均补 title
     //   ＝ hover 展开原文）⇒ 总数 116→117、纯数据 94→95，其余三桶不变。
-    ).toBe('117/8/4/4/14/95')
+    // V4-Iter-526 笔记模块改进（新范围，台账无单独条目）：标签筛选条新增 1 颗纯数据 truncate 位
+    //   `<button className="... truncate max-w-[120px]" title={tag}>#{tag}</button>`——裁的是标签值、
+    //   自带 title（tooltip 与正文同源）⇒ 总数 117→118、纯数据 95→96，其余三桶不变。
+    ).toBe('118/8/4/4/14/96')
   })
 
   it('名单等式：4 颗「整句说明挂在 truncate 且没 title」逐颗认身份，多一颗少一颗都红', () => {
@@ -437,7 +440,9 @@ describe('§410 闸门：truncate 位上的整句说明必须带 title', () => {
     // 规划 P2（030c8385）：计划卡头 p.goal 摘要位（纯数据，已补 title={p.goal}）⇒ 90→91。
     // 知识库导入进度与文件夹来源（589391dc）：导入进度条标题位与来源路径位（均自带 title）⇒ 91→93。
     // §437 本轮文件变更面板的路径位（title={c.path}，裁的是路径值）⇒ 93→94。
-    expect(dataSites.length, `纯数据位现数 ${dataSites.length}＝裁的是文件名／标题这类值`).toBe(95)
+    // V4-Iter-526 笔记模块改进（新范围，台账无单独条目）：标签筛选条新增 1 颗纯数据 truncate 位
+    //   （裁的是标签值、自带 title={tag}）⇒ 94→95→现数 96（与四桶守恒同一颗）。
+    expect(dataSites.length, `纯数据位现数 ${dataSites.length}＝裁的是文件名／标题这类值`).toBe(96)
     // 混合位里最像"句子被连坐"的一档：字典句 ≥10 字（这些将来要单独判，本枚只列不判）
     const longish = mixedSites.filter((r) => r.maxZh >= 10).map((r) => `${r.file}:${r.line}(${r.maxZh}字)`)
     expect(longish.join(' '), `混合位里字典句 ≥10 字的现数：${longish.join(' ')}`).toBe(

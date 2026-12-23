@@ -3445,6 +3445,16 @@ export const zh = {
   'notes.deleteFail': '删除失败：{e}',
   'notes.pinFail': '置顶失败：{e}',
   'notes.gone': '这条笔记已经不在了',
+  'notes.allTags': '全部标签',
+  'notes.conflict': '这条笔记已在其他位置更新，请重新加载后再编辑',
+  'notes.reload': '重新加载',
+  'notes.reloadFail': '重新加载失败：{e}',
+  'notes.exportMd': '导出 .md',
+  'notes.exportDone': '已导出到 {path}',
+  'notes.exportFail': '导出失败：{e}',
+  'notes.preview': '预览',
+  'notes.edit': '编辑',
+  'notes.tagOverflow': '标签最多 {max} 个、每个不超过 {len} 字，超出部分已忽略',
 
   // ── 翻译模块 ──
   'translate.run': '翻译',

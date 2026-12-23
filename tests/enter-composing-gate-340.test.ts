@@ -113,16 +113,18 @@ describe('② 全仓现数与两桶身份证', () => {
   const freeText = sites.filter((s) => !s.secret)
   const secret = sites.filter((s) => s.secret)
 
-  it(`Enter 提交点总数＝33（口令 12＋自由文本 21）——新增提交点必须先进这张表`, () => {
+  it(`Enter 提交点总数＝34（口令 12＋自由文本 22）——新增提交点必须先进这张表`, () => {
     // 终端工作目录输入框（TerminalModule applyCwd）是新增的自由文本提交点，已判 isComposing。
     // dc0852e9 删除「编辑后重发」⇒ MessageBubble 的 onResend/setEditing 提交点退场，22→21。
     // 长图导出宽度（SettingsModule commitExportImageWidth，type=number）新增 1 处口令与数字桶 ⇒ 11→12。
-    expect(sites.length).toBe(33)
+    // V4-Iter-526 笔记模块改进（新范围，台账无单独条目）：列表标签筛选 span 补键盘 Enter/Space 激活
+    //   （role=button），已判 isComposing ⇒ 自由文本 21→22、总数 33→34。
+    expect(sites.length).toBe(34)
     expect(secret.length).toBe(12)
-    expect(freeText.length).toBe(21)
+    expect(freeText.length).toBe(22)
   })
 
-  it('一个不漏（§341 起两桶并一条判据）：33 个提交点每个都得判 isComposing', () => {
+  it('一个不漏（§341 起两桶并一条判据）：34 个提交点每个都得判 isComposing', () => {
     const missing = sites.filter((s) => !s.hasComposing).map((s) => `${s.file} → ${s.calls}`)
     expect(missing, `这些输入框按 Enter 会把输入法组字中的半截句子交出去：\n${missing.join('\n')}`).toEqual([])
   })
@@ -144,6 +146,7 @@ describe('② 全仓现数与两桶身份证', () => {
       'modules/knowledge/KnowledgeModule.tsx::handleSearch',
       'modules/knowledge/KnowledgeModule.tsx::submit',
       'modules/knowledge/KnowledgeModule.tsx::submit',
+      'modules/notes/NotesModule.tsx::setActiveTag',
       'modules/settings/SettingsModule.tsx::save',
       'modules/settings/UserMemoryPanel.tsx::add',
       'modules/settings/UserMemoryPanel.tsx::saveEdit,setEditingId',

@@ -4,6 +4,13 @@
 // 编辑器自动保存（防抖 500ms）。
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Note } from '../../../../shared/types'
+import {
+  NOTE_MAX_CONTENT_CHARS,
+  NOTE_MAX_TAGS,
+  NOTE_MAX_TAG_CHARS,
+  NOTE_MAX_TITLE_CHARS,
+  IPC_NOTE_CONFLICT
+} from '../../../../shared/schemas/notes'
 import { useI18n } from '../../i18n'
 import { errText } from '../../utils/error'
 // §332：这一屏改前一个信封判据都没有（只 import 了留痕那一条）——safeHandle 的失败是 resolve 的值，
@@ -12,6 +19,7 @@ import { hasIpcFailed, isIpcFail, ipcFailureText, logIpcError } from '../../util
 import type { IpcFailureInput } from '../../utils/ipc'
 import { useTransientNotice } from '../../hooks/useTransientNotice'
 import { useConfirm } from '../../components/ConfirmDialog'
+import { Markdown } from '../chat/Markdown'
 
 interface NoteDraft {
   title: string
@@ -34,15 +42,43 @@ function withIpcTimeout<T>(p: Promise<T>): Promise<T> {
   return Promise.race([p, timeout]).finally(() => clearTimeout(timer))
 }
 
+/** 把逗号分隔的原始标签串解析为去重后的标签数组；超出数量/单标签长度上限时标记 overflow */
+function parseTags(raw: string): { tags: string[]; overflow: boolean } {
+  const seen = new Set<string>()
+  const tags: string[] = []
+  let overflow = false
+  for (const part of raw.split(',')) {
+    const tag = part.trim()
+    if (!tag) continue
+    if (tag.length > NOTE_MAX_TAG_CHARS || tags.length >= NOTE_MAX_TAGS || seen.has(tag)) {
+      overflow = true
+      continue
+    }
+    seen.add(tag)
+    tags.push(tag)
+  }
+  return { tags, overflow }
+}
+
 export const NotesModule: React.FC = () => {
   const { t } = useI18n()
   const [notes, setNotes] = useState<Note[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
   const [keyword, setKeyword] = useState('')
+  /** 左侧按标签筛选（null＝不筛） */
+  const [activeTag, setActiveTag] = useState<string | null>(null)
+  /** 编辑器预览态：只读渲染 Markdown，不写库 */
+  const [preview, setPreview] = useState(false)
   const [draft, setDraft] = useState<NoteDraft>({ title: '', content: '', tags: [], pinned: false })
+  /** 标签框的原始输入：不直接从 draft.tags 反推，否则用户敲进逗号就被 split+join 吞掉 */
+  const [tagInput, setTagInput] = useState('')
   const [saving, setSaving] = useState(false)
   const [creating, setCreating] = useState(false)
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null)
+  /** 持久的未保存/失败提示：4 秒 toast 消失后用户仍得看见"没存上" */
+  const [saveError, setSaveError] = useState<string | null>(null)
+  /** 乐观并发冲突时记下笔记 id，供「重新加载」按钮使用 */
+  const [conflictId, setConflictId] = useState<string | null>(null)
   const [loadError, setLoadError] = useState(false)
   // §311：`load(kw)` 是 async——连着敲两个关键词时前一行那一发可能后到，于是上一次搜索的结果挂在
   // 当前输入框的关键词下面（那一发若是失败还会把新关键词的结果整张清空＋报「读不到」）。
@@ -53,10 +89,22 @@ export const NotesModule: React.FC = () => {
   const { confirm, dialog } = useConfirm()
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   /** 防抖里还没落盘的那一发（切笔记/卸载时要立即补发，不能只 clearTimeout 丢字） */
-  const pendingSaveRef = useRef<{ noteId: string; draft: NoteDraft } | null>(null)
+  const pendingSaveRef = useRef<{
+    noteId: string
+    draft: NoteDraft
+  } | null>(null)
   /** 当前激活笔记 id 的同步镜像：切走后迟到的保存回包不该把时间戳写到新笔记头上 */
   const activeIdRef = useRef<string | null>(null)
   activeIdRef.current = activeId
+  /** 草稿的同步镜像：置顶失败回滚前核对用户是否已改过置顶态 */
+  const draftRef = useRef(draft)
+  draftRef.current = draft
+  /** 写入串行链：置顶与自动保存都排在同一条链上，避免两发并发互相覆盖 */
+  const saveChainRef = useRef<Promise<void>>(Promise.resolve())
+  /** 串行链上尚未收尾的写入数：为 0 时新写入立即同步起跑 */
+  const saveChainPendingRef = useRef(0)
+  /** 每条笔记已知的库里 updatedAt（乐观并发基准）：写入真正起跑时再取，串行链上后一发能拿到前一发的新值 */
+  const baseUpdatedAtMapRef = useRef<Map<string, number>>(new Map())
   const mountedRef = useRef(true)
 
   const active = useMemo(() => notes.find((n) => n.id === activeId) ?? null, [notes, activeId])
@@ -128,57 +176,104 @@ export const NotesModule: React.FC = () => {
     // 防抖窗口内切笔记：先把 pending 的那一发补发掉（用 pending 里记的旧 noteId），别只 clearTimeout
     flushPendingSaveRef.current?.()
     if (active) {
-      setDraft({
+      const loaded: NoteDraft = {
         title: active.title,
         content: active.content,
         tags: active.tags,
         pinned: active.pinned
-      })
+      }
+      setDraft(loaded)
+      setTagInput(active.tags.join(', '))
       setLastSavedAt(active.updatedAt)
+      baseUpdatedAtMapRef.current.set(active.id, active.updatedAt)
     } else {
       setDraft({ title: '', content: '', tags: [], pinned: false })
+      setTagInput('')
       setLastSavedAt(null)
     }
+    setSaveError(null)
+    setConflictId(null)
+    setPreview(false)
     // 只在"换了一条笔记"时重建草稿：故依赖 activeId，而不是派生出来的那个对象
   }, [activeId])
 
-  /** 真正发一发 updateNote（定时到点、切笔记/卸载补发都走这里） */
-  const doSave = useCallback(
-    async (noteId: string, next: NoteDraft) => {
-      if (mountedRef.current) setSaving(true)
-      try {
-        const updated = await withIpcTimeout(
-          window.pocketai.updateNote(noteId, {
-            title: next.title,
-            content: next.content,
-            tags: next.tags,
-            pinned: next.pinned
-          })
-        )
-        if (!mountedRef.current) return
-        // §332：自动保存那一发有三张到货——成功记录／`null`（笔记不在了）／safeHandle 折出的 `{ok:false}`。
-        // 改前只有 `if (updated)` 一个真值判断：失败对象是真值 ⇒ 走成功支，屏上「上次保存」被写成
-        // `fmtTime(undefined)`＝**NaN-NaN-NaN NaN:NaN**，而列表里那条还是旧内容（用户以为存上了）。
-        // 触发最经常的一张：正文超 100_000 字符（`schemas/notes.ts` 的 NOTE_MAX_CONTENT_CHARS）被 zod 整条拒，
-        // 而这一屏的 textarea 没有任何限长文案。失败就说不建成的原因，时间戳与列表都不动。
-        if (isIpcFail(updated)) {
-          flash(false, noteFailText(updated, 'notes.saveFail'))
-          return
+  /** 真正发一发 updateNote（定时到点、切笔记/卸载补发、置顶都走这里）；全局串行避免并发覆盖 */
+  const writeNote = useCallback(
+    (noteId: string, next: NoteDraft, failKey: string): Promise<boolean> => {
+      const run = async (): Promise<boolean> => {
+        if (mountedRef.current) setSaving(true)
+        try {
+          // 基准在真正起跑时读：排在串行链上的前一发写完会先把新 updatedAt 记进来
+          const baseUpdatedAt = baseUpdatedAtMapRef.current.get(noteId)
+          const updated = await withIpcTimeout(
+            window.pocketai.updateNote(noteId, {
+              title: next.title,
+              content: next.content,
+              tags: next.tags,
+              pinned: next.pinned,
+              ...(baseUpdatedAt !== undefined ? { expectedUpdatedAt: baseUpdatedAt } : {})
+            })
+          )
+          if (!mountedRef.current) return true
+          // §332：自动保存那一发有三张到货——成功记录／`null`（笔记不在了）／safeHandle 折出的 `{ok:false}`。
+          // 改前只有 `if (updated)` 一个真值判断：失败对象是真值 ⇒ 走成功支，屏上「上次保存」被写成
+          // `fmtTime(undefined)`＝**NaN-NaN-NaN NaN:NaN**，而列表里那条还是旧内容（用户以为存上了）。
+          // 失败保留持久提示，让 4s toast 消失后仍看得见"没存上"。
+          if (isIpcFail(updated)) {
+            const conflict = updated.ipcCode === IPC_NOTE_CONFLICT
+            const msg = conflict ? t('notes.conflict') : noteFailText(updated, failKey)
+            if (activeIdRef.current === noteId) {
+              setSaveError(msg)
+              setConflictId(conflict ? noteId : null)
+            }
+            flash(false, msg)
+            return false
+          }
+          if (!updated) {
+            // §332：第三种到货——这条笔记在别处被删了（`note.repo.ts:90`）。改前 `if (updated)` 静默跳过
+            // ＝"看着还在编辑，其实每 500ms 白写一发、一个字都落不了库"，屏上连一句都没有
+            if (activeIdRef.current === noteId) {
+              setSaveError(t('notes.gone'))
+              setConflictId(null)
+            }
+            flash(false, t('notes.gone'))
+            return false
+          }
+          if (activeIdRef.current === noteId) {
+            setSaveError(null)
+            setConflictId(null)
+          }
+          baseUpdatedAtMapRef.current.set(noteId, updated.updatedAt)
+          // 已经切到别的笔记了：只更新列表里的那条，别把时间戳写到新笔记头上
+          if (activeIdRef.current === noteId) setLastSavedAt(updated.updatedAt)
+          setNotes((prev) => prev.map((n) => (n.id === updated.id ? updated : n)))
+          return true
+        } catch (e) {
+          if (mountedRef.current) {
+            const msg = noteErrorText(e, failKey)
+            if (activeIdRef.current === noteId) {
+              setSaveError(msg)
+              setConflictId(null)
+            }
+            flash(false, msg)
+          }
+          return false
+        } finally {
+          if (mountedRef.current) setSaving(false)
         }
-        if (!updated) {
-          // §332：第三种到货——这条笔记在别处被删了（`note.repo.ts:90`）。改前 `if (updated)` 静默跳过
-          // ＝"看着还在编辑，其实每 500ms 白写一发、一个字都落不了库"，屏上连一句都没有
-          flash(false, t('notes.gone'))
-          return
-        }
-        // 已经切到别的笔记了：只更新列表里的那条，别把时间戳写到新笔记头上
-        if (activeIdRef.current === noteId) setLastSavedAt(updated.updatedAt)
-        setNotes((prev) => prev.map((n) => (n.id === updated.id ? updated : n)))
-      } catch (e) {
-        if (mountedRef.current) flash(false, noteErrorText(e, 'notes.saveFail'))
-      } finally {
-        if (mountedRef.current) setSaving(false)
       }
+      // 排到串行链末尾：置顶与自动保存不会两发同时在库里互相覆盖；
+      // 链空闲时立即同步起跑（卸载/切笔记补发那一发不能等微任务，否则组件卸载后没人等它）
+      const immediate = saveChainPendingRef.current === 0
+      saveChainPendingRef.current += 1
+      const task = immediate ? run() : saveChainRef.current.then(run, run)
+      saveChainRef.current = task.finally(() => {
+        saveChainPendingRef.current -= 1
+      }).then(
+        () => undefined,
+        () => undefined
+      )
+      return task
     },
     [flash, noteErrorText, noteFailText, t]
   )
@@ -191,8 +286,8 @@ export const NotesModule: React.FC = () => {
       clearTimeout(saveTimerRef.current)
       saveTimerRef.current = null
     }
-    void doSave(p.noteId, p.draft)
-  }, [doSave])
+    void writeNote(p.noteId, p.draft, 'notes.saveFail')
+  }, [writeNote])
 
   // 供 effect 调用（避免把 flushPendingSave 放进 [activeId] 依赖导致每次保存都重跑草稿重建）
   const flushPendingSaveRef = useRef(flushPendingSave)
@@ -215,10 +310,10 @@ export const NotesModule: React.FC = () => {
         saveTimerRef.current = null
         const p = pendingSaveRef.current
         pendingSaveRef.current = null
-        if (p) void doSave(p.noteId, p.draft)
+        if (p) void writeNote(p.noteId, p.draft, 'notes.saveFail')
       }, AUTO_SAVE_DELAY)
     },
-    [doSave]
+    [writeNote]
   )
 
   const handleNew = async () => {
@@ -269,44 +364,107 @@ export const NotesModule: React.FC = () => {
 
   const handleTogglePin = async () => {
     if (!active) return
-    const nextPinned = !draft.pinned
-    const next = { ...draft, pinned: nextPinned }
+    const noteId = active.id
+    const prevPinned = draftRef.current.pinned
+    const nextPinned = !prevPinned
+    const next: NoteDraft = { ...draftRef.current, pinned: nextPinned }
     setDraft(next)
+    // 置顶这一发带上整份草稿并排进写入串行链，同时取消防抖里那发旧 pinned 的自动保存：
+    // 改前置顶只发 `{pinned}`、与防抖里的全量草稿并发，谁后到谁覆盖，图钉会莫名其妙弹回
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current)
+      saveTimerRef.current = null
+    }
+    pendingSaveRef.current = null
+    const ok = await writeNote(noteId, next, 'notes.pinFail')
+    if (!ok) {
+      // 置顶是"先改屏再落库"的乐观改动 ⇒ 失败退回原样（仅当仍停在这条笔记、期间没再改置顶态）
+      if (activeIdRef.current === noteId && draftRef.current.pinned === nextPinned) {
+        setDraft((d) => ({ ...d, pinned: prevPinned }))
+      }
+      return
+    }
+    setNotes((prev) => {
+      const list = [...prev]
+      list.sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.updatedAt - a.updatedAt)
+      return list
+    })
+  }
+
+  const handleReloadNote = async (noteId: string) => {
     try {
-      const updated = await withIpcTimeout(
-        window.pocketai.updateNote(active.id, { pinned: nextPinned })
-      )
-      if (isIpcFail(updated)) {
-        // 置顶是"先改屏再落库"的乐观改动 ⇒ 失败必须把那颗图钉退回原样（同下面 catch 那一支），
-        // 否则屏上钉着、库里没钉；改前这个失败对象还会被当记录写进列表（同样当场崩屏）
-        setDraft((d) => ({ ...d, pinned: !nextPinned }))
-        flash(false, noteFailText(updated, 'notes.pinFail'))
+      const fresh = await withIpcTimeout(window.pocketai.getNote(noteId))
+      if (isIpcFail(fresh)) {
+        flash(false, noteFailText(fresh, 'notes.reloadFail'))
         return
       }
-      if (!updated) {
-        // §332：第三种到货——那条笔记已经不在了（`note.repo.ts:90`）；退回乐观改动并明说，不静默
-        setDraft((d) => ({ ...d, pinned: !nextPinned }))
+      if (!fresh) {
+        setNotes((prev) => prev.filter((n) => n.id !== noteId))
+        if (activeIdRef.current === noteId) setActiveId(null)
         flash(false, t('notes.gone'))
         return
       }
-      setNotes((prev) => {
-        const list = prev.map((n) => (n.id === updated.id ? updated : n))
-        // 置顶状态变化可能影响排序，但列表由 load 负责排序，这里手动重排
-        list.sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.updatedAt - a.updatedAt)
-        return list
-      })
+      setNotes((prev) => prev.map((n) => (n.id === fresh.id ? fresh : n)))
+      if (activeIdRef.current === noteId) {
+        setDraft({
+          title: fresh.title,
+          content: fresh.content,
+          tags: fresh.tags,
+          pinned: fresh.pinned
+        })
+        setTagInput(fresh.tags.join(', '))
+        setLastSavedAt(fresh.updatedAt)
+        baseUpdatedAtMapRef.current.set(fresh.id, fresh.updatedAt)
+        setSaveError(null)
+        setConflictId(null)
+      }
     } catch (e) {
-      // 失败则回退置顶态
-      setDraft((d) => ({ ...d, pinned: !nextPinned }))
-      flash(false, noteErrorText(e, 'notes.pinFail'))
+      flash(false, noteErrorText(e, 'notes.reloadFail'))
+    }
+  }
+
+  const handleExport = async () => {
+    if (!active) return
+    try {
+      const res = await withIpcTimeout(window.pocketai.exportNote(active.id))
+      if (hasIpcFailed(res)) {
+        flash(false, noteFailText(res, 'notes.exportFail'))
+        return
+      }
+      if (res.canceled) return
+      flash(true, t('notes.exportDone', { path: res.path ?? '' }))
+    } catch (e) {
+      flash(false, noteErrorText(e, 'notes.exportFail'))
     }
   }
 
   const onDraftChange = (patch: Partial<NoteDraft>) => {
     const next = { ...draft, ...patch }
+    // 超长粘贴/输入前端截断：zod 的上限在后端整条拒，前端先挡住才不会出现"看着改了其实没存"
+    if (next.title.length > NOTE_MAX_TITLE_CHARS) next.title = next.title.slice(0, NOTE_MAX_TITLE_CHARS)
+    if (next.content.length > NOTE_MAX_CONTENT_CHARS) {
+      next.content = next.content.slice(0, NOTE_MAX_CONTENT_CHARS)
+    }
     setDraft(next)
     if (activeId) scheduleSave(activeId, next)
   }
+
+  const handleTagInput = (raw: string) => {
+    setTagInput(raw)
+    onDraftChange({ tags: parseTags(raw).tags })
+  }
+
+  const tagParse = useMemo(() => parseTags(tagInput), [tagInput])
+  const allTags = useMemo(() => {
+    const set = new Set<string>()
+    for (const n of notes) for (const tag of n.tags) set.add(tag)
+    return [...set].sort()
+  }, [notes])
+  const visibleNotes = useMemo(
+    () => (activeTag ? notes.filter((n) => n.tags.includes(activeTag)) : notes),
+    [notes, activeTag]
+  )
+  const contentNearLimit = draft.content.length > NOTE_MAX_CONTENT_CHARS * 0.9
 
   const fmtTime = (ms: number) => {
     const d = new Date(ms)
@@ -322,7 +480,7 @@ export const NotesModule: React.FC = () => {
           <button
             className="w-full btn-primary text-xs py-1.5 disabled:opacity-50"
             onClick={handleNew}
-            disabled={creating || loadError}
+            disabled={creating}
           >
             {creating ? t('notes.creating') : `+ ${t('notes.new')}`}
           </button>
@@ -330,8 +488,39 @@ export const NotesModule: React.FC = () => {
             className="input text-xs py-1"
             placeholder={t('notes.searchPlaceholder')}
             value={keyword}
-            onChange={(e) => setKeyword(e.target.value)}
+            onChange={(e) => {
+              setKeyword(e.target.value)
+              setActiveTag(null)
+            }}
           />
+          {allTags.length > 0 && (
+            <div className="flex flex-wrap gap-1">
+              <button
+                className={`text-[10px] px-1.5 py-0.5 rounded border ${
+                  activeTag === null
+                    ? 'bg-[var(--color-surface-hover)] border-[var(--color-border)] text-[var(--color-text)]'
+                    : 'border-[var(--color-border)] text-[var(--color-text-muted)]'
+                }`}
+                onClick={() => setActiveTag(null)}
+              >
+                {t('notes.allTags')}
+              </button>
+              {allTags.map((tag) => (
+                <button
+                  key={tag}
+                  className={`text-[10px] px-1.5 py-0.5 rounded border truncate max-w-[120px] ${
+                    activeTag === tag
+                      ? 'bg-[var(--color-surface-hover)] border-[var(--color-border)] text-[var(--color-text)]'
+                      : 'border-[var(--color-border)] text-[var(--color-text-muted)]'
+                  }`}
+                  onClick={() => setActiveTag(activeTag === tag ? null : tag)}
+                  title={tag}
+                >
+                  #{tag}
+                </button>
+              ))}
+            </div>
+          )}
           {notice && (
             <div
               className={`text-[11px] px-2 py-1 rounded break-words ${
@@ -352,12 +541,12 @@ export const NotesModule: React.FC = () => {
                 {t('notes.retry')}
               </button>
             </div>
-          ) : notes.length === 0 ? (
+          ) : visibleNotes.length === 0 ? (
             <div className="p-4 text-xs text-center text-[var(--color-text-muted)]">
-              {keyword ? t('notes.noMatch') : t('notes.empty')}
+              {keyword || activeTag ? t('notes.noMatch') : t('notes.empty')}
             </div>
           ) : (
-            notes.map((n) => (
+            visibleNotes.map((n) => (
               <button
                 key={n.id}
                 onClick={() => setActiveId(n.id)}
@@ -379,7 +568,21 @@ export const NotesModule: React.FC = () => {
                     {n.tags.slice(0, 3).map((tag) => (
                       <span
                         key={tag}
-                        className="text-[9px] px-1 rounded bg-[var(--color-sidebar)] border border-[var(--color-border)] text-[var(--color-text-muted)]"
+                        role="button"
+                        tabIndex={0}
+                        onClick={(ev) => {
+                          ev.stopPropagation()
+                          setActiveTag(activeTag === tag ? null : tag)
+                        }}
+                        onKeyDown={(ev) => {
+                          if (ev.nativeEvent.isComposing) return
+                          if (ev.key === 'Enter' || ev.key === ' ') {
+                            ev.preventDefault()
+                            ev.stopPropagation()
+                            setActiveTag(activeTag === tag ? null : tag)
+                          }
+                        }}
+                        className="text-[9px] px-1 rounded bg-[var(--color-sidebar)] border border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-text)] cursor-pointer"
                       >
                         {tag}
                       </span>
@@ -392,8 +595,16 @@ export const NotesModule: React.FC = () => {
         </div>
       </div>
 
-      {/* 右侧编辑器 */}
-      <div className="flex-1 flex flex-col min-w-0">
+      {/* 右侧编辑器：Ctrl/Cmd+S 立即落盘（不等 500ms 防抖） */}
+      <div
+        className="flex-1 flex flex-col min-w-0"
+        onKeyDown={(e) => {
+          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+            e.preventDefault()
+            flushPendingSave()
+          }
+        }}
+      >
         {active ? (
           <>
             <div className="flex items-center gap-2 px-4 py-2 border-b border-[var(--color-border)]">
@@ -403,6 +614,8 @@ export const NotesModule: React.FC = () => {
                   draft.pinned ? 'text-[var(--color-warning)]' : 'text-[var(--color-text-muted)] hover:text-[var(--color-text)]'
                 }`}
                 title={t('notes.pin')}
+                aria-label={t('notes.pin')}
+                aria-pressed={draft.pinned}
               >
                 📌
               </button>
@@ -415,12 +628,42 @@ export const NotesModule: React.FC = () => {
               </span>
               <div className="flex-1" />
               <button
+                onClick={() => setPreview((p) => !p)}
+                className="text-xs text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+                title={preview ? t('notes.edit') : t('notes.preview')}
+                aria-pressed={preview}
+              >
+                {preview ? t('notes.edit') : t('notes.preview')}
+              </button>
+              <button
+                onClick={handleExport}
+                className="text-xs text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+                title={t('notes.exportMd')}
+              >
+                {t('notes.exportMd')}
+              </button>
+              <button
                 onClick={handleDelete}
                 className="text-xs text-[var(--color-danger)] hover:opacity-80"
+                aria-label={t('common.delete')}
               >
                 🗑 {t('common.delete')}
               </button>
             </div>
+
+            {saveError && (
+              <div className="mx-4 mt-2 px-3 py-1.5 rounded text-[11px] flex items-center gap-2 bg-[var(--color-danger-bg)] text-[var(--color-danger)]">
+                <span className="flex-1 break-words">{saveError}</span>
+                {conflictId === active.id && (
+                  <button
+                    className="btn-ghost text-[11px] py-0.5 shrink-0"
+                    onClick={() => handleReloadNote(active.id)}
+                  >
+                    {t('notes.reload')}
+                  </button>
+                )}
+              </div>
+            )}
 
             <div className="flex-1 overflow-y-auto p-4 space-y-3">
               <input
@@ -428,33 +671,54 @@ export const NotesModule: React.FC = () => {
                 value={draft.title}
                 onChange={(e) => onDraftChange({ title: e.target.value })}
                 placeholder={t('notes.titlePlaceholder')}
+                maxLength={NOTE_MAX_TITLE_CHARS}
               />
-              <textarea
-                className="w-full flex-1 min-h-[60vh] resize-none bg-transparent outline-none text-sm leading-relaxed text-[var(--color-text)]"
-                value={draft.content}
-                onChange={(e) => onDraftChange({ content: e.target.value })}
-                placeholder={t('notes.contentPlaceholder')}
-                spellCheck={false}
-              />
+              {preview ? (
+                draft.content.trim() ? (
+                  <div className="min-h-[60vh]">
+                    <Markdown content={draft.content} />
+                  </div>
+                ) : (
+                  <div className="text-xs text-[var(--color-text-muted)]">{t('notes.emptyContent')}</div>
+                )
+              ) : (
+                <textarea
+                  className="w-full flex-1 min-h-[60vh] resize-none bg-transparent outline-none text-sm leading-relaxed text-[var(--color-text)]"
+                  value={draft.content}
+                  onChange={(e) => onDraftChange({ content: e.target.value })}
+                  placeholder={t('notes.contentPlaceholder')}
+                  spellCheck={false}
+                  maxLength={NOTE_MAX_CONTENT_CHARS}
+                />
+              )}
             </div>
 
-            <div className="px-4 py-2 border-t border-[var(--color-border)]">
+            <div className="px-4 py-2 border-t border-[var(--color-border)] space-y-1">
               <div className="flex items-center gap-2">
                 <span className="text-xs text-[var(--color-text-muted)] shrink-0">{t('notes.tags')}</span>
                 <input
                   className="input text-xs py-1 flex-1"
-                  value={draft.tags.join(', ')}
-                  onChange={(e) =>
-                    onDraftChange({
-                      tags: e.target.value
-                        .split(',')
-                        .map((s) => s.trim())
-                        .filter(Boolean)
-                    })
-                  }
+                  value={tagInput}
+                  onChange={(e) => handleTagInput(e.target.value)}
                   placeholder={t('notes.tagsPlaceholder')}
                 />
+                {contentNearLimit && (
+                  <span
+                    className={`text-[10px] shrink-0 ${
+                      draft.content.length >= NOTE_MAX_CONTENT_CHARS
+                        ? 'text-[var(--color-danger)]'
+                        : 'text-[var(--color-text-muted)]'
+                    }`}
+                  >
+                    {draft.content.length.toLocaleString()} / {NOTE_MAX_CONTENT_CHARS.toLocaleString()}
+                  </span>
+                )}
               </div>
+              {tagParse.overflow && (
+                <div className="text-[10px] text-[var(--color-warning)]">
+                  {t('notes.tagOverflow', { max: NOTE_MAX_TAGS, len: NOTE_MAX_TAG_CHARS })}
+                </div>
+              )}
             </div>
           </>
         ) : (

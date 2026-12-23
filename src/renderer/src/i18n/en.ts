@@ -3451,6 +3451,16 @@ export const en = {
   'notes.deleteFail': 'Delete failed: {e}',
   'notes.pinFail': 'Pin failed: {e}',
   'notes.gone': 'This note no longer exists',
+  'notes.allTags': 'All tags',
+  'notes.conflict': 'This note was updated elsewhere. Reload before editing.',
+  'notes.reload': 'Reload',
+  'notes.reloadFail': 'Reload failed: {e}',
+  'notes.exportMd': 'Export .md',
+  'notes.exportDone': 'Exported to {path}',
+  'notes.exportFail': 'Export failed: {e}',
+  'notes.preview': 'Preview',
+  'notes.edit': 'Edit',
+  'notes.tagOverflow': 'Up to {max} tags, each at most {len} characters. Extra entries were ignored.',
 
   // ── Translate module ──
   'translate.run': 'Translate',

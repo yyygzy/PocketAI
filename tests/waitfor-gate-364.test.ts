@@ -649,6 +649,9 @@ describe('§364 闸门：waitFor 的门不许等 A、断言却读 B（屏）', (
       //   在选中笔记那一刻就已存在、拿它当门会在到货前就放行＝假通过；唯一可观测的是「保存中…」的
       //   **在场→退场**过渡 ⇒ 第一颗等它上屏（在飞那一帧）、第二颗等它退场（到货），两段缺一不可。
       'tests/renderer-notes-332.test.tsx': 11,
+      // V4-Iter-526 笔记模块改进（新范围，台账无单独条目）：5 颗门均等本文件桩/回包落地后再读同一屏（标签提交、
+      // Ctrl+S 落盘、冲突重新加载两段、loadError 新建），存在型；上限＝现数 5，不留余量。
+      'tests/renderer-notes-improve.test.tsx': 5,
       'tests/renderer-ollama-decision.test.tsx': 6,
       'tests/renderer-ollama-context.test.tsx': 6,
       'tests/renderer-ollama-panel-liveness-380.test.tsx': 8,
@@ -804,7 +807,10 @@ describe('§364 闸门：waitFor 的门不许等 A、断言却读 B（屏）', (
       // 补登记（工具面治理批发现）：门等 `listConversations` 第二发真的发出（调用计数），
       // 紧随却断言「来自会话」不在场；会话读不到时产品根本不画指向 ⇒ 门放行时即便响应未落地
       // 只会漏报（假绿），不会假红。
-      'tests/user-memory-panel-provenance.test.tsx:69 -> :70'
+      'tests/user-memory-panel-provenance.test.tsx:69 -> :70',
+      // V4-Iter-526 笔记冲突恢复（新范围）：门等 getNote 回读回包落地（「服务端新版」已上屏），紧随断言
+      // 「重新加载」按钮消失；门放行时新内容必已上屏、错误条已被清，读的是落地后的帧，有牙。
+      'tests/renderer-notes-improve.test.tsx:143 -> :148'
     ]
     // 比对用整串而非数组：数组的 diff 只印第一颗漂的，剩下几颗得跑好几趟才看得见（本批就撞过）
     const now = ALL.absenceOnly.map(where).sort()

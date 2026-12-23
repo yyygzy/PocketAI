@@ -22,7 +22,10 @@ export function createNotesFilesApi(IPC: typeof import('../../shared/types').IPC
       ipcRenderer.invoke(IPC.NOTES_CREATE, input),
     updateNote: (
       id: string,
-      patch: Partial<Pick<Note, 'title' | 'content' | 'pinned'>> & { tags?: string[] }
+      patch: Partial<Pick<Note, 'title' | 'content' | 'pinned'>> & {
+        tags?: string[]
+        expectedUpdatedAt?: number
+      }
     ): Promise<Note | null | { ok: false; error: string; ipcCode?: string; ipcArgs?: string }> =>
       ipcRenderer.invoke(IPC.NOTES_UPDATE, id, patch),
     deleteNote: (
@@ -33,6 +36,10 @@ export function createNotesFilesApi(IPC: typeof import('../../shared/types').IPC
       keyword: string
     ): Promise<Note[] | { ok: false; error: string; ipcCode?: string; ipcArgs?: string }> =>
       ipcRenderer.invoke(IPC.NOTES_SEARCH, keyword),
+    exportNote: (
+      id: string
+    ): Promise<{ ok: boolean; canceled?: boolean; path?: string; error?: string }> =>
+      ipcRenderer.invoke(IPC.NOTES_EXPORT, id),
 
     // ---------- 提示词片段 ----------
     listPromptSnippets: (): Promise<PromptSnippetRecord[]> => ipcRenderer.invoke(IPC.SNIPPETS_LIST),

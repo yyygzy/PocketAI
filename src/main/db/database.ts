@@ -2426,6 +2426,36 @@ const MIGRATIONS: Migration[] = [
       DELETE FROM messages_fts
         WHERE message_id IN (SELECT id FROM messages WHERE status IS NULL OR status <> 'done');
     `
+  },
+  {
+    version: 106,
+    name: 'notes_fts_search',
+    // 笔记搜索 FTS5 预筛表：存 title/content/tags 的 cjk_spaced 展开文本，
+    // 与转义 LIKE 复核配合加速纯中文子串搜索；触发器随 notes 增删改同步。
+    up: `
+      CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(
+        body,
+        tokenize='unicode61'
+      );
+
+      CREATE TRIGGER IF NOT EXISTS notes_fts_ai AFTER INSERT ON notes BEGIN
+        INSERT INTO notes_fts(rowid, body)
+          VALUES (new.rowid, cjk_spaced(new.title || ' ' || new.content || ' ' || new.tags));
+      END;
+
+      CREATE TRIGGER IF NOT EXISTS notes_fts_ad AFTER DELETE ON notes BEGIN
+        DELETE FROM notes_fts WHERE rowid = old.rowid;
+      END;
+
+      CREATE TRIGGER IF NOT EXISTS notes_fts_au AFTER UPDATE OF title, content, tags ON notes BEGIN
+        DELETE FROM notes_fts WHERE rowid = old.rowid;
+        INSERT INTO notes_fts(rowid, body)
+          VALUES (new.rowid, cjk_spaced(new.title || ' ' || new.content || ' ' || new.tags));
+      END;
+
+      INSERT INTO notes_fts(rowid, body)
+        SELECT rowid, cjk_spaced(title || ' ' || content || ' ' || tags) FROM notes;
+    `
   }
 ]
 
