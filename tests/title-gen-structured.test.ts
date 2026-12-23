@@ -7,7 +7,9 @@ const H = vi.hoisted(() => ({
   calls: 0,
   renamed: [] as Array<{ id: string; title: string }>,
   broadcasts: [] as Array<{ channel: string; payload: unknown }>,
-  smartTitle: true
+  smartTitle: true,
+  titleDefault: true,
+  currentTitle: '新对话'
 }))
 
 vi.mock('../src/main/logger', () => ({
@@ -30,10 +32,11 @@ vi.mock('../src/main/providers/manager', () => ({
 
 vi.mock('../src/main/db/repositories/conversation.repo', () => ({
   conversationRepo: {
-    get: () => ({ titleDefault: true, title: '新对话' }),
+    get: () => ({ titleDefault: H.titleDefault, title: H.currentTitle }),
     setTitleDefault: () => {},
     rename: (id: string, title: string) => {
       H.renamed.push({ id, title })
+      H.currentTitle = title
     }
   }
 }))
@@ -78,6 +81,8 @@ beforeEach(() => {
   H.renamed = []
   H.broadcasts = []
   H.smartTitle = true
+  H.titleDefault = true
+  H.currentTitle = '新对话'
 })
 
 describe('title-gen 结构化契约接线', () => {

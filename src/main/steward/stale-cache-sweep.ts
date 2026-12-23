@@ -93,6 +93,13 @@ export function liveProfileRoot(): string {
 function isUnder(child: string, parent: string): boolean {
   const c = path.resolve(child)
   const p = path.resolve(parent)
+  // Windows 路径大小写不敏感：`C:\Users\…` 与 `c:\users\…` 指同一棵，
+  // 逐字符比较会把活根误判成"不在活根之下"，整机闲置超过 7 天就把活缓存当遗留删掉
+  if (process.platform === 'win32') {
+    const lc = c.toLowerCase()
+    const lp = p.toLowerCase()
+    return lc === lp || lc.startsWith(lp + path.sep)
+  }
   return c === p || c.startsWith(p + path.sep)
 }
 
@@ -143,7 +150,21 @@ export async function findStagingLeftovers(): Promise<string[]> {
       continue
     }
     for (const n of names) {
-      if (n.endsWith(STAGING_SUFFIX)) out.push(path.join(base, n))
+      if (!n.endsWith(STAGING_SUFFIX)) continue
+      const full = path.join(base, n)
+      // 只收真目录（不跟随符号链接）：普通文件若被当暂存目录，stage 会把它改名成
+      // `x.sweep-stale.sweep-stale`，而 removeTree 对非目录只会 readdir 失败 + rmdir 失败，
+      // 于是永远删不掉、每次启动再叠一层后缀
+      try {
+        const st = await fs.promises.lstat(full)
+        if (st.isSymbolicLink() || !st.isDirectory()) {
+          log.warn(`跳过非目录的暂存项：${full}`)
+          continue
+        }
+      } catch {
+        continue
+      }
+      out.push(full)
     }
   }
   return out

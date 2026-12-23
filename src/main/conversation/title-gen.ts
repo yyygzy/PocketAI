@@ -107,6 +107,9 @@ async function upgradeTitleWithLlm(args: FirstMessageTitleArgs, fallback: string
         : fallback
 
     if (title && title !== fallback) {
+      // 等待模型期间用户可能已手动改名或删掉会话：只有标题仍是本次落的截断标题才允许覆盖升级
+      const cur = conversationRepo.get(args.conversationId)
+      if (!cur || cur.title !== fallback) return
       conversationRepo.rename(args.conversationId, title)
       broadcast(IPC.CONVERSATION_TITLE_EVENT, { conversationId: args.conversationId, title })
     }

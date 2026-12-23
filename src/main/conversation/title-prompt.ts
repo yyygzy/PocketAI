@@ -14,14 +14,23 @@ export const TITLE_TIMEOUT_MS = 10_000
 /** 短标题输出预算：JSON 包装比纯文本多花约 10-15 token，预留 64 避免被截断 */
 export const TITLE_MAX_TOKENS = 64
 
+/** 按 UTF-16 码元截断到上限，但不切开代理对（emoji 落孤立半对会变乱码） */
+function sliceChars(s: string, max: number): string {
+  if (s.length <= max) return s
+  let end = max
+  const code = s.charCodeAt(end - 1)
+  if (code >= 0xd800 && code <= 0xdbff) end--
+  return s.slice(0, end)
+}
+
 /** 规则兜底标题：首条消息前 20 字，空内容回退占位标题 */
 export function fallbackTitle(userContent: string): string {
-  return userContent.slice(0, TITLE_MAX_LEN) || PLACEHOLDER_TITLE
+  return sliceChars(userContent, TITLE_MAX_LEN) || PLACEHOLDER_TITLE
 }
 
 /** 构造标题生成 prompt：要求短、同语言、无装饰，输出固定 JSON */
 export function buildTitlePrompt(userContent: string): string {
-  const input = userContent.slice(0, TITLE_INPUT_MAX)
+  const input = sliceChars(userContent, TITLE_INPUT_MAX)
   return [
     '请为下面这段用户发起的对话起一个简短标题，要求：',
     '1. 用与用户消息相同的语言；',
@@ -71,5 +80,5 @@ export function sanitizeTitle(raw: string, fallback: string): string {
   s = s.replace(TITLE_PREFIXES, '').trim()
   s = s.replace(/[。.！!？?…\s]+$/u, '').trim()
   if (!s) return fallback
-  return s.slice(0, MODEL_TITLE_MAX_LEN)
+  return sliceChars(s, MODEL_TITLE_MAX_LEN)
 }
