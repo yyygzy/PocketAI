@@ -100,6 +100,11 @@ export function sniffImageExt(buf: Buffer): '.png' | '.jpg' | '.webp' | '.gif' |
   return null
 }
 
+/** 兼容网关把 data URL 前缀塞进 b64_json：先剥前缀再按字节解码（此前会整段当 base64 解成乱码） */
+function stripB64DataUrl(raw: string): string {
+  return raw.replace(/^data:image\/[a-z0-9.+-]+;base64,/i, '').trim()
+}
+
 /** 拒绝下载内网/环回地址的图片链接（快速失败给出友好报错；逐跳 SSRF 防护由 safeFetch 统一执行） */
 export function isPrivateHostUrl(raw: string): boolean {
   try {
@@ -252,10 +257,11 @@ export async function runImageGenerate(payload: ImageGeneratePayload): Promise<I
     let buf: Buffer
     let ext: string
     if (result.b64) {
-      if (result.b64.length > (MAX_IMAGE_BYTES / 3) * 4 + 4) {
+      const b64 = stripB64DataUrl(result.b64)
+      if (b64.length > (MAX_IMAGE_BYTES / 3) * 4 + 4) {
         return { ok: false, error: '图片超过 20MB 上限' }
       }
-      buf = Buffer.from(result.b64, 'base64')
+      buf = Buffer.from(b64, 'base64')
       if (buf.length === 0 || buf.length > MAX_IMAGE_BYTES) {
         return { ok: false, error: '图片超过 20MB 上限或数据无效' }
       }
@@ -352,6 +358,8 @@ export function getImageFile(id: string): { ok: boolean; dataUrl?: string; error
     if (!rec) return { ok: false, error: '记录不存在' }
     const abs = resolveDataPath(rec.fileName)
     if (!fs.existsSync(abs)) return { ok: false, error: '图片文件已不存在' }
+    // 先 stat 判大小再读：磁盘上被换成超大文件时，不再整份读进内存后才拒绝
+    if (fs.statSync(abs).size > MAX_IMAGE_BYTES) return { ok: false, error: '图片超过 20MB 上限' }
     const buf = fs.readFileSync(abs)
     if (buf.length > MAX_IMAGE_BYTES) return { ok: false, error: '图片超过 20MB 上限' }
     const ext = path.extname(abs).toLowerCase()

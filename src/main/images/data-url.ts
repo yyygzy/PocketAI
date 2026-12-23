@@ -39,13 +39,34 @@ export function parseImageDataUrl(dataUrl: string, maxBytes: number = 12 * 1024 
   return { mime, ext: MIME_TO_EXT[mime] ?? 'png', buffer }
 }
 
+/** 按 UTF-16 码元截断到上限且不切开代理对（emoji 落孤立半对会变乱码） */
+function sliceSafe(s: string, max: number): string {
+  if (s.length <= max) return s
+  let end = max
+  if (end > 0) {
+    const code = s.charCodeAt(end - 1)
+    if (code >= 0xd800 && code <= 0xdbff) end -= 1
+  }
+  return s.slice(0, end)
+}
+
+/** Windows 保留设备名（另存默认文件名命中时系统会拒写，前置下划线规避） */
+const WINDOWS_RESERVED_RE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i
+
 /** 另存默认文件名：无扩展名时按 mime 补；去路径分隔防目录穿越（dialog 另给路径，但文件名会拼进默认值） */
 export function defaultImageFileName(name: string | undefined, ext: string): string {
   const base = (name ?? '').trim() || 'image'
-  const cleaned =
-    base
-      .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
-      .replace(/\.{2,}/g, '_') // 连续点（../ 残留）折成下划线，单个扩展名点保留
-      .slice(0, 120) || 'image'
-  return path.extname(cleaned) ? cleaned : `${cleaned}.${ext}`
+  const cleaned = base
+    .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
+    .replace(/\.{2,}/g, '_') // 连续点（../ 残留）折成下划线，单个扩展名点保留
+  // 曾经整体 slice(0,120)：长文件名会把 .png 截成 .p（另存出来成了未知扩展名），还可能切在 emoji 中间；
+  // 改为分「主名 + 扩展名」截断：保留完整短扩展名，只截主名，并清掉结尾的点/空格（Windows 不允许）
+  const rawExt = path.extname(cleaned)
+  const keepExt = rawExt.length > 1 && rawExt.length <= 16 && /^\.[A-Za-z0-9]+$/.test(rawExt)
+  let stem = (keepExt ? cleaned.slice(0, -rawExt.length) : cleaned).replace(/[. ]+$/g, '')
+  if (!stem) stem = 'image'
+  if (WINDOWS_RESERVED_RE.test(stem)) stem = `_${stem}`
+  const suffix = keepExt ? rawExt : ''
+  const out = `${sliceSafe(stem, Math.max(1, 120 - suffix.length))}${suffix}`
+  return path.extname(out) ? out : `${out}.${ext}`
 }
