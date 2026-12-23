@@ -449,6 +449,7 @@ class UpdateManager extends EventEmitter {
       this.busy = true
       this.error = undefined
       acquireKeepAwake()
+      let staged: string | undefined
       try {
         const asset = await fetchPortableAsset(this.newVersion)
         // 双重保险：即使 asset 对象被别处改写/反序列化污染，也必须过同一套来源校验
@@ -456,7 +457,7 @@ class UpdateManager extends EventEmitter {
         if (!assetUrl) throw new Error('安装包下载地址不是受信任的 GitHub HTTPS 地址')
         const dir = path.join(DATA_DIR, 'updates')
         fs.mkdirSync(dir, { recursive: true })
-        const staged = path.join(dir, `${asset.name}.${Date.now()}`)
+        staged = path.join(dir, `${asset.name}.${Date.now()}`)
         const version = this.newVersion
         const res = await safeFetch(assetUrl.toString(), {
           timeoutMs: 10 * 60 * 1000,
@@ -479,6 +480,9 @@ class UpdateManager extends EventEmitter {
         this.setStatus('downloaded', { newVersion: version })
         return { ok: true }
       } catch (e) {
+        // HTTP 非 200 / 大小或 SHA-256 不符时删掉未验暂存包，避免半包与未验 exe 累积
+        if (staged) fs.rmSync(staged, { force: true })
+        this.pendingPortable = undefined
         this.error = errMsg(e)
         this.setStatus('error', { error: this.error })
         return { ok: false, error: this.error }

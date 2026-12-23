@@ -225,6 +225,8 @@ export function registerConversationHandlers(): void {
       ]
     })
     if (canceled || !filePath) return { ok: true, canceled: true }
+    // 原生对话框期间可能触发自动锁屏：锁态下不写明文会话
+    if (lockService.getStatus().state === 'locked') return { ok: false, error: '应用已锁定，请解锁后重试' }
 
     const md = buildConversationMarkdown(conv, messages, assistant?.name ?? null)
     // 原子写：磁盘满/崩溃不会在用户选的位置留下半份 .md（§477）
@@ -247,6 +249,7 @@ export function registerConversationHandlers(): void {
       ]
     })
     if (canceled || !filePath) return { ok: true, canceled: true }
+    if (lockService.getStatus().state === 'locked') return { ok: false, error: '应用已锁定，请解锁后重试' }
 
     writeFileAtomicSync(filePath, html)
     return { ok: true, path: filePath }
@@ -262,6 +265,7 @@ export function registerConversationHandlers(): void {
       properties: ['openDirectory', 'createDirectory']
     })
     if (canceled || !filePaths?.[0]) return { ok: true, canceled: true }
+    if (lockService.getStatus().state === 'locked') return { ok: false, error: '应用已锁定，请解锁后重试' }
     const dir = filePaths[0]
 
     const finalNames = dedupeFileNames(files.map((f) => safeFileName(f.name)))
@@ -296,6 +300,7 @@ export function registerConversationHandlers(): void {
       ]
     })
     if (canceled || !filePath) return { ok: true, canceled: true }
+    if (lockService.getStatus().state === 'locked') return { ok: false, error: '应用已锁定，请解锁后重试' }
 
     writeFileAtomicSync(filePath, payload.content)
     return { ok: true, path: filePath }
@@ -350,9 +355,11 @@ export function registerConversationHandlers(): void {
       ]
     })
     if (canceled || !filePath) return { ok: true, canceled: true }
+    if (lockService.getStatus().state === 'locked') return { ok: false, error: '应用已锁定，请解锁后重试' }
 
     try {
       const pdf = await htmlToPdf(html)
+      if (lockService.getStatus().state === 'locked') return { ok: false, error: '应用已锁定，请解锁后重试' }
       writeFileAtomicSync(filePath, Buffer.from(pdf))
       return { ok: true, path: filePath }
     } catch (err) {
@@ -371,6 +378,7 @@ export function registerConversationHandlers(): void {
       properties: ['openDirectory', 'createDirectory']
     })
     if (canceled || !filePaths?.[0]) return { ok: true, canceled: true }
+    if (lockService.getStatus().state === 'locked') return { ok: false, error: '应用已锁定，请解锁后重试' }
     const dir = filePaths[0]
 
     const finalNames = dedupeFileNames(files.map((f) => safeFileName(f.name)))
@@ -380,6 +388,7 @@ export function registerConversationHandlers(): void {
     for (let i = 0; i < files.length; i++) {
       try {
         const pdf = await htmlToPdf(files[i]!.content)
+        if (lockService.getStatus().state === 'locked') return { ok: false, error: '应用已锁定，请解锁后重试' }
         writeFileAtomicSync(path.join(dir, finalNames[i]!), Buffer.from(pdf))
         count++
       } catch {

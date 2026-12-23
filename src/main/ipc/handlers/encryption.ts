@@ -736,6 +736,10 @@ export function registerEncryptionHandlers(): void {
       filters: [{ name: '文本文件', extensions: ['txt'] }]
     })
     if (canceled || !filePath) return { ok: true as const, canceled: true }
+    // 弹原生对话框期间可能触发自动超时锁屏，锁态下不得继续写明文恢复密钥
+    if (lockService.getStatus().state === 'locked') {
+      return { ok: false as const, error: '应用已锁定，请解锁后重试' }
+    }
     // 恢复密钥是"丢了就完蛋"的文件：原子写 + 0600，失败不许留半份
     writeFileAtomicSync(filePath, content, { mode: 0o600 })
     return { ok: true as const, path: filePath }

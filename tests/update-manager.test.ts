@@ -32,6 +32,9 @@ const mocks = vi.hoisted(() => ({
   autoEnabled: false,
   /** 许可证更新期是否已结束（停更不停用） */
   updatesExpired: false,
+  /** 便携版下载：故意写坏内容以触发 SHA-256 校验失败 */
+  corruptPortable: false,
+  stagedFiles: [] as string[],
   setAutoEnabledCalls: [] as boolean[],
   setAutoEnabledThrows: false,
   // autoUpdater 事件回调表（init 时注册）
@@ -66,6 +69,8 @@ const mocks = vi.hoisted(() => ({
     this.isPortable = false
     this.autoEnabled = false
     this.updatesExpired = false
+    this.corruptPortable = false
+    this.stagedFiles = []
     this.releaseTag = 'v1.2.7'
     this.releaseUrl = 'https://github.com/yyygzy/PocketAI/releases/tag/v1.2.7'
     this.setAutoEnabledCalls = []
@@ -202,10 +207,11 @@ vi.mock('../src/main/net/safe-fetch', () => ({
     // 全量并发时 Windows 对新建文件偶发 EPERM（杀软/句柄竞争），短重试即可消掉抖动。
     if (String(url).includes('/releases/download/')) {
       if (opts.sinkFile) {
+        mocks.stagedFiles.push(opts.sinkFile)
         let lastErr: unknown
         for (let i = 0; i < 5; i++) {
           try {
-            fs.writeFileSync(opts.sinkFile, 'fake-portable-pkg')
+            fs.writeFileSync(opts.sinkFile, mocks.corruptPortable ? 'fake-portable-pkq' : 'fake-portable-pkg')
             lastErr = undefined
             break
           } catch (e) {
@@ -404,6 +410,26 @@ describe('check 检查更新', () => {
     }
     // 便携版绝不走 electron-updater
     expect(mocks.downloadCalls).toBe(0)
+  })
+
+  it('便携版校验失败：删掉未验暂存包且不留 pendingPortable', async () => {
+    goPackaged()
+    const real = Object.getOwnPropertyDescriptor(process, 'platform')!
+    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
+    mocks.isPortable = true
+    mocks.corruptPortable = true
+    mocks.releaseTag = 'v9.9.9'
+    emit('update-available', { version: '9.9.9' })
+    try {
+      const r = await updateManager.download()
+      expect(r.ok).toBe(false)
+      expect(r.error).toContain('SHA-256')
+      expect(updateManager.getStatusSnapshot().status).toBe('error')
+      expect(mocks.stagedFiles).toHaveLength(1)
+      expect(fs.existsSync(mocks.stagedFiles[0]!)).toBe(false)
+    } finally {
+      Object.defineProperty(process, 'platform', real)
+    }
   })
 
   it('打包环境上游抛错：收敛 {ok:false,error} 并置 error 状态', async () => {

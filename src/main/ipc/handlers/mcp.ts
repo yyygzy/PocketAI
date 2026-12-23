@@ -194,7 +194,9 @@ export function registerMcpHandlers(): void {
     if (canceled || filePaths.length === 0) return { ok: true as const, canceled: true as const }
     const inspected = await inspectMcpbFile(filePaths[0]!)
     // SEC-6：路径只留在主进程内存，渲染端拿一次性令牌走后续 install（体检-2026-12）
-    return inspected.ok ? { ...inspected, pathToken: issuePathToken(filePaths[0]!, 'mcpb.install') } : inspected
+    if (!inspected.ok) return inspected
+    const { path: _rawPath, ...preview } = inspected
+    return { ...preview, pathToken: issuePathToken(filePaths[0]!, 'mcpb.install') }
   })
 
   // U-06 拖入即安装：渲染层把 OS 拖入的 File 交给 preload，preload 用 webUtils.getPathForFile

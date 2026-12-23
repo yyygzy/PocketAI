@@ -38,10 +38,16 @@ export function installLockGate(): void {
   const rawHandle = ipcMain.handle.bind(ipcMain) as unknown as HandleFn
   ;(ipcMain as unknown as { handle: HandleFn }).handle = (channel, listener) => {
     rawHandle(channel, async (event, ...args) => {
-      if (lockService.getStatus().state === 'locked' && !LOCK_IPC_WHITELIST.has(channel)) {
+      const whitelisted = LOCK_IPC_WHITELIST.has(channel)
+      if (!whitelisted && lockService.getStatus().state === 'locked') {
         throw new Error('APP_LOCKED')
       }
-      return listener(event, ...args)
+      const result = await listener(event, ...args)
+      // 自动超时/手动锁屏可能在 await 期间生效：非白名单通道不许在锁态下把结果交还渲染端
+      if (!whitelisted && lockService.getStatus().state === 'locked') {
+        throw new Error('APP_LOCKED')
+      }
+      return result
     })
   }
 }

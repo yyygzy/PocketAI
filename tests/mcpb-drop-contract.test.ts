@@ -44,6 +44,13 @@ describe('U-06 拖入即安装：SEC-6 路径传递契约', () => {
     expect(handler).toMatch(/\{ \.\.\.preview, pathToken: issuePathToken\(real, 'mcpb\.install'\) \}/)
   })
 
+  it('选文件入口（MCP_MCPB_INSPECT）同样剥 path，不把本机路径回给渲染端', () => {
+    const dialogInspect = handler.slice(handler.indexOf('IPC.MCP_MCPB_INSPECT,'), handler.indexOf('IPC.MCP_MCPB_INSPECT_DROPPED'))
+    expect(dialogInspect).toMatch(/const \{ path: _rawPath, \.\.\.preview \} = inspected/)
+    expect(dialogInspect).toMatch(/\{ \.\.\.preview, pathToken: issuePathToken\(filePaths\[0\]!, 'mcpb\.install'\) \}/)
+    expect(dialogInspect).not.toMatch(/return inspected\.ok \? \{ \.\.\.inspected/)
+  })
+
   it('渲染层拖入只传 File 对象，不读路径 / 不读字节', () => {
     expect(modal).toMatch(/onDrop=\{\(e\) => void handleDrop\(e\)\}/)
     expect(modal).toMatch(/inspectDroppedMcpb\(file\)/)
