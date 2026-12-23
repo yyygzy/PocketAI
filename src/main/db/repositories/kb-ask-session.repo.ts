@@ -28,6 +28,12 @@ interface SessionRow {
 /** 跨库漫游行：会话元数据 + 所属库名（LEFT JOIN，库被删时 kb_name 为 null） */
 type RoamRow = SessionRow & { kb_name: string | null }
 
+/** LIKE 包含匹配的参数：把 `%` `_` 与转义符自身转义成字面量（配合 SQL 的 ESCAPE '\'），
+ *  否则用户搜 `100%`/`a_b` 会被当通配符，命中一堆毫不相干的会话 */
+function likeContains(kw: string): string {
+  return `%${kw.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
+}
+
 export const kbAskSessionRepo = {
   /** 新增或整行覆盖保存（渲染端持有全量 msgs，upsert 单写路径） */
   upsert(record: KbAskSessionRecord): void {
@@ -138,12 +144,12 @@ export const kbAskSessionRepo = {
   searchByKb(kbId: string, keyword: string): KbAskSessionMeta[] {
     const kw = keyword.trim()
     if (!kw) return this.listByKb(kbId)
-    const like = `%${kw}%`
+    const like = likeContains(kw)
     const rows = dbService
       .getHandle()
       .prepare(
         `SELECT * FROM kb_ask_sessions
-         WHERE kb_id=? AND (title LIKE ? OR messages_json LIKE ?)
+         WHERE kb_id=? AND (title LIKE ? ESCAPE '\\' OR messages_json LIKE ? ESCAPE '\\')
          ORDER BY updated_at DESC`
       )
       .all(kbId, like, like) as SessionRow[]
@@ -192,14 +198,14 @@ export const kbAskSessionRepo = {
   searchAll(keyword: string, limit: number): KbAskRoamItem[] {
     const kw = keyword.trim()
     if (!kw) return this.listAll(limit)
-    const like = `%${kw}%`
+    const like = likeContains(kw)
     const rows = dbService
       .getHandle()
       .prepare(
         `SELECT s.*, k.name AS kb_name
          FROM kb_ask_sessions s
          LEFT JOIN knowledge_bases k ON k.id = s.kb_id
-         WHERE s.title LIKE ? OR s.messages_json LIKE ?
+         WHERE s.title LIKE ? ESCAPE '\\' OR s.messages_json LIKE ? ESCAPE '\\'
          ORDER BY s.updated_at DESC
          LIMIT ?`
       )

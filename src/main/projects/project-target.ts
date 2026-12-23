@@ -203,7 +203,12 @@ export function cleanProjectName(raw: unknown): string {
     .replace(/\s+/g, ' ')
     .trim()
     .replace(/[. ]+$/g, '')
-  const clipped = Array.from(s).slice(0, MAX_PROJECT_NAME_CHARS).join('')
+  // 截断后再去一次尾部点/空格：截断点可能正好落在原串中段的 `. `，Windows 会吃掉尾随点/空格，
+  // 目录名就与库里记的 dirName 对不上（预览/撤销/导出按 dirName 找路径）
+  const clipped = Array.from(s)
+    .slice(0, MAX_PROJECT_NAME_CHARS)
+    .join('')
+    .replace(/[. ]+$/g, '')
   if (!clipped) return '未命名项目'
   return WINDOWS_RESERVED.test(clipped) || clipped.startsWith('.') ? `_${clipped}` : clipped
 }

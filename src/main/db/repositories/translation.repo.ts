@@ -84,6 +84,7 @@ export const translationRepo = {
       .prepare(
         `SELECT * FROM translations
          WHERE source_text = ? AND source_lang = ? AND target_lang = ? AND style = ?
+           AND TRIM(target_text) <> ''
          ORDER BY created_at DESC LIMIT 1`
       )
       .get(input.sourceText, input.sourceLang, input.targetLang, input.style) as

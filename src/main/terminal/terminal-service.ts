@@ -22,6 +22,7 @@ import { errMsg } from '../error'
 import { classifyTerminalCommand } from '../tools/shell-tools'
 import { getWorkspaceDir } from '../tools/fs-tools'
 import { capLogString } from '../security/log-redact'
+import { redactSecretsInText } from '../security/audit-redact'
 import { securityEventRepo } from '../db/repositories/security-event.repo'
 import { lockService } from '../lock/lock'
 import { APP_ROOT } from '../portable'
@@ -141,15 +142,15 @@ const MAX_AUDIT_CMD_CHARS = 500
  * 为什么留：终端 IPC 此前无审批也无审计，渲染层一旦被注入（XSS/供应链投毒）就等于完整 shell，
  * 出了事无从追溯。deny 拦截与已执行命令都记（kind 同为 terminal_command，拦截原因进 detail）。
  *
- * 脱敏与截断：命令文本可能携带内联凭据（curl -u user:pass 之类），走仓库既有的日志脱敏
- * 工具 log-redact 同口径处理——那边没有针对自由文本的值脱敏函数（redactSecretsInText 不存在），
- * 因此用其 capLogString 做「先截断」这一层；append 内部自带 fail-open（写失败只记日志不阻断），
- * 审计不可用不能把用户卡在终端外。
+ * 脱敏与截断：命令文本可能携带内联凭据（`Authorization: Bearer …`、`password=…`、`api_key=…`、
+ * 裸 `sk-…` 等），必须先经 `redactSecretsInText`（audit-redact，与诊断账本同一套规则）脱敏，
+ * 再用 `capLogString` 截断——顺序不能反：先截断会把密钥切成半截逃过正则、也把"已脱敏"变成假象。
+ * append 内部自带 fail-open（写失败只记日志不阻断），审计不可用不能把用户卡在终端外。
  *
  * kind 已由 securityEventRepo 的 SecurityEventKind 联合正式收编，无需断言绕过类型。
  */
 export function auditTerminalCommand(ownerId: number, raw: string, blocked: string | null): void {
-  const cmd = capLogString(String(raw ?? '').trim(), MAX_AUDIT_CMD_CHARS)
+  const cmd = capLogString(redactSecretsInText(String(raw ?? '').trim()), MAX_AUDIT_CMD_CHARS)
   securityEventRepo.append({
     kind: 'terminal_command',
     message: blocked ? `终端命令被安全策略拦截（${blocked}）：${cmd}` : `终端命令：${cmd}`,

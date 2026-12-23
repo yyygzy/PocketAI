@@ -339,6 +339,12 @@ export async function runTranslate(
 
     const finalContent = content.trim()
 
+    // 空响应（模型没吐出任何内容）按失败处理、且绝不写历史：
+    // 否则空 targetText 会落库，之后 reuseMemory 命中这条空记录直接返回空串并永远跳过模型。
+    if (!finalContent) {
+      return { ok: false, aborted: false, error: '模型未返回译文，请重试或更换模型' }
+    }
+
     // 仅成功完成时写历史；用户停止或请求失败不写
     translationRepo.historyAdd({
       sourceText: payload.text,
