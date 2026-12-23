@@ -51,6 +51,12 @@ vi.mock('node:fs', async () => {
     writeFileSync: (p: unknown): void => {
       H.written.push(String(p))
     },
+    // 原子写会先写临时文件再 rename 到目标：把记录里的临时路径换成正式路径，后续断言与旧口径等价
+    renameSync: (from: unknown, to: unknown): void => {
+      const i = H.written.indexOf(String(from))
+      if (i >= 0) H.written[i] = String(to)
+      else H.written.push(String(to))
+    },
     rmSync: (p: unknown): void => {
       if (H.rmThrows) {
         throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' })

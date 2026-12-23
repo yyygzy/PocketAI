@@ -104,7 +104,11 @@ function destroyWindow(): void {
 export function cut(s: string, max = MAX_RESULT_CHARS): string {
   if (s.length <= max) return s
   const suffix = `\n…（截断，共 ${s.length} 字符）`
-  return s.slice(0, Math.max(0, max - suffix.length)) + suffix
+  let end = Math.max(0, max - suffix.length)
+  // 截断点落在代理对高半区时退一位，避免切出孤立代理项（JSON/IPC 序列化会变乱码）
+  const code = s.charCodeAt(end - 1)
+  if (code >= 0xd800 && code <= 0xdbff) end--
+  return s.slice(0, end) + suffix
 }
 
 /**
@@ -123,6 +127,89 @@ export function tagSpecialValue(v: unknown): unknown {
   return v
 }
 
+/**
+ * 把执行结果序列化成 JSON 文本（同一份源码由 toString() 注入沙箱页面执行，必须无闭包）：
+ * - 环只按**祖先链**判定：数组里同一对象引用两次（DAG）照常展开，不再被误标 circular；
+ * - Map/Set/RegExp/TypedArray/DataView/ArrayBuffer/Error 显式 $type 标注（此前静默变 {} / 键值对象）；
+ * - undefined / NaN / Infinity / BigInt / function / symbol 沿用既有 $type 口径；
+ * - 超过 64 层标注 depth-limit，防深嵌套把页面栈打爆。
+ */
+export function serializeEvalResult(value: unknown): string {
+  const ancestors: object[] = []
+  const step = (v: unknown, depth: number): unknown => {
+    if (v === undefined) return { $type: 'undefined' }
+    if (typeof v === 'number') {
+      return Number.isFinite(v)
+        ? v
+        : { $type: Number.isNaN(v) ? 'NaN' : v > 0 ? 'Infinity' : '-Infinity' }
+    }
+    if (typeof v === 'bigint') return { $type: 'bigint', value: v.toString() }
+    if (typeof v === 'function') return { $type: 'function' }
+    if (typeof v === 'symbol') return { $type: 'symbol', value: String(v) }
+    if (v === null || typeof v !== 'object') return v
+    if (depth > 64) return { $type: 'depth-limit' }
+    const obj = v as Record<string, unknown>
+    const kind = Object.prototype.toString.call(v)
+    if (kind === '[object Date]') {
+      const t = (v as Date).getTime()
+      return Number.isFinite(t) ? (v as Date).toISOString() : { $type: 'date', value: 'Invalid Date' }
+    }
+    if (ancestors.indexOf(v) >= 0) return { $type: 'circular' }
+    ancestors.push(v)
+    try {
+      if (kind === '[object Map]') {
+        const entries: unknown[] = []
+        ;(v as Map<unknown, unknown>).forEach((val, key) => {
+          entries.push([step(key, depth + 1), step(val, depth + 1)])
+        })
+        return { $type: 'map', entries }
+      }
+      if (kind === '[object Set]') {
+        const values: unknown[] = []
+        ;(v as Set<unknown>).forEach((val) => {
+          values.push(step(val, depth + 1))
+        })
+        return { $type: 'set', values }
+      }
+      if (kind === '[object RegExp]') return { $type: 'regexp', value: String(v) }
+      if (kind === '[object ArrayBuffer]') {
+        return { $type: 'arraybuffer', bytes: (v as ArrayBuffer).byteLength }
+      }
+      if (kind === '[object DataView]') return { $type: 'dataview', bytes: (v as DataView).byteLength }
+      if (kind === '[object Promise]') return { $type: 'promise' }
+      if (kind === '[object WeakMap]') return { $type: 'weakmap' }
+      if (kind === '[object WeakSet]') return { $type: 'weakset' }
+      if (kind === '[object Error]') {
+        return {
+          $type: 'error',
+          name: String(obj.name ?? 'Error'),
+          message: String(obj.message ?? '')
+        }
+      }
+      if (ArrayBuffer.isView(v)) {
+        const name =
+          (v as { constructor?: { name?: string } }).constructor?.name ?? 'TypedArray'
+        return {
+          $type: 'typedarray',
+          name,
+          value: Array.from(v as unknown as ArrayLike<number>)
+        }
+      }
+      if (typeof obj.toJSON === 'function') {
+        return step((obj.toJSON as () => unknown)(), depth + 1)
+      }
+      if (Array.isArray(v)) return v.map((item) => step(item, depth + 1))
+      const out: Record<string, unknown> = {}
+      for (const k of Object.keys(obj)) out[k] = step(obj[k], depth + 1)
+      return out
+    } finally {
+      ancestors.pop()
+    }
+  }
+  const json = JSON.stringify(step(value, 0))
+  return json === undefined ? '{"$type":"undefined"}' : json
+}
+
 async function doRunEval(code: string, signal?: AbortSignal): Promise<string> {
   const src = String(code ?? '')
   if (!src.trim()) throw new Error('code 不能为空')
@@ -132,18 +219,10 @@ async function doRunEval(code: string, signal?: AbortSignal): Promise<string> {
   const pageScript = `(async () => {
     try {
       const __AsyncFunction = (async function () {}).constructor;
+      const __serialize = ${serializeEvalResult.toString()};
       const __fn = new __AsyncFunction(${JSON.stringify(src)});
       const __result = await __fn();
-      const __seen = new WeakSet();
-      const __tag = ${tagSpecialValue.toString()};
-      const __json = JSON.stringify(__result, (_k, v) => {
-        if (typeof v === 'object' && v !== null) {
-          if (__seen.has(v)) return { $type: 'circular' };
-          __seen.add(v);
-        }
-        return __tag(v);
-      });
-      return { ok: true, text: __json === undefined ? '{"$type":"undefined"}' : __json };
+      return { ok: true, text: __serialize(__result) };
     } catch (__err) {
       return { ok: false, error: String((__err && __err.message) || __err) };
     }

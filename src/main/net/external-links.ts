@@ -46,12 +46,50 @@ export function originOf(raw: string): string | null {
   }
 }
 
+/**
+ * 子 frame（应用工坊 / 产物预览 iframe）允许的导航目标：只能是内联文档。
+ * `sandbox="allow-scripts"` 不阻止 iframe 自导航，meta CSP 也不随新文档继承——
+ * 跳到远程页/本地文件后预览区会变脸，却仍挂着「已隔离」徽章，因此这里按白名单硬拒。
+ */
+export function isAllowedSubframeUrl(raw: string): boolean {
+  const u = String(raw ?? '')
+  return u === '' || u === 'about:srcdoc' || u === 'about:blank' || u.startsWith('data:')
+}
+
+interface FrameNavigateEvent {
+  preventDefault(): void
+}
+interface FrameNavigateDetails {
+  url?: string
+  isMainFrame?: boolean
+}
+
+/**
+ * 给 webContents 挂子 frame 导航守卫：只拦非主 frame 的越界导航（主 frame 有自己的
+ * will-navigate 口径）。Electron 44 的 will-frame-navigate 覆盖 iframe 自导航，而
+ * will-navigate 只报主 frame，挡不住应用工坊预览里的 location.href 外跳。
+ */
+function installSubframeNavigationGuard(webContents: Electron.WebContents): void {
+  const target = webContents as unknown as {
+    on: (event: string, listener: (e: FrameNavigateEvent, details?: FrameNavigateDetails) => void) => void
+  }
+  target.on('will-frame-navigate', (e, details) => {
+    if (!details || details.isMainFrame !== false) return
+    const url = String(details.url ?? '')
+    if (isAllowedSubframeUrl(url)) return
+    e.preventDefault()
+    log.warn(`阻止子 frame 导航到非内联页面: ${url}`)
+  })
+}
+
 /** BrowserWindow 标准挂载：应用内拒开新窗 + 禁止顶层跨源导航，合法外链跳系统浏览器 */
 export function denyNewWindows(webContents: Electron.WebContents): void {
   webContents.setWindowOpenHandler(({ url }) => {
     openExternalSecure(url)
     return { action: 'deny' }
   })
+
+  installSubframeNavigationGuard(webContents)
 
   webContents.on('will-navigate', (e, targetUrl) => {
     const currentUrl = webContents.getURL()

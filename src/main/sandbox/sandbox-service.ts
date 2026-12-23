@@ -8,6 +8,7 @@ import fs from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { DATA_DIR } from '../portable'
 import { assertWithinWorkspaceByRealpath } from '../tools/fs-tools'
+import { writeFileAtomicSync } from '../files/atomic-write'
 import { sandboxRepo } from '../db/repositories/sandbox.repo'
 import { errMsg } from '../error'
 import { createLogger } from '../logger'
@@ -90,7 +91,8 @@ export function createSandboxFile(
   const fileName = `${id}.html`
   fs.mkdirSync(sandboxDir(), { recursive: true })
   const htmlPath = resolveDataPath(`${SANDBOX_DIR_NAME}/${fileName}`)
-  fs.writeFileSync(htmlPath, content, 'utf8')
+  // 与图片/项目同一套原子写：磁盘满或进程中途被杀时不会留下半份 .html
+  writeFileAtomicSync(htmlPath, content)
   const meta: SandboxFileMeta = {
     id,
     name: cleanName(name),
