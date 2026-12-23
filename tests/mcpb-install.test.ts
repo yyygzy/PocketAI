@@ -364,3 +364,54 @@ describe('体检-2026-12：MCPB_INSTALL 只认 inspect 签发的一次性路径�
     expect(modal).not.toMatch(/installMcpb\(inspected\.path, values\)/)
   })
 })
+
+describe('体检-2026-12：包内同名/仅大小写不同条目拒绝（Windows 落盘互相覆盖）', () => {
+  it('bin/a.dll 与 bin/A.dll 同时存在 ⇒ 拒装且不落库', async () => {
+    const p = await writePkg('case-collision.mcpb', [
+      { name: 'manifest.json', data: manifestBuffer() },
+      { name: 'server/index.js', data: Buffer.from('console.log(1)') },
+      { name: 'bin/a.dll', data: Buffer.from('first') },
+      { name: 'bin/A.dll', data: Buffer.from('second') }
+    ])
+    const before = repoMock.records.length
+    const r = await installMcpbFile(p, { apiKey: 'k' })
+    expect(r.ok).toBe(false)
+    if (r.ok) return
+    expect(r.error).toMatch(/同名|大小写/)
+    expect(repoMock.records.length).toBe(before)
+  })
+
+  it('目录名仅大小写不同（Server/index.js vs server/index.js）同样拒装', async () => {
+    const p = await writePkg('case-dir-collision.mcpb', [
+      { name: 'manifest.json', data: manifestBuffer() },
+      { name: 'server/index.js', data: Buffer.from('console.log(1)') },
+      { name: 'Server/index.js', data: Buffer.from('console.log(2)') }
+    ])
+    const r = await installMcpbFile(p, { apiKey: 'k' })
+    expect(r.ok).toBe(false)
+    if (r.ok) return
+    expect(r.error).toMatch(/同名|大小写/)
+  })
+
+  it('完全重复的同名条目也拒装（既有开包层已拒「重复路径」）', async () => {
+    const p = await writePkg('dup-entry.mcpb', [
+      { name: 'manifest.json', data: manifestBuffer() },
+      { name: 'server/index.js', data: Buffer.from('console.log(1)') },
+      { name: 'server/index.js', data: Buffer.from('console.log(2)') }
+    ])
+    const r = await installMcpbFile(p, { apiKey: 'k' })
+    expect(r.ok).toBe(false)
+    if (r.ok) return
+    expect(r.error).toMatch(/重复路径|同名|大小写/)
+  })
+
+  it('反向对照：正常不冲突的包照常安装落库', async () => {
+    const p = await writePkg('case-ok.mcpb', [
+      { name: 'manifest.json', data: manifestBuffer() },
+      { name: 'server/index.js', data: Buffer.from('console.log(1)') },
+      { name: 'server/helper.js', data: Buffer.from('export {}') }
+    ])
+    const r = await installMcpbFile(p, { apiKey: 'k' })
+    expect(r.ok).toBe(true)
+  })
+})

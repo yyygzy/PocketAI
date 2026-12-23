@@ -216,11 +216,20 @@ export async function installMcpbFile(
     fs.mkdirSync(bundleDir, { recursive: true })
 
     let totalBytes = 0
+    // Windows 文件系统大小写不敏感（还忽略尾部点/空格）：`a.dll` 与 `A.dll` 是两个不同的 zip 条目
+    // 却落同一个磁盘文件，后写的静默覆盖先写的，哈希对账也能双双通过；同归一化键直接拒包
+    const seenRel = new Map<string, string>()
     for (const entry of zip.files) {
       if (entry.type === 'Directory') continue
       const rel = safeZipEntryRelPath(entry.path)
       // 签名信封是元数据，不落盘到解包目录
       if (rel === MCPB_SIGNATURE_FILE) continue
+      const relKey = rel.normalize('NFC').replace(/[. ]+$/g, '').toLowerCase()
+      const prev = seenRel.get(relKey)
+      if (prev !== undefined) {
+        throw new Error(`包内存在同名或仅大小写不同的条目，已拒绝: ${prev} 与 ${rel}`)
+      }
+      seenRel.set(relKey, rel)
       const target = path.resolve(bundleDir, rel)
       if (!target.startsWith(path.resolve(bundleDir) + path.sep)) {
         throw new Error(`entry 解析后越出解包目录，已拒绝: ${entry.path}`)
