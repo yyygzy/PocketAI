@@ -347,8 +347,9 @@ export class AnthropicNativeAdapter {
           const te = timers.timeoutError()
           if (te) throw te
           if (isAbortError(e) || e instanceof ProviderError) throw e
-          errors.push(errMsg(e))
-          continue
+          // 流已开始吐字/吐 tool_use，换 Key 重试会把已上屏增量再发一遍（与 OpenAI 兼容路径同口径：
+          // 一旦开始读流就不再切换 Key）；仅建连/响应头阶段的失败才走上面的轮换。
+          throw new ProviderError(`流式响应中断: ${errMsg(e)}`)
         }
         const toolCalls = finalizeToolCalls()
         if (toolCalls.length > 0) finishReason ??= 'tool_calls'

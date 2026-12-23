@@ -128,6 +128,8 @@ class ProviderManager {
           timeoutMs: 1500,
           allowPrivateOrigin: origin
         })
+        // 探测只需要状态码：未消费/未取消的 Response body 会占住底层连接造成句柄泄漏
+        await res.body?.cancel().catch(() => {})
         return res.status >= 200 && res.status < 300
       } finally {
         clearTimeout(timer)

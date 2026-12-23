@@ -535,54 +535,57 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
             flushToolCallDeltas()
             return { content: full, reasoning, toolCalls: finalizeToolCalls(toolCallByIndex), finishReason, usage }
           }
+          // 只吞 JSON.parse 的错（不完整片段），绝不能把下游 handlers 的异常当坏包吞掉：
+          // onDelta / onToolCallDelta 抛错若被当成"忽略不完整 JSON 片段"，流式输出会静默截断。
+          let json: StreamChunk
           try {
-            const json = JSON.parse(data) as StreamChunk
-            // token 用量：服务端通常在最后一个 chunk 返回 usage（可能无 choices）
-            const parsed = parseUsage(json.usage)
-            if (parsed) usage = parsed
-            const choice = json.choices?.[0]
-            if (!choice) continue
-            if (choice.finish_reason) {
-              finishReason = choice.finish_reason
-            }
-            const delta = choice.delta
-            if (!delta) continue
-
-            // 文本增量
-            const textDelta = delta.content
-            if (typeof textDelta === 'string' && textDelta.length > 0) {
-              full += textDelta
-              handlers.onDelta(textDelta)
-            }
-
-            // 推理/思考过程增量（部分模型如 qwen 会在 delta.reasoning_content 中返回）
-            const reasoningDelta = delta.reasoning_content
-            if (typeof reasoningDelta === 'string' && reasoningDelta.length > 0) {
-              reasoning += reasoningDelta
-              handlers.onReasoningDelta?.(reasoningDelta)
-            }
-
-            // tool_calls 增量聚合（OpenAI 把一次调用拆成多段发送）
-            const deltaToolCalls = delta.tool_calls
-            if (Array.isArray(deltaToolCalls)) {
-              for (const dtc of deltaToolCalls) {
-                const idx: number = typeof dtc.index === 'number' ? dtc.index : 0
-                let agg = toolCallByIndex.get(idx)
-                if (!agg) {
-                  agg = { index: idx, id: '', name: '', arguments: '' }
-                  toolCallByIndex.set(idx, agg)
-                }
-                if (dtc.id) agg.id = dtc.id
-                if (dtc.type) {
-                  // type 字段，OpenAI 通常为 'function'
-                }
-                if (dtc.function?.name) agg.name = agg.name + dtc.function.name
-                if (dtc.function?.arguments) agg.arguments = agg.arguments + dtc.function.arguments
-              }
-              flushToolCallDeltas()
-            }
+            json = JSON.parse(data) as StreamChunk
           } catch {
-            // 忽略不完整 JSON 片段
+            continue
+          }
+          // token 用量：服务端通常在最后一个 chunk 返回 usage（可能无 choices）
+          const parsed = parseUsage(json.usage)
+          if (parsed) usage = parsed
+          const choice = json.choices?.[0]
+          if (!choice) continue
+          if (choice.finish_reason) {
+            finishReason = choice.finish_reason
+          }
+          const delta = choice.delta
+          if (!delta) continue
+
+          // 文本增量
+          const textDelta = delta.content
+          if (typeof textDelta === 'string' && textDelta.length > 0) {
+            full += textDelta
+            handlers.onDelta(textDelta)
+          }
+
+          // 推理/思考过程增量（部分模型如 qwen 会在 delta.reasoning_content 中返回）
+          const reasoningDelta = delta.reasoning_content
+          if (typeof reasoningDelta === 'string' && reasoningDelta.length > 0) {
+            reasoning += reasoningDelta
+            handlers.onReasoningDelta?.(reasoningDelta)
+          }
+
+          // tool_calls 增量聚合（OpenAI 把一次调用拆成多段发送）
+          const deltaToolCalls = delta.tool_calls
+          if (Array.isArray(deltaToolCalls)) {
+            for (const dtc of deltaToolCalls) {
+              const idx: number = typeof dtc.index === 'number' ? dtc.index : 0
+              let agg = toolCallByIndex.get(idx)
+              if (!agg) {
+                agg = { index: idx, id: '', name: '', arguments: '' }
+                toolCallByIndex.set(idx, agg)
+              }
+              if (dtc.id) agg.id = dtc.id
+              if (dtc.type) {
+                // type 字段，OpenAI 通常为 'function'
+              }
+              if (dtc.function?.name) agg.name = agg.name + dtc.function.name
+              if (dtc.function?.arguments) agg.arguments = agg.arguments + dtc.function.arguments
+            }
+            flushToolCallDeltas()
           }
         }
       }
@@ -629,10 +632,28 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
           )
         }
         const json = (await res.json()) as EmbeddingsResponse
-        const data = json.data ?? []
-        // OpenAI 规范保证按 input 顺序返回，但保险起见按 index 排序
-        data.sort((a, b) => a.index - b.index)
-        return data.map((d) => d.embedding)
+        const data = Array.isArray(json.data) ? json.data : null
+        // 外部 API 边界：条目数、index 与向量元素都必须可校验，否则 undefined/空向量
+        // 会一路流进知识库索引并在写入/检索时以更难定位的方式炸掉
+        if (
+          !data ||
+          data.length !== texts.length ||
+          data.some(
+            (d) =>
+              !d ||
+              !Array.isArray(d.embedding) ||
+              d.embedding.length === 0 ||
+              d.embedding.some((v) => typeof v !== 'number')
+          )
+        ) {
+          throw new ProviderError(`向量化响应格式异常：期望 ${texts.length} 条非空数值向量`)
+        }
+        // OpenAI 规范保证按 input 顺序返回，但保险起见按 index 排序并核对对齐
+        const ordered = [...data].sort((a, b) => a.index - b.index)
+        if (ordered.some((d, i) => d.index !== i)) {
+          throw new ProviderError('向量化响应 index 与输入无法对齐')
+        }
+        return ordered.map((d) => d.embedding)
       } catch (e) {
         if (e instanceof ProviderError) throw e
         errors.push(errMsg(e))

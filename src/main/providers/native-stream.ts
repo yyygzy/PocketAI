@@ -124,7 +124,11 @@ export async function readSSE(
         if (!line.startsWith('data:')) continue
         const data = line.slice(5).trim()
         if (!data || data === '[DONE]') continue
-        if (onEvent(data) === true) return
+        if (onEvent(data) === true) {
+          // 提前结束（如收到 message_stop）要释放 reader，否则底层 HTTP 连接悬空
+          await reader.cancel().catch(() => {})
+          return
+        }
       }
     }
   } finally {

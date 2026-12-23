@@ -312,8 +312,8 @@ export class GeminiNativeAdapter {
           const te = timers.timeoutError()
           if (te) throw te
           if (isAbortError(e) || e instanceof ProviderError) throw e
-          errors.push(errMsg(e))
-          continue
+          // 已开始流式吐字/吐 functionCall，换 Key 重试会让已上屏增量重复；与 OpenAI 兼容路径同口径
+          throw new ProviderError(`流式响应中断: ${errMsg(e)}`)
         }
         if (toolCalls.length > 0 && !finishReason) finishReason = 'FUNCTION_CALL'
         return {
@@ -368,7 +368,11 @@ export class GeminiNativeAdapter {
           }
           const json = (await res.json()) as EmbedResponse
           const values = json.embedding?.values
-          vectors.push(Array.isArray(values) ? values.filter((v): v is number => typeof v === 'number') : [])
+          // 空向量 / 非数值元素会污染下游知识库索引（embedding 维度不一致），在外部响应边界直接拒绝
+          if (!Array.isArray(values) || values.length === 0 || values.some((v) => typeof v !== 'number')) {
+            throw new ProviderError(`向量化响应格式异常：第 ${texts.length} 条未返回非空数值向量`)
+          }
+          vectors.push(values as number[])
           succeeded = true
           lastError = undefined
           break
