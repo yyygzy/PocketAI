@@ -323,7 +323,14 @@ export function isTaskDue(
   return now - Math.max(...anchors) >= schedule.intervalHours * 3600 * 1000
 }
 
+/** 同一任务重入互斥：定时 tick 与「立即验证」可能并发，避免重复下载 500MB 备份与并发 scrypt */
+const runningTasks = new Set<string>()
+
 async function runTask(task: TaskDef): Promise<BackupVerifyRunResult> {
+  if (runningTasks.has(task.key)) {
+    return { status: 'skipped', reason: '任务正在执行' }
+  }
+  runningTasks.add(task.key)
   const at = Date.now()
   let ok = true
   let result: BackupVerifyRunResult | null = null
@@ -337,6 +344,7 @@ async function runTask(task: TaskDef): Promise<BackupVerifyRunResult> {
     result = { status: 'failed', reason }
     log.warn(`定时任务失败: ${task.name} - ${reason}`)
   } finally {
+    runningTasks.delete(task.key)
     try {
       // 三颗写在同一颗保护里（状态在前、flag 其次、时间戳最后）：任务跑一半时用户锁屏＝库关了，
       // 这里抛出的只能是"写不回"，绝不能顶掉任务原本的异常（日志上只剩「Database not opened」就查不到真因）。

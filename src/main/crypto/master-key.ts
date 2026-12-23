@@ -57,7 +57,14 @@ class MasterKeyManager {
       this.fixedFieldKey = deriveKeySync(FIXED_KEY_PASSWORD, FIXED_KEY_SALT, KDF_LEGACY).key
       this.unlocked = true
     }
-    // 'db' 模式：等待解锁窗口传入密码后调用 setKey()
+    // 'db' 模式：等待解锁窗口传入密码后调用 setKey()。
+    // 同时清掉 none/keychain 模式残留的字段密钥：否则锁屏后 getFieldKey() 仍可能拿到旧密钥。
+    else {
+      this.masterKey = null
+      this.keychainFieldKey = null
+      this.fixedFieldKey = null
+      this.unlocked = false
+    }
   }
 
   /**
@@ -70,6 +77,7 @@ class MasterKeyManager {
       // 空密码 = 禁用加密（与 init('none') 一致地恢复固定字段密钥）
       this.masterKey = null
       this.mode = 'none'
+      this.keychainFieldKey = null
       this.fixedFieldKey = deriveKeySync(FIXED_KEY_PASSWORD, FIXED_KEY_SALT, KDF_LEGACY).key
       this.unlocked = true
       return Buffer.alloc(32)
@@ -90,6 +98,9 @@ class MasterKeyManager {
   /** 设置 OS 钥匙串保护的字段密钥（DB 仍为 none 模式） */
   setKeychainKey(key: Buffer): void {
     if (key.length !== 32) throw new Error('字段密钥长度无效')
+    // DB 已切主密码加密时，字段密钥归主密码派生：不能清掉 masterKey（否则重开加密库失败），
+    // 也不能装钥匙串密钥（否则锁屏后 getFieldKey 会绕过主密钥）。
+    if (this.mode === 'db') return
     this.masterKey = null
     this.keychainFieldKey = key
     this.unlocked = true
@@ -105,7 +116,9 @@ class MasterKeyManager {
    *  none 模式的 fixedFieldKey 与 keychainFieldKey 保留以维持后台功能 */
   clear(): void {
     this.masterKey = null
-    this.unlocked = this.fixedFieldKey !== null || this.keychainFieldKey !== null
+    this.unlocked = this.mode === 'db'
+      ? false
+      : this.fixedFieldKey !== null || this.keychainFieldKey !== null
   }
 
   /** 是否已解锁 */
@@ -135,6 +148,8 @@ class MasterKeyManager {
    */
   getFieldKey(): Buffer {
     if (this.masterKey) return this.masterKey
+    // db 模式锁定期间不得退回 none/keychain 模式的遗留密钥，否则隐私锁形同虚设
+    if (this.mode === 'db') throw new Error('字段加密密钥不可用：加密模式已锁定')
     if (this.keychainFieldKey) return this.keychainFieldKey
     if (this.fixedFieldKey) return this.fixedFieldKey
     throw new Error('字段加密密钥不可用：加密模式已锁定')

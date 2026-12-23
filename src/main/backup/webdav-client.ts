@@ -103,7 +103,20 @@ export function assertDownloadSize(buf: Buffer): Buffer {
 
 export function remotePath(dir: string | undefined, filename: string): string {
   const prefix = dir ? dir.replace(/\/+$/, '') : ''
-  return prefix ? `${prefix}/${filename}` : filename
+  // uploadBuffer / downloadFile / deleteFile 都直接走这里（而非 fullRemotePath）：
+  // '..' 不经过校验时 WebDAV DELETE 会以 Depth: infinity 删掉上级集合，必须在拼接前统一挡住。
+  if (/^[/\\]/.test(filename)) throw new Error(`非法路径（绝对路径）: ${filename}`)
+  const stripped = filename.replace(/^\/+/, '')
+  // 先用原始段挡 '..'（归一化会把 'sub/../secret' 折叠成 'secret' 从而掩盖危险输入）
+  if (stripped.split('/').some((seg) => seg === '..')) {
+    throw new Error(`非法路径（.. 穿越）: ${filename}`)
+  }
+  const normalized = path.posix.normalize(stripped)
+  if (!normalized || normalized === '.' || path.posix.isAbsolute(normalized) || normalized.startsWith('..')) {
+    throw new Error(`非法路径（穿越或空名）: ${filename}`)
+  }
+  for (const seg of normalized.split('/').filter(Boolean)) validateRelPathSegment(seg, filename)
+  return prefix ? `${prefix}/${normalized}` : normalized
 }
 
 /**

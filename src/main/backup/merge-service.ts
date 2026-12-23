@@ -622,6 +622,45 @@ export function appendOnlyTable(
   return inserted
 }
 
+/** mcp_servers 删除会 ON DELETE CASCADE 抹掉 U-02 工具指纹/基线；快照后仅回填仍存在的 server */
+const MCP_CHILD_TABLES = ['mcp_tool_definitions', 'mcp_tool_definition_baselines'] as const
+
+function snapshotMcpChildren(
+  localDb: Database.Database
+): Array<{ table: string; cols: string[]; rows: Array<Record<string, unknown>> }> {
+  const snaps: Array<{ table: string; cols: string[]; rows: Array<Record<string, unknown>> }> = []
+  for (const table of MCP_CHILD_TABLES) {
+    const exists = localDb.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table)
+    if (!exists) continue
+    const cols = (localDb.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>)
+      .map((c) => c.name)
+    if (!cols.includes('server_id')) continue
+    snaps.push({
+      table,
+      cols,
+      rows: localDb.prepare(`SELECT ${cols.join(', ')} FROM ${table}`).all() as Array<Record<string, unknown>>
+    })
+  }
+  return snaps
+}
+
+function restoreMcpChildren(
+  localDb: Database.Database,
+  snaps: Array<{ table: string; cols: string[]; rows: Array<Record<string, unknown>> }>
+): void {
+  const alive = localDb.prepare('SELECT 1 FROM mcp_servers WHERE id = ?')
+  for (const snap of snaps) {
+    if (snap.rows.length === 0) continue
+    const insert = localDb.prepare(
+      `INSERT INTO ${snap.table} (${snap.cols.join(', ')}) VALUES (${snap.cols.map(() => '?').join(', ')})`
+    )
+    for (const row of snap.rows) {
+      if (!alive.get(row.server_id)) continue
+      insert.run(...snap.cols.map((c) => row[c] ?? null))
+    }
+  }
+}
+
 /** 云端覆盖配置类表 */
 export function overwriteTable(
   localDb: Database.Database,
@@ -653,6 +692,7 @@ export function overwriteTable(
 
   let count = 0
   const tx = localDb.transaction(() => {
+    const mcpChildren = table === 'mcp_servers' ? snapshotMcpChildren(localDb) : null
     localDb.prepare(`DELETE FROM ${table}`).run()
     if (cloudRows.length > 0) {
       const insertStmt = localDb.prepare(`INSERT INTO ${table} (${colList}) VALUES (${placeholders})`)
@@ -668,6 +708,7 @@ export function overwriteTable(
         count++
       }
     }
+    if (mcpChildren) restoreMcpChildren(localDb, mcpChildren)
   })
   tx()
   return count
