@@ -128,8 +128,9 @@ function validateRelPathSegment(seg: string, full: string): void {
   if (!seg) throw new Error(`非法路径（空段）: ${full}`)
   if (seg === '.') return
   if (seg === '..') throw new Error(`非法路径（.. 穿越）: ${full}`)
-  // 编码穿越攻击：%2e / %2E / %252e 等绕过简单字符串判断
-  if (/^%[23][eE]/.test(seg)) throw new Error(`非法路径（编码穿越）: ${full}`)
+  // 编码穿越：%2e（点）/%2f（斜杠）/%5c（反斜杠），任意位置 + 大小写 + 双编码 %252e 等；
+  // 此前只挡段首的 %2e/%3e，像 'a%2fb'（服务端解码成目录分隔）与 'x%252e%252e' 都能溜过去
+  if (/%((?:25)*)(?:2e|2f|5c)/i.test(seg)) throw new Error(`非法路径（编码穿越）: ${full}`)
   // 段内也不能包含 / 或 \ 等分隔符
   if (/[/\\]/.test(seg)) throw new Error(`非法路径（含分隔符）: ${full}`)
 }
@@ -200,11 +201,12 @@ export async function uploadBuffer(
 ): Promise<void> {
   const client = await buildClient(creds)
   assertUploadSize(data)
+  // 先校验路径拼接，再做 createDirectory 的远端副作用：此前非法文件名会在拒之前先打一发建目录请求
+  const p = remotePath(creds.directory, filename)
   // 确保远端目录存在
   if (creds.directory) {
     try { await client.createDirectory(creds.directory, { signal: timeoutSignal(TIMEOUT_LIGHT_MS) }) } catch { /* 已存在 */ }
   }
-  const p = remotePath(creds.directory, filename)
   await client.putFileContents(p, data, { overwrite: true, signal: timeoutSignal(TIMEOUT_TRANSFER_MS) })
 }
 
@@ -236,6 +238,9 @@ export function mtimeFromBackupName(name: string): number {
   const [, y, mo, d, hh, mm, ss, ms] = m
   const [Y, MO, D, H, MI, S] = [Number(y), Number(mo), Number(d), Number(hh ?? 0), Number(mm ?? 0), Number(ss ?? 0)]
   if (MO < 1 || MO > 12 || D < 1 || D > 31 || H > 23 || MI > 59 || S > 60) return NaN
+  // 月内天数校验：Date.UTC(2026,1,31) 会静默进位成 3 月 3 日（2 月 30/31、4 月 31 日、平年 2/29 都造出假时间）
+  const probe = new Date(Date.UTC(Y, MO - 1, D))
+  if (probe.getUTCFullYear() !== Y || probe.getUTCMonth() !== MO - 1 || probe.getUTCDate() !== D) return NaN
   return Date.UTC(Y, MO - 1, D, H, MI, S, Number((ms ?? '0').padEnd(3, '0')))
 }
 
@@ -326,12 +331,15 @@ export async function uploadRemoteBuffer(
 ): Promise<void> {
   const client = await buildClient(creds)
   assertUploadSize(data)
-  // 逐级创建目录：配置目录 → 相对路径上的各级子目录
+  // 先校验完整路径（.. 穿越 / 绝对路径 / 编码穿越全拒），再逐级建目录：
+  // 此前先拿未校验的 relName 去 createDirectory，`../evil/blob` 会在 putFileContents 报错前先发出建目录请求
+  const target = fullRemotePath(creds, relName)
+  const relNormalized = path.posix.normalize(relName.replace(/^\/+/, ''))
   const dirs: string[] = []
   if (creds.directory) dirs.push(creds.directory)
-  const slashIdx = relName.lastIndexOf('/')
+  const slashIdx = relNormalized.lastIndexOf('/')
   if (slashIdx >= 0) {
-    const subParts = relName.slice(0, slashIdx).split('/').filter(Boolean)
+    const subParts = relNormalized.slice(0, slashIdx).split('/').filter(Boolean)
     let acc = creds.directory ? creds.directory.replace(/\/+$/, '') : ''
     for (const part of subParts) {
       acc = acc ? `${acc}/${part}` : part
@@ -345,7 +353,7 @@ export async function uploadRemoteBuffer(
       /* 已存在 */
     }
   }
-  await client.putFileContents(fullRemotePath(creds, relName), data, {
+  await client.putFileContents(target, data, {
     overwrite: true,
     signal: timeoutSignal(TIMEOUT_TRANSFER_MS)
   })
