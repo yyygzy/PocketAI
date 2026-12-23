@@ -823,6 +823,8 @@ export const ja = {
   'agent.mcpbPick': '.mcpb ファイルを選択',
   'agent.mcpbInspecting': '読み込み中…',
   'agent.mcpbDropHint': 'または .mcpb ファイルをここにドロップ',
+  'agent.mcpbPanelDropHint': '離すと .mcpb バンドルを読み込みます（インストール前にプレビュー）',
+  'agent.mcpbDropWrong': '.mcpb バンドルファイルのみドロップできます',
   'agent.mcpbAuthor': '作者：{author}',
   'agent.mcpbPlatformMismatch': 'このパッケージは現在のプラットフォームをサポート対象に宣言していないため、導入できません。',
   'agent.mcpbUntrustedWarning': '出所不明のプラグインは、このマシンで動くサードパーティコードです。宣言されたツールや権限は自己申告にすぎず、実際の動作は保証されません。信頼できるソースのパッケージだけを導入してください。',

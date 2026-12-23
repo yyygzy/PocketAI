@@ -823,6 +823,8 @@ export const ko = {
   'agent.mcpbPick': '.mcpb 파일 선택',
   'agent.mcpbInspecting': '읽는 중…',
   'agent.mcpbDropHint': '또는 .mcpb 파일을 여기에 놓으세요',
+  'agent.mcpbPanelDropHint': '놓으면 .mcpb 번들을 읽습니다(설치 전 미리보기)',
+  'agent.mcpbDropWrong': '.mcpb 번들 파일만 끌어다 놓을 수 있습니다',
   'agent.mcpbAuthor': '작성자: {author}',
   'agent.mcpbPlatformMismatch': '이 패키지는 현재 플랫폼을 지원한다고 선언하지 않았으므로 설치할 수 없습니다.',
   'agent.mcpbUntrustedWarning': '출처를 알 수 없는 플러그인은 이 컴퓨터에서 실행되는 서드파티 코드입니다. 선언된 도구와 권한은 자기 신고일 뿐이며 실제 동작은 보장되지 않습니다. 신뢰할 수 있는 출처의 패키지만 설치하세요.',

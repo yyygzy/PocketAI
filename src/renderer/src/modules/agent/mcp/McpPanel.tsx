@@ -190,6 +190,10 @@ export const McpPanel: React.FC = () => {
   const [importOpen, setImportOpen] = useState(false)
   // U-06 批次①：.mcpb 插件包安装弹窗（与 JSON 导入并列的独立入口）
   const [mcpbOpen, setMcpbOpen] = useState(false)
+  // U-06 拖入即安装（面板级）：.mcpb 拖到面板任意处 → 直接开弹窗并自动读取预览确认
+  const [mcpbDropFile, setMcpbDropFile] = useState<File | null>(null)
+  const [mcpbDragOver, setMcpbDragOver] = useState(false)
+  const mcpbDragDepthRef = useRef(0)
   const [templatesOpen, setTemplatesOpen] = useState(false)
   const [catalogOpen, setCatalogOpen] = useState(false)
   // 高级控制台只留一个入口；能力中心复用同一份外壳（不另写工具勾选逻辑）
@@ -664,8 +668,60 @@ export const McpPanel: React.FC = () => {
     }
   }
 
+  /** 只接管文件拖拽（拖动文本进输入框不拦；无 types 的旧环境按文件拖拽处理） */
+  const isFileDrag = (e: React.DragEvent): boolean => {
+    const types = (e.dataTransfer as DataTransfer | null)?.types
+    return !types || Array.from(types).includes('Files')
+  }
+  const handlePanelDragEnter = (e: React.DragEvent) => {
+    if (!isFileDrag(e)) return
+    e.preventDefault()
+    mcpbDragDepthRef.current += 1
+    setMcpbDragOver(true)
+  }
+  const handlePanelDragOver = (e: React.DragEvent) => {
+    if (!isFileDrag(e)) return
+    e.preventDefault()
+  }
+  const handlePanelDragLeave = (e: React.DragEvent) => {
+    if (!isFileDrag(e)) return
+    e.preventDefault()
+    mcpbDragDepthRef.current = Math.max(0, mcpbDragDepthRef.current - 1)
+    if (mcpbDragDepthRef.current === 0) setMcpbDragOver(false)
+  }
+  const handlePanelDrop = (e: React.DragEvent) => {
+    if (!isFileDrag(e)) return
+    e.preventDefault()
+    mcpbDragDepthRef.current = 0
+    setMcpbDragOver(false)
+    const files = Array.from(e.dataTransfer.files ?? [])
+    if (files.length === 0) return
+    const mcpb = files.find((f) => f.name.toLowerCase().endsWith('.mcpb'))
+    if (!mcpb) {
+      toast.error(t('agent.mcpbDropWrong'))
+      return
+    }
+    // SEC-6：只传 OS 拖入的 File 对象（路径在 preload 用 webUtils 还原），不读路径/字节
+    setMcpbDropFile(mcpb)
+    setMcpbOpen(true)
+  }
+
   return (
-    <div className="flex gap-4 h-full">
+    <div
+      className="flex gap-4 h-full relative"
+      onDragEnter={handlePanelDragEnter}
+      onDragOver={handlePanelDragOver}
+      onDragLeave={handlePanelDragLeave}
+      onDrop={handlePanelDrop}
+    >
+      {mcpbDragOver && (
+        <div
+          className="absolute inset-0 z-40 flex items-center justify-center rounded-lg border-2 border-dashed border-[var(--color-accent)] bg-[var(--color-bg-elevated)]/85 pointer-events-none text-xs text-[var(--color-accent)]"
+          data-testid="mcp-mcpb-panel-drop"
+        >
+          {t('agent.mcpbPanelDropHint')}
+        </div>
+      )}
       {/* 左：列表（整列自身滚动：配置卡片增多后，卡片+列表作为一个整体滚动，
           不再单独给列表 flex-1 min-h-0——否则三张卡片自身就超过固定高度容器，
           列表被压到 0 后卡片仍溢出，画到下方区块上（重叠入侵）） */}
@@ -1362,7 +1418,12 @@ export const McpPanel: React.FC = () => {
       )}
       {mcpbOpen && (
         <McpMcpbModal
-          onClose={() => setMcpbOpen(false)}
+          droppedFile={mcpbDropFile}
+          onDropConsumed={() => setMcpbDropFile(null)}
+          onClose={() => {
+            setMcpbOpen(false)
+            setMcpbDropFile(null)
+          }}
           onInstalled={async () => {
             await load()
           }}

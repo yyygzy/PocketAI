@@ -181,6 +181,46 @@ describe('McpMcpbModal — 拖入即安装（U-06）', () => {
     resolveFirst(inspected())
     await waitFor(() => expect(dom.baseElement.querySelector('[data-testid="mcp-mcpb-preview"]')).toBeTruthy())
   })
+
+  it('多文件拖入时优先取 .mcpb（杂文件排前面不浪费一次拖入）', async () => {
+    const inspectDroppedMcpb = vi.fn(() => inspected())
+    stubPocketai({ inspectDroppedMcpb })
+    const dom = mountWithProviders(<McpMcpbModal onClose={() => {}} onInstalled={async () => {}} />)
+    const zone = dom.getByTestId('mcp-mcpb-dropzone')
+    const wrong = new File(['a'], 'readme.txt')
+    const good = new File(['b'], 'PROBE.MCPB')
+    fireEvent.drop(zone, { dataTransfer: { files: [wrong, good] } })
+    await waitFor(() => expect(dom.baseElement.querySelector('[data-testid="mcp-mcpb-preview"]')).toBeTruthy())
+    expect(inspectDroppedMcpb).toHaveBeenCalledWith(good)
+  })
+
+  it('面板级传入 droppedFile：挂载即自动 inspect，并通知父级清空一次', async () => {
+    const inspectDroppedMcpb = vi.fn(() => inspected())
+    const onDropConsumed = vi.fn()
+    stubPocketai({ inspectDroppedMcpb })
+    const file = new File(['x'], 'panel.mcpb')
+    const dom = mountWithProviders(
+      <McpMcpbModal
+        droppedFile={file}
+        onDropConsumed={onDropConsumed}
+        onClose={() => {}}
+        onInstalled={async () => {}}
+      />
+    )
+    await waitFor(() => expect(dom.baseElement.querySelector('[data-testid="mcp-mcpb-preview"]')).toBeTruthy())
+    expect(inspectDroppedMcpb).toHaveBeenCalledWith(file)
+    expect(onDropConsumed).toHaveBeenCalledTimes(1)
+  })
+
+  it('拖动文本（types 只有 text/plain）不被当成文件拖入，不触发 inspect', () => {
+    const inspectDroppedMcpb = vi.fn(() => inspected())
+    stubPocketai({ inspectDroppedMcpb })
+    const dom = mountWithProviders(<McpMcpbModal onClose={() => {}} onInstalled={async () => {}} />)
+    const zone = dom.getByTestId('mcp-mcpb-dropzone')
+    fireEvent.dragEnter(zone, { dataTransfer: { types: ['text/plain'] } })
+    fireEvent.drop(zone, { dataTransfer: { types: ['text/plain'], files: [new File(['t'], 'x.txt')] } })
+    expect(inspectDroppedMcpb).not.toHaveBeenCalled()
+  })
 })
 
 describe('McpMcpbModal — 选文件 → 安装 → 结果页', () => {

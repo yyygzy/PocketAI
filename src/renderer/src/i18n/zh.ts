@@ -851,6 +851,8 @@ export const zh = {
   'agent.mcpbPick': '选择 .mcpb 文件',
   'agent.mcpbInspecting': '读取中…',
   'agent.mcpbDropHint': '或将 .mcpb 文件拖到此处',
+  'agent.mcpbPanelDropHint': '松开以读取 .mcpb 插件包（先预览确认再安装）',
+  'agent.mcpbDropWrong': '仅支持拖入 .mcpb 插件包文件',
   'agent.mcpbAuthor': '作者：{author}',
   'agent.mcpbPlatformMismatch': '该包声明不包含当前平台，无法安装。',
   'agent.mcpbUntrustedWarning': '来路不明的插件包＝在本机运行的第三方代码。它自申报的工具与权限只是声明，实际行为没有担保；只安装信任来源的包。',

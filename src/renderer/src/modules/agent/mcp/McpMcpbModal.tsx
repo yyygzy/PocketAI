@@ -8,7 +8,7 @@
 //  · unsigned   —— 无信封 → 原有的未知来源固定警告。
 // invalid（信封损坏/内容被改/签名不符）在主进程 inspect 阶段就 fail-closed 拒绝，
 // 预览页根本不会出现。
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useI18n } from '../../../i18n'
 import { useToast } from '../../../components/ToastProvider'
 import type { McpbManifest, McpbUserConfigField } from '../../../../../shared/mcpb'
@@ -31,6 +31,16 @@ interface InspectResult {
 interface Props {
   onClose: () => void
   onInstalled: () => Promise<void>
+  /** 面板级拖入（U-06 补全）：把 OS 拖入的 .mcpb File 直接交给弹窗自动 inspect，复用同一预览确认流 */
+  droppedFile?: File | null
+  /** 初始 droppedFile 已被读取一次后通知父级清空，避免关掉重开重复触发 */
+  onDropConsumed?: () => void
+}
+
+/** 只接管文件拖拽；拖动选中的文本进输入框时不要 preventDefault（无 types 的旧环境按文件拖拽处理） */
+function isFileDrag(e: React.DragEvent): boolean {
+  const types = (e.dataTransfer as DataTransfer | null)?.types
+  return !types || Array.from(types).includes('Files')
 }
 
 type InstallResult = {
@@ -111,7 +121,12 @@ function FieldInput({
   )
 }
 
-export const McpMcpbModal: React.FC<Props> = ({ onClose, onInstalled }) => {
+export const McpMcpbModal: React.FC<Props> = ({
+  onClose,
+  onInstalled,
+  droppedFile = null,
+  onDropConsumed
+}) => {
   const { t } = useI18n()
   const toast = useToast()
   const [inspecting, setInspecting] = useState(false)
@@ -151,13 +166,8 @@ export const McpMcpbModal: React.FC<Props> = ({ onClose, onInstalled }) => {
     }
   }
 
-  /** U-06 拖入即安装：只把 OS 拖入的 File 交给 preload，不读路径、不读字节（SEC-6） */
-  const handleDrop = async (e: React.DragEvent) => {
-    e.preventDefault()
-    setDragging(false)
-    if (inspecting) return
-    const file = e.dataTransfer.files?.[0]
-    if (!file) return
+  /** 拖入文件读取（弹窗内拖拽与面板级拖入共用）：只把 File 交给 preload，不读路径、不读字节（SEC-6） */
+  const runDroppedInspect = async (file: File) => {
     setInspecting(true)
     setResult(null)
     try {
@@ -172,6 +182,29 @@ export const McpMcpbModal: React.FC<Props> = ({ onClose, onInstalled }) => {
     } finally {
       setInspecting(false)
     }
+  }
+
+  // 面板级拖入：挂载/收到新 File 时自动读取（父级随即清空 droppedFile，只触发一次）
+  useEffect(() => {
+    if (!droppedFile) return
+    onDropConsumed?.()
+    setDragging(false)
+    void runDroppedInspect(droppedFile)
+    // runDroppedInspect 每次渲染都是新函数，这里只按传入的 File 身份触发
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [droppedFile])
+
+  /** U-06 拖入即安装：只把 OS 拖入的 File 交给 preload，不读路径、不读字节（SEC-6） */
+  const handleDrop = async (e: React.DragEvent) => {
+    if (!isFileDrag(e)) return
+    e.preventDefault()
+    setDragging(false)
+    if (inspecting) return
+    const files = Array.from(e.dataTransfer.files ?? [])
+    // 多个文件一起拖入时优先挑 .mcpb，别让排在前面的杂文件白白浪费一次拖入
+    const file = files.find((f) => f.name.toLowerCase().endsWith('.mcpb')) ?? files[0]
+    if (!file) return
+    await runDroppedInspect(file)
   }
 
   const handleInstall = async () => {
@@ -203,9 +236,9 @@ export const McpMcpbModal: React.FC<Props> = ({ onClose, onInstalled }) => {
           dragging ? 'border-[var(--color-accent)] ring-2 ring-[var(--color-accent)]' : 'border-[var(--color-border)]'
         }`}
         onClick={(e) => e.stopPropagation()}
-        onDragEnter={(e) => { e.preventDefault(); setDragging(true) }}
-        onDragOver={(e) => { e.preventDefault(); setDragging(true) }}
-        onDragLeave={(e) => { e.preventDefault(); if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false) }}
+        onDragEnter={(e) => { if (!isFileDrag(e)) return; e.preventDefault(); setDragging(true) }}
+        onDragOver={(e) => { if (!isFileDrag(e)) return; e.preventDefault(); setDragging(true) }}
+        onDragLeave={(e) => { if (!isFileDrag(e)) return; e.preventDefault(); if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false) }}
         onDrop={(e) => void handleDrop(e)}
         data-testid="mcp-mcpb-modal"
       >

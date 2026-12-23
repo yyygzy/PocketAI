@@ -63,4 +63,21 @@ describe('U-06 拖入即安装：SEC-6 路径传递契约', () => {
   it('拖入与选文件两条入口都落到同一个 installMcpb(pathToken, values) 收口', () => {
     expect(modal).toMatch(/installMcpb\(inspected\.pathToken, values\)/)
   })
+
+  it('面板级拖入补全：McpPanel 接管 .mcpb 拖入 → 开弹窗传 droppedFile，同样不碰路径/字节', () => {
+    const panel = src('renderer/src/modules/agent/mcp/McpPanel.tsx')
+    expect(panel).toMatch(/onDrop=\{handlePanelDrop\}/)
+    expect(panel).toMatch(/endsWith\('\.mcpb'\)/)
+    expect(panel).toMatch(/setMcpbDropFile\(mcpb\)/)
+    expect(panel).toMatch(/droppedFile=\{mcpbDropFile\}/)
+    const dropSlice = panel.slice(panel.indexOf('const handlePanelDrop'), panel.indexOf('return ('))
+    expect(dropSlice).not.toMatch(/getPathForFile|readAsDataURL|readAsArrayBuffer|FileReader/)
+  })
+
+  it('弹窗接受 droppedFile 初始文件并回调 onDropConsumed，文本拖拽不拦截', () => {
+    expect(modal).toMatch(/droppedFile\?: File \| null/)
+    expect(modal).toMatch(/onDropConsumed\?\.\(\)/)
+    expect(modal).toMatch(/runDroppedInspect\(droppedFile\)/)
+    expect(modal).toMatch(/if \(!isFileDrag\(e\)\) return/)
+  })
 })
