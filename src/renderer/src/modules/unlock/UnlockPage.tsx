@@ -188,7 +188,12 @@ export function UnlockPage() {
 
   async function saveCodeFile(code: string) {
     try {
-      await window.pocketai.saveRecoveryFile(code)
+      const r = await window.pocketai.saveRecoveryFile(code)
+      // 取消选择文件是正常分支；写盘失败走 {ok:false} 信封（resolve 不 reject），必须显式报错
+      if (r.canceled) return
+      if (hasIpcFailed(r)) {
+        setError(ipcFailText(r, t('common.unknownError')))
+      }
     } catch (e) {
       setError(errText(e, t('common.unknownError')))
     }

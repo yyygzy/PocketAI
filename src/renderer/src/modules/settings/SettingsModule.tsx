@@ -1069,7 +1069,12 @@ const LockBtn: React.FC<{ onDone: () => void }> = ({ onDone }) => {
   const toast = useToast()
   async function lock() {
     try {
-      await window.pocketai.lockEncryption()
+      const r = await window.pocketai.lockEncryption()
+      // 失败信封是 resolve 的 {ok:false}：不判就照常 onDone()，界面当作已上锁
+      if (hasIpcFailed(r)) {
+        toast.error(t('common.opFailed', { msg: ipcFailText(r, t('common.unknownError')) }))
+        return
+      }
       onDone()
     } catch (e) {
       toast.error(t('common.opFailed', { msg: errText(e) }))

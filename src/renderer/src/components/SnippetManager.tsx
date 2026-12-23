@@ -103,10 +103,14 @@ export const SnippetManager: React.FC<Props> = ({ onInsert }) => {
       return
     }
     try {
-      if (editing.id) {
-        await window.pocketai.updatePromptSnippet(editing.id, { title, content })
-      } else {
-        await window.pocketai.createPromptSnippet({ title, content })
+      // safeHandle 把保存失败转成 {ok:false} 返回值而不是 rejection：
+      // 不判就照常 refresh + 回列表，用户以为存上了，实际编辑内容已丢
+      const r = editing.id
+        ? await window.pocketai.updatePromptSnippet(editing.id, { title, content })
+        : await window.pocketai.createPromptSnippet({ title, content })
+      if (hasIpcFailed(r)) {
+        toast.error(t('common.opFailed', { msg: ipcFailText(r, t('common.unknownError')) }))
+        return
       }
       await refresh()
       setMode('list')

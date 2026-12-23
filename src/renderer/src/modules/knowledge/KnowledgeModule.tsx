@@ -1149,7 +1149,12 @@ export const KbDetail: React.FC<{
   const handleReindex = async (docId: string) => {
     setBusy(true)
     try {
-      await window.pocketai.reindexKbDocument(kb.id, docId)
+      const r = await window.pocketai.reindexKbDocument(kb.id, docId)
+      // safeHandle 失败是 resolve 的 {ok:false}：不判就照常刷新+轮询，用户看不到任何报错
+      if (hasIpcFailed(r)) {
+        toast.error(ipcFailText(r, t('common.unknownError')))
+        return
+      }
       await refresh()
       startPolling()
     } catch (e) {

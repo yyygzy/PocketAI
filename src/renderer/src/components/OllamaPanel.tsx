@@ -224,7 +224,9 @@ export const OllamaPanel: React.FC<{ compact?: boolean }> = ({ compact = false }
 
   async function handleStop() {
     try {
-      await window.pocketai.stopOllama()
+      const r = await window.pocketai.stopOllama()
+      // safeHandle 失败是 resolve 的 {ok:false}：不判就是点了停没有任何交代
+      if (hasIpcFailed(r)) setErr(ipcFailText(r, t('common.unknownError')))
     } catch (e) {
       // stopOllama reject（通道失败/进程已退出）必须兜底，否则 unhandled 且 refresh 不执行
       setErr(errText(e, t('common.unknownError')))

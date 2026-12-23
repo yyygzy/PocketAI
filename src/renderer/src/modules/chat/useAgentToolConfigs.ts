@@ -166,6 +166,11 @@ export function useAgentToolConfigs(enabled = true) {
   const addIcs = async () => {
     try {
       const res = await window.pocketai.pickIcsFile()
+      // 失败信封是 resolve 的 {ok:false}：不判就当成"没选文件"静默返回
+      if (hasIpcFailed(res)) {
+        toast.error(ipcFailText(res, t('common.unknownError')))
+        return
+      }
       if (res.canceled || !res.token) return
       const before = calConfig.paths.length
       const next = await patchCalConfig({ paths: [res.token], enabled: true })

@@ -110,6 +110,12 @@ export function ProjectActions({ resultContent }: { resultContent: string }) {
     setLoading(true)
     void run(async () => {
       const p = await window.pocketai.previewProject(info.id)
+      // safeHandle 失败是 resolve 的 {ok:false}：不判会被当成预览对象 setPreview，
+      // 渲染到 preview.files.length 直接抛错
+      if (hasIpcFailed(p)) {
+        setError(`${t('agent.project.previewFailed')}：${ipcFailureText(p, t)}`)
+        return
+      }
       if (!p) {
         setError(t('agent.project.previewFailed'))
         return
