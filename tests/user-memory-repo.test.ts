@@ -154,12 +154,18 @@ describe('userMemoryRepo — CRUD 与校验', () => {
   })
 
   it('restore：清空 deleted_at 并返回记录', () => {
-    getMock.mockImplementation((sql) =>
-      String(sql).includes('COUNT') ? { n: 0 } : { ...row, deleted_at: null }
-    )
+    let rowFetches = 0
+    getMock.mockImplementation((id) => {
+      // COUNT(*) 走无参 .get()；按 id 取行才带参数
+      if (id !== 'm1') return { n: 0 }
+      rowFetches++
+      // 先读目标行（已删除态），UPDATE 后再读一次（已恢复）
+      return rowFetches === 1 ? { ...row, deleted_at: 123 } : { ...row, deleted_at: null }
+    })
     const rec = userMemoryRepo.restore('m1')
     expect(rec.id).toBe('m1')
-    expect(String(prepareMock.mock.calls[1]![0])).toContain('SET deleted_at=NULL')
+    // calls[0]=SELECT 目标行，calls[1]=COUNT，calls[2]=UPDATE
+    expect(String(prepareMock.mock.calls[2]![0])).toContain('SET deleted_at=NULL')
     expect(runMock.mock.calls[0]![0]).toBe('m1')
   })
 
@@ -170,8 +176,18 @@ describe('userMemoryRepo — CRUD 与校验', () => {
   })
 
   it('restore：活跃行数达上限 → 拒绝恢复', () => {
-    getMock.mockImplementation(() => ({ n: MEMORY_MAX_ROWS }))
+    getMock.mockImplementation((id) =>
+      id === 'm1' ? { ...row, deleted_at: 123 } : { n: MEMORY_MAX_ROWS }
+    )
     expect(() => userMemoryRepo.restore('m1')).toThrow(`记忆条目已达上限（${MEMORY_MAX_ROWS} 条）`)
+    expect(runMock).not.toHaveBeenCalled()
+  })
+
+  it('restore：满额时目标不存在/未删除 → 报「不存在或未被删除」而非误报上限', () => {
+    getMock.mockImplementation((id) =>
+      id === 'm1' ? undefined : { n: MEMORY_MAX_ROWS }
+    )
+    expect(() => userMemoryRepo.restore('m1')).toThrow('记忆条目不存在或未被删除')
     expect(runMock).not.toHaveBeenCalled()
   })
 

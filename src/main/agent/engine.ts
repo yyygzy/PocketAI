@@ -2138,7 +2138,19 @@ class AgentEngine {
         taskDescription: content,
         routing: configuredSkillRouting(content)
       })
-      const memoryDiag = buildMemoryContextWithDiagnostics(content)
+      // 记忆是增强项（与 chat-service 同口径）：数据库不可用等异常时降级为空诊断，不让整个 Agent 运行失败
+      let memoryDiag: ReturnType<typeof buildMemoryContextWithDiagnostics> = {
+        text: '',
+        injectedIds: [],
+        droppedIds: [],
+        truncated: false,
+        audit: { candidateCount: 0, injectedCount: 0, coverageAtK: 0, injectedIds: [], droppedIds: [], missingSources: [] }
+      }
+      try {
+        memoryDiag = buildMemoryContextWithDiagnostics(content)
+      } catch (err) {
+        logger.warn(`[agent] 记忆上下文构建失败，本轮跳过记忆注入：${String(err)}`)
+      }
       const memoryContext = memoryDiag.text
       retrieval.memory = memoryDiag.audit
       // P0-3：稳定前缀只留角色/规则/工具协议等跨轮稳定内容；日期时间、知识、技能、记忆

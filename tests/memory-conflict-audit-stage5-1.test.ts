@@ -5,7 +5,9 @@ import { describe, it, expect } from 'vitest'
 import {
   detectMemoryConflicts,
   auditMemoryRecall,
-  MEMORY_CONFLICT_SIMILARITY
+  memorySimilarity,
+  MEMORY_CONFLICT_SIMILARITY,
+  MEMORY_NEAR_DUPLICATE_THRESHOLD
 } from '../src/main/assistant/memory-policy'
 
 const row = (id: string, content: string, updatedAt = 0) => ({ id, content, updatedAt })
@@ -66,6 +68,39 @@ describe('detectMemoryConflicts — 只读审计，不误伤不同事实', () =>
     for (let i = 1; i < findings.length; i++) {
       expect(findings[i - 1]!.similarity).toBeGreaterThanOrEqual(findings[i]!.similarity)
     }
+  })
+
+  it('直方图剪枝等价：与逐对 memorySimilarity 暴力判定结果完全一致（含近阈值对）', () => {
+    const rows = [
+      row('a', '用户喜欢简洁回复'),
+      row('b', '用户不喜欢简洁回复'),
+      row('c', '用户偏好简洁回复'),
+      row('d', '用户偏好简洁的回复'),
+      row('e', '用户喜欢猫'),
+      row('f', '用户喜欢狗'),
+      row('g', '用户住在北京'),
+      row('h', '用户住在上海'),
+      row('i', '偏好简洁回复。'),
+      row('j', '用户每天九点开会'),
+      row('k', '用户不每天九点开会'),
+      row('l', '用户每天十点开会')
+    ]
+    // 暴力参照：不经过上界剪枝，直接逐对算 memorySimilarity（否定词口径与实现一致）
+    const negRe = /不|没有|没|未|勿|禁止|避免|取消|停止|无需|never|\bnot\b|\bno\b|\bdon'?t\b|\bdoesn'?t\b|\bavoid\b/i
+    const brute: string[] = []
+    for (let i = 0; i < rows.length; i++) {
+      for (let j = i + 1; j < rows.length; j++) {
+        const a = rows[i]!
+        const b = rows[j]!
+        const s = memorySimilarity(a.content, b.content)
+        if (s >= 1) continue
+        const flip = negRe.test(a.content) !== negRe.test(b.content)
+        if (flip && s >= MEMORY_CONFLICT_SIMILARITY) brute.push(`negation-flip:${a.id}:${b.id}:${s}`)
+        else if (!flip && s >= MEMORY_NEAR_DUPLICATE_THRESHOLD) brute.push(`near-duplicate:${a.id}:${b.id}:${s}`)
+      }
+    }
+    const actual = detectMemoryConflicts(rows).map((f) => `${f.kind}:${f.leftId}:${f.rightId}:${f.similarity}`)
+    expect(actual.sort()).toEqual(brute.sort())
   })
 })
 

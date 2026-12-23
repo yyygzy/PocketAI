@@ -21,7 +21,8 @@ import {
   rankMemories,
   memoryRelevance,
   memoryRecency,
-  MEMORY_DECAY_HALF_LIFE_DAYS
+  MEMORY_DECAY_HALF_LIFE_DAYS,
+  MEMORY_NEAR_DUPLICATE_THRESHOLD
 } from '../src/main/assistant/memory-policy'
 import { buildMemoryContext } from '../src/main/assistant/memory'
 import { MEMORY_INJECT_MAX_ITEMS, MEMORY_INJECT_MAX_TOTAL_CHARS } from '../src/shared/schemas/memory'
@@ -97,6 +98,30 @@ describe('注入去重：同义/近重复只留最新一条', () => {
     ]
     const out = dedupeMemories(rows)
     expect(out.map((r) => r.id)).toEqual(['m1', 'm3', 'm4'])
+  })
+
+  it('直方图剪枝等价：与逐对 memorySimilarity 暴力去重结果一致（含近阈值对）', () => {
+    const rows = [
+      row(1, '用户偏好简洁回复', 300),
+      row(2, '用户偏好简洁的回复', 200),
+      row(3, '用户喜欢猫', 100),
+      row(4, '用户喜欢狗', 90),
+      row(5, '用户喜欢简洁回复', 80),
+      row(6, '用户不喜欢简洁回复', 70),
+      row(7, '用户每天九点开会', 60),
+      row(8, '用户每天十点开会', 50),
+      row(9, '偏好简洁回复。', 40),
+      row(10, '用户住在北京', 30),
+      row(11, '用户住在上海', 20)
+    ]
+    // 暴力参照：不经过直方图上界剪枝，直接逐对算 memorySimilarity
+    const brute: Row[] = []
+    for (const r of rows) {
+      if (!brute.some((k) => memorySimilarity(k.content, r.content) >= MEMORY_NEAR_DUPLICATE_THRESHOLD)) {
+        brute.push(r)
+      }
+    }
+    expect(dedupeMemories(rows).map((r) => r.id)).toEqual(brute.map((r) => r.id))
   })
 })
 
@@ -199,5 +224,15 @@ describe('接线契约：Agent 注入把本轮用户输入作为 query', () => {
       .readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'agent', 'engine.ts'), 'utf-8')
       .replace(/\r\n/g, '\n')
     expect(src).toMatch(/buildMemoryContextWithDiagnostics\(content\)/)
+  })
+
+  it('engine.ts 记忆构建失败降级为空诊断，不让 Agent 运行整体失败（与 chat-service 同口径）', () => {
+    const src = fs
+      .readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'agent', 'engine.ts'), 'utf-8')
+      .replace(/\r\n/g, '\n')
+    const idx = src.indexOf('buildMemoryContextWithDiagnostics(content)')
+    expect(idx).toBeGreaterThan(0)
+    expect(src.slice(Math.max(0, idx - 400), idx)).toContain('try {')
+    expect(src.slice(idx, idx + 600)).toMatch(/catch\s*\(err\)\s*\{[\s\S]*记忆上下文构建失败/)
   })
 })

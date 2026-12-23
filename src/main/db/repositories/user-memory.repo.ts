@@ -111,6 +111,9 @@ export const userMemoryRepo = {
   /** 撤销软删除；活跃行数已达上限时拒绝，避免用恢复绕过行数上限 */
   restore(id: string): UserMemoryRecord {
     const parsedId = memoryIdSchema.parse(id)
+    // 先判目标行是否存在且已删除，再判上限：满额时恢复一条不存在/未删除的 id 应报「不存在或未被删除」而不是误报上限
+    const target = this.get(parsedId)
+    if (!target || target.deletedAt == null) throw new Error('记忆条目不存在或未被删除')
     assertUnderLimit(this.count())
     const info = dbService
       .getHandle()
