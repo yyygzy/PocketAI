@@ -1106,6 +1106,11 @@ export interface RetrievedChunk {
   kbId: string
   /** 分块在文档内的序号（来源跳转原文定位用） */
   seq: number
+  /**
+   * 相邻分块合并后的序号区间上界（含）：仅在 chunk-assembly 合并了多块时出现，
+   * 表示本条覆盖 seq..seqEnd；未合并时不带（评测按 seq 命中时据此识别区间）
+   */
+  seqEnd?: number
   docTitle: string
   content: string
   score: number

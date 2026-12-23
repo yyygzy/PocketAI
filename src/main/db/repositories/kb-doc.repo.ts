@@ -7,6 +7,9 @@ import { kbChunkRepo } from './kb-chunk.repo'
 import { resolveSharedPath, serializeSharedPath } from '../../portable-paths'
 import type { KbDocument, KbDocStatus, KbSourceType } from '../../../shared/types'
 
+/** IN 查询每批的取值个数：单条 SQL 绑定变量数 = 1 + 批大小，远低于 SQLite 上限（默认 32766） */
+const IN_BATCH_SIZE = 400
+
 interface KbDocRow {
   id: string
   kb_id: string
@@ -131,27 +134,39 @@ export const kbDocRepo = {
       decodedByValue.set(encoded[i]!, raw)
     })
     const values = [...new Set([...sources, ...encoded])]
-    const placeholders = values.map(() => '?').join(',')
-    const rows = dbService
-      .getHandle()
-      .prepare(`SELECT source FROM kb_documents WHERE kb_id=? AND source IN (${placeholders})`)
-      .all(kbId, ...values) as Array<{ source: string | null }>
-    return new Set(
-      rows
-        .map((r) => (r.source === null ? undefined : decodedByValue.get(r.source)))
-        .filter((s): s is string => !!s)
-    )
+    const found = new Set<string>()
+    // 分批查：SQLite 单条语句的绑定变量数有上限，超大文件夹一次拼几千个占位符会直接报 too many SQL variables
+    for (let i = 0; i < values.length; i += IN_BATCH_SIZE) {
+      const batch = values.slice(i, i + IN_BATCH_SIZE)
+      const placeholders = batch.map(() => '?').join(',')
+      const rows = dbService
+        .getHandle()
+        .prepare(`SELECT source FROM kb_documents WHERE kb_id=? AND source IN (${placeholders})`)
+        .all(kbId, ...batch) as Array<{ source: string | null }>
+      for (const r of rows) {
+        const raw = r.source === null ? undefined : decodedByValue.get(r.source)
+        if (raw) found.add(raw)
+      }
+    }
+    return found
   },
 
   /** 这个库已经索引过的内容指纹（源文件被改名或复制成两份时靠它拦） */
   existingHashes(kbId: string, hashes: string[]): Set<string> {
     if (hashes.length === 0) return new Set()
-    const placeholders = hashes.map(() => '?').join(',')
-    const rows = dbService
-      .getHandle()
-      .prepare(`SELECT content_hash FROM kb_documents WHERE kb_id=? AND content_hash IN (${placeholders})`)
-      .all(kbId, ...hashes) as Array<{ content_hash: string | null }>
-    return new Set(rows.map((r) => r.content_hash).filter((h): h is string => !!h))
+    const found = new Set<string>()
+    for (let i = 0; i < hashes.length; i += IN_BATCH_SIZE) {
+      const batch = hashes.slice(i, i + IN_BATCH_SIZE)
+      const placeholders = batch.map(() => '?').join(',')
+      const rows = dbService
+        .getHandle()
+        .prepare(`SELECT content_hash FROM kb_documents WHERE kb_id=? AND content_hash IN (${placeholders})`)
+        .all(kbId, ...batch) as Array<{ content_hash: string | null }>
+      for (const r of rows) {
+        if (r.content_hash) found.add(r.content_hash)
+      }
+    }
+    return found
   },
 
   /** 按 (库, 来源) 取回已存在的那篇文档（重复添加时把它原样回给前端，不再建第二份） */

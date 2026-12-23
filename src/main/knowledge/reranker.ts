@@ -186,7 +186,16 @@ export async function rerankChunks(
   const effectiveProviderId = divert?.target.providerId ?? providerId
   const effectiveModel = divert?.target.model ?? model
 
-  const adapter = providerManager.getAdapter(effectiveProviderId)
+  // getAdapter 对不存在/已禁用的 Provider 会抛错（不返回 null）：必须在降级分支内接住，
+  // 否则一个失效配置会让整次检索 reject，而不是按约定跳过重排
+  let adapter: ReturnType<typeof providerManager.getAdapter> | null = null
+  try {
+    adapter = providerManager.getAdapter(effectiveProviderId)
+  } catch (e) {
+    onDegrade?.(`找不到服务商 adapter：${effectiveProviderId}（${errMsg(e)}）`)
+    onFallback?.()
+    return chunks
+  }
   if (!adapter) {
     onDegrade?.(`找不到服务商 adapter：${effectiveProviderId}`)
     onFallback?.()

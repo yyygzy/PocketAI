@@ -23,8 +23,11 @@ const mocks = vi.hoisted(() => ({
   // 路线④深化：隐私分流可操控返回值与实际调用的 provider
   target: null as null | { target: { providerId: string; model: string } },
   ids: [] as string[],
+  /** 模拟 getAdapter 对「不存在/已禁用」Provider 的真实行为：抛错而非返回 null */
+  adapterThrows: false,
   reset() {
     this.adapter = null
+    this.adapterThrows = false
     this.target = null
     this.ids.length = 0
   }
@@ -34,6 +37,7 @@ vi.mock('../src/main/providers/manager', () => ({
   providerManager: {
     getAdapter: (providerId: string) => {
       mocks.ids.push(providerId)
+      if (mocks.adapterThrows) throw new Error('Provider 已禁用: 测试渠道')
       return mocks.adapter
     }
   }
@@ -121,5 +125,10 @@ describe('generateHypotheticalDoc 假设文档生成', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('getAdapter 抛错（Provider 已禁用/不存在）：返回 null 且不 reject', async () => {
+    mocks.adapterThrows = true
+    await expect(generateHypotheticalDoc('查询', 'p-disabled', 'm1')).resolves.toBeNull()
   })
 })

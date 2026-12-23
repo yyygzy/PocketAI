@@ -83,7 +83,13 @@ export async function generateMultiQueries(
   const cached = cacheGet(mqCache, cacheKey)
   if (cached !== undefined) return cached  // 包括 null
 
-  const adapter = providerManager.getAdapter(effectiveProviderId)
+  // getAdapter 对不存在/已禁用的 Provider 会抛错（不返回 null）：接住并按「无 adapter」返回 null 降级
+  let adapter: ReturnType<typeof providerManager.getAdapter> | null = null
+  try {
+    adapter = providerManager.getAdapter(effectiveProviderId)
+  } catch {
+    return null
+  }
   if (!adapter) return null
 
   let result: string[] | null

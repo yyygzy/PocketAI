@@ -117,6 +117,17 @@ describe('evaluateCase — 单条判分', () => {
     expect(r.missing).toEqual([{ docId: 'dB', seq: 2 }])
   })
 
+  it('合并块（带 seqEnd）覆盖区间内任一分块都算命中，区间外仍算漏', () => {
+    const merged: RankedHit[] = [{ docId: 'dB', seq: 1, seqEnd: 3 }]
+    const hit = evaluateCase(chunkCase, merged, 5)
+    expect(hit.matched).toBe(1)
+    expect(hit.firstRank).toBe(1)
+    const outside: KbEvalCase = { id: 'q4', query: 'x', expected: [{ docId: 'dB', seq: 4 }] }
+    expect(evaluateCase(outside, merged, 5).matched).toBe(0)
+    // 不带 seqEnd 的普通命中仍按精确 seq 匹配（既有口径不变）
+    expect(evaluateCase(chunkCase, hits(['dB', 1]), 5).matched).toBe(0)
+  })
+
   it('k 截断：第 k 名之后出现的期望目标算漏（评测问的是"注入前 k 条够不够"）', () => {
     expect(evaluateCase(docCase, hits(['dX', 0], ['dA', 1]), 2).matched).toBe(1)
     expect(evaluateCase(docCase, hits(['dX', 0], ['dX', 1], ['dA', 2]), 2).matched).toBe(0)

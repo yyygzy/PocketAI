@@ -3,6 +3,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const H = vi.hoisted(() => ({
   adapter: null as { streamChat: (...args: unknown[]) => Promise<{ content: string }> } | null,
+  /** 模拟 getAdapter 对「不存在/已禁用」Provider 的真实行为：抛错而非返回 null */
+  adapterThrows: false,
   // 路线④深化：隐私分流可操控返回值与实际调用的 provider
   target: null as null | { target: { providerId: string; model: string } },
   ids: [] as string[]
@@ -13,6 +15,7 @@ vi.mock('../src/main/providers/manager', () => ({
   providerManager: {
     getAdapter: (providerId: string) => {
       H.ids.push(providerId)
+      if (H.adapterThrows) throw new Error('Provider 已禁用: 测试渠道')
       return H.adapter
     }
   }
@@ -34,6 +37,7 @@ import {
 beforeEach(() => {
   clearMultiQueryCache()
   H.adapter = null
+  H.adapterThrows = false
   H.target = null
   H.ids.length = 0
 })
@@ -126,5 +130,10 @@ describe('generateMultiQueries 调用与超时降级', () => {
     ])
     expect(H.ids.at(-1), '敏感查询不得再发往用户选的云端').toBe('ollama-local')
     expect(seenModel).toBe('qwen-local')
+  })
+
+  it('getAdapter 抛错（Provider 已禁用/不存在）：返回 null 且不 reject', async () => {
+    H.adapterThrows = true
+    await expect(generateMultiQueries('查询', 'p-disabled', 'm1')).resolves.toBeNull()
   })
 })

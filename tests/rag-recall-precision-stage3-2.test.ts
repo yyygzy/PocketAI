@@ -307,6 +307,7 @@ describe('assembleChunks — 粒度自适应装配', () => {
     expect(out).toHaveLength(1)
     expect(out[0]!.chunkId).toBe('d1-0')
     expect(out[0]!.seq).toBe(0)
+    expect(out[0]!.seqEnd).toBe(1)
     expect(out[0]!.content).toBe('第一段内容，共享重叠部分甲乙丙丁戊己，第二段新内容')
     expect(out[0]!.score).toBe(0.5)
     expect([...(out[0]!.sources ?? [])].sort()).toEqual(['bm25', 'vector'])
@@ -343,6 +344,8 @@ describe('assembleChunks — 粒度自适应装配', () => {
     const out = assembleChunks([c0, c1, c2])
     expect(out).toHaveLength(1)
     expect(out[0]!.content).toBe(`开头内容${o1}中间内容${o2}结尾内容`)
+    expect(out[0]!.seq).toBe(0)
+    expect(out[0]!.seqEnd).toBe(2)
   })
 
   it('同内容重复块只留最高分的一条（忽略空白差异）', () => {

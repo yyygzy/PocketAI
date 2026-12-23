@@ -78,6 +78,8 @@ export type KbEvalSet = z.infer<typeof kbEvalSetSchema>
 export interface RankedHit {
   docId: string
   seq: number
+  /** 合并块覆盖的序号区间上界（含）；不带表示只覆盖 seq 本身 */
+  seqEnd?: number
 }
 
 /** 一次最多列出的问题条数：手写卷子错得多时先修前几条，别让错误刷屏 */
@@ -219,12 +221,17 @@ export interface CaseResult {
   missing: KbEvalTarget[]
 }
 
-/** 命中判定：文档级只要 docId 对上；分块级要 docId 与 seq 都对上 */
+/** 命中判定：文档级只要 docId 对上；分块级要 docId 对上且期望 seq 落在命中覆盖的区间内 */
+function hitMatches(h: RankedHit, t: KbEvalTarget): boolean {
+  if (h.docId !== t.docId) return false
+  if (t.seq === undefined) return true
+  return t.seq >= h.seq && t.seq <= (h.seqEnd ?? h.seq)
+}
+
 function hitIndex(hits: RankedHit[], t: KbEvalTarget, k: number): number | null {
   const limit = Math.min(k, hits.length)
   for (let i = 0; i < limit; i++) {
-    const h = hits[i]!
-    if (h.docId === t.docId && (t.seq === undefined || h.seq === t.seq)) return i + 1
+    if (hitMatches(hits[i]!, t)) return i + 1
   }
   return null
 }
@@ -244,7 +251,7 @@ function relevanceVector(expected: KbEvalTarget[], hits: RankedHit[], k: number)
     for (let j = 0; j < expected.length; j++) {
       if (consumed[j]) continue
       const t = expected[j]!
-      if (h.docId === t.docId && (t.seq === undefined || h.seq === t.seq)) {
+      if (hitMatches(h, t)) {
         consumed[j] = true
         relevant = 1
         break

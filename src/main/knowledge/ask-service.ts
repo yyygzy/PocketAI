@@ -41,8 +41,8 @@ class KbAskService {
   private controllers = new Map<string, AbortController>()
 
   /**
-   * 发起一轮问答：先同步完成检索（invoke 返回 requestId + sources），
-   * 生成过程异步执行，delta 经 KB_ASK_CHUNK_EVENT 推送，结束经 done/error 事件。
+   * 发起一轮问答：invoke 同步返回 requestId，检索与生成在后台异步执行；
+   * delta 经 KB_ASK_CHUNK_EVENT 推送，结束经 done（含实际注入的 sources）/error 事件。
    */
   ask(
     sender: BrowserWindow['webContents'],
@@ -66,14 +66,16 @@ class KbAskService {
       this.controllers.set(requestId, controller)
 
       let accumulated = ''
-      const isAbort = (err: unknown): boolean =>
-        err instanceof Error && (err.name === 'AbortError' || /abort/i.test(err.message))
+      let sources: MessageSource[] = []
+      // 只认「本请求的 controller 被 abort」：不能按错误文案含 abort 判定，
+      // 否则网关/代理返回 "request was aborted" 之类错误会被当成用户停止，错误事件被吞掉
+      const isAbort = (): boolean => controller.signal.aborted
 
       try {
         const { chunks } = await ragService.retrieve(kbIds, question, { source: 'ask' })
         // 路线③ 阶段3：按字符预算注入，sources 只对实际注入的分块
         const budgeted = ragService.buildContextWithinBudget(chunks)
-        const sources = chunksToSources(budgeted.chunks)
+        sources = chunksToSources(budgeted.chunks)
         const kbContext = budgeted.text
         const messages = buildAskMessages(question, kbContext, history)
 
@@ -106,9 +108,9 @@ class KbAskService {
         }
         emit(IPC.KB_ASK_DONE_EVENT, e)
       } catch (err) {
-        if (isAbort(err)) {
-          // 用户主动停止：保留已生成的部分内容，按 done 收尾
-          const e: KbAskDoneEvent = { requestId, fullContent: accumulated, sources: [] }
+        if (isAbort()) {
+          // 用户主动停止：保留已生成的部分内容与已检索引用，按 done 收尾
+          const e: KbAskDoneEvent = { requestId, fullContent: accumulated, sources }
           emit(IPC.KB_ASK_DONE_EVENT, e)
         } else {
           const e: KbAskErrorEvent = {

@@ -4,6 +4,8 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 /** 可控 adapter 桩：rerankChunks 的三条降级路都靠它触发 */
 const H = vi.hoisted(() => ({
   adapter: null as { streamChat: (...args: unknown[]) => Promise<{ content: string }> } | null,
+  /** 模拟 getAdapter 对「不存在/已禁用」Provider 的真实行为：抛错而非返回 null */
+  adapterThrows: false,
   // 路线④深化：隐私分流可操控返回值与实际调用的 provider
   target: null as null | { target: { providerId: string; model: string } },
   ids: [] as string[]
@@ -13,6 +15,7 @@ vi.mock('../src/main/providers/manager', () => ({
   providerManager: {
     getAdapter: (providerId: string) => {
       H.ids.push(providerId)
+      if (H.adapterThrows) throw new Error('Provider 已禁用: 测试渠道')
       return H.adapter
     }
   }
@@ -408,5 +411,40 @@ describe('rerankChunks 的隐私分流（路线④深化）', () => {
     expect(H.ids.at(-1), '敏感查询/正文不得再发往用户选的云端').toBe('ollama-local')
     expect(seenModel).toBe('qwen-local')
     expect(out.map((c) => c.chunkId)).toEqual(['a', 'b'])
+  })
+})
+
+describe('rerankChunks：Provider 失效（getAdapter 抛错）按降级处理', () => {
+  const chunks: RetrievedChunk[] = [
+    { chunkId: 'a', docId: 'd1', kbId: 'k1', seq: 0, docTitle: 'T1', content: '甲', score: 0.1 },
+    { chunkId: 'b', docId: 'd2', kbId: 'k1', seq: 1, docTitle: 'T2', content: '乙', score: 0.2 }
+  ]
+
+  afterEach(() => {
+    H.adapterThrows = false
+    H.ids.length = 0
+  })
+
+  it('getAdapter 抛错 → 返回原顺序并走 onDegrade/onFallback，不 reject', async () => {
+    H.adapterThrows = true
+    H.adapter = null
+    const degrades: string[] = []
+    let fallbacks = 0
+    const out = await rerankChunks(
+      '查询',
+      chunks,
+      'disabled-provider',
+      'm1',
+      (r) => degrades.push(r),
+      undefined,
+      () => {
+        fallbacks++
+      }
+    )
+    expect(out).toBe(chunks)
+    expect(degrades).toHaveLength(1)
+    expect(degrades[0]).toContain('找不到服务商 adapter：disabled-provider')
+    expect(degrades[0]).toContain('Provider 已禁用')
+    expect(fallbacks).toBe(1)
   })
 })

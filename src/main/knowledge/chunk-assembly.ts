@@ -72,6 +72,8 @@ function tryMerge(a: AssemblyEntry, b: AssemblyEntry): AssemblyEntry | null {
   const content = first.chunk.content + second.chunk.content.slice(match.nextStart)
   if (content.length > ASSEMBLE_MERGE_MAX_CHARS) return null
   // 位置沿用排名靠前的 a（保持输出槽位），chunkId/seq 取靠前分块
+  const seqMin = Math.min(a.seqMin, b.seqMin)
+  const seqMax = Math.max(a.seqMax, b.seqMax)
   const merged: RetrievedChunk = {
     ...ac,
     chunkId: first.chunk.chunkId,
@@ -79,6 +81,9 @@ function tryMerge(a: AssemblyEntry, b: AssemblyEntry): AssemblyEntry | null {
     content,
     score: Math.max(ac.score, bc.score)
   }
+  // 合并块覆盖 seqMin..seqMax：显式带上区间上界，供评测按分块 seq 命中时识别
+  if (seqMax > seqMin) merged.seqEnd = seqMax
+  else delete merged.seqEnd
   const sources = unionSources(ac.sources, bc.sources)
   if (sources) merged.sources = sources
   else delete merged.sources
@@ -87,8 +92,8 @@ function tryMerge(a: AssemblyEntry, b: AssemblyEntry): AssemblyEntry | null {
   else delete merged.similarity
   return {
     chunk: merged,
-    seqMin: Math.min(a.seqMin, b.seqMin),
-    seqMax: Math.max(a.seqMax, b.seqMax)
+    seqMin,
+    seqMax
   }
 }
 

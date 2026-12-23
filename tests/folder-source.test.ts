@@ -245,3 +245,44 @@ describe('refreshKbFolderSources / refreshAllFolderSources', () => {
     expect(H.enqueued).toHaveLength(1)
   })
 })
+
+describe('kbDocRepo.existingSources / existingHashes：超单批取值数分批查询', () => {
+  it('850 个来源与指纹跨多批仍全部命中，未入库的不误报', () => {
+    const db = dbService.getHandle()
+    const sources: string[] = []
+    const hashes: string[] = []
+    const ids: string[] = []
+    db.exec('BEGIN')
+    try {
+      for (let i = 0; i < 850; i++) {
+        const source = path.join(P.files, 'bulk', `f${i}.md`)
+        sources.push(source)
+        hashes.push(`hash-${i}`)
+        ids.push(kbDocRepo.insert({ kbId: 'kb1', source, sourceType: 'md' }).id)
+      }
+      db.exec('COMMIT')
+    } catch (e) {
+      db.exec('ROLLBACK')
+      throw e
+    }
+    const upd = db.prepare('UPDATE kb_documents SET content_hash=? WHERE id=?')
+    db.exec('BEGIN')
+    try {
+      ids.forEach((id, i) => upd.run(hashes[i]!, id))
+      db.exec('COMMIT')
+    } catch (e) {
+      db.exec('ROLLBACK')
+      throw e
+    }
+
+    const missingSource = path.join(P.files, 'bulk', 'missing.md')
+    const found = kbDocRepo.existingSources('kb1', [...sources, missingSource])
+    expect(found.size).toBe(850)
+    for (const s of sources) expect(found.has(s)).toBe(true)
+    expect(found.has(missingSource)).toBe(false)
+
+    const foundHashes = kbDocRepo.existingHashes('kb1', [...hashes, 'hash-missing'])
+    expect(foundHashes.size).toBe(850)
+    expect(foundHashes.has('hash-missing')).toBe(false)
+  })
+})

@@ -119,7 +119,11 @@ export async function runKbEvalSet(input: RunKbEvalInput): Promise<KbEvalRunResu
     const tCase = performance.now()
     const r = await ragService.retrieve([kb.id], c.query, { topN: k, source: 'eval' })
     latencyOf[c.id] = Math.round(performance.now() - tCase)
-    hitsOf[c.id] = r.chunks.map((x) => ({ docId: x.docId, seq: x.seq }))
+    hitsOf[c.id] = r.chunks.map((x) => ({
+      docId: x.docId,
+      seq: x.seq,
+      ...(x.seqEnd !== undefined ? { seqEnd: x.seqEnd } : {})
+    }))
     returnedOf[c.id] = r.chunks.slice(0, MAX_RETURNED_PER_ROW).map((x) => ({
       docId: x.docId,
       seq: x.seq,
