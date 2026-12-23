@@ -154,21 +154,22 @@ async function upload(relDir: string, name: string, base64: string): Promise<Fil
       return { ok: false, error: `文件超过 ${Math.floor(MAX_UPLOAD_BYTES / 1024 / 1024)}MB 上限` }
     }
     await fs.promises.mkdir(absDir, { recursive: true })
-    // 同名自动加后缀
+    // 以独占创建直接落位：消掉 access → write 的 TOCTOU 同名覆盖，写失败也不会留半份文件
     let target = abs
     let i = 1
     while (true) {
       try {
-        await fs.promises.access(target)
+        await fs.promises.writeFile(target, buf, { flag: 'wx' })
+        break
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
+        if (i > 100) throw new Error('同名文件过多，无法分配新文件名')
         const ext = path.extname(abs)
         const stem = abs.slice(0, abs.length - ext.length)
         target = `${stem} (${i})${ext}`
         i++
-      } catch {
-        break // 文件不存在即可用
       }
     }
-    await fs.promises.writeFile(target, buf)
     return { ok: true }
   } catch (e) {
     return { ok: false, error: errMsg(e) }

@@ -8,9 +8,11 @@
 // 口径：
 //  · 同目录临时文件 + `rename`：rename 是原子替换，且必须同盘/同目录（跨盘 rename 会 EXDEV）；
 //  · 失败时清掉临时文件，再把错误归一成一句可读文案**抛出**（由上层 safeHandle / 自己的 catch 转成 ok:false）；
-//  · 临时文件后缀固定 `.pocketai-tmp`，一眼能认出是本应用留下的，便于排障与清理。
+//  · 临时文件以 `.pocketai-tmp` 开头并附进程号与随机 UUID，一眼能认出是本应用留下的，
+//    同时避免并发写同一目标时共用临时文件互相截断。
 import fs from 'node:fs'
 import path from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { errMsg } from '../error'
 
 /** 把落盘失败归一成一句人话（保留原始信息，不吞错误） */
@@ -39,7 +41,7 @@ export function describeWriteFailure(err: unknown, target?: string): string {
 }
 
 /**
- * 原子写：先写 `<target>.pocketai-tmp`，再 rename 覆盖目标。
+ * 原子写：先写 `<target>.pocketai-tmp.<pid>.<uuid>`（独占创建），再 rename 覆盖目标。
  * 任何一步失败都不会动到原目标文件，且会清掉临时文件；错误已归一，直接往上层抛。
  */
 export function writeFileAtomicSync(
@@ -47,13 +49,10 @@ export function writeFileAtomicSync(
   data: string | Buffer,
   opts?: { mode?: number }
 ): void {
-  const tmp = `${target}.pocketai-tmp`
+  const tmp = `${target}.pocketai-tmp.${process.pid}.${randomUUID()}`
   try {
-    if (opts?.mode !== undefined) {
-      fs.writeFileSync(tmp, data, { mode: opts.mode })
-    } else {
-      fs.writeFileSync(tmp, data)
-    }
+    const writeOpts = { ...(opts?.mode !== undefined ? { mode: opts.mode } : {}), flag: 'wx' }
+    fs.writeFileSync(tmp, data, writeOpts)
     fs.renameSync(tmp, target)
   } catch (err) {
     try {

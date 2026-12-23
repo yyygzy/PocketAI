@@ -26,20 +26,27 @@ const MAX_XLSX_ROWS = 200
 const MAX_XLSX_COLS = 30
 const MAX_XLSX_CELL_CHARS = 200
 
+function xmlCodePoint(code: number): string {
+  // XML 1.0 合法字符：制表/换行/回车 + 0x20..0xD7FF + 0xE000..0xFFFD + 0x10000..0x10FFFF。
+  // 非法数值实体（越界、代理区、NUL、控制字符）直接丢弃，避免 String.fromCodePoint
+  // 抛 RangeError 把整份 PPTX 大纲打成空数组，也避免 NUL 污染预览文本。
+  const valid =
+    Number.isInteger(code) &&
+    (code === 0x9 || code === 0xa || code === 0xd ||
+      (code >= 0x20 && code <= 0xd7ff) ||
+      (code >= 0xe000 && code <= 0xfffd) ||
+      (code >= 0x10000 && code <= 0x10ffff))
+  return valid ? String.fromCodePoint(code) : ''
+}
+
 function decodeXmlEntities(s: string): string {
   return s
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => {
-      const code = Number.parseInt(hex, 16)
-      return Number.isFinite(code) ? String.fromCodePoint(code) : ''
-    })
-    .replace(/&#(\d+);/g, (_, dec: string) => {
-      const code = Number.parseInt(dec, 10)
-      return Number.isFinite(code) ? String.fromCodePoint(code) : ''
-    })
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => xmlCodePoint(Number.parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec: string) => xmlCodePoint(Number.parseInt(dec, 10)))
     .replace(/&amp;/g, '&')
 }
 

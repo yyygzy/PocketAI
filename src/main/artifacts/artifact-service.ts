@@ -143,11 +143,13 @@ export function saveArtifact(input: SaveArtifactInput): ArtifactMeta {
   const id = randomUUID()
   const ext = EXT_BY_KIND[kind]
   const tmpPath = path.join(ARTIFACTS_DIR, `.${id}.tmp`)
-  fs.writeFileSync(tmpPath, bytes)
 
   let fileName = ''
   let absPath = ''
   try {
+    // 临时文件写入也纳入 try：磁盘满/权限不足时同样清理 .tmp 并归一为可读错误，
+    // 否则 .tmp 会永久留在产物目录里、且 sumSize() 只统计 DB 行导致绕过 2GB 配额。
+    fs.writeFileSync(tmpPath, bytes, { flag: 'wx' })
     // 最多重试 20 次：并发/外部程序抢先创建同名文件时换下一个后缀
     for (let attempt = 0; attempt < 20; attempt++) {
       fileName = allocateFileName(title, ext)
@@ -160,7 +162,11 @@ export function saveArtifact(input: SaveArtifactInput): ArtifactMeta {
       }
     }
   } catch (e) {
-    fs.rmSync(tmpPath, { force: true })
+    try {
+      fs.rmSync(tmpPath, { force: true })
+    } catch {
+      /* 清理失败可忽略：不覆盖原始错误 */
+    }
     throw new Error(`[ARTIFACT_WRITE_FAILED] 写入产物失败：${errMsg(e)}`)
   }
 
