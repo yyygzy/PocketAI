@@ -48,11 +48,38 @@ function dragIcon(): Electron.NativeImage {
   )
 }
 
+/** 与 message.repo 的 MAX_MESSAGE_CONTENT_CHARS 同口径：外部文件解析不设单条上限，落库前截断 */
+const IMPORT_MESSAGE_CONTENT_MAX_CHARS = 1_000_000
+
 /** 导入归属助手口径（外部/JSON/加密三条导入路径共用）：
  * id 无效或助手已删除 → 静默回落 null（自由会话），不阻断导入；
  * assistantRepo.get 覆盖内置助手，合法 id 原样保留 */
 function resolveImportOwnerId(assistantId: string | null | undefined): string | null {
   return assistantId && assistantRepo.get(assistantId) ? assistantId : null
+}
+
+/**
+ * 导入消息的状态归一：导出文件可能截在流式中，带着 status='streaming'。
+ * 这种消息写进库后再没有运行会去推进它，界面会永远显示「生成中」，按已完成收下。
+ */
+function normalizeImportedStatus(status: string | null | undefined): string {
+  if (!status || status === 'streaming') return 'done'
+  return status
+}
+
+/**
+ * 删除会话前清理其消息关联的附件 KB 文档（含子会话）。
+ * conversationRepo.delete 会级联删整棵子树，只清根会话会漏掉子会话消息的向量副本，仍被检索命中。
+ * 返回本次将删除的会话 id 列表（根 + 全部后代）。
+ */
+function purgeConversationAttachments(rootId: string): string[] {
+  const doomed = [rootId, ...conversationRepo.descendantIds(rootId)]
+  for (const cid of doomed) {
+    for (const m of messageRepo.listByConversation(cid)) {
+      deleteMessageAttachmentDocs(m.id)
+    }
+  }
+  return doomed
 }
 
 export function registerConversationHandlers(): void {
@@ -77,14 +104,13 @@ export function registerConversationHandlers(): void {
     conversationRepo.create({ assistantId, title }),
   conversationCreateArgsSchema)
   safeHandle(IPC.CONVERSATION_DELETE, (_e, id: string) => {
-    // 先清理该会话消息关联的附件文档（KB 向量索引），再删会话
-    const msgs = messageRepo.listByConversation(id)
-    for (const m of msgs) {
-      deleteMessageAttachmentDocs(m.id)
-    }
+    // 先清理该会话（含子会话）消息关联的附件文档（KB 向量索引），再删会话
+    purgeConversationAttachments(id)
     // 仓储只删行；磁盘上的冷数据目录由这里按「本次删掉的会话 id（含子会话）」级联清理
-    purgeConversationColdData(conversationRepo.delete(id))
-    clearSessionAllow(id) // 清会话级工具「总是允许」白名单
+    const removed = conversationRepo.delete(id)
+    purgeConversationColdData(removed)
+    // 清会话级工具「总是允许」白名单：子会话各有自己的条目，一并清掉
+    for (const cid of removed) clearSessionAllow(cid)
     return { ok: true }
   }, argsSchema(idSchema))
   // 批量删除会话：事务内逐个删（含消息/向量 FK 级联 + 工具白名单清理），单条失败不中断
@@ -93,12 +119,10 @@ export function registerConversationHandlers(): void {
     let ok = 0
     for (const id of safe) {
       try {
-        const msgs = messageRepo.listByConversation(id)
-        for (const m of msgs) {
-          deleteMessageAttachmentDocs(m.id)
-        }
-        purgeConversationColdData(conversationRepo.delete(id))
-        clearSessionAllow(id)
+        purgeConversationAttachments(id)
+        const removed = conversationRepo.delete(id)
+        purgeConversationColdData(removed)
+        for (const cid of removed) clearSessionAllow(cid)
         ok++
       } catch {
         // 单条失败跳过，继续删其余
@@ -179,7 +203,10 @@ export function registerConversationHandlers(): void {
   argsSchema(idSchema, z.boolean()))
   // v93：顶部手选目标选了即存。null 清空，回退到 modelLabel（老会话/无手选的语义）。
   safeHandle(IPC.CONVERSATION_SET_SELECTED_MODEL, (_e, convId: string, label: string | null) => {
-    conversationRepo.setRunState(String(convId ?? ''), { selectedModelLabel: label })
+    const id = String(convId ?? '')
+    // 与 SET_AGENT_MODE 同口径：会话不存在时不能静默成功，否则「记住了」是假的
+    if (!conversationRepo.get(id)) return { ok: false }
+    conversationRepo.setRunState(id, { selectedModelLabel: label })
     return { ok: true }
   }, argsSchema(idSchema, z.string().max(200).nullable()))
   safeHandle(IPC.CONVERSATION_EXPORT_MD, async (e, id: string) => {
@@ -463,7 +490,7 @@ export function registerConversationHandlers(): void {
           m.content ?? '',
           m.provider ?? null,
           m.model ?? null,
-          m.status ?? 'done',
+          normalizeImportedStatus(m.status),
           null,
           m.createdAt ?? Date.now()
         )
@@ -511,7 +538,7 @@ export function registerConversationHandlers(): void {
           m.content ?? '',
           m.provider ?? null,
           m.model ?? null,
-          m.status ?? 'done',
+          normalizeImportedStatus(m.status),
           newParent,
           m.createdAt ?? Date.now()
         )
@@ -585,7 +612,15 @@ export function registerConversationHandlers(): void {
                 handle.prepare(
                   `INSERT INTO messages (id, conversation_id, role, content, provider, model, status, parent_id, created_at)
                    VALUES (?, ?, ?, ?, NULL, ?, 'done', NULL, ?)`
-                ).run(randomUUID(), newConv.id, m.role, m.content, m.model ?? null, m.createdAt ?? base + i)
+                ).run(
+                  randomUUID(),
+                  newConv.id,
+                  m.role,
+                  // 外部文件解析不设单条正文上限，落库前按消息正文上限截断，避免单条几十 MB 撑爆库
+                  m.content.slice(0, IMPORT_MESSAGE_CONTENT_MAX_CHARS),
+                  m.model ?? null,
+                  m.createdAt ?? base + i
+                )
               })
               return conv.messages.length
             })()

@@ -45,6 +45,8 @@ export const IPC_FAIL_TEXT_KEYS: Record<string, string> = {
   CHAT_NO_TARGET: 'chat.errNoTarget',
   CHAT_MSG_NOT_ASSISTANT: 'chat.errMsgNotAssistant',
   CHAT_MSG_NOT_USER: 'chat.errMsgNotUser',
+  // V4-Iter-531：会话已被删除/不存在时挡住发送、重新生成与改参重跑
+  CHAT_CONV_NOT_FOUND: 'chat.errConvNotFound',
   // 上下文管理 P2：生成中的会话不允许压缩/清空
   CHAT_BUSY: 'chat.errBusy',
   GLOSSARY_TERM_EMPTY: 'translate.glossaryTermEmpty',

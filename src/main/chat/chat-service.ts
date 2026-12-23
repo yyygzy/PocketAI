@@ -160,6 +160,26 @@ function settledRunStatus(
   return 'failed'
 }
 
+/**
+ * setup 阶段兜底收尾：占位消息落库之后、进 runTarget 之前抛错时，
+ * 占位还停在 streaming，不收尾会永远显示「生成中」。按 runTarget 同一口径落成 error/aborted。
+ */
+function finalizeOrphanPlaceholders(
+  placeholders: MessageRecord[],
+  aborted: boolean,
+  reason: string
+): void {
+  for (const p of placeholders) {
+    const cur = messageRepo.getById(p.id)
+    if (!cur || cur.status !== 'streaming') continue
+    messageRepo.updateContent(
+      p.id,
+      aborted ? '_(已停止)_' : `请求失败: ${redactSecretsInText(reason)}`,
+      aborted ? 'aborted' : 'error'
+    )
+  }
+}
+
 /** 会话的 modelLabel 形如 `providerId:model`；解析不出来就不猜（续跑要求目标明确） */
 function parseModelLabel(label: string | null): ChatTarget | null {
   if (!label) return null
@@ -576,6 +596,8 @@ class ChatService {
     // 解析有效 SystemPrompt：会话级覆盖 > 助手模板 > 空
     // 覆盖优先级：conversation.systemPromptOverride（用户显式设置）> assistant.systemPrompt
     const conv = conversationRepo.get(conversationId)
+    // 会话已删/不存在时先挡住：直接落库会撞外键，抛出来的是一句 SQLite 原文
+    if (!conv) throw new Error('CHAT_CONV_NOT_FOUND:会话不存在')
     const overridePrompt = conv?.systemPromptOverride?.trim() || null
     let effectivePrompt = overridePrompt ?? ''
     let assistantKbIds: string[] = []
@@ -702,6 +724,7 @@ class ChatService {
     if (this.pendingAborts.delete(requestId)) master.abort()
     acquireKeepAwake() // 生成期间阻止系统睡眠（锁屏后台保活）
 
+    let placeholders: MessageRecord[] = []
     try {
       // 1. 持久化用户消息
       const userMsg = messageRepo.insert({
@@ -747,7 +770,7 @@ class ChatService {
           })
           .catch((e) => logger.warn(`附件入库失败: ${errMsg(e)}`))
       }
-      const placeholders = routedTargets.map((t) =>
+      placeholders = routedTargets.map((t) =>
         messageRepo.insert({
           conversationId,
           role: 'assistant',
@@ -805,8 +828,12 @@ class ChatService {
       // 按每列的真实落定状态结算：被用户停止的一轮记 aborted，不记成功、不触发未读角标
       markRunFinished(conversationId, requestId, settledRunStatus(results))
     } catch (e) {
+      // setup 阶段（建完占位、还没进 runTarget）抛错时，占位仍停在 streaming：
+      // 不收尾会永远显示「生成中」，这里按同一口径落成 error/aborted
+      const aborted = master.signal.aborted || isAbortError(e)
+      finalizeOrphanPlaceholders(placeholders, aborted, errMsg(e, 'UNKNOWN'))
       // 运行中途抛错（供应商适配器/持久化）：注册表留「失败」角标，错误照原样抛给 IPC 层
-      markRunFinished(conversationId, requestId, 'failed', errMsg(e, 'UNKNOWN'))
+      markRunFinished(conversationId, requestId, aborted ? 'aborted' : 'failed', errMsg(e, 'UNKNOWN'))
       throw e
     } finally {
       this.controllers.delete(requestId)
@@ -824,7 +851,8 @@ class ChatService {
 
     // 获取要重新生成的旧 assistant 消息（仅用于校验与取 parent）
     const oldMsg = messageRepo.getById(messageId)
-    if (!oldMsg || oldMsg.role !== 'assistant') {
+    // 必须属于当前会话：否则占位会插进本会话，parentId 却指向别的会话的消息
+    if (!oldMsg || oldMsg.role !== 'assistant' || oldMsg.conversationId !== conversationId) {
       throw new Error('CHAT_MSG_NOT_ASSISTANT:消息不存在或非助手消息')
     }
 
@@ -832,6 +860,7 @@ class ChatService {
 
     // 解析 SystemPrompt：会话级覆盖 > 助手模板 > 空
     const conv = conversationRepo.get(conversationId)
+    if (!conv) throw new Error('CHAT_CONV_NOT_FOUND:会话不存在')
     const overridePrompt = conv?.systemPromptOverride?.trim() || null
     let effectivePrompt = overridePrompt ?? ''
     if (assistantId && !effectivePrompt) {
@@ -854,6 +883,11 @@ class ChatService {
     )
     const routedTargets = routed.map((r) => r.target)
     this.assertBudget(routedTargets)
+    // 新回复落库后会话应回到列表顶部并记下本轮实际模型（与 send 同口径）
+    conversationRepo.touch(conversationId, {
+      modelLabel: routedTargets.map((t) => `${t.providerId}:${t.model}`).join(' | '),
+      selectedModelLabel: targets.map((t) => `${t.providerId}:${t.model}`).join(' | ')
+    })
 
     // 主控制器
     const master = new AbortController()
@@ -863,9 +897,10 @@ class ChatService {
     if (this.pendingAborts.delete(requestId)) master.abort()
     acquireKeepAwake() // 生成期间阻止系统睡眠（锁屏后台保活）
 
+    let placeholders: MessageRecord[] = []
     try {
       // 为每个目标创建占位 assistant 消息（新批次 = 新分支）
-      const placeholders = routedTargets.map((t) =>
+      placeholders = routedTargets.map((t) =>
         messageRepo.insert({
           conversationId,
           role: 'assistant',
@@ -920,7 +955,9 @@ class ChatService {
 
       markRunFinished(conversationId, requestId, settledRunStatus(results))
     } catch (e) {
-      markRunFinished(conversationId, requestId, 'failed', errMsg(e, 'UNKNOWN'))
+      const aborted = master.signal.aborted || isAbortError(e)
+      finalizeOrphanPlaceholders(placeholders, aborted, errMsg(e, 'UNKNOWN'))
+      markRunFinished(conversationId, requestId, aborted ? 'aborted' : 'failed', errMsg(e, 'UNKNOWN'))
       throw e
     } finally {
       this.controllers.delete(requestId)
@@ -937,17 +974,14 @@ class ChatService {
     if (!targets || targets.length === 0) throw new Error('CHAT_NO_TARGET:未选择模型')
 
     const userMsg = messageRepo.getById(messageId)
-    if (!userMsg || userMsg.role !== 'user') {
+    // 必须属于当前会话：否则会把别的会话的用户消息改掉、回复却挂到本会话
+    if (!userMsg || userMsg.role !== 'user' || userMsg.conversationId !== conversationId) {
       throw new Error('CHAT_MSG_NOT_USER:消息不存在或非用户消息')
-    }
-
-    // 如果提供了新内容，更新用户消息（旧回复保留为分支，可切换查看）
-    if (content !== undefined && content !== userMsg.content) {
-      messageRepo.updateUserContent(messageId, content)
     }
 
     // 解析 SystemPrompt：会话级覆盖 > 助手模板 > 空
     const conv = conversationRepo.get(conversationId)
+    if (!conv) throw new Error('CHAT_CONV_NOT_FOUND:会话不存在')
     const overridePrompt = conv?.systemPromptOverride?.trim() || null
     let effectivePrompt = overridePrompt ?? ''
     if (assistantId && !effectivePrompt) {
@@ -971,6 +1005,16 @@ class ChatService {
     const routedTargets = routed.map((r) => r.target)
     this.assertBudget(routedTargets)
 
+    // 内容更新挪到路由/预算闸之后：闸拦下时不能把用户消息先改了（旧回复还在，改了就回不去）
+    if (content !== undefined && content !== userMsg.content) {
+      messageRepo.updateUserContent(messageId, content)
+    }
+    // 新回复落库后会话应回到列表顶部并记下本轮实际模型（与 send 同口径）
+    conversationRepo.touch(conversationId, {
+      modelLabel: routedTargets.map((t) => `${t.providerId}:${t.model}`).join(' | '),
+      selectedModelLabel: targets.map((t) => `${t.providerId}:${t.model}`).join(' | ')
+    })
+
     const master = new AbortController()
     this.controllers.set(requestId, master)
     // setup 窗口（含 RAG 检索）里用户可能已经点过停止：登记即消费挂起标记，立即 abort，
@@ -978,9 +1022,10 @@ class ChatService {
     if (this.pendingAborts.delete(requestId)) master.abort()
     acquireKeepAwake() // 生成期间阻止系统睡眠（锁屏后台保活）
 
+    let placeholders: MessageRecord[] = []
     try {
       // 为每个目标创建占位 assistant 消息（新批次 = 新分支）
-      const placeholders = routedTargets.map((t) =>
+      placeholders = routedTargets.map((t) =>
         messageRepo.insert({
           conversationId,
           role: 'assistant',
@@ -1034,7 +1079,9 @@ class ChatService {
 
       markRunFinished(conversationId, requestId, settledRunStatus(results))
     } catch (e) {
-      markRunFinished(conversationId, requestId, 'failed', errMsg(e, 'UNKNOWN'))
+      const aborted = master.signal.aborted || isAbortError(e)
+      finalizeOrphanPlaceholders(placeholders, aborted, errMsg(e, 'UNKNOWN'))
+      markRunFinished(conversationId, requestId, aborted ? 'aborted' : 'failed', errMsg(e, 'UNKNOWN'))
       throw e
     } finally {
       this.controllers.delete(requestId)

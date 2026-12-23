@@ -107,6 +107,15 @@ export async function compactConversation(
     return { ok: true, compressed: false, covered: 0, total: messages.length }
   }
 
+  // 摘要最多可能跑了 60s：期间用户可能清空/删除会话或删掉被覆盖的消息。
+  // 落库前复核这些 id 仍在，否则摘要会覆盖已不存在的消息（清空后还会把旧摘要挂到新消息上）。
+  const latest = messageRepo.listByConversation(conversationId)
+  const latestIds = new Set(latest.map((m) => m.id))
+  if (!conversationRepo.get(conversationId) || !plan.early.every((m) => latestIds.has(m.id))) {
+    logger.info(`[compact] 会话 ${conversationId} 在摘要期间已变更，放弃写入`)
+    return { ok: true, compressed: false, covered: 0, total: latest.length }
+  }
+
   conversationRepo.setContextSummary(
     conversationId,
     summary,

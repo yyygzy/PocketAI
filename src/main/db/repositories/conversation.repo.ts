@@ -237,11 +237,18 @@ export const conversationRepo = {
    */
   descendantIds(rootId: string): string[] {
     const out: string[] = []
-    let frontier = this.childIds(rootId)
+    // 已见集合兜底：parent_conversation_id 若被脏数据连成环，没有它这里会无限展开
+    const seen = new Set<string>([rootId])
+    let frontier = this.childIds(rootId).filter((id) => !seen.has(id))
     while (frontier.length > 0) {
       out.push(...frontier)
+      for (const id of frontier) seen.add(id)
       const next: string[] = []
-      for (const id of frontier) next.push(...this.childIds(id))
+      for (const id of frontier) {
+        for (const child of this.childIds(id)) {
+          if (!seen.has(child)) next.push(child)
+        }
+      }
       frontier = next
     }
     return out
@@ -522,7 +529,10 @@ export const conversationRepo = {
          WHERE id=? AND title_default=1 AND pinned=0
            AND NOT EXISTS (SELECT 1 FROM messages WHERE conversation_id = conversations.id)
            AND NOT EXISTS (SELECT 1 FROM conversation_drafts WHERE conversation_id = conversations.id)
-           AND NOT EXISTS (SELECT 1 FROM agent_traces WHERE conversation_id = conversations.id)`
+           AND NOT EXISTS (SELECT 1 FROM agent_traces WHERE conversation_id = conversations.id)
+           AND NOT EXISTS (SELECT 1 FROM approval_events WHERE conversation_id = conversations.id)
+           AND NOT EXISTS (SELECT 1 FROM conversation_runs WHERE conversation_id = conversations.id)
+           AND NOT EXISTS (SELECT 1 FROM history_summaries WHERE conversation_id = conversations.id)`
       ).run(id) as { changes: number }
     return res.changes > 0
   },
@@ -540,7 +550,10 @@ export const conversationRepo = {
          WHERE title_default=1 AND pinned=0
            AND NOT EXISTS (SELECT 1 FROM messages WHERE conversation_id = conversations.id)
            AND NOT EXISTS (SELECT 1 FROM conversation_drafts WHERE conversation_id = conversations.id)
-           AND NOT EXISTS (SELECT 1 FROM agent_traces WHERE conversation_id = conversations.id)`
+           AND NOT EXISTS (SELECT 1 FROM agent_traces WHERE conversation_id = conversations.id)
+           AND NOT EXISTS (SELECT 1 FROM approval_events WHERE conversation_id = conversations.id)
+           AND NOT EXISTS (SELECT 1 FROM conversation_runs WHERE conversation_id = conversations.id)
+           AND NOT EXISTS (SELECT 1 FROM history_summaries WHERE conversation_id = conversations.id)`
       ).run() as { changes: number }
     return res.changes
   }

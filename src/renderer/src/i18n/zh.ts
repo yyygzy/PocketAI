@@ -426,6 +426,7 @@ export const zh = {
   'chat.errToolNotGranted': '模板勾选的工具里有当前助手未授权的，请回到模板确认页调整勾选后再发送',
   'chat.errToolUnavailable': '模板勾选的工具里有本机不可用的，请回到模板确认页调整勾选后再发送',
   'chat.errMsgNotUser': '要重发的那条消息已不存在',
+  'chat.errConvNotFound': '当前会话已不存在，请新建或切换到其他会话',
   'chat.importOk': '导入成功：{n} 条消息',
   'chat.mermaidLoading': '图表渲染中…',
   'chat.mermaidError': '⚠️ 图表语法有误，已显示原始代码：',

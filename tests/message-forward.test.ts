@@ -45,7 +45,11 @@ vi.mock('../src/main/db/repositories/message.repo', () => ({
 }))
 vi.mock('../src/main/db/repositories/conversation.repo', () => ({
   conversationRepo: {
-    get: () => mocks.sourceConv,
+    get: (id: string) => {
+      if (id === 'c9') return { id: 'c9', assistantId: null }
+      if (id === 'c1') return mocks.sourceConv
+      return null
+    },
     create: (input: { assistantId: string | null }) => {
       mocks.createdWith.push(input.assistantId)
       return { id: mocks.nextConvId }
@@ -133,6 +137,19 @@ describe('MESSAGE_FORWARD — 消息跨会话转发', () => {
     })
     expect(r).toMatchObject({ ok: true, convId: 'new-conv-1' })
     expect(mocks.createdWith).toEqual([null])
+  })
+
+  it('目标会话不存在 → { ok: false }，不落库不 touch（不再撞外键抛 SQLite 原文）', async () => {
+    const r = await invokeForward({
+      targetConvId: 'c-missing',
+      sourceConvId: 'c1',
+      role: 'assistant',
+      content: '转发的回答',
+      model: null
+    })
+    expect(r).toEqual({ ok: false, error: '目标会话不存在' })
+    expect(mocks.inserted).toHaveLength(0)
+    expect(mocks.touched).toHaveLength(0)
   })
 
   it('空内容被 zod 拦截 → { ok: false }，不触库', async () => {

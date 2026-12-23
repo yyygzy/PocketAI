@@ -27,8 +27,8 @@ vi.mock('../src/main/db/repositories/message.repo', () => ({
     insert: () => ({ id: 'm1' }),
     listByConversation: () => [],
     getById: (id: string) => {
-      if (id === 'm-old') return { id: 'm-old', role: 'assistant', parentId: 'p1' }
-      if (id === 'm1') return { id: 'm1', role: 'user', content: '你好' }
+      if (id === 'm-old') return { id: 'm-old', role: 'assistant', parentId: 'p1', conversationId: 'c1' }
+      if (id === 'm1') return { id: 'm1', role: 'user', content: '你好', conversationId: 'c1' }
       return undefined
     },
     updateUserContent: () => {}

@@ -39,6 +39,24 @@ const ATT_NAME_MATCH = `EXISTS (SELECT 1 FROM json_each(m.attachments) je WHERE 
 /** 附件命中时的 snippet：📎 前缀 + 文件名（与 agent-shared 附件清单同款标记） */
 const ATT_NAME_SNIPPET = `(SELECT '📎 ' || json_extract(je.value, '$.name') FROM json_each(m.attachments) je WHERE instr(lower(json_extract(je.value, '$.name')), lower(?)) > 0 LIMIT 1)`
 
+/**
+ * 删除消息前：若被删消息落在手动压缩摘要的覆盖范围内，摘要就不再可信，
+ * 清掉摘要三列（与清空对话/取消压缩同口径），避免把已删消息的摘要继续喂给模型。
+ */
+function pruneContextSummaryForRemoved(ids: string[]): void {
+  if (ids.length === 0) return
+  const removed = new Set(ids)
+  for (const id of ids) {
+    const msg = messageRepo.getById(id)
+    if (!msg) continue
+    const conv = conversationRepo.get(msg.conversationId)
+    const covered = conv?.contextSummaryCoveredIds
+    if (conv && covered && covered.some((cid) => removed.has(cid))) {
+      conversationRepo.clearContextSummary(conv.id)
+    }
+  }
+}
+
 /** 导出文件名时间戳 YYYYMMDD-HHmm（与管家报告导出同手法） */
 function usageFileTimestamp(): string {
   const d = new Date()
@@ -62,6 +80,7 @@ export function registerMessageHandlers(): void {
     return { messages: hasMore ? rows.slice(0, size) : rows, hasMore }
   }, argsSchema(idSchema, z.number().int().positive().nullable().optional(), z.number().int().min(1).max(1000).optional()))
   safeHandle(IPC.MESSAGE_DELETE, (_e, id: string) => {
+    pruneContextSummaryForRemoved([id])
     messageRepo.delete(id)
     // 消息附件曾异步入库到 KB（source=msg_<id>）：消息没了也要清掉那份副本，否则仍被检索命中
     deleteMessageAttachmentDocs(id)
@@ -70,8 +89,11 @@ export function registerMessageHandlers(): void {
 
   // 批量删除：单 IPC 删除多条消息（上限 500）
   safeHandle(IPC.MESSAGE_DELETE_BATCH, (_e, ids: string[]) => {
-    const deleted = messageRepo.deleteBatch(ids)
-    for (const id of ids) deleteMessageAttachmentDocs(id)
+    // 去重：重复 id 既会让 deleteBatch 白算，也会让附件清理重复触发
+    const uniqueIds = [...new Set(ids)]
+    pruneContextSummaryForRemoved(uniqueIds)
+    const deleted = messageRepo.deleteBatch(uniqueIds)
+    for (const id of uniqueIds) deleteMessageAttachmentDocs(id)
     return { ok: true, deleted }
   }, argsSchema(z.array(idSchema).min(1).max(500)))
 
@@ -79,6 +101,7 @@ export function registerMessageHandlers(): void {
   safeHandle(IPC.MESSAGE_TRUNCATE_FROM, (_e, id: string) => {
     // 先取将被截断的 id，删除后逐个清附件 KB 文档（与删会话、删单条消息同一口径）
     const affectedIds = messageRepo.listIdsFrom(id)
+    pruneContextSummaryForRemoved(affectedIds)
     const deleted = messageRepo.truncateFrom(id)
     for (const mid of affectedIds) deleteMessageAttachmentDocs(mid)
     return { ok: true, deleted }
@@ -121,7 +144,10 @@ export function registerMessageHandlers(): void {
     model: string | null
   }) => {
     let convId = input.targetConvId
-    if (!convId) {
+    if (convId) {
+      // 目标会话已删/不存在时先挡住：直接 insert 会撞外键，报出来的是一句 SQLite 原文
+      if (!conversationRepo.get(convId)) return { ok: false, error: '目标会话不存在' }
+    } else {
       const src = input.sourceConvId ? conversationRepo.get(input.sourceConvId) : null
       convId = conversationRepo.create({ assistantId: src?.assistantId ?? null }).id
     }
@@ -288,11 +314,13 @@ export function registerMessageHandlers(): void {
              m.created_at, c.title AS conversation_title
       FROM messages m
       JOIN conversations c ON c.id = m.conversation_id
-      WHERE (m.content LIKE ? OR (m.attachments IS NOT NULL AND ${ATT_NAME_MATCH}))${asstFilter}${dateFilter}${dateToFilter}
+      WHERE (m.content LIKE ? ESCAPE '\\' OR (m.attachments IS NOT NULL AND ${ATT_NAME_MATCH}))${asstFilter}${dateFilter}${dateToFilter}
       ORDER BY m.created_at DESC
       LIMIT ? OFFSET ?
     `
-    const like = `%${q.replace(/[%_]/g, '\\$&')}%`
+    // SQLite 的 LIKE 默认没有转义符：只转义 %/_ 而不写 ESCAPE，反斜杠会被当字面量匹配，
+    // 搜「50%」这类内容会变成搜「50\%」。反斜杠自身也要转义，并显式声明 ESCAPE '\'。
+    const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`
     const likeParams: (string | number)[] = [like, q]
     if (assistantId) likeParams.push(assistantId)
     if (dateRange?.from != null) likeParams.push(dateRange.from)

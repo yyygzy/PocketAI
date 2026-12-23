@@ -426,6 +426,7 @@ export const en = {
   'chat.errToolNotGranted': 'Some tools selected in the template are not granted to this assistant. Adjust the selection in the template panel before sending',
   'chat.errToolUnavailable': 'Some tools selected in the template are unavailable on this machine. Adjust the selection in the template panel before sending',
   'chat.errMsgNotUser': 'The message to resend no longer exists',
+  'chat.errConvNotFound': 'This conversation no longer exists. Create a new one or switch to another conversation.',
   'chat.importOk': 'Imported: {n} messages',
   'chat.mermaidLoading': 'Rendering diagram…',
   'chat.mermaidError': '⚠️ Invalid diagram syntax — showing source:',

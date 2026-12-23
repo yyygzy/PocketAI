@@ -411,6 +411,7 @@ export const ko = {
   'chat.errToolNotGranted': '템플릿에서 선택한 도구 중 현재 어시스턴트가 허용하지 않은 것이 있습니다. 템플릿 확인 화면에서 선택을 조정한 뒤 보내 주세요',
   'chat.errToolUnavailable': '템플릿에서 선택한 도구 중 이 PC에서 사용할 수 없는 것이 있습니다. 템플릿 확인 화면에서 선택을 조정한 뒤 보내 주세요',
   'chat.errMsgNotUser': '재전송할 메시지가 존재하지 않습니다',
+  'chat.errConvNotFound': '현재 대화가 존재하지 않습니다. 새 대화를 만들거나 다른 대화로 전환하세요',
   'chat.importOk': '가져오기 성공: 메시지 {n}개',
   'chat.mermaidLoading': '다이어그램 렌더링 중…',
   'chat.mermaidError': '⚠️ 다이어그램 구문 오류. 소스를 표시합니다:',

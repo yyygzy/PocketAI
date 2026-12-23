@@ -411,6 +411,7 @@ export const ja = {
   'chat.errToolNotGranted': 'テンプレートで選択したツールに、現在のアシスタントが許可していないものがあります。テンプレート確認画面で選択を調整してから送信してください',
   'chat.errToolUnavailable': 'テンプレートで選択したツールに、このマシンで利用できないものがあります。テンプレート確認画面で選択を調整してから送信してください',
   'chat.errMsgNotUser': '再送対象のメッセージは存在しません',
+  'chat.errConvNotFound': '現在の会話は存在しません。新規作成するか、別の会話に切り替えてください',
   'chat.importOk': 'インポート成功：{n} 件のメッセージ',
   'chat.mermaidLoading': 'ダイアグラムをレンダリング中…',
   'chat.mermaidError': '⚠️ ダイアグラムの構文が無効です。ソースを表示します：',
