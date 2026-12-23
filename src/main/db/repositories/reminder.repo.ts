@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto'
 import { dbService } from '../database'
 import { isValidCronExpression, nextCronFireAt } from '../../../shared/cron'
+import { normalizeWeekdays } from '../../../shared/reminder-rule'
 import {
   reminderTextSchema,
   reminderIdSchema,
@@ -23,20 +24,36 @@ interface ReminderRow {
   repeat_rule: string | null
 }
 
-/** 解析 repeat_rule JSON 容错：坏 JSON/非对象 → undefined；仅放行合法 daily/weekly/monthly/cron */
+/** 解析 repeat_rule JSON 容错：坏 JSON/非对象 → undefined；仅放行与写入 schema 同口径的合法规则。
+ *  脏数值必须在这里挡掉：`daily intervalDays=0/负数` 会让 computeNextFireAt 原地打转，
+ *  `weekly weekdays` 越界/非整数会让逐日循环永远匹配不上（都等于卡死调度器线程）。 */
 function parseRepeatRule(raw: string | null): ReminderRepeatRule | undefined {
   if (!raw) return undefined
   try {
     const v = JSON.parse(raw)
     if (typeof v !== 'object' || v === null) return undefined
     const r = v as Record<string, unknown>
-    if (r.kind === 'daily' && typeof r.intervalDays === 'number') {
+    if (
+      r.kind === 'daily' &&
+      typeof r.intervalDays === 'number' &&
+      Number.isInteger(r.intervalDays) &&
+      r.intervalDays >= 1 &&
+      r.intervalDays <= 365
+    ) {
       return { kind: 'daily', intervalDays: r.intervalDays }
     }
     if (r.kind === 'weekly' && Array.isArray(r.weekdays)) {
-      return { kind: 'weekly', weekdays: r.weekdays.filter((d) => typeof d === 'number') as number[] }
+      // 越界/非整数按脏值丢弃（与 shared/reminder-rule 的展示口径同源）；一个合法星期都不剩 → 整条规则不认
+      const weekdays = normalizeWeekdays(r.weekdays.filter((d): d is number => typeof d === 'number'))
+      return weekdays.length > 0 ? { kind: 'weekly', weekdays } : undefined
     }
-    if (r.kind === 'monthly' && typeof r.dayOfMonth === 'number') {
+    if (
+      r.kind === 'monthly' &&
+      typeof r.dayOfMonth === 'number' &&
+      Number.isInteger(r.dayOfMonth) &&
+      r.dayOfMonth >= 1 &&
+      r.dayOfMonth <= 31
+    ) {
       return { kind: 'monthly', dayOfMonth: r.dayOfMonth }
     }
     if (r.kind === 'cron' && typeof r.expression === 'string' && isValidCronExpression(r.expression)) {
@@ -113,11 +130,15 @@ function advanceDaysPastNow(candidate: number, intervalDays: number, now: number
  * 下一个 30s tick 又算"到期"，于是一条周五的日提醒在周一连环弹出多次通知才追平） */
 export function computeNextFireAt(prevFireAt: number, rule: ReminderRepeatRule, now: number): number {
   if (rule.kind === 'daily') {
+    // 防御脏规则（intervalDays=0/负数/非整数）：日历推进会在原地打转 ⇒ 调度器线程卡死，按 1 天口径兜底
+    const interval =
+      Number.isInteger(rule.intervalDays) && rule.intervalDays >= 1 ? rule.intervalDays : 1
     // 按本地日历日推进：跨夏令时也落在同样的本地钟点（不是固定 24h）
-    return advanceDaysPastNow(addLocalDays(prevFireAt, rule.intervalDays), rule.intervalDays, now)
+    return advanceDaysPastNow(addLocalDays(prevFireAt, interval), interval, now)
   }
   if (rule.kind === 'weekly') {
-    const days = rule.weekdays
+    // 越界/非整数的星期永远匹配不上下面的 dow 判断 ⇒ 逐日循环不会停；先归一化，空的退回 7 天兜底
+    const days = normalizeWeekdays(rule.weekdays)
     if (days.length === 0) return advanceDaysPastNow(addLocalDays(prevFireAt, 7), 7, now)
     // 多工作日规则按「下一个匹配 weekday」逐日找，不能只按 7 天整周期追平：
     // 周一+周三规则、上次周一触发、周三中午重排时，固定 7 天会落到下周三，
@@ -145,11 +166,16 @@ export function computeNextFireAt(prevFireAt: number, rule: ReminderRepeatRule, 
   // 递推不设上限：步数＝错过的月数，候选每月严格前进，任何有限的 now 都会停。
   // （曾试过"起点直接跳到 now 所在月"：那条变异 W31 存活＝那一跳没有任何可判差异，
   //  正确性全在这句递推里 ⇒ 按「零效果的守卫直接删」撤掉，只留用例钉得住的那一种写法。）
+  // 防御脏规则：非整数/NaN 的 dayOfMonth 会让 monthDayAt 产出 NaN（NaN <= now 恒 false ⇒ 交回 NaN）
+  const dayOfMonth =
+    Number.isInteger(rule.dayOfMonth) && rule.dayOfMonth >= 1 && rule.dayOfMonth <= 31
+      ? rule.dayOfMonth
+      : 1
   let monthCursor = base.getMonth() + 1
-  let result = monthDayAt(base.getFullYear(), monthCursor, rule.dayOfMonth, base)
+  let result = monthDayAt(base.getFullYear(), monthCursor, dayOfMonth, base)
   while (result <= now) {
     monthCursor += 1
-    result = monthDayAt(base.getFullYear(), monthCursor, rule.dayOfMonth, base)
+    result = monthDayAt(base.getFullYear(), monthCursor, dayOfMonth, base)
   }
   return result
 }

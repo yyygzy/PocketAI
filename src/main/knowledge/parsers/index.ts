@@ -120,8 +120,12 @@ export async function parseDocument(
       return parseXlsx(source)
     case 'csv':
       return parseCsv(source)
-    case 'html':
-      return parseHtml(await fs.promises.readFile(source, 'utf8'), path.basename(source))
+    case 'html': {
+      // 与 txt 同口径：GB18030 的本地 HTML 按 UTF-8 硬读会整篇乱码
+      const { text, notice } = decodeTextWithNotice(await fs.promises.readFile(source))
+      const parsed = await parseHtml(text, path.basename(source))
+      return notice ? { ...parsed, notice } : parsed
+    }
     case 'url':
       return parseUrl(source, conditional)
     case 'image':
@@ -240,8 +244,12 @@ function parseCsvRows(text: string): string[][] {
       } else field += ch
       continue
     }
-    if (ch === '"') quoted = true
-    else if (ch === ',') {
+    if (ch === '"') {
+      // 只有字段开头的引号才算 quoting：字段中段的裸引号（如 `27" 屏`）按普通字符收下，
+      // 否则会从中间吃掉后续逗号/换行，把后面几行并成一个字段
+      if (field === '') quoted = true
+      else field += ch
+    } else if (ch === ',') {
       row.push(field)
       field = ''
     } else if (ch === '\n') {
@@ -306,9 +314,14 @@ export async function parseDocumentBytes(fileName: string, bytes: Uint8Array): P
   if (isProbablyBinary(buf)) {
     throw new Error('该文件不像 UTF-8 纯文本（可能是旧版 Office 文档或二进制格式），请另存为 PDF 或 DOCX 后再发送')
   }
-  const text = buf.toString('utf8')
-  if (type === 'html') return parseHtml(text, title)
-  return { text, title }
+  // 与 KB 文件入库同口径：轻度非 UTF-8（如大部分 ASCII + 少量 GBK 中文）的 txt/md/html
+  // 按 UTF-8 硬读会静默变成 U+FFFD 乱码附件，走同一套 GB18030 兜底并带上提示
+  const { text, notice } = decodeTextWithNotice(buf)
+  if (type === 'html') {
+    const parsed = await parseHtml(text, title)
+    return notice ? { ...parsed, notice } : parsed
+  }
+  return { text, title, ...(notice ? { notice } : {}) }
 }
 
 /** HTML → 文本（cheerio 去标签） */

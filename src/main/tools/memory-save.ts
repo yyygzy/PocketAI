@@ -6,6 +6,16 @@ import type { BuiltinTool } from './builtin'
 
 const MAX_CONTENT_CHARS = 500
 
+/** 截断到至多 max 个 UTF-16 码元，但不把代理对（如 emoji）切成孤立半对：
+ *  孤立代理项落库后经 JSON/界面序列化会变成乱码，且无法再被正常比较/去重 */
+function sliceWithoutSplitPair(raw: string, max: number): string {
+  if (raw.length <= max) return raw
+  let end = max
+  const last = raw.charCodeAt(end - 1)
+  if (last >= 0xd800 && last <= 0xdbff) end--
+  return raw.slice(0, end)
+}
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const ID_LABEL_RE = /^(?:(?:memory|用户记忆|记忆)\s*)?(?:id|编号)\s*[:：=]\s*['"`]?(?:urn:uuid:)?[0-9a-f-]{36}['"`]?\.?$/i
 
@@ -100,7 +110,7 @@ export const memorySaveTool: BuiltinTool = {
     if (containsSensitiveInfo(raw)) {
       throw new Error('记忆内容包含疑似 API 密钥、密码等敏感信息，已拒绝写入；请勿把凭据存入长期记忆')
     }
-    const content = raw.slice(0, MAX_CONTENT_CHARS)
+    const content = sliceWithoutSplitPair(raw, MAX_CONTENT_CHARS)
     // 写入判定：完全相同/同义 → 跳过；否定翻转冲突或近似改写 → 覆盖旧条目（不新增重复行）；否则新增
     const decision = classifyMemoryWrite(userMemoryRepo.list(), content)
     if (decision.kind === 'duplicate') {
