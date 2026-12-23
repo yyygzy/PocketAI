@@ -202,8 +202,21 @@ describe('循环提醒的重排接线（fireOne 的 repeatRule 分支）', () =>
       fireAt: at(2026, 9, 1, 9, 0)
     })
     expect(markFiredMock).not.toHaveBeenCalled()
-    // 下次时刻由真实 computeNextFireAt 算出：prev + 1 天
-    expect(scheduleNextMock).toHaveBeenCalledWith('c1', at(2026, 9, 2, 9, 0), rule)
+    // 下次时刻由真实 computeNextFireAt 算出：prev + 1 天；第二参是快照旧 fire_at（CAS 期望值）
+    expect(scheduleNextMock).toHaveBeenCalledWith('c1', at(2026, 9, 1, 9, 0), at(2026, 9, 2, 9, 0), rule)
+  })
+
+  it('重排 CAS 返回 false（扫描后被取消/改期）⇒ 不弹通知、不广播', () => {
+    initReminderScheduler()
+    listDueMock.mockImplementation(() => [
+      { id: 'c2', text: '吃药', fireAt: 1, repeatRule: { kind: 'daily', intervalDays: 1 } }
+    ])
+    scheduleNextMock.mockReturnValueOnce(false)
+    vi.advanceTimersByTime(30_000)
+    expect(scheduleNextMock).toHaveBeenCalledTimes(1)
+    expect(notificationShowMock).not.toHaveBeenCalled()
+    expect(broadcastMock).not.toHaveBeenCalled()
+    expect(markFiredMock).not.toHaveBeenCalled()
   })
 
   it('无循环规则到点：标 fired，不重排', () => {
@@ -222,7 +235,7 @@ describe('循环提醒的重排接线（fireOne 的 repeatRule 分支）', () =>
       { id: 'w1', text: '周会', fireAt: prev, repeatRule: { kind: 'weekly', weekdays: [3, 5] } }
     ])
     vi.advanceTimersByTime(30_000)
-    const next = scheduleNextMock.mock.calls[0]![1] as number
+    const next = scheduleNextMock.mock.calls[0]![2] as number
     const d = new Date(next)
     expect(d.getDay()).toBe(5) // 周五，而不是周一
     expect(d.getHours()).toBe(9)
@@ -235,7 +248,7 @@ describe('循环提醒的重排接线（fireOne 的 repeatRule 分支）', () =>
     initReminderScheduler()
     listDueMock.mockImplementation(() => [{ id: 'mo1', text: '对账', fireAt: febLast, repeatRule: rule }])
     vi.advanceTimersByTime(30_000)
-    const next = scheduleNextMock.mock.calls[0]![1] as number
+    const next = scheduleNextMock.mock.calls[0]![2] as number
     const d = new Date(next)
     expect([d.getMonth(), d.getDate()]).toEqual([2, 31]) // 3 月有 31 号，不能被粘在 28
     // 直接从 1/31 起算时，2 月没有 31 号 → 落到 2 月最后一天

@@ -77,6 +77,12 @@ describe('reminder_set — 参数校验', () => {
     await expect(reminderSetTool.execute({ text: 'x', at: '2000-01-01T00:00:00Z' })).rejects.toThrow('晚于当前时间')
   })
 
+  it('at 超过 30 天 → 报错（与 IPC 创建入口同口径）', async () => {
+    const tooFar = new Date(Date.now() + 31 * 24 * 3600_000).toISOString()
+    await expect(reminderSetTool.execute({ text: 'x', at: tooFar })).rejects.toThrow('不能超过 30 天')
+    expect(createMock).not.toHaveBeenCalled()
+  })
+
   it('text 为空 → 报错', async () => {
     await expect(reminderSetTool.execute({ text: '  ', in_minutes: 5 })).rejects.toThrow('text 不能为空')
   })

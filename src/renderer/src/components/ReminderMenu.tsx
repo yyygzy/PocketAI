@@ -120,7 +120,11 @@ export const ReminderMenu: React.FC<Props> = ({ anchor, onPick, onClose }) => {
               <div className="flex items-stretch">
                 <button
                   className="flex-1 min-w-0 text-left px-3 py-1.5 text-xs text-[var(--color-text)] hover:bg-[var(--color-hover-overlay)] hover:text-[var(--color-text)] transition-colors"
-                  onClick={() => onPick(p.fireAt, p.repeatRule)}
+                  onClick={() => {
+                    // 面板可能停留数分钟：点击时按当前时刻重算该预设，避免「15 分钟后」等已过期被主进程拒绝
+                    const fresh = buildReminderPresets(Date.now(), minute, cfg).find((x) => x.key === p.key)
+                    onPick(fresh?.fireAt ?? p.fireAt, fresh?.repeatRule ?? p.repeatRule)
+                  }}
                 >
                   {labelOf(p.key, p.repeatRule)}
                 </button>

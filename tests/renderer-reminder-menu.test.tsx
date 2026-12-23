@@ -80,6 +80,21 @@ describe('ReminderMenu 预设项', () => {
     expect(fireAt - before).toBeLessThanOrEqual(15 * 60_000 + 5_000)
   })
 
+  it('面板停留一段时间后点击：相对预设按点击时刻重算，不给出已过期的 fireAt', () => {
+    const onPick = vi.fn()
+    mount(onPick)
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(Date.now() + 30 * 60_000)
+      pick('15 分钟后')
+      const [fireAt] = onPick.mock.calls[0] as [number]
+      expect(fireAt).toBeGreaterThan(Date.now())
+      expect(fireAt - Date.now()).toBe(15 * 60_000)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('时间点被清空时回落 09:00，不产出脏时间', () => {
     mount(vi.fn())
     fireEvent.change(screen.getByLabelText('循环预设时间点'), { target: { value: '20:30' } })

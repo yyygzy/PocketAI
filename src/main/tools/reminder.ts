@@ -22,7 +22,7 @@ export const reminderSetTool: BuiltinTool = {
       properties: {
         text: { type: 'string', description: '提醒内容，如「开会」「喝水」' },
         in_minutes: { type: 'number', minimum: MIN_MINUTES, maximum: MAX_REMINDER_MINUTES, description: '多少分钟后触发（1-43200），优先用这个' },
-        at: { type: 'string', description: 'ISO 8601 绝对触发时间（与 in_minutes 二选一）' }
+        at: { type: 'string', description: 'ISO 8601 绝对触发时间（与 in_minutes 二选一，须在 30 天内）' }
       },
       required: ['text'],
       additionalProperties: false
@@ -40,16 +40,20 @@ export const reminderSetTool: BuiltinTool = {
     if (hasMinutes === hasAt) throw new Error('in_minutes 与 at 必须且只能提供一个')
 
     let fireAt: number
+    const now = Date.now()
     if (hasMinutes) {
       const m = Math.floor(args!.in_minutes as number)
       if (m < MIN_MINUTES || m > MAX_REMINDER_MINUTES)
         throw new Error(`in_minutes 需在 ${MIN_MINUTES}-${MAX_REMINDER_MINUTES} 之间（最长 30 天）`)
-      fireAt = Date.now() + m * 60_000
+      fireAt = now + m * 60_000
     } else {
       fireAt = Date.parse((args!.at as string).trim())
       if (!Number.isFinite(fireAt)) throw new Error('at 不是有效的 ISO 8601 时间')
     }
-    if (fireAt <= Date.now()) throw new Error('触发时间必须晚于当前时间')
+    if (fireAt <= now) throw new Error('触发时间必须晚于当前时间')
+    // 与 IPC 创建入口同口径：最长 30 天（in_minutes 已在上方夹取，at 绝对时间这里补齐）
+    if (fireAt > now + MAX_REMINDER_MINUTES * 60_000)
+      throw new Error(`触发时间不能超过 30 天后（最多 ${MAX_REMINDER_MINUTES} 分钟）`)
 
     if (reminderRepo.countPending() >= MAX_PENDING_REMINDERS)
       throw new Error(`待触发提醒已达上限 ${MAX_PENDING_REMINDERS} 条，请先 reminder_cancel 清理`)

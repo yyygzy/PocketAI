@@ -275,20 +275,27 @@ export const reminderRepo = {
     return info.changes > 0
   },
 
+  /** 启动恢复标 missed：同样只认领 pending 行——扫描与写库之间若被用户取消/改期，
+   *  不能把终态行或新周期的行覆盖成 missed。 */
   markMissed(id: string): void {
     dbService
       .getHandle()
-      .prepare('UPDATE reminders SET status=?, history_expires_at=? WHERE id=?')
+      .prepare("UPDATE reminders SET status=?, history_expires_at=? WHERE id=? AND status='pending'")
       .run('missed', Date.now() + REMINDER_HISTORY_TTL_MS, reminderIdSchema.parse(id))
   },
 
   /** 循环提醒到点重排：UPDATE fire_at 与 repeat_rule，状态保持 pending（不新建记录）。
-   *  返回 changes>0 表示本次真的把当前周期推进了（CAS 条件见下），scheduler 先认领后通知。 */
-  scheduleNext(id: string, fireAt: number, rule: ReminderRepeatRule): boolean {
+   *  返回 changes>0 表示本次真的把当前周期推进了；scheduler 先认领后通知。
+   *  **CAS 条件**：WHERE 带 status='pending' AND fire_at=期望旧周期（取自 listDue 的快照）。
+   *  扫描到重排之间用户取消（cancelled）或改期（fire_at 被改）⇒ changes=0，
+   *  既不复活已取消提醒、也不覆盖用户新改的时间；scheduler 据此跳过本次通知。 */
+  scheduleNext(id: string, expectedFireAt: number, fireAt: number, rule: ReminderRepeatRule): boolean {
     const info = dbService
       .getHandle()
-      .prepare('UPDATE reminders SET status=?, fire_at=?, repeat_rule=?, history_expires_at=NULL WHERE id=?')
-      .run('pending', fireAt, JSON.stringify(rule), reminderIdSchema.parse(id))
+      .prepare(
+        "UPDATE reminders SET status=?, fire_at=?, repeat_rule=?, history_expires_at=NULL WHERE id=? AND status='pending' AND fire_at=?"
+      )
+      .run('pending', fireAt, JSON.stringify(rule), reminderIdSchema.parse(id), expectedFireAt)
     return info.changes > 0
   },
 

@@ -105,6 +105,29 @@ describe('reminderRepo — CRUD 与状态流转', () => {
     expect(reminderRepo.markFired('r1')).toBe(false)
   })
 
+  it('markMissed：WHERE 带 pending 限定，不覆盖已取消/已改期的行', () => {
+    reminderRepo.markMissed('r2')
+    const sql = String(prepareMock.mock.calls[0]![0])
+    expect(sql).toContain("status='pending'")
+  })
+
+  it('scheduleNext：CAS 带 pending + 旧 fire_at，参数顺序正确', () => {
+    const rule = { kind: 'daily', intervalDays: 1 } as const
+    expect(reminderRepo.scheduleNext('r1', 1000, 2000, rule)).toBe(true)
+    const sql = String(prepareMock.mock.calls[0]![0])
+    expect(sql).toContain("status='pending'")
+    expect(sql).toContain('fire_at=?')
+    expect(runMock.mock.calls[0]![0]).toBe('pending')
+    expect(runMock.mock.calls[0]![1]).toBe(2000) // 新 fire_at
+    expect(runMock.mock.calls[0]![3]).toBe('r1')
+    expect(runMock.mock.calls[0]![4]).toBe(1000) // CAS 期望的旧 fire_at
+  })
+
+  it('scheduleNext：changes=0（期间被取消/改期）→ false，不复活已取消提醒', () => {
+    runMock.mockImplementation(() => ({ changes: 0 }))
+    expect(reminderRepo.scheduleNext('r1', 1000, 2000, { kind: 'daily', intervalDays: 1 })).toBe(false)
+  })
+
   it('cancel：仅 pending 可取消并写入 TTL，changes=0 → false', () => {
     const now = Date.now()
     runMock.mockImplementation(() => ({ changes: 0 }))

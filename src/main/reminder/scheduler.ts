@@ -24,7 +24,8 @@ function fireOne(r: ReminderRecord): void {
     const claimed = r.repeatRule
       ? (() => {
           const nextFireAt = computeNextFireAt(r.fireAt, r.repeatRule!, Date.now())
-          const ok = reminderRepo.scheduleNext(r.id, nextFireAt, r.repeatRule!)
+          // 传快照旧 fire_at 做 CAS：期间被取消/改期 ⇒ false，跳过通知（不复活、不覆盖新时间）
+          const ok = reminderRepo.scheduleNext(r.id, r.fireAt, nextFireAt, r.repeatRule!)
           if (ok) log.info(`循环提醒已重排: ${r.id}，下次 ${new Date(nextFireAt).toLocaleString()}`)
           return ok
         })()
