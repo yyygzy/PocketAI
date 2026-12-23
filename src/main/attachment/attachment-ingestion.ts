@@ -50,6 +50,7 @@ export async function ingestAttachmentsToKb(
 
     if (att.type === 'text') {
       if (!att.data?.trim()) continue
+      let docId: string | null = null
       try {
         const doc = kbDocRepo.insert({
           kbId,
@@ -57,9 +58,14 @@ export async function ingestAttachmentsToKb(
           sourceType: 'txt',
           title: `[附件] ${att.name}`
         })
+        docId = doc.id
         await ingestionService.ingestText(kbId, doc.id, att.data, att.name)
         logger.info(`文本附件入库成功: ${att.name} → kb=${kbId}, doc=${doc.id}`)
       } catch (e) {
+        // insert 已成功但 ingestText 失败会留下 0 chunk 的空文档，重试还会重复插入
+        if (docId) {
+          try { kbDocRepo.delete(docId) } catch { /* 清理失败不覆盖原错误 */ }
+        }
         logger.warn(`文本附件入库失败: ${att.name}: ${errMsg(e)}`)
       }
       continue
@@ -68,6 +74,7 @@ export async function ingestAttachmentsToKb(
     // image 类型：需 OCR 配置
     if (att.type === 'image') {
       if (!ocrConfig || !att.data) continue
+      let docId: string | null = null
       try {
         const text = await ocrImageDataUrl(att.data, ocrConfig.providerId, ocrConfig.model)
         // OCR 耗时数秒，回来时消息可能已被删除 ⇒ 不再插文档，避免孤儿
@@ -78,9 +85,13 @@ export async function ingestAttachmentsToKb(
           sourceType: 'txt',
           title: `[附件] ${att.name}`
         })
+        docId = doc.id
         await ingestionService.ingestText(kbId, doc.id, text, att.name)
         logger.info(`图片附件 OCR 入库成功: ${att.name} → kb=${kbId}, doc=${doc.id}`)
       } catch (e) {
+        if (docId) {
+          try { kbDocRepo.delete(docId) } catch { /* 清理失败不覆盖原错误 */ }
+        }
         logger.warn(`图片附件 OCR 入库失败: ${att.name}: ${errMsg(e)}`)
       }
     }

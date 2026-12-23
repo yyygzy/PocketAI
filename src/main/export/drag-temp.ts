@@ -104,6 +104,10 @@ export function writeDragTempFile(
       const fd = fs.openSync(filePath, 'wx', 0o600)
       try {
         fs.writeFileSync(fd, content, ext === 'md' ? 'utf8' : 'base64')
+      } catch (e) {
+        // 写失败（磁盘满等）不能把已创建的 0o600 半截敏感导出文件留在公共临时目录
+        try { fs.unlinkSync(filePath) } catch { /* 忽略清理失败 */ }
+        throw e
       } finally {
         fs.closeSync(fd)
       }

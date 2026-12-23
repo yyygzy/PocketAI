@@ -90,8 +90,13 @@ function formatArgs(args: unknown[]): string {
         return capLogString(redactSecretsInText(a.stack ?? `${a.name}: ${a.message}`))
       }
       try {
-        // 结构体参数先按敏感键名脱敏 + 长串封顶再序列化（SEC-14，日志可能落在便携盘）
-        return inspect(redactLogValue(a), { depth: 4, breakLength: 120 })
+        // 结构体参数先按敏感键名脱敏 + 长串封顶再序列化（SEC-14，日志可能落在便携盘）。
+        // redactLogValue 对 Buffer/Map/Set 原样保留交给 inspect，故序列化结果须再脱敏 + 封顶，
+        // 防止藏在 Map/Set/Buffer 中的凭据或未有界的大 buffer 直落磁盘。
+        return capLogString(
+          redactSecretsInText(inspect(redactLogValue(a), { depth: 4, breakLength: 120 })),
+          10000
+        )
       } catch {
         return capLogString(redactSecretsInText(String(a)))
       }

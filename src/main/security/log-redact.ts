@@ -53,12 +53,18 @@ export function redactLogValue(
   if (depth >= MAX_DEPTH) return '[depth-limit]'
   if (seen.has(value)) return '[Circular]'
   seen.add(value)
-  if (Array.isArray(value)) return value.map((v) => redactLogValue(v, seen, depth + 1, maxStringChars))
-  // Map/Set/TypedArray 等：不拆解结构（拆了反而丢信息），交给 inspect 原样输出
-  if (value instanceof Map || value instanceof Set) return value
-  const out: Record<string, unknown> = {}
-  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-    out[k] = SENSITIVE_LOG_KEY_RE.test(k) ? REDACTED_PLACEHOLDER : redactLogValue(v, seen, depth + 1, maxStringChars)
+  try {
+    if (Array.isArray(value)) return value.map((v) => redactLogValue(v, seen, depth + 1, maxStringChars))
+    // Map/Set/TypedArray 等：不拆解结构（拆了反而丢信息），交给 inspect 原样输出
+    if (value instanceof Map || value instanceof Set) return value
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = SENSITIVE_LOG_KEY_RE.test(k) ? REDACTED_PLACEHOLDER : redactLogValue(v, seen, depth + 1, maxStringChars)
+    }
+    return out
+  } finally {
+    // 退出当前分支才移除：真循环（引用仍在递归栈上）照样命中 [Circular]，
+    // 但兄弟字段共享同一子对象（DAG）不再被误报为循环引用
+    seen.delete(value)
   }
-  return out
 }

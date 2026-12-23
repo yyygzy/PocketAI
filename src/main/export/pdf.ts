@@ -10,6 +10,7 @@
 import { app, BrowserWindow } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
+import { randomBytes } from 'node:crypto'
 import { errMsg } from '../error'
 
 // 单文件转换兜底超时：正常会话 <3s，超时即认定窗口状态异常，销毁重建防队列卡死
@@ -49,16 +50,18 @@ async function doHtmlToPdf(html: string): Promise<Uint8Array> {
   const src = String(html ?? '')
   if (!src.trim()) throw new Error('html 不能为空')
 
+  // 临时 HTML 含完整会话正文：用 0o600 + 'wx' 创建（对齐 drag-temp），
+  // 公共临时目录在共享/USB 机器上不能让其他本地用户读到导出内容
   const tmpPath = path.join(
     app.getPath('temp'),
-    `pocketai-pdf-${Date.now()}-${Math.random().toString(36).slice(2)}.html`
+    `pocketai-pdf-${Date.now()}-${randomBytes(6).toString('hex')}.html`
   )
 
   let timeoutTimer: NodeJS.Timeout | undefined
   try {
     // 临时 HTML 的写入也在 try 内：磁盘满/临时目录不可写时同样走下面统一的
     // 「销毁窗口 + 可读错误」路径，而不是漏出一句裸 ENOSPC（§476）。
-    fs.writeFileSync(tmpPath, src, 'utf8')
+    fs.writeFileSync(tmpPath, src, { encoding: 'utf8', mode: 0o600, flag: 'wx' })
     const w = ensureWindow()
     if (!ready) {
       // 首建窗口先加载空白页就绪；后续复用时 loadFile 自身即就绪信号
