@@ -22,6 +22,7 @@ export function estimateImport(
   const step = Math.max(1, chunkSize - chunkOverlap)
   let bytes = 0
   let chunks = 0
+  let counted = 0
   for (const p of files) {
     let size = 0
     try {
@@ -30,9 +31,10 @@ export function estimateImport(
       // stat 失败的文件入库时会报真错，这里不把它算进预估
       continue
     }
+    counted++
     bytes += size
     const chars = Math.ceil(size / 3)
     if (chars > 0) chunks += Math.max(1, Math.ceil(chars / step))
   }
-  return { files: files.length, bytes, chars: Math.ceil(bytes / 3), chunks }
+  return { files: counted, bytes, chars: Math.ceil(bytes / 3), chunks }
 }

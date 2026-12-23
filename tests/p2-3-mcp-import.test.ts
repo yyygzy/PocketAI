@@ -31,6 +31,7 @@ vi.mock('../src/main/db/repositories/mcp-server.repo', () => ({
 }))
 
 import { buildMcpPackageFile, computeMcpChecksum, verifyMcpPackage } from '../src/main/mcp/mcp-package'
+import { INTERPRETER_REF_KEY } from '../src/shared/mcp-export'
 import { importMcpPackageText } from '../src/main/mcp/mcp-import-service'
 
 function pkg(servers: Record<string, unknown>): string {
@@ -68,6 +69,15 @@ describe('mcp-package：校验和口径', () => {
       mcpServers: { fs: { env: Record<string, string> } }
     }
     payload.mcpServers.fs.env.TARGET = 'b'
+    expect(verifyMcpPackage(JSON.stringify(payload)).state).toBe('mismatch')
+  })
+
+  it('篡改便携解释器绑定 x-pocketai-interpreter-ref → mismatch（V4-Iter-542）', () => {
+    const payload = JSON.parse(pkg({
+      py: { command: 'python', args: ['-m', 'srv'], [INTERPRETER_REF_KEY]: 'portable' }
+    })) as { mcpServers: { py: Record<string, unknown> } }
+    expect(verifyMcpPackage(JSON.stringify(payload)).state).toBe('ok')
+    payload.mcpServers.py[INTERPRETER_REF_KEY] = 'custom'
     expect(verifyMcpPackage(JSON.stringify(payload)).state).toBe('mismatch')
   })
 

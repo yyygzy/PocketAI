@@ -94,6 +94,14 @@ describe('mcp-import', () => {
       expect(item.warning).toContain('sse')
     })
 
+    it('type 显式 stdio 时即使夹带 url 也不改判为 http，而是报缺少 command', () => {
+      const r = parseMcpServersJson(JSON.stringify({
+        mcpServers: { bad: { type: 'stdio', url: 'https://x.com/mcp' } }
+      }))
+      expect(r.items[0]!.error).toBeDefined()
+      expect(r.items[0]!.draft).toBeUndefined()
+    })
+
     it('错误条目不阻断正常条目', () => {
       const r = parseMcpServersJson(JSON.stringify({
         mcpServers: {

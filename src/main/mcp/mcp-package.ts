@@ -8,6 +8,7 @@
 // 让「同一份配置换个键序」不会被误判成被改动。
 import { createHash } from 'node:crypto'
 import {
+  INTERPRETER_REF_KEY,
   PYTHON_PACKAGES_KEY,
   REDACTED_KEYS_NOTE,
   type McpExportEntry
@@ -44,6 +45,7 @@ function canonicalServers(servers: Record<string, unknown>): string {
             ? (raw as Record<string, unknown>)
             : ({} as Record<string, unknown>)
         const pkgs = e[PYTHON_PACKAGES_KEY]
+        const interpreterRef = e[INTERPRETER_REF_KEY]
         return [
           name,
           {
@@ -53,7 +55,9 @@ function canonicalServers(servers: Record<string, unknown>): string {
             env: sortedPairs(e.env),
             url: typeof e.url === 'string' ? e.url : '',
             headers: sortedPairs(e.headers),
-            packages: Array.isArray(pkgs) ? pkgs.map(String) : []
+            packages: Array.isArray(pkgs) ? pkgs.map(String) : [],
+            // 便携解释器绑定直接决定导入后走便携 venv 还是系统 python，必须纳入校验和
+            interpreterRef: typeof interpreterRef === 'string' ? interpreterRef : ''
           }
         ]
       })

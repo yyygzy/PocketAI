@@ -173,8 +173,10 @@ export function parseCronExpression(expression: string): CronSchedule | null {
     daysOfMonth,
     months,
     daysOfWeek,
-    dayWildcard: parts[2] === '*',
-    dowWildcard: parts[4] === '*',
+    // `*` / `*/1` / `1-31` / `0-6` 都表示全量集合：若只按字面 '*' 判 wildcard，
+    // `*/1` 配受限 dow/dom 会误走 Vixie「或」而变成每天触发。
+    dayWildcard: dayPart.values.size === 31,
+    dowWildcard: dowPart.values.size === 7,
     lastDayOfMonth: dayPart.lastDay,
     lastWeekdayOfMonth: dayPart.lastWeekday,
     nearestWeekdays: dayPart.nearest,

@@ -74,8 +74,9 @@ function parseEntry(key: string, raw: unknown): McpImportItem {
   const legacyPortableSentinel = rawCommand === 'portable'
   const command = legacyPortableSentinel ? PORTABLE_EXPORT_COMMAND : rawCommand
 
-  // type 显式声明 http/sse 优先；否则有 command 走 stdio，仅有 url 走 http
-  const isHttp = type === 'http' || type === 'sse' || (!command && !!url)
+  // type 显式声明 http/sse 优先；type 显式声明 stdio 时即使夹带 url 也不能改判 http；
+  // 其余情况有 command 走 stdio，仅有 url 走 http（含未知 type 的兼容告警）
+  const isHttp = type === 'http' || type === 'sse' || (type !== 'stdio' && !command && !!url)
 
   if (isHttp) {
     if (!url) return { key, error: 'http 条目缺少 url' }
