@@ -286,8 +286,15 @@ function writeReplaceScript(workDir: string, newAsarPath: string, targetAsar: st
   if (process.platform === 'win32') {
     const cmd = [
       '@echo off',
-      'timeout /t 2 /nobreak >nul',
+      // stdio:'ignore' 下 timeout 会因 stdin 重定向立即失败；ping 不依赖 stdin
+      'ping -n 3 127.0.0.1 >nul',
       `move /y "${newAsarPath}" "${targetAsar}"`,
+      'if errorlevel 1 (',
+      '  ping -n 4 127.0.0.1 >nul',
+      `  move /y "${newAsarPath}" "${targetAsar}"`,
+      ')',
+      // 替换失败就保留脚本与暂存文件，不启动旧版并删掉证据
+      'if errorlevel 1 exit /b 1',
       `start "" "${exePath}"`,
       'del "%~f0"'
     ].join('\r\n')

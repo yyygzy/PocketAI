@@ -75,4 +75,10 @@ describe('在线状态票（U-11）', () => {
     expect(evaluateAttestation(token, 'LIC-OTHER', FP, publicKeyB64).status).toBe('blocked')
     expect(evaluateAttestation(token, LICENSE_ID, 'ffffffffffffffff', publicKeyB64).status).toBe('blocked')
   })
+
+  it('在线复核指定期望 nonce 时，旧状态票重放 → blocked', () => {
+    const token = sign({ nonce: 'old-nonce' })
+    expect(evaluateAttestation(token, LICENSE_ID, FP, publicKeyB64, 'old-nonce').status).toBe('active')
+    expect(evaluateAttestation(token, LICENSE_ID, FP, publicKeyB64, 'fresh-nonce').status).toBe('blocked')
+  })
 })

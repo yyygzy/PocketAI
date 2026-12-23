@@ -456,6 +456,13 @@ describe('restartToApplyPatch', () => {
     expect(typeof cmd).toBe('string')
     expect(Array.isArray(args)).toBe(true)
     expect(opts).toMatchObject({ detached: true, stdio: 'ignore' })
+    if (process.platform === 'win32') {
+      // stdio:'ignore' 下 timeout 立即失败；脚本须用不依赖 stdin 的等待且替换失败不启旧版
+      const script = fs.readFileSync(path.join(tempDir, 'pocketai-asar-update', SCRIPT_NAME), 'utf8')
+      expect(script).toContain('ping -n 3 127.0.0.1 >nul')
+      expect(script).not.toContain('timeout /t')
+      expect(script).toContain('if errorlevel 1 exit /b 1')
+    }
     expect(app.quit).toHaveBeenCalledTimes(1)
   })
 })

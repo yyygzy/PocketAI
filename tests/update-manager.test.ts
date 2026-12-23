@@ -639,13 +639,27 @@ describe('更新期已结束：应用内不再提供/安装新版本', () => {
     expect(mocks.installOnQuit).toBe(false)
   })
 
-  it('setAutoUpdate(true)：更新期已结束不触发检查', async () => {
+  it('setAutoUpdate(true)：更新期已结束不触发检查，也不重新打开退出时自动安装', async () => {
     goPackaged()
     mocks.updatesExpired = true
     const r = await updateManager.setAutoUpdate(true)
     expect(r).toEqual({ ok: true })
     expect(mocks.setAutoEnabledCalls).toEqual([true])
     expect(mocks.checkCalls).toBe(0)
+    expect(mocks.installOnQuit).toBe(false)
+  })
+
+  it('quitAndInstall 并发重入：第二次直接拒绝，不派生第二份替换脚本', async () => {
+    goPackaged()
+    mocks.patchPending = true
+    emit('update-downloaded', { version: '1.3.0' })
+    const [first, second] = await Promise.all([
+      updateManager.quitAndInstall(),
+      updateManager.quitAndInstall()
+    ])
+    expect(first).toEqual({ ok: true })
+    expect(second).toEqual({ ok: false, error: '安装已在进行中' })
+    expect(mocks.restartCalls).toBe(1)
   })
 })
 

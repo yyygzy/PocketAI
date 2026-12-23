@@ -80,13 +80,18 @@ export function evaluateAttestation(
   token: string | undefined,
   licenseId: string,
   fingerprint: string,
-  publicKeyB64?: string
+  publicKeyB64?: string,
+  expectedNonce?: string
 ): LicenseOnlineStatus {
   if (!token) return { status: 'unknown' }
   const att = verifyAttestation(token, publicKeyB64)
   if (!att) return { status: 'blocked', reason: '在线状态票验签失败' }
   if (att.license_id !== licenseId || att.fingerprint !== fingerprint) {
     return { status: 'blocked', reason: '在线状态票与本机授权不匹配' }
+  }
+  // 在线复核时服务端签入本次 nonce 防重放；旧票即便未过期也不能复活封禁/席位变更前的状态
+  if (expectedNonce !== undefined && att.nonce !== expectedNonce) {
+    return { status: 'blocked', reason: '在线状态票 nonce 与本次请求不匹配' }
   }
   const now = Date.now()
   const validUntil = Number(att.valid_until)
@@ -165,7 +170,7 @@ export async function refreshOnlineState(
       const fallback = loadCachedOnlineState(licensePayload.license_id, fingerprint)
       return { ...fallback, checkedAt: Date.now() }
     }
-    const status = evaluateAttestation(body.attestation, licensePayload.license_id, fingerprint)
+    const status = evaluateAttestation(body.attestation, licensePayload.license_id, fingerprint, undefined, nonce)
     const withCheckedAt = { ...status, checkedAt: Date.now() }
     saveCachedOnlineState(body.attestation, withCheckedAt)
     licenseService.setOnlineState(withCheckedAt)

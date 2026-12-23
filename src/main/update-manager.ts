@@ -211,6 +211,8 @@ class UpdateManager extends EventEmitter {
   private pendingPortable?: { version: string; staged: string }
   /** 互斥锁：任何时刻只能一个流程在跑 */
   private busy = false
+  /** 安装中互斥：防止 quitAndInstall 并发派生多份替换脚本 */
+  private installing = false
   /** 自动更新开关（持久化于 app_config，默认关闭） */
   private autoUpdateEnabled = false
 
@@ -333,7 +335,8 @@ class UpdateManager extends EventEmitter {
   private applyAutoUpdateFlags(): void {
     if (!app.isPackaged) return
     autoUpdater.autoDownload = this.autoUpdateEnabled // 开=自动下载；关=用户点了才下载
-    autoUpdater.autoInstallOnAppQuit = true
+    // 更新权益结束后的 setAutoUpdate 也会走到这里：不能重新打开退出时自动安装
+    autoUpdater.autoInstallOnAppQuit = !this.updatesEnded()
   }
 
   // ── 获取环境信息 ────────────────────────────────────────────────
@@ -525,6 +528,17 @@ class UpdateManager extends EventEmitter {
 
   // ── 退出并安装 ──────────────────────────────────────────────────
   async quitAndInstall(): Promise<{ ok: boolean; error?: string }> {
+    // 重复点击/重复 IPC 会派生两份替换脚本并竞争 move /y 同一个 app.asar
+    if (this.installing) return { ok: false, error: '安装已在进行中' }
+    this.installing = true
+    try {
+      return await this.doQuitAndInstall()
+    } finally {
+      this.installing = false
+    }
+  }
+
+  private async doQuitAndInstall(): Promise<{ ok: boolean; error?: string }> {
     // 安装前最后一刻再判一次：达标前下载的暂存包不能越过更新截止
     if (this.updatesEnded()) {
       autoUpdater.autoInstallOnAppQuit = false

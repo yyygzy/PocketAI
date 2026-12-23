@@ -193,8 +193,12 @@ export function registerEncryptionHandlers(): void {
       authRateLimiter.reset(AUTH_BUCKET.UNLOCK)
       return { ok: true as const }
     } catch {
-      masterKeyManager.clear()
-      dbService.close()
+      // 运行时（非锁态）输错密码：不能关库/清密钥，否则 IPC 闸仍放行但 DB 已关且无解锁窗，
+      // 应用会瘫痪到重启；只在锁态/启动预验证失败路径才做清密钥与关库清理。
+      if (lockService.getStatus().state === 'locked') {
+        masterKeyManager.clear()
+        dbService.close()
+      }
       const v = authRateLimiter.fail(AUTH_BUCKET.UNLOCK)
       return {
         ok: false as const,

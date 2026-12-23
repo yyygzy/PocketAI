@@ -11,6 +11,7 @@ import { safeHandle, argsSchema, z } from '../safe-handle'
 import { masterPasswordSchema } from '../../../shared/schemas/encryption'
 import { authRateLimiter, AUTH_BUCKET } from '../../crypto/auth-ratelimit'
 import { indexQueue } from '../../knowledge/index-queue'
+import { closeUnlockWindow } from '../../windows/unlock-window'
 
 export function registerLockHandlers(): void {
   safeHandle(IPC.LOCK_GET_STATUS, () => lockService.getStatus())
@@ -63,6 +64,8 @@ export function registerLockHandlers(): void {
       authRateLimiter.reset(bucket)
     }
     lockService.unlock()
+    // 运行时加密锁经 LOCK_UNLOCK 解锁时也要关掉置顶解锁窗，否则一直遮挡主窗口
+    closeUnlockWindow()
     // 锁屏时 indexQueue 已暂停并暂存未执行任务；解锁成功才会恢复，避免在库关闭期间复活后台索引
     indexQueue.resume()
     return { ok: true }
