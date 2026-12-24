@@ -122,6 +122,13 @@ describe('host 归一化（纯函数）', () => {
 
     saveMcpSitePolicy({ allowedHosts: [], allowOtherHosts: false })
   })
+
+  it('127.evil.com 不是回环 IP：allowOtherHosts=true 也不得返回私网放行 origin（V4-Iter-580）', () => {
+    saveMcpSitePolicy({ allowedHosts: [], allowOtherHosts: true })
+    expect(mcpAllowedPrivateOrigin('https://127.evil.com/mcp')).toBeUndefined()
+    expect(mcpAllowedPrivateOrigin('http://127.0.0.2:3000/mcp')).toBe('http://127.0.0.2:3000')
+    saveMcpSitePolicy({ allowedHosts: [], allowOtherHosts: false })
+  })
 })
 
 describe('站点策略落库（app_config，无新增迁移）', () => {

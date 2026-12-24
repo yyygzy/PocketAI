@@ -82,6 +82,19 @@ interface BackupEnvelope {
   ct: Buffer
 }
 
+/** 截断包：iv/salt/tag 长度不符会在 createDecipheriv/setAuthTag 抛原始 RangeError，
+ * 破坏调用方按 BackupDecryptError.code（unavailable / needPassword）归类的契约 */
+function assertEnvelopeShape(env: BackupEnvelope): void {
+  if (
+    env.iv.length !== 12 ||
+    env.backupSalt.length !== 16 ||
+    env.tag.length !== 16 ||
+    (env.version === 2 && (!env.masterSalt || env.masterSalt.length !== 16))
+  ) {
+    throw new BackupDecryptError('unavailable', '备份文件格式无效（信封字段长度不符）')
+  }
+}
+
 /** 解析加密备份包信封（v1/v2 自适应）；格式不符抛错 */
 function parseBackupEnvelope(blob: Buffer): BackupEnvelope {
   const head = blob.subarray(0, 5).toString('latin1')
@@ -92,7 +105,9 @@ function parseBackupEnvelope(blob: Buffer): BackupEnvelope {
     const masterSalt = blob.subarray(o, o + 16); o += 16
     const tag = blob.subarray(o, o + 16); o += 16
     const ct = blob.subarray(o)
-    return { version: 2, iv, backupSalt, masterSalt, tag, ct }
+    const env: BackupEnvelope = { version: 2, iv, backupSalt, masterSalt, tag, ct }
+    assertEnvelopeShape(env)
+    return env
   }
   if (head === ENC_PREFIX_V1) {
     let o = 5
@@ -100,7 +115,9 @@ function parseBackupEnvelope(blob: Buffer): BackupEnvelope {
     const backupSalt = blob.subarray(o, o + 16); o += 16
     const tag = blob.subarray(o, o + 16); o += 16
     const ct = blob.subarray(o)
-    return { version: 1, iv, backupSalt, masterSalt: null, tag, ct }
+    const env: BackupEnvelope = { version: 1, iv, backupSalt, masterSalt: null, tag, ct }
+    assertEnvelopeShape(env)
+    return env
   }
   throw new BackupDecryptError('unavailable', '备份文件格式无效')
 }

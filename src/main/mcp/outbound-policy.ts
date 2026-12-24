@@ -19,6 +19,7 @@
 //  stdio MCP server 是独立子进程，网络由 OS 直连（可能还会自己下载依赖），PocketAI
 //  没有流量 hook / 防火墙权限，**无法按域名拦截或观测**。stdio 侧的替代判据是
 //  `tools/call` 计数（没有调用就没有"让子进程去干什么"）+ 回放期禁止建立 MCP 连接。
+import { isIP } from 'node:net'
 import { appConfigRepo } from '../db/repositories/app-config.repo'
 import { createLogger } from '../logger'
 
@@ -166,7 +167,7 @@ export function assertMcpHostAllowed(rawUrl: string, serverName?: string): void 
 /** 回环地址：用户显式打开「允许其它主机」时仍允许本地 MCP server（本地开发场景） */
 function isLoopbackHost(host: string): boolean {
   const h = host.toLowerCase().replace(/^\[/, '').replace(/\]$/, '')
-  return h === 'localhost' || h === '::1' || h.startsWith('127.')
+  return h === 'localhost' || h === '::1' || (isIP(h) === 4 && h.startsWith('127.'))
 }
 
 /**

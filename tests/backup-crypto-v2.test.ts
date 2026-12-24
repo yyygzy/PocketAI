@@ -97,6 +97,17 @@ describe('加密备份包 v2（携带 masterSalt）', () => {
     expect(deriveBackupDbKey(blob, password).equals(deriveKeySync(password, masterSalt).key)).toBe(true)
   })
 
+  it('截断的 PKBK2 信封 → BackupDecryptError(unavailable)，而非原始 RangeError（V4-Iter-580）', () => {
+    const full = makeBlob({ version: 2, password, masterSalt })
+    const short = full.subarray(0, 5 + 12 + 16 + 16 + 8) // 截掉 tag 后半段（tag 仅 8 字节）
+    expect(() => decryptBackup(short, randomBytes(16), { password })).toThrow(BackupDecryptError)
+    try {
+      decryptBackup(short, randomBytes(16), { password })
+    } catch (e) {
+      expect((e as BackupDecryptError).code).toBe('unavailable')
+    }
+  })
+
   it('同机：会话密钥恰好匹配时，不传密码也能解密', () => {
     masterKeyManager.setRawKey(deriveKeySync(password, masterSalt).key)
     const blob = makeBlob({ version: 2, password, masterSalt })
