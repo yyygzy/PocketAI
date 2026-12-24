@@ -36,6 +36,16 @@ const SERVER_CODE_MAP: Record<string, ActivationErrorCode> = {
   ISSUE_FAILED: 'ISSUE_FAILED'
 }
 
+/**
+ * 白名单查表必须只看自有属性：`SERVER_CODE_MAP['constructor']` / `['toString']` / `['__proto__']`
+ * 会命中原型链，拿到 Function / Object 这类真值——既不是合法 ActivationErrorCode，
+ * Function 还不可结构化克隆，会让整次 IPC 调用直接 reject。未知 code 一律返回 undefined。
+ */
+function mapServerCode(code: unknown): ActivationErrorCode | undefined {
+  if (typeof code !== 'string') return undefined
+  return Object.prototype.hasOwnProperty.call(SERVER_CODE_MAP, code) ? SERVER_CODE_MAP[code] : undefined
+}
+
 interface ServerErrorBody {
   ok?: boolean
   license?: string
@@ -100,7 +110,7 @@ export async function activateOnline(
 
   if (!res.ok || !data?.ok || typeof data.license !== 'string') {
     // 优先采信服务端稳定错误码；HTTP 状态码作兜底
-    const mapped = data?.code ? SERVER_CODE_MAP[data.code] : undefined
+    const mapped = mapServerCode(data?.code)
     if (mapped) return fail(mapped)
     if (res.status === 429) return fail('RATE_LIMITED')
     if (res.status >= 500) return fail('SERVER_ERROR')
@@ -171,7 +181,7 @@ export async function unbindOnline(
   }
 
   if (!res.ok || !data?.ok) {
-    const mapped = data?.code ? SERVER_CODE_MAP[data.code] : undefined
+    const mapped = mapServerCode(data?.code)
     if (mapped) return fail(mapped)
     if (res.status === 429) return fail('RATE_LIMITED')
     if (res.status >= 500) return fail('SERVER_ERROR')

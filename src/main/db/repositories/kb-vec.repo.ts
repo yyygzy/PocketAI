@@ -59,7 +59,13 @@ export const kbVecRepo = {
   insert(chunkId: string, embedding: Float32Array, dim: number): number {
     this.ensureTable(dim)
     const db = dbService.getHandle()
-    // 先删旧映射（重建索引场景）
+    // 先删旧映射与旧向量（重建索引场景）：只删映射会在 vec0 留下孤儿行，反复重索引会持续撑大虚表
+    const old = cachedPrepare(db, `SELECT vec_rowid, dim FROM ${MAP_TABLE} WHERE chunk_id=?`).get(
+      chunkId
+    ) as { vec_rowid: number; dim: number } | undefined
+    if (old) {
+      cachedPrepare(db, `DELETE FROM ${vecTableName(old.dim)} WHERE rowid=?`).run(old.vec_rowid)
+    }
     cachedPrepare(db, `DELETE FROM ${MAP_TABLE} WHERE chunk_id=?`).run(chunkId)
     const info = cachedPrepare(db, `INSERT INTO ${vecTableName(dim)}(embedding) VALUES (?)`).run(
       float32ToBuffer(embedding)
