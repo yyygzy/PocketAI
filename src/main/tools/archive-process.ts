@@ -187,7 +187,9 @@ export interface ArchiveExtractError {
 /** 防 zip slip：条目绝对路径必须在 outputDir 内 */
 function isWithinDir(entryAbs: string, dir: string): boolean {
   const rel = path.relative(dir, entryAbs)
-  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel)
+  // 只拒绝真正的上一级（'..' 本身或以 '../' 开头）：此前 startsWith('..') 会把
+  // 合法文件名 '..notes.txt' 误判成 zip slip
+  return rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)
 }
 
 export async function extractZip(input: ArchiveExtractInput): Promise<ArchiveExtractResult | ArchiveExtractError> {
@@ -202,11 +204,14 @@ export async function extractZip(input: ArchiveExtractInput): Promise<ArchiveExt
 
     const outRaw = input.outputDir
       ? path.resolve(input.outputDir)
-      : absInput.replace(/\.zip$/i, '')
+      : /\.zip$/i.test(absInput)
+        ? absInput.replace(/\.zip$/i, '')
+        : // 非 .zip 命名的输入不能直接去掉后缀：outRaw 会等于源文件本身，
+          // overwrite=true 时会把正在解压的源包删掉换成目录
+          `${absInput}_extracted`
 
-    // 创建 staging 目录（清掉上一次可能残留的同名目录）
-    staging = outRaw + '.staging'
-    fs.rmSync(staging, { recursive: true, force: true })
+    // staging 用唯一名：固定 `<out>.staging` 会先 rmSync 掉用户恰好同名的真实目录
+    staging = `${outRaw}.staging-${process.pid}-${Date.now()}`
     fs.mkdirSync(staging, { recursive: true })
 
     const overwrite = input.overwrite === true
