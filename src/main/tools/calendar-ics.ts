@@ -71,7 +71,10 @@ export function resolveIcsPathTokens(tokens: unknown): { paths: string[]; unknow
  */
 export function cleanIcsCandidates(candidates: unknown[], existing: string[]): string[] {
   const seen = new Set(existing.map((p) => p.toLowerCase()))
+  // 上限按「清单总数」算：此前只限单次新增 ≤10，逐次「添加」能把总清单顶到任意多条
+  const budget = Math.max(0, MAX_PATHS - existing.length)
   const cleaned: string[] = []
+  if (budget === 0) return cleaned
   for (const p of candidates) {
     if (typeof p !== 'string') continue
     const trimmed = p.trim()
@@ -82,7 +85,7 @@ export function cleanIcsCandidates(candidates: unknown[], existing: string[]): s
     if (seen.has(key)) continue
     seen.add(key)
     cleaned.push(stored)
-    if (cleaned.length >= MAX_PATHS) break
+    if (cleaned.length >= budget) break
   }
   return cleaned
 }
@@ -148,7 +151,15 @@ export interface IcsEvent {
 
 /** iCalendar 文本反转义（\n \, \; \\） */
 export function unescapeText(s: string): string {
-  return s.replace(/\\n/gi, '\n').replace(/\\,/g, ',').replace(/\\;/g, ';').replace(/\\\\/g, '\\')
+  // 单次扫描：链式 replace 会先把 "\\n"（转义的反斜杠 + n）里的 "\n" 当成换行，
+  // 把 Windows 路径（如 C:\\new\\file）改成 C:\<换行>ew\file
+  return s.replace(/\\([\\n,;])/gi, (_m, ch: string) => (ch === 'n' || ch === 'N' ? '\n' : ch))
+}
+
+/** 年月日是否真实存在（挡 20260230 被 Date 静默滚到 3 月） */
+function isValidYmd(y: number, m: number, d: number): boolean {
+  if (m < 1 || m > 12 || d < 1) return false
+  return d <= new Date(Date.UTC(y, m, 0)).getUTCDate()
 }
 
 /** 解析 DTSTART/DTEND 值；返回 { date, allDay }；无法解析返回 null */
@@ -159,7 +170,7 @@ export function parseIcsDate(propValue: string, rawParams: string): { date: Date
     const y = Number(value.slice(0, 4))
     const m = Number(value.slice(4, 6))
     const d = Number(value.slice(6, 8))
-    if (m < 1 || m > 12 || d < 1 || d > 31) return null
+    if (!isValidYmd(y, m, d)) return null
     return { date: new Date(y, m - 1, d), allDay: true }
   }
   const m = value.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z?)$/)
@@ -171,6 +182,8 @@ export function parseIcsDate(propValue: string, rawParams: string): { date: Date
   const h = Number(hs)
   const mi = Number(mins)
   const s = Number(ss)
+  // 逐字段校验范围：否则 20261301T000000 / T250000 / 20260230T100000 会被 Date 静默滚成别的时刻
+  if (!isValidYmd(y, mo + 1, d) || h > 23 || mi > 59 || s > 60) return null
   if (z === 'Z') return { date: new Date(Date.UTC(y, mo, d, h, mi, s)), allDay: false }
   // TZID 参数存在与否都按本地字面时间处理（见文件头时区策略）
   void rawParams
