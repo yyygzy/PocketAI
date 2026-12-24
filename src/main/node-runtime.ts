@@ -232,12 +232,11 @@ export async function downloadPortableNode(
   if (!url) throw new Error(`不支持的平台：${platformKey()}`)
 
   const dir = portableDir()
-  // 先清理旧的（若存在）
-  if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true })
-  fs.mkdirSync(dir, { recursive: true })
-
   const isZip = process.platform === 'win32'
-  const tmpArchive = path.join(dir, isZip ? 'node.zip' : 'node.tar.gz')
+  // 下载与钉版校验先在 RUNTIME_DIR 顶层临时文件里做：旧的可运行便携 Node 要等新包校验通过后才替换。
+  // 旧实现开头就 rmSync(dir)：断网或 SHA256 校验不过时，原本可用的便携运行时会先被删掉。
+  fs.mkdirSync(RUNTIME_DIR, { recursive: true })
+  const tmpArchive = path.join(RUNTIME_DIR, isZip ? 'node-runtime-download.zip' : 'node-runtime-download.tar.gz')
 
   // 下载（重试 3 次）；每次下载后立即做 SHA256 钉版校验，不通过按下载失败重试
   let lastErr: Error | null = null
@@ -255,6 +254,10 @@ export async function downloadPortableNode(
     }
   }
   if (lastErr) throw new Error(`便携 Node 下载失败：${lastErr.message}`)
+
+  // 新包已通过钉版校验：现在才清掉旧目录并解压
+  if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true })
+  fs.mkdirSync(dir, { recursive: true })
 
   // 解压
   onProgress?.(0, 'extract')

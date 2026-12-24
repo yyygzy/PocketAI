@@ -160,7 +160,8 @@ export const kbVecRepo = {
     // sqlite-vec 0.1.9：一旦 KNN 子查询带 rowid IN 约束，就**只认 `k = ?`**，
     // 写 `LIMIT ?` 或字面 `LIMIT n` 都会在 prepare 抛「A LIMIT or 'k = ?' constraint is required」，
     // 并被上层 rag 吞成「向量路 0 命中」（无留痕）。topK 夹逼后走 k = ?。
-    const k = Math.max(1, Math.min(1000, Math.floor(topK)))
+    // 非有限数不能直接进 Math.floor：NaN 会绑定到 `k = ?` 抛 datatype mismatch，被上层吞成「向量路 0 命中」
+    const k = Number.isNaN(topK) ? 10 : Math.max(1, Math.min(1000, Math.floor(topK)))
     const knnBatch = (batch: number[]): VecRow[] => {
       const rowidPlaceholders = batch.map(() => '?').join(',')
       return cachedPrepare(
@@ -186,7 +187,8 @@ export const kbVecRepo = {
     const rows: VecRow[] = []
     for (const batch of chunkRowids(rowids)) rows.push(...knnBatch(batch))
     rows.sort((a, b) => a.distance - b.distance)
-    return rows.slice(0, topK).map((r) => ({
+    // 用规整后的 k 截断而不是原始 topK：topK=NaN 时 slice(0,NaN) 会静默返回空数组，0.5 也会被截成 0 条
+    return rows.slice(0, k).map((r) => ({
       chunkId: r.chunk_id,
       docId: r.doc_id,
       kbId: r.kb_id,

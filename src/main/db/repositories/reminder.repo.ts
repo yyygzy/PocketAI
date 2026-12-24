@@ -238,8 +238,9 @@ export const reminderRepo = {
 
   /** 历史分页：筛选下推 SQL，多取一行判 hasMore，不做 COUNT（与审批审计同口径） */
   listHistoryPage(query: ReminderHistoryQuery = {}): ReminderHistoryPage {
-    const limit = Math.max(1, Math.min(200, Math.floor(query.limit ?? 20)))
-    const offset = Math.max(0, Math.floor(query.offset ?? 0))
+    // 非有限数（NaN/undefined）不能直接进 Math.floor：NaN 绑定到 LIMIT/OFFSET 会抛 datatype mismatch
+    const limit = Number.isFinite(query.limit) ? Math.max(1, Math.min(200, Math.floor(query.limit!))) : 20
+    const offset = Number.isFinite(query.offset) ? Math.max(0, Math.floor(query.offset!)) : 0
     const status = query.status ? reminderHistoryStatusSchema.parse(query.status) : undefined
     const where = status
       ? "status = ? AND status IN ('fired','missed','cancelled')"
