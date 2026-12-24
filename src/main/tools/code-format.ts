@@ -49,6 +49,8 @@ const EXT_TO_PARSER: Readonly<Record<string, PrettierParser>> = {
   '.jsx': 'babel',
   '.ts': 'typescript',
   '.tsx': 'typescript',
+  '.mts': 'typescript',
+  '.cts': 'typescript',
   '.mjs': 'babel',
   '.cjs': 'babel',
   '.json': 'json',

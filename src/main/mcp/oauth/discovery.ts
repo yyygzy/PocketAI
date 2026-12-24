@@ -55,7 +55,10 @@ function str(v: unknown): string | null {
 }
 
 function stringArray(v: unknown): string[] {
-  return Array.isArray(v) ? v.map(String).filter(Boolean) : []
+  // 元数据里的数组可能混进 null/数字/对象：只认字符串，避免 String(null) 变成 "null" 混进 issuer/scope
+  return Array.isArray(v)
+    ? v.filter((x): x is string => typeof x === 'string').map((s) => s.trim()).filter(Boolean)
+    : []
 }
 
 function pickScope(v: unknown): string | null {

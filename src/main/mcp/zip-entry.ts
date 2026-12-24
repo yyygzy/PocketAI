@@ -32,5 +32,11 @@ export function readEntryBounded(entry: unzipper.File, maxBytes: number): Promis
       resolve(Buffer.concat(chunks))
     })
     stream.on('error', fail)
+    // 流在既没 end 也没 error 的情况下被关闭（如外部提前 destroy）时不能永远挂起调用方
+    stream.on('close', () => {
+      if (settled) return
+      settled = true
+      reject(new Error('读取 zip 条目中断：流在完成前被关闭'))
+    })
   })
 }
