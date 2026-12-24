@@ -43,7 +43,7 @@ export type DataBucket =
 
 /**
  * 按 DATA_DIR 相对路径（统一 / 分隔）归类体积桶。
- * 根级 app.db / app.db-wal → db；一级子目录 attachments/extensions/logs 下全部归对应桶；其余 → other。
+ * 根级 app.db / app.db-wal / app.db-shm → db；一级子目录 attachments/extensions/logs 下全部归对应桶；其余 → other。
  * 没有「向量库」桶：向量索引不是独立文件（`kb_vec_map` + `kb_vec_<dim>` 都在 app.db 里），
  * 以前按 vectors.db 分桶，那张卡片因此恒为空——现改由 kb.vectorIndex 报真实条数与维度。
  *
@@ -53,7 +53,7 @@ export type DataBucket =
  */
 export function classifyDataEntry(rel: string): DataBucket {
   const norm = rel.replaceAll('\\', '/')
-  if (norm === 'app.db' || norm === 'app.db-wal') return 'db'
+  if (norm === 'app.db' || norm === 'app.db-wal' || norm === 'app.db-shm') return 'db'
   if (isBrowserProfilePath(norm)) return 'browserCache'
   const top = norm.split('/')[0]
   if (top === 'attachments' || top === 'extensions' || top === 'logs') return top

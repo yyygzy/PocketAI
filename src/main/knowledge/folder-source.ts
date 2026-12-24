@@ -95,12 +95,18 @@ export async function refreshFolderSource(source: KbSource): Promise<KbSourceRef
   }
 
   let added = 0
+  // 跨批共享：同一内容在两个 500 篇分页批次里各出现一次时，第二份要被当作批内重复拦下
+  const seenHash = new Set<string>()
   for (let i = 0; i < newFiles.length; i += KB_MAX_FILES_PER_IMPORT) {
     if (budget <= 0) {
       truncated = true
       break
     }
-    const plan = await planFileIngest(source.kbId, newFiles.slice(i, i + KB_MAX_FILES_PER_IMPORT))
+    const plan = await planFileIngest(
+      source.kbId,
+      newFiles.slice(i, i + KB_MAX_FILES_PER_IMPORT),
+      seenHash
+    )
     skippedSameSource += plan.skippedSameSource
     skippedSameContent += plan.skippedSameContent
     for (const p of plan.accepted) {

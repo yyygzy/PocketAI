@@ -32,8 +32,15 @@ export interface FileIngestPlan {
  * 单文件大小也在这里统一校验：以前只有文件夹扫描有 50MB 上限，直接选一个 500MB 的
  * PDF 仍会照常入队，解析器把整个文件读进内存 ⇒ 主进程 OOM。超限的文件直接拒绝
  * （不进 accepted），由调用方给用户明确提示。
+ *
+ * `seenHash` 是跨批共享的本批已收指纹集合：调用方按批（如每 500 篇）多次调用时传同一个 Set，
+ * 否则上一批刚放行的内容在下一批会被当成新文件再放一次（新文档此时还没写 content_hash）。
  */
-export async function planFileIngest(kbId: string, paths: string[]): Promise<FileIngestPlan> {
+export async function planFileIngest(
+  kbId: string,
+  paths: string[],
+  seenHash: Set<string> = new Set()
+): Promise<FileIngestPlan> {
   const seenSource = new Set<string>()
   const bySource: string[] = []
   let skippedSameSource = 0
@@ -76,7 +83,6 @@ export async function planFileIngest(kbId: string, paths: string[]): Promise<Fil
     }
   }
   const existingHashes = kbDocRepo.existingHashes(kbId, [...hashes.values()])
-  const seenHash = new Set<string>()
   const accepted: string[] = []
   let skippedSameContent = 0
   for (const p of sized) {

@@ -17,17 +17,21 @@ function cosine(a: Float32Array, b: Float32Array): number {
     nb += bv * bv
   }
   const denom = Math.sqrt(na) * Math.sqrt(nb)
-  return denom === 0 ? 0 : dot / denom
+  if (denom === 0) return 0
+  const sim = dot / denom
+  // 向量分量含 NaN/Infinity 时相似度会变 NaN：按 0 处理，别让 NaN 比较把候选整批吞掉
+  return Number.isFinite(sim) ? sim : 0
 }
 
-/** 把分数 min-max 归一化到 [0,1]；全部相等时返回全 1（保持相关性中性） */
+/** 把分数 min-max 归一化到 [0,1]；全部相等时返回全 1（保持相关性中性）；非有限分数按 0 计 */
 function normalizeScores(scores: number[]): number[] {
   if (scores.length === 0) return []
-  const min = Math.min(...scores)
-  const max = Math.max(...scores)
+  const safe = scores.map((s) => (Number.isFinite(s) ? s : 0))
+  const min = Math.min(...safe)
+  const max = Math.max(...safe)
   const range = max - min
-  if (range === 0) return scores.map(() => 1)
-  return scores.map((s) => (s - min) / range)
+  if (range === 0) return safe.map(() => 1)
+  return safe.map((s) => (s - min) / range)
 }
 
 /**
@@ -43,8 +47,10 @@ export function mmrSelect(
   count: number,
   lambda = 0.5
 ): RetrievedChunk[] {
-  if (count <= 0) return []
-  if (candidates.length <= count) return [...candidates]
+  // 取整并挡掉 NaN：count=2.7 不该选出 3 条，NaN 也不该退化成只返回 1 条
+  const limit = Math.floor(count)
+  if (!(limit > 0)) return []
+  if (candidates.length <= limit) return [...candidates]
 
   const relevance = normalizeScores(candidates.map((c) => c.score))
   const remaining = new Set(candidates.map((_, i) => i))
@@ -62,7 +68,7 @@ export function mmrSelect(
   const vecOf = (i: number): Float32Array | undefined =>
     vecs.get(candidates[i]!.chunkId)
 
-  while (selectedIdx.length < count && remaining.size > 0) {
+  while (selectedIdx.length < limit && remaining.size > 0) {
     const lastAdded = selectedIdx[selectedIdx.length - 1]!
     const lastVec = vecOf(lastAdded)
 
