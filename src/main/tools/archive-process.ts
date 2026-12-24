@@ -137,10 +137,17 @@ export async function createZip(input: ArchiveCreateInput): Promise<ArchiveCreat
     await new Promise<void>((resolve, reject) => {
       const output = fs.createWriteStream(outPath)
       const archive = createArchiver('zip', { zlib: { level: 9 } } as any)
+      // 输出流也可能异步报 ENOENT / ENOSPC / EACCES：不监听会变成主进程未捕获异常且 Promise 永挂
+      const fail = (e: Error) => {
+        archive.abort()
+        output.destroy()
+        reject(e)
+      }
       output.on('close', () => resolve())
-      archive.on('error', (e: any) => reject(e))
+      output.on('error', fail)
+      archive.on('error', fail)
       archive.on('warning', (e: any) => {
-        if (e.code !== 'ENOENT') reject(e)
+        if (e.code !== 'ENOENT') fail(e)
       })
       archive.pipe(output)
       for (const f of allFiles) {

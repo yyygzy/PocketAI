@@ -63,12 +63,17 @@ function stableStringify(v: unknown, seen = new WeakSet<object>()): string {
   if (v === null || typeof v !== 'object') return JSON.stringify(v) ?? String(v)
   if (seen.has(v)) return '"[circular]"'
   seen.add(v)
-  if (Array.isArray(v)) return `[${v.map((x) => stableStringify(x, seen)).join(',')}]`
-  const obj = v as Record<string, unknown>
-  return `{${Object.keys(obj)
-    .sort()
-    .map((k) => `${JSON.stringify(k)}:${stableStringify(obj[k], seen)}`)
-    .join(',')}}`
+  // 只把「当前祖先链」视为循环引用；兄弟节点共享同一子对象不是环（否则摘要哈希失真）
+  try {
+    if (Array.isArray(v)) return `[${v.map((x) => stableStringify(x, seen)).join(',')}]`
+    const obj = v as Record<string, unknown>
+    return `{${Object.keys(obj)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${stableStringify(obj[k], seen)}`)
+      .join(',')}}`
+  } finally {
+    seen.delete(v)
+  }
 }
 
 /** 值摘要哈希（12 位）：足以对账「同参数/不同参数」，不反推原值 */

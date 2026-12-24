@@ -106,13 +106,32 @@ function parseAsMetadata(raw: unknown): AsMetadata {
   }
 }
 
-async function fetchAsMetadata(issuer: string, fetchImpl: FetchLike): Promise<AsMetadata> {
+/** RFC 8414 / OIDC Discovery：带路径的 issuer 把 .well-known 插在 origin 与 path 之间 */
+function wellKnownUrls(issuer: string): { as: string; oidc: string } {
   const base = issuer.replace(/\/+$/, '')
   try {
-    return parseAsMetadata(await fetchJson(`${base}/.well-known/oauth-authorization-server`, fetchImpl))
+    const u = new URL(base)
+    const suffix = u.pathname === '/' ? '' : u.pathname.replace(/\/+$/, '')
+    const prefix = `${u.origin}/.well-known`
+    return {
+      as: `${prefix}/oauth-authorization-server${suffix}`,
+      oidc: `${prefix}/openid-configuration${suffix}`
+    }
+  } catch {
+    return {
+      as: `${base}/.well-known/oauth-authorization-server`,
+      oidc: `${base}/.well-known/openid-configuration`
+    }
+  }
+}
+
+async function fetchAsMetadata(issuer: string, fetchImpl: FetchLike): Promise<AsMetadata> {
+  const urls = wellKnownUrls(issuer)
+  try {
+    return parseAsMetadata(await fetchJson(urls.as, fetchImpl))
   } catch (first) {
     try {
-      return parseAsMetadata(await fetchJson(`${base}/.well-known/openid-configuration`, fetchImpl))
+      return parseAsMetadata(await fetchJson(urls.oidc, fetchImpl))
     } catch {
       throw first
     }

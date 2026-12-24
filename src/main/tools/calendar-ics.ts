@@ -273,15 +273,17 @@ export function rangeWindow(range: string): { label: string; from: Date; to: Dat
   const now = new Date()
   const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate())
   const DAY = 24 * 60 * 60 * 1000
+  // 按日历日加减，不能用 24h 毫秒：DST 切换日会是 23h/25h，固定 DAY 会让 today/tomorrow/this-week 偏一小时
+  const addDays = (d: Date, n: number): Date => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)
   switch (range) {
     case 'today':
-      return { label: '今天', from: dayStart, to: new Date(dayStart.getTime() + DAY) }
+      return { label: '今天', from: dayStart, to: addDays(dayStart, 1) }
     case 'tomorrow':
-      return { label: '明天', from: new Date(dayStart.getTime() + DAY), to: new Date(dayStart.getTime() + 2 * DAY) }
+      return { label: '明天', from: addDays(dayStart, 1), to: addDays(dayStart, 2) }
     case 'this-week': {
       const dow = (now.getDay() + 6) % 7 // 周一=0
-      const monday = new Date(dayStart.getTime() - dow * DAY)
-      return { label: '本周', from: monday, to: new Date(monday.getTime() + 7 * DAY) }
+      const monday = addDays(dayStart, -dow)
+      return { label: '本周', from: monday, to: addDays(monday, 7) }
     }
     case 'upcoming':
       return { label: '未来30天', from: now, to: new Date(now.getTime() + 30 * DAY) }
