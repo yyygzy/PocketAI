@@ -842,7 +842,10 @@ export const earthquakeTool: BuiltinTool = {
       .filter((f) => typeof f?.properties?.mag === 'number' && (f.properties?.mag as number) >= minMag)
       .slice(0, 8)
       .map((f) => ({
-        time: typeof f.properties?.time === 'number' ? new Date(f.properties.time).toISOString() : null,
+        // 上游时间戳可能是超 JS Date 范围的数（JSON 可解析出 Infinity/1e20）：坏值降级为 null，不拖垮整批有效事件
+        time: typeof f.properties?.time === 'number' && Number.isFinite(f.properties.time) && Math.abs(f.properties.time) <= 8.64e15
+          ? new Date(f.properties.time).toISOString()
+          : null,
         magnitude: f.properties?.mag ?? null,
         place: f.properties?.place ?? null,
         depthKm:

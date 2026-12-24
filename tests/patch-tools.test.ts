@@ -90,6 +90,13 @@ describe('fs.apply_patch 精确替换', () => {
     expect(get('a.ts')).toBe('const x = 100\nlet y = 2\n')
   })
 
+  it('edit.new 含 $& / $\' / $` / $$ 时按字面量写入，不按正则替换模式展开', async () => {
+    put('a.ts', 'const old = 1\n')
+    const newText = 'const tpl = "[$&][$\'][$`][$$]"'
+    await tool().execute({ patches: [{ path: 'a.ts', edits: [{ old: 'const old = 1', new: newText }] }] })
+    expect(get('a.ts')).toBe('const tpl = "[$&][$\'][$`][$$]"\n')
+  })
+
   it('多文件补丁全部写盘', async () => {
     put('a.ts', 'A')
     put('b.ts', 'B')

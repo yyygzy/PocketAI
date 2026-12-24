@@ -76,6 +76,8 @@ export function chunkText(
 export function findLast(slice: string, token: string, minPos: number): number {
   let idx = slice.lastIndexOf(token)
   while (idx !== -1 && idx < minPos) {
+    // lastIndexOf 的 fromIndex=-1 会被钳回 0：idx=0 时重复返回 0 导致死循环
+    if (idx === 0) return -1
     idx = slice.lastIndexOf(token, idx - 1)
   }
   // 返回 token 结束位置

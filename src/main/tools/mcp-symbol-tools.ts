@@ -16,6 +16,7 @@ import { mcpManager } from '../mcp/manager'
 import { resolveWorkspacePath } from './fs-tools'
 import { errMsg } from '../error'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 type Operation = 'definition' | 'references' | 'implementation' | 'workspaceSymbol' | 'hover'
 
@@ -174,7 +175,7 @@ const mcpSymbolTool: BuiltinTool = {
       const relative = path.relative(root, abs).replace(/\\/g, '/')
       payload.file = relative || fileRaw
       payload.path = payload.file
-      payload.uri = `file:///${abs.replace(/\\/g, '/').replace(/^\/+/, '')}`
+      payload.uri = pathToFileURL(abs).href
       const line = a.line === undefined || a.line === null ? undefined : Number(a.line)
       const character = a.character === undefined || a.character === null ? undefined : Number(a.character)
       if (line === undefined !== (character === undefined)) {

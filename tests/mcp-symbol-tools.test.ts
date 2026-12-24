@@ -1,7 +1,7 @@
 // @vitest-environment node
 // MCP 符号桥：真跑发现/参数构造，只桩 mcpManager 的进程调用。
 import { describe, it, expect, vi, beforeAll, beforeEach, afterAll } from 'vitest'
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { ToolSchema } from '../src/shared/types'
@@ -215,6 +215,19 @@ describe('mcp.symbol 调用', () => {
       line: 1,
       character: 1
     })).rejects.toThrow()
+  })
+
+  it('路径含 # / ? / 空格时 URI 按 file URL 编码，不让 # 截断成 fragment', async () => {
+    mkdirSync(path.join(state.ws, 'C#'), { recursive: true })
+    writeFileSync(path.join(state.ws, 'C#', 'a b.ts'), 'export const x = 1\n', 'utf8')
+    state.runtimes = [{ id: 'lsp', status: 'running', tools: [schema('lsp_references')] }]
+    const tool = getMcpSymbolTools()[0]!
+    await tool.execute({ operation: 'references', file: 'C#/a b.ts' })
+    const uri = String(state.calls[0]!.args.uri)
+    expect(uri.startsWith('file:///')).toBe(true)
+    expect(uri).toContain('C%23')
+    expect(uri).toContain('a%20b.ts')
+    expect(decodeURIComponent(new URL(uri).pathname)).toContain('C#/a b.ts')
   })
 
   it('MCP 失败 → 抛 MCP_TOOL_CALL_FAILED，不再吞成 ok=false', async () => {

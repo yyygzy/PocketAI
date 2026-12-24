@@ -108,7 +108,8 @@ function planPatches(patches: FilePatch[]): AppliedFile[] {
       const count = occurrenceCount(after, edit.old)
       if (count === 0) throw new Error(`patch ${p.path}：old 片段在文件中找不到（可能已被改过）`)
       if (count > 1) throw new Error(`patch ${p.path}：old 片段在文件中出现多次，改哪处有歧义`)
-      after = after.replace(edit.old, edit.new)
+      // 函数式替换：edit.new 里的 $& / $' / $` / $$ 按字面量写入，不当作替换模式展开
+      after = after.replace(edit.old, () => edit.new)
     }
     if (after === before) throw new Error(`patch ${p.path}：补丁没有产生任何变化`)
     totalNewBytes += Buffer.byteLength(after, 'utf-8')
