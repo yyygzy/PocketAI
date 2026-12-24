@@ -314,7 +314,8 @@ export const agentTraceRepo = {
    * 50 轮 / 1000 行的真库用例在 `tests/agent-list-runs-real-db-459.test.ts`。
    */
   listRuns(conversationId: string, limit = 50): AgentRunIndexEntry[] {
-    const take = Math.max(1, Math.min(200, Math.floor(limit)))
+    // NaN 直接进 Math.floor 得 NaN，绑定进 LIMIT 会抛 datatype mismatch；非法回落默认 50
+    const take = Number.isFinite(limit) ? Math.max(1, Math.min(200, Math.floor(limit))) : 50
     try {
       const db = dbService.getHandle()
       const rows = db.prepare(

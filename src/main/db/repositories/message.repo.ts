@@ -123,7 +123,8 @@ export const messageRepo = {
         .all(conversationId) as MessageRow[]
       return rows.map(rowToRecord)
     }
-    const limit = Math.min(1000, Math.max(1, Math.floor(opts.limit)))
+    // 非有限数（NaN）不能直接进 Math.floor：NaN 绑定成 LIMIT NULL 会抛 datatype mismatch；非法回落 200（与 IPC 默认一致）
+    const limit = Number.isFinite(opts.limit) ? Math.min(1000, Math.max(1, Math.floor(opts.limit!))) : 200
     const rows = (
       opts.beforeTs !== undefined
         ? dbService

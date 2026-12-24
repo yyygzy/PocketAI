@@ -34,6 +34,19 @@ function likeContains(kw: string): string {
   return `%${kw.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
 }
 
+const ROAM_LIMIT_DEFAULT = 200
+const ROAM_LIMIT_MAX = 500
+
+/**
+ * 漫游限量夹逼到 [1, 500] 整数：原始 limit 直接绑进 LIMIT 时，
+ * NaN/小数抛 datatype mismatch，负数被 SQLite 当「不设上限」返回全表。非法值回落默认 200。
+ */
+function clampRoamLimit(limit: unknown): number {
+  const n = Number(limit)
+  if (!Number.isFinite(n)) return ROAM_LIMIT_DEFAULT
+  return Math.max(1, Math.min(ROAM_LIMIT_MAX, Math.floor(n)))
+}
+
 export const kbAskSessionRepo = {
   /** 新增或整行覆盖保存（渲染端持有全量 msgs，upsert 单写路径） */
   upsert(record: KbAskSessionRecord): void {
@@ -180,7 +193,7 @@ export const kbAskSessionRepo = {
          ORDER BY s.updated_at DESC
          LIMIT ?`
       )
-      .all(limit) as RoamRow[]
+      .all(clampRoamLimit(limit)) as RoamRow[]
     return rows.map((r) => ({
       id: r.id,
       kbId: r.kb_id,
@@ -209,7 +222,7 @@ export const kbAskSessionRepo = {
          ORDER BY s.updated_at DESC
          LIMIT ?`
       )
-      .all(like, like, limit) as RoamRow[]
+      .all(like, like, clampRoamLimit(limit)) as RoamRow[]
     return rows.map((r) => ({
       id: r.id,
       kbId: r.kb_id,
