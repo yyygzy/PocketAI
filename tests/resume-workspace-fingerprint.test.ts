@@ -84,4 +84,14 @@ describe('续跑内容指纹', () => {
     expect(fp?.status).toBe('degraded')
     if (fp && fp.status === 'degraded') expect(fp.reason).toBe('bad-root')
   })
+
+  it('文件名 __proto__ 不被 {} 原型链吞掉，内容变化判 changed（V4-Iter-585）', () => {
+    seed('__proto__', 'v1')
+    const fp = createWorkspaceFingerprint(root)
+    expect(fp?.status).toBe('ok')
+    const raw = JSON.stringify(fp)
+    expect(compareWorkspaceFingerprint(raw, root)).toBe('unchanged')
+    seed('__proto__', 'v2')
+    expect(compareWorkspaceFingerprint(raw, root)).toBe('changed')
+  })
 })

@@ -129,6 +129,15 @@ function saveCachedOnlineState(token: string, status: LicenseOnlineStatus): void
   }
 }
 
+/** 服务端明确撤销/席位满时清除本地旧票，避免重启或断网回退到旧 attestation 恢复 active */
+function clearCachedOnlineState(): void {
+  try {
+    fs.rmSync(STATE_PATH, { force: true })
+  } catch {
+    // 缓存删失败不影响本次内存 blocked 状态
+  }
+}
+
 /** 在线激活成功后立即采用服务端随许可证下发的状态票，不等下一次心跳 */
 export function adoptAttestation(token: string, licenseId: string, fingerprint: string): LicenseOnlineStatus {
   const status = evaluateAttestation(token, licenseId, fingerprint)
@@ -169,6 +178,7 @@ export async function refreshOnlineState(
       const code = body.code || 'ONLINE_VERIFY_FAILED'
       if (code === 'REVOKED' || code === 'SEAT_FULL') {
         const blocked: LicenseOnlineStatus = { status: 'blocked', reason: code, checkedAt: Date.now() }
+        clearCachedOnlineState()
         licenseService.setOnlineState(blocked)
         return blocked
       }

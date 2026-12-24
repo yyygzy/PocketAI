@@ -9,7 +9,7 @@
 //
 // 策略：mock safeFetch，返回可控的 SafeFetchResult。
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { HttpJsonRpcClient } from '../src/main/mcp/http-transport'
+import { HttpJsonRpcClient, parseSseStream } from '../src/main/mcp/http-transport'
 import { SafeFetchError, safeFetch } from '../src/main/net/safe-fetch'
 
 const fetchMock = vi.hoisted(() => ({
@@ -141,6 +141,22 @@ describe('HttpJsonRpcClient — request', () => {
     ])
     const c = new HttpJsonRpcClient({ url: 'https://example.com/mcp' })
     await expect(c.request('tools/call')).rejects.toThrow('SSE 流结束未收到 result')
+  })
+
+  it('CRLF 被拆在 \\r|\\n 两块时不凭空造出空行（V4-Iter-585）', async () => {
+    const chunks = [
+      Buffer.from('event: result\r'),
+      Buffer.from('\ndata: {"jsonrpc":"2.0","id":1,"result":{"ok":true}}\r\n\r\n')
+    ]
+    const stream = new ReadableStream<Uint8Array>({
+      start(c) {
+        for (const ch of chunks) c.enqueue(ch)
+        c.close()
+      }
+    })
+    const events: Array<{ event: string; data: string }> = []
+    for await (const ev of parseSseStream(stream, 65536)) events.push(ev)
+    expect(events).toEqual([{ event: 'result', data: '{"jsonrpc":"2.0","id":1,"result":{"ok":true}}' }])
   })
 
   it('Mcp-Session-Id 从响应 header 提取，后续请求带上', async () => {

@@ -123,7 +123,8 @@ export function parseWorkspaceFingerprint(raw: string | null | undefined): Works
 
 function canonicalFiles(fp: WorkspaceFingerprint): string {
   const keys = Object.keys(fp.files).sort()
-  const out: Record<string, WorkspaceFingerprintFile> = {}
+  // Object.create(null)：文件名可能是 __proto__，写进 {} 只会改原型并让该键在 JSON 中消失
+  const out: Record<string, WorkspaceFingerprintFile> = Object.create(null)
   for (const k of keys) out[k] = fp.files[k]!
   return JSON.stringify(out)
 }

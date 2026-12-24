@@ -9,6 +9,7 @@ import {
   canonicalJson,
   MCP_CATALOG_ENVELOPE_FORMAT
 } from '../src/shared/mcp-catalog-trust'
+import { normalizeEd25519PublicKey } from '../src/main/mcp/catalog-trust-keys'
 
 const h = vi.hoisted(() => ({ store: new Map<string, string>() }))
 
@@ -110,6 +111,13 @@ describe('本地信任库', () => {
     expect(keys[0]!.fingerprint).toMatch(/^[0-9a-f]{64}$/)
     // 内置官方槽位当前刻意留空，不塞任何密钥
     expect(keys.some((k) => k.source === 'builtin')).toBe(false)
+  })
+
+  it('base64 含非法字符（!!!）的畸形公钥被拒绝（V4-Iter-585）', () => {
+    const der = Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), Buffer.alloc(32, 7)])
+    const raw = der.toString('base64')
+    expect(() => normalizeEd25519PublicKey(raw)).not.toThrow()
+    expect(() => normalizeEd25519PublicKey('!!!' + raw)).toThrow(/公钥无法解析/)
   })
 
   it('同一 keyId 换公钥被拒绝；同一把公钥换 keyId 也被拒绝', () => {

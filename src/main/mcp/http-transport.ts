@@ -142,7 +142,11 @@ export async function* parseSseStream(
       if (done) break
       buffer += decoder.decode(value, { stream: true })
       // SSE 规范允许 CRLF/CR 换行；统一归一化后再按空行切分，否则 \r\n\r\n 永远匹配不到 \n\n。
+      // 块尾悬空的 \r 留到下一块，避免 \r|\n 被拆包时凭空造出空行（会触发 protocol error）。
+      const trailingCR = buffer.endsWith('\r')
+      if (trailingCR) buffer = buffer.slice(0, -1)
       buffer = buffer.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
+      if (trailingCR) buffer += '\r'
       pendingBytes = Buffer.byteLength(buffer, 'utf8')
       if (pendingBytes > maxBytes) {
         // 不回显任何内容，防错误路径把巨串带入日志

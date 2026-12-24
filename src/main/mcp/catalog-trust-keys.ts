@@ -19,6 +19,10 @@ export interface NormalizedEd25519Key {
 
 function decodeBase64Loose(text: string): Buffer {
   const normalized = text.replace(/-/g, '+').replace(/_/g, '/')
+  // Buffer.from(..., 'base64') 会静默跳过非法字符，必须严格字符集校验防止畸形公钥入库
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(normalized)) {
+    throw new Error('Base64 含非法字符')
+  }
   const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4)
   return Buffer.from(padded, 'base64')
 }
