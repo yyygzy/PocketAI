@@ -316,16 +316,25 @@ export async function extractZip(input: ArchiveExtractInput): Promise<ArchiveExt
       if (totalFiles > 10000) throw new Error('zip 条目过多（上限 10000）')
     }
 
-    // 全部解压完毕 → 原子搬进最终目录
+    // 全部解压完毕 → 原子搬进最终目录；overwrite 时先把旧目录改名到同盘备份，
+    // rename 失败可回滚，避免先 rm 旧目录后 rename 失败导致用户数据永久丢失
+    let backup: string | undefined
     if (fs.existsSync(outRaw)) {
-      if (overwrite) {
-        await fs.promises.rm(outRaw, { recursive: true, force: true })
-      } else {
+      if (!overwrite) {
         throw new Error(`目标目录已存在（置 overwrite=true 可覆盖）：${outRaw}`)
       }
+      backup = fs.mkdtempSync(path.join(path.dirname(outRaw), `.${path.basename(outRaw)}.backup-`))
+      fs.rmSync(backup, { recursive: true, force: true })
+      await fs.promises.rename(outRaw, backup)
     }
-    await fs.promises.rename(staging, outRaw)
-    staging = undefined // rename 成功，不再需要 catch 清理
+    try {
+      await fs.promises.rename(staging, outRaw)
+      staging = undefined // rename 成功，不再需要 catch 清理
+    } catch (e) {
+      if (backup) await fs.promises.rename(backup, outRaw).catch(() => {})
+      throw e
+    }
+    if (backup) await fs.promises.rm(backup, { recursive: true, force: true }).catch(() => {})
 
     return { ok: true, outputDir: outRaw, totalFiles, totalBytes }
   } catch (e) {

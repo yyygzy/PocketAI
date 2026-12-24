@@ -272,6 +272,10 @@ export class LicenseService {
     } catch (e) {
       return this.failInvalid(`JSON 解析失败: ${errMsg(e)}`)
     }
+    // JSON.parse('null') 合法但后续字段检查会抛 TypeError，须按 fail-closed 返回 invalid
+    if (file === null || typeof file !== 'object' || Array.isArray(file)) {
+      return this.failInvalid('License 文件内容不是对象')
+    }
 
     // 1. 必填字段检查（v1 字段集始终必填；updates_until 可选，存在则必须合法）
     const missing = SIGN_FIELDS_V1.filter((k) => (file as unknown as Record<string, unknown>)[k] === undefined)

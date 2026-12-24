@@ -189,6 +189,14 @@ describe('License 验签', () => {
     expect(st.error).toContain('JSON')
   })
 
+  it('JSON 合法但非对象（null / []）→ invalid 且不抛 TypeError（V4-Iter-584）', () => {
+    for (const raw of ['null', '[]', '123', '"str"']) {
+      const st = new LicenseService().loadFromString(raw)
+      expect(st.valid).toBe(false)
+      expect(st.error).toContain('不是对象')
+    }
+  })
+
   it('features 顺序不影响验签（两侧都排序规范化）', () => {
     const lic = sign(basePayload({ features: ['mcp', 'agent', 'backup'] }))
     const reparsed = JSON.parse(lic) as LicensePayload & { signature: string }
