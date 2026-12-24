@@ -838,8 +838,10 @@ export const earthquakeTool: BuiltinTool = {
       throw wrapNetworkError(e, '地震速报服务')
     }
     const all = Array.isArray(data?.features) ? data.features : []
-    const events = all
+    // 先在过滤后的结果上判 truncated：低于 minMag 的事件被滤掉不算「命中结果被截断」
+    const matched = all
       .filter((f) => typeof f?.properties?.mag === 'number' && (f.properties?.mag as number) >= minMag)
+    const events = matched
       .slice(0, 8)
       .map((f) => ({
         // 上游时间戳可能是超 JS Date 范围的数（JSON 可解析出 Infinity/1e20）：坏值降级为 null，不拖垮整批有效事件
@@ -860,7 +862,7 @@ export const earthquakeTool: BuiltinTool = {
       minMagnitude: minMag,
       count: events.length,
       events,
-      truncated: all.length > events.length,
+      truncated: matched.length > events.length,
       source: 'USGS'
     })
   }

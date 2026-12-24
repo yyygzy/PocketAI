@@ -44,7 +44,8 @@ export function safeFileName(name: string): string {
   if (cleaned === '' || /^_+$/.test(cleaned)) return 'conversation'
   const dot = cleaned.lastIndexOf('.')
   const hasExt = dot > 0
-  const ext = hasExt ? cleaned.slice(dot) : ''
+  // 扩展名也截上限：标题里带一个点且后半段极长时，否则会当成「扩展名」撑破 120 字契约
+  const ext = hasExt ? cleaned.slice(dot, dot + 16) : ''
   let base = hasExt ? cleaned.slice(0, dot) : cleaned
   if (WINDOWS_RESERVED.test(base)) base = `_${base}`
   const room = Math.max(1, EXPORT_FILE_NAME_MAX - ext.length)

@@ -249,9 +249,9 @@ export function parseIncrementalIndex(buf: Buffer): IncrementalIndex {
   }
 }
 
-/** 计算行内容哈希（排除 id 列）用于冲突检测 */
-function rowHash(row: Record<string, unknown>, idCol = 'id'): string {
-  const keys = Object.keys(row).filter((k) => k !== idCol).sort()
+/** 计算行内容哈希（仅哈希交集列、排除 id 列；否则本地多一列迁移字段就会让相同行全判冲突） */
+function rowHash(row: Record<string, unknown>, columns: string[], idCol = 'id'): string {
+  const keys = columns.filter((k) => k !== idCol).sort()
   const parts = keys.map((k) => `${k}=${row[k] === null ? '∅' : String(row[k])}`)
   return sha256Hex(Buffer.from(parts.join('|'), 'utf8'))
 }
@@ -383,6 +383,9 @@ export function scanTableConflicts(localDb: Database.Database, cloudDb: Database
   // 检查表是否在云端存在
   const cloudTbl = cloudDb.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(table)
   if (!cloudTbl) return result
+  // 与 mergeTable 同口径：列名取两边交集，排除本地迁移新增的列参与内容比较
+  const columns = safeMergeColumns(localDb, cloudDb, table)
+  if (columns.length < 2 || !columns.includes('id')) return result
 
   const localRows = localDb.prepare(`SELECT * FROM ${table}`).all() as Array<Record<string, unknown>>
   const cloudRows = cloudDb.prepare(`SELECT * FROM ${table}`).all() as Array<Record<string, unknown>>
@@ -399,8 +402,8 @@ export function scanTableConflicts(localDb: Database.Database, cloudDb: Database
       result.cloudOnly++
     } else {
       // 两边都有：比较内容
-      const localHash = rowHash(localRow)
-      const cloudHash = rowHash(cloudRow)
+      const localHash = rowHash(localRow, columns)
+      const cloudHash = rowHash(cloudRow, columns)
       if (localHash !== cloudHash) result.both++
     }
   }
@@ -554,8 +557,8 @@ export function mergeTable(
       }
 
       // 两边都有：比较内容
-      const localHash = rowHash(localRow)
-      const cloudHash = rowHash(cloudRow)
+      const localHash = rowHash(localRow, columns)
+      const cloudHash = rowHash(cloudRow, columns)
       if (localHash === cloudHash) {
         skipped++
         continue

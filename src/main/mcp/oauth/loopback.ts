@@ -42,6 +42,11 @@ export class OAuthLoopbackServer {
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject)
       server.listen(0, '127.0.0.1', () => resolve())
+    }).catch((err) => {
+      // listen 失败（如 EADDRINUSE）后清掉字段，否则下次 start() 直接早退且 redirectUri 停留在 port 0
+      this.server = null
+      this.port = 0
+      throw err
     })
     const addr = server.address()
     if (!addr || typeof addr === 'string') throw new Error('OAuth 回调服务未取得端口')

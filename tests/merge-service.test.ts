@@ -124,6 +124,16 @@ describe('scanTableConflicts', () => {
     expect(r.localOnly).toBe(0)
     expect(r.both).toBe(0)
   })
+
+  it('本地比云端多一列迁移字段时，共享列相同的行不判冲突', () => {
+    local.exec('ALTER TABLE conversations ADD COLUMN migrated_flag INTEGER DEFAULT 1')
+    insertConv(local, 'X', 'same', 100)
+    insertConv(cloud, 'X', 'same', 100)
+    const r = scanTableConflicts(local, cloud, 'conversations', 'updated_at')
+    expect(r.both).toBe(0)
+    expect(r.cloudOnly).toBe(0)
+    expect(r.localOnly).toBe(0)
+  })
 })
 
 describe('mergeTable', () => {
@@ -165,6 +175,16 @@ describe('mergeTable', () => {
     expect(r.updated).toBe(0)
     expect(r.skipped).toBe(1)
     expect(getConv(local, 'X')?.title).toBe('local-title')
+  })
+
+  it('本地多一列迁移字段且共享列相同 → skipped，不产生假冲突写入', () => {
+    local.exec('ALTER TABLE conversations ADD COLUMN migrated_flag INTEGER DEFAULT 1')
+    insertConv(local, 'X', 'same', 100)
+    insertConv(cloud, 'X', 'same', 100)
+    const r = mergeTable(local, cloud, 'conversations', 'updated_at', 'cloud')
+    expect(r.skipped).toBe(1)
+    expect(r.updated).toBe(0)
+    expect(r.inserted).toBe(0)
   })
 
   it('冲突时 newer 策略 → 取时间戳较新的', () => {

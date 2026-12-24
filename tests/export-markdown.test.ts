@@ -212,6 +212,12 @@ describe('usage / 文件名工具', () => {
     expect(safeFileName('短标题.md')).toBe('短标题.md')
   })
 
+  it('safeFileName 超长「扩展名」也受上限约束（标题含点且后半段极长）', () => {
+    const cut = safeFileName(`v1.${'a'.repeat(200)}`)
+    expect(cut.length).toBeLessThanOrEqual(EXPORT_FILE_NAME_MAX)
+    expect(cut.startsWith('v1.')).toBe(true)
+  })
+
   it('dedupeFileNames 同名追加序号且保持顺序', () => {
     expect(dedupeFileNames(['a.md', 'b.md', 'a.md', 'a.md'])).toEqual(['a.md', 'b.md', 'a-2.md', 'a-3.md'])
     // 无扩展名也工作

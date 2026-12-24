@@ -573,6 +573,16 @@ describe('earthquake_feed', () => {
     expect(out.count).toBe(0)
     expect(out.truncated).toBe(false)
   })
+
+  it('所有事件都低于 minMag → 不误报 truncated（截断只对过滤后的命中集合判定）', async () => {
+    mockJson('earthquake.usgs.gov', {
+      features: Array.from({ length: 10 }, (_, i) => feature(3 + i * 0.1, `P${i}`))
+    })
+    const out = JSON.parse(await earthquakeTool.execute({ min_magnitude: 4.5 }))
+    expect(out.count).toBe(0)
+    expect(out.truncated).toBe(false)
+    expect(out.events).toHaveLength(0)
+  })
 })
 
 // ── sun_times ────────────────────────────────────────────
