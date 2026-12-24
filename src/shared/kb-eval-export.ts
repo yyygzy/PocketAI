@@ -8,9 +8,14 @@ export function formatKbEvalExportJson(result: KbEvalRunResult): string {
   return JSON.stringify(result, null, 2) + '\n'
 }
 
+/** CSV 公式注入前缀（OWASP）：表格软件把以这些字符开头的单元格当公式执行 */
+const FORMULA_INJECTION_PREFIX = /^[=+\-@\t\r]/
+
 function csvCell(v: string | number | null | undefined): string {
   if (v === null || v === undefined) return ''
-  const s = String(v)
+  const raw = String(v)
+  // 评测 query / 文档标题等含外部内容：危险前缀加单引号按文本落地，数字不受影响
+  const s = typeof v === 'string' && FORMULA_INJECTION_PREFIX.test(raw) ? `'${raw}` : raw
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
 

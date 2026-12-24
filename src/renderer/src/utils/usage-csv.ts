@@ -18,9 +18,17 @@ export interface UsageCsvHeader {
   cost: string
 }
 
-/** 单元格转义：含逗号/双引号/换行时双引号包裹，内部双引号翻倍 */
+/** CSV 公式注入前缀（OWASP）：表格软件把以这些字符开头的单元格当公式执行 */
+const FORMULA_INJECTION_PREFIX = /^[=+\-@\t\r]/
+
+/**
+ * 单元格转义：含逗号/双引号/换行时双引号包裹，内部双引号翻倍。
+ * 以 `=`/`+`/`-`/`@`/制表/回车 开头的字符串加前导单引号按文本落地——
+ * 会话标题、助手名、模型名可能来自外部内容，不能让用户用 Excel 打开用量导出就执行公式。数字不受影响。
+ */
 export function csvCell(value: string | number): string {
-  const s = String(value)
+  const raw = String(value)
+  const s = typeof value === 'string' && FORMULA_INJECTION_PREFIX.test(raw) ? `'${raw}` : raw
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
 

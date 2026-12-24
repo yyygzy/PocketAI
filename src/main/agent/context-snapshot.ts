@@ -98,7 +98,7 @@ export function estimateHistoryAttachmentTokens(
   let lastImageIdx = -1
   for (let i = records.length - 1; i >= 0; i--) {
     const rec = records[i]
-    if (rec?.role === 'user' && rec.attachments?.some((a) => a.type === 'image')) {
+    if (rec?.role === 'user' && rec.attachments?.some((a) => a?.type === 'image')) {
       lastImageIdx = i
       break
     }

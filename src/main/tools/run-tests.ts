@@ -44,10 +44,13 @@ function parseFiles(raw: unknown): string[] {
   if (!Array.isArray(raw)) throw new Error('files 必须是字符串数组')
   if (raw.length > MAX_FILES) throw new Error(`一次最多 ${MAX_FILES} 个测试文件`)
   return raw.map((f) => {
-    const s = String(f ?? '').trim().replace(/\\/g, '/')
+    // 非字符串（数组/数字等）不能被 String() 隐式转成路径通过校验
+    if (typeof f !== 'string') throw new Error('测试文件路径必须是字符串')
+    const s = f.trim().replace(/\\/g, '/')
     if (!s) throw new Error('测试文件路径不能为空')
     if (s.length > MAX_FILE_CHARS) throw new Error('测试文件路径过长')
-    if (s.startsWith('/') || /^[A-Za-z]:/.test(s) || s.includes('..')) {
+    // 按段判断 `..`（与 fs 落点校验同口径）：不误杀 foo..bar.test.ts 这类合法文件名
+    if (s.startsWith('/') || /^[A-Za-z]:/.test(s) || s.split('/').some((seg) => seg === '..')) {
       throw new Error('测试文件路径必须是工作目录内的相对路径')
     }
     if (!TEST_PATH_RE.test(s) || !TEST_FILE_RE.test(s)) {
