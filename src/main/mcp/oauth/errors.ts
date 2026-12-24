@@ -26,7 +26,8 @@ const CODE_MESSAGES: Record<string, string> = {
 
 export function oauthCodeMessage(code: string | null | undefined): string | null {
   if (!code) return null
-  return CODE_MESSAGES[code] ?? null
+  // 授权服务器的 error 字段属外部输入：'constructor'/'toString' 等不能命中原型链
+  return Object.prototype.hasOwnProperty.call(CODE_MESSAGES, code) ? (CODE_MESSAGES[code] ?? null) : null
 }
 
 /** 把任意 OAuth 流程错误收敛成一句人话（不拼接原始 error_description） */

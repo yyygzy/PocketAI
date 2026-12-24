@@ -42,8 +42,9 @@ export function errMsg(e: unknown, fallback = '未知错误'): string {
   const msg = typeof any?.message === 'string' && any.message ? any.message : undefined
 
   // 1) fs 错误码优先命中（ENOSPC 附带 path，其余仅人话文案）
-  if (code && CODE_MAP[code]) {
-    const human = CODE_MAP[code]
+  // 查表只看自有属性：跨 realm 错误的 code 可能是 'constructor'/'toString' 等原型链属性
+  const human = code && Object.prototype.hasOwnProperty.call(CODE_MAP, code) ? CODE_MAP[code] : undefined
+  if (human) {
     if (code === 'ENOSPC' && path) return `${human}: ${truncatePath(path)}`
     return human
   }

@@ -768,7 +768,7 @@ export const metalPriceTool: BuiltinTool = {
   },
   async execute(args, ctx) {
     const raw = String(args?.metal ?? '').trim().toLowerCase() || 'gold'
-    const hit = METALS[raw]
+    const hit = Object.prototype.hasOwnProperty.call(METALS, raw) ? METALS[raw] : undefined
     if (!hit) throw new Error('metal 只支持 gold 或 silver')
     let data: GoldApiPrice
     try {
