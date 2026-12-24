@@ -105,7 +105,9 @@ export function buildPrivacyScanText(
   for (const a of attachments ?? []) {
     if (!a || a.type !== 'text' || typeof a.data !== 'string' || !a.data) continue
     if (text.length >= MAX_PRIVACY_SCAN_CHARS) break
-    text += '\n' + a.data
+    // 只拼还装得下的部分：直接 text += a.data 再整体 slice 会先把超大附件整份复制进内存
+    const room = MAX_PRIVACY_SCAN_CHARS - text.length - 1
+    text += '\n' + a.data.slice(0, Math.max(0, room))
   }
   return text.slice(0, MAX_PRIVACY_SCAN_CHARS)
 }

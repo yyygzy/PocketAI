@@ -47,6 +47,22 @@ export interface RunKbEvalInput {
   k?: number
 }
 
+/**
+ * 把 k 规整成 [1, KB_EVAL_MAX_K] 的整数：NaN/小数直接进检索 SQL 会触发 LIMIT datatype mismatch，
+ * 还会让 summarizeEval 的 recall@k 阈值变成 NaN。非法输入依次回落该库 topN → 默认 5；
+ * +Infinity 表示「尽可能多」按硬上限处理。
+ */
+function normalizeEvalK(k: unknown, fallback: unknown): number {
+  for (const candidate of [k, fallback, 5]) {
+    const n = Number(candidate)
+    if (Number.isNaN(n)) continue
+    if (n === Number.POSITIVE_INFINITY) return KB_EVAL_MAX_K
+    if (!Number.isFinite(n)) continue
+    return Math.max(1, Math.min(Math.floor(n), KB_EVAL_MAX_K))
+  }
+  return 5
+}
+
 export function kbEvalFileName(filePath: string): string {
   return path.basename(filePath)
 }
@@ -91,7 +107,7 @@ export async function runKbEvalSet(input: RunKbEvalInput): Promise<KbEvalRunResu
   const kb = kbRepo.get(input.kbId)
   if (!kb) throw new Error('知识库不存在')
   const set = loadKbEvalSet(input.filePath, kb.id)
-  const k = Math.max(1, Math.min(input.k ?? kb.topN ?? 5, KB_EVAL_MAX_K))
+  const k = normalizeEvalK(input.k, kb.topN)
 
   const docs = kbDocRepo.list(kb.id)
   const byId = new Map(docs.map((d) => [d.id, d]))

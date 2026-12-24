@@ -10,6 +10,7 @@ const MAX_FIELDS = 6
 const MAX_LONG_CHARS = 800 // mono 长文本截断
 const MAX_SHORT_CHARS = 200 // 单行值截断
 const MAX_LABEL_CHARS = 40 // schema 描述摘要作为标签时的上限
+const MAX_DESCRIPTION_CHARS = 400 // schema 描述正文上限（MCP schema 属外部内容，不能整份带进审批 IPC 载荷）
 
 // 参数名（小写）包含匹配 → 规范化字段 key；按声明顺序优先命中
 const PATH_KEYS = ['path', 'file', 'dir', 'folder']
@@ -44,7 +45,7 @@ function schemaMeta(parameters: unknown, key: string): SchemaMeta {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
   const prop = raw as { title?: unknown; description?: unknown }
   const title = typeof prop.title === 'string' ? prop.title.trim() : ''
-  const description = typeof prop.description === 'string' ? prop.description.trim() : ''
+  const description = typeof prop.description === 'string' ? truncate(prop.description.trim(), MAX_DESCRIPTION_CHARS) : ''
   const label = title || (description ? truncate(description, MAX_LABEL_CHARS) : '')
   return {
     ...(label ? { label } : {}),
