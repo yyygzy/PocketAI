@@ -65,7 +65,8 @@ export function appendTextAttachments(
 
 /**
  * 图片硬裁剪（P0-1）：按数量与单张 data 尺寸筛选真正携带原图的附件。
- * - 超过 maxImages 的、以及 data 长度超过 maxDataChars 的，均降级为 `[图片: name]` 文本占位；
+ * - 超过 maxImages 的、data 为空（读文件失败/还原缺失）的、以及 data 长度超过 maxDataChars 的，
+ *   均降级为 `[图片: name]` 文本占位——空 data 绝不能作为 image_url.url='' 发给上游（会被 400 整轮打回）；
  * - 超限图片不占用保留名额，后续合规图片仍可保留；
  * - 返回新对象，不修改入参。
  */
@@ -79,7 +80,7 @@ export function capImageAttachments(
   const droppedNames: string[] = []
   for (const a of imageAtts) {
     const data = typeof a.data === 'string' ? a.data : ''
-    if (kept.length < maxImages && data.length <= maxDataChars) kept.push(a)
+    if (kept.length < maxImages && data.length > 0 && data.length <= maxDataChars) kept.push(a)
     else droppedNames.push(a.name)
   }
   return { kept, droppedNames }

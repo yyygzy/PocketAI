@@ -21,6 +21,7 @@ import {
   StatusEmitter,
   safeError,
   sanitizeIncoming,
+  requireChatId,
   splitMessage,
   sleep,
   fetchWithTimeout,
@@ -331,6 +332,8 @@ class FeishuGateway implements IGateway {
   }
 
   async sendText(targetId: string, text: string): Promise<void> {
+    // 先收口 targetId 再取 token：空 ID 不应触发任何外部请求
+    const chatId = requireChatId(targetId)
     const { appId, secondary: appSecret } = getChannelSecrets('feishu')
     if (!appId || !appSecret) throw new Error('未配置 App ID / App Secret')
     // token 可能过期，每次重新取
@@ -344,7 +347,7 @@ class FeishuGateway implements IGateway {
         'POST',
         '/open-apis/im/v1/messages?receive_id_type=chat_id',
         {
-          receive_id: targetId,
+          receive_id: chatId,
           msg_type: 'text',
           content: JSON.stringify({ text: chunk })
         },

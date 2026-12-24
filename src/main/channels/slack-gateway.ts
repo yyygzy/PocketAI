@@ -16,6 +16,7 @@ import {
   safeError,
   assertGatewaySocketUrl,
   sanitizeIncoming,
+  requireChatId,
   splitMessage,
   sleep,
   fetchWithTimeout,
@@ -253,6 +254,7 @@ class SlackGateway implements IGateway {
   }
 
   async sendText(targetId: string, text: string): Promise<void> {
+    const channel = requireChatId(targetId)
     const { primary: botToken } = getChannelSecrets('slack')
     if (!botToken) throw new Error('未配置 Bot Token')
     const trimmed =
@@ -260,7 +262,7 @@ class SlackGateway implements IGateway {
         ? text.slice(0, MAX_REPLY_CHARS) + '\n…（内容过长已截断）'
         : text
     for (const chunk of splitMessage(trimmed, SLACK_MSG_LIMIT)) {
-      await this.callApi('POST', '/chat.postMessage', { channel: targetId, text: chunk }, botToken)
+      await this.callApi('POST', '/chat.postMessage', { channel, text: chunk }, botToken)
     }
   }
 

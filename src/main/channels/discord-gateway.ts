@@ -15,6 +15,7 @@ import {
   StatusEmitter,
   safeError,
   sanitizeIncoming,
+  requireChatId,
   splitMessage,
   sleep,
   fetchWithTimeout,
@@ -323,6 +324,7 @@ class DiscordGateway implements IGateway {
   }
 
   async sendText(targetId: string, text: string): Promise<void> {
+    const channelId = requireChatId(targetId)
     const { primary: token } = getChannelSecrets('discord')
     if (!token) throw new Error('未配置 Bot Token')
     const trimmed =
@@ -330,7 +332,7 @@ class DiscordGateway implements IGateway {
         ? text.slice(0, MAX_REPLY_CHARS) + '\n…（内容过长已截断）'
         : text
     for (const chunk of splitMessage(trimmed, DISCORD_MSG_LIMIT)) {
-      await this.callApi('POST', `/channels/${targetId}/messages`, { content: chunk }, token)
+      await this.callApi('POST', `/channels/${channelId}/messages`, { content: chunk }, token)
     }
   }
 

@@ -80,6 +80,18 @@ export function sanitizeIncoming(raw: RawIncoming): IncomingMessage | null {
   return { chatId, userId, text: boundedText, firstName }
 }
 
+/**
+ * 出站目标会话 ID 收口：sendText 的 targetId 来自会话映射/外部存储，
+ * 空串或纯空白必须在这里拒绝——不能带着空 ID 去发起平台 API 请求
+ * （飞书还会先换 tenant token，等于白打一次外部接口）。
+ * 与入站 sanitizeIncoming 同一边界：string、trim 后非空、不超 MAX_INCOMING_ID_CHARS。
+ */
+export function requireChatId(raw: unknown): string {
+  const s = typeof raw === 'string' ? raw.trim() : ''
+  if (!s || s.length > MAX_INCOMING_ID_CHARS) throw new Error('无效 chatId')
+  return s
+}
+
 /** 入站文本消息（仅私聊文本；图片/文件等类型 v1 不处理） */
 export interface IncomingMessage {
   /** 平台原生 chat ID（字符串） */

@@ -14,6 +14,7 @@ import {
   StatusEmitter,
   safeError,
   sanitizeIncoming,
+  requireChatId,
   splitMessage,
   sleep,
   fetchWithTimeout,
@@ -150,8 +151,13 @@ class TelegramGateway implements IGateway {
 
   /** 发送纯文本回复：总长截断 + 4096 分片 */
   async sendText(targetId: string, text: string): Promise<void> {
-    const chatId = Number(targetId)
-    if (!Number.isInteger(chatId)) throw new Error('无效 chatId')
+    const raw = requireChatId(targetId)
+    // Telegram chat ID 是十进制整数（群组为负数）：必须严格按数字串解析。
+    // 旧实现用 Number(targetId) + Number.isInteger：''→0、'1e3'→1000、'0x10'→16、
+    // '12.0'→12 全都能过，回复会被静默发到另一个会话（或带 chat_id=0 白打一次 API）。
+    if (!/^-?\d+$/.test(raw)) throw new Error('无效 chatId')
+    const chatId = Number(raw)
+    if (!Number.isSafeInteger(chatId)) throw new Error('无效 chatId')
     const trimmed =
       text.length > MAX_REPLY_CHARS
         ? text.slice(0, MAX_REPLY_CHARS) + '\n…（内容过长已截断）'

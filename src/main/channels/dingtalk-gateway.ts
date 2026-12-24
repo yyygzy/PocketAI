@@ -23,6 +23,7 @@ import {
   safeError,
   assertGatewaySocketUrl,
   sanitizeIncoming,
+  requireChatId,
   splitMessage,
   sleep,
   fetchWithTimeout,
@@ -290,6 +291,7 @@ class DingtalkGateway implements IGateway {
 
   async sendText(targetId: string, text: string): Promise<void> {
     // 钉钉单聊机器人回复用 oToMessages/batchSend（需 robotCode = appKey + userIds）
+    const userId = requireChatId(targetId)
     const { appId: appKey, secondary: appSecret } = getChannelSecrets('dingtalk')
     if (!appKey || !appSecret) throw new Error('未配置 App Key / App Secret')
     const trimmed =
@@ -300,7 +302,7 @@ class DingtalkGateway implements IGateway {
       await this.callApi('POST', '/v1.0/robot/oToMessages/batchSend', {
         chatbotClientId: appKey,
         robotCode: appKey,
-        userIds: [targetId],
+        userIds: [userId],
         msgKey: 'sample',
         msgParam: JSON.stringify({ content: chunk })
       }, appKey, appSecret)
