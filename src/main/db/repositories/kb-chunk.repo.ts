@@ -450,5 +450,6 @@ export function cosineSimilarity(a: Float32Array, b: Float32Array): number {
     nb += bv * bv
   }
   const denom = Math.sqrt(na) * Math.sqrt(nb)
-  return denom === 0 ? 0 : dot / denom
+  const sim = denom === 0 ? 0 : dot / denom
+  return Number.isFinite(sim) ? sim : 0
 }

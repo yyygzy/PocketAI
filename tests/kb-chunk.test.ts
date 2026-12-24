@@ -48,6 +48,12 @@ describe('cosineSimilarity — 余弦相似度', () => {
     expect(cosineSimilarity(f32([0, 0]), f32([0, 0]))).toBe(0)
   })
 
+  it('非有限向量（NaN / Infinity）返回 0，不污染 topK 排序（V4-Iter-578）', () => {
+    expect(cosineSimilarity(f32([NaN, 1]), f32([1, 0]))).toBe(0)
+    expect(cosineSimilarity(f32([Infinity, 1]), f32([1, 0]))).toBe(0)
+    expect(cosineSimilarity(f32([1, 0]), f32([1, Number.NaN]))).toBe(0)
+  })
+
   it('高维向量正确计算', () => {
     const a = f32([1, 2, 3, 4, 5])
     const b = f32([5, 4, 3, 2, 1])

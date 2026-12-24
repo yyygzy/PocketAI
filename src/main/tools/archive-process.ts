@@ -134,27 +134,33 @@ export async function createZip(input: ArchiveCreateInput): Promise<ArchiveCreat
     const outRaw = resolveOutputZip(input.output, input.inputs[0]!)
     const outPath = findNonConflictingOutput(path.resolve(outRaw!))
 
-    await new Promise<void>((resolve, reject) => {
-      const output = fs.createWriteStream(outPath)
-      const archive = createArchiver('zip', { zlib: { level: 9 } } as any)
-      // 输出流也可能异步报 ENOENT / ENOSPC / EACCES：不监听会变成主进程未捕获异常且 Promise 永挂
-      const fail = (e: Error) => {
-        archive.abort()
-        output.destroy()
-        reject(e)
-      }
-      output.on('close', () => resolve())
-      output.on('error', fail)
-      archive.on('error', fail)
-      archive.on('warning', (e: any) => {
-        if (e.code !== 'ENOENT') fail(e)
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const output = fs.createWriteStream(outPath)
+        const archive = createArchiver('zip', { zlib: { level: 9 } } as any)
+        // 输出流也可能异步报 ENOENT / ENOSPC / EACCES：不监听会变成主进程未捕获异常且 Promise 永挂
+        const fail = (e: Error) => {
+          archive.abort()
+          output.destroy()
+          reject(e)
+        }
+        output.on('close', () => resolve())
+        output.on('error', fail)
+        archive.on('error', fail)
+        archive.on('warning', (e: any) => {
+          if (e.code !== 'ENOENT') fail(e)
+        })
+        archive.pipe(output)
+        for (const f of allFiles) {
+          archive.file(f.abs, { name: f.arcname })
+        }
+        archive.finalize()
       })
-      archive.pipe(output)
-      for (const f of allFiles) {
-        archive.file(f.abs, { name: f.arcname })
-      }
-      archive.finalize()
-    })
+    } catch (e) {
+      // 失败不留半截 zip：既占磁盘又占用 findNonConflictingOutput 的碰撞序号
+      try { fs.rmSync(outPath, { force: true }) } catch {}
+      throw e
+    }
 
     return {
       ok: true,

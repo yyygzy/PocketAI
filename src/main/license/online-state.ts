@@ -95,7 +95,12 @@ export function evaluateAttestation(
   }
   const now = Date.now()
   const validUntil = Number(att.valid_until)
-  const graceUntil = Math.max(Number(att.grace_until) || 0, validUntil)
+  const graceRaw = att.grace_until === undefined ? 0 : Number(att.grace_until)
+  // 拒收缺失/非有限的有效期与宽限期：否则 now > NaN 恒 false，坏票会永久 active 或永远 grace
+  if (!Number.isFinite(validUntil) || validUntil <= 0 || !Number.isFinite(graceRaw)) {
+    return { status: 'blocked', reason: '在线状态票有效期字段缺失或非法' }
+  }
+  const graceUntil = Math.max(graceRaw, validUntil)
   if (now > validUntil) {
     return now <= graceUntil
       ? { status: 'grace', reason: '离线宽限中，请尽快联网复核', validUntil, graceUntil, seats: Number(att.seats), seatIndex: Number(att.seat_index) }

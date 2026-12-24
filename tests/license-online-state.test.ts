@@ -81,4 +81,17 @@ describe('在线状态票（U-11）', () => {
     expect(evaluateAttestation(token, LICENSE_ID, FP, publicKeyB64, 'old-nonce').status).toBe('active')
     expect(evaluateAttestation(token, LICENSE_ID, FP, publicKeyB64, 'fresh-nonce').status).toBe('blocked')
   })
+
+  it('valid_until 缺失或非数字 → blocked，不因 now > NaN 恒 false 放行 active（V4-Iter-578）', () => {
+    const missing = sign({ valid_until: undefined })
+    expect(evaluateAttestation(missing, LICENSE_ID, FP, publicKeyB64).status).toBe('blocked')
+    const junk = sign({ valid_until: 'not-a-number' })
+    expect(evaluateAttestation(junk, LICENSE_ID, FP, publicKeyB64).status).toBe('blocked')
+  })
+
+  it('grace_until 非有限 → blocked，不让过期票永久宽限（V4-Iter-578）', () => {
+    const now = Date.now()
+    const bad = sign({ valid_until: now - 10_000, grace_until: 'Infinity' })
+    expect(evaluateAttestation(bad, LICENSE_ID, FP, publicKeyB64).status).toBe('blocked')
+  })
 })
