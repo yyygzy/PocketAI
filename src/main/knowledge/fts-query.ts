@@ -74,8 +74,10 @@ export function buildFtsMatchQuery(query: string, maxTerms = MAX_FTS_TERMS): str
   }
 
   const usable = terms.filter((t) => !CJK_RE.test(t) || [...t].length >= TRIGRAM_MIN)
-  if (usable.length === 0) return null
-  return usable.slice(0, maxTerms).map(quote).join(' OR ')
+  // maxTerms<=0 时截取结果为空，按「无可用的词项」返回 null（不返回空串让调用方误以为有表达式）
+  const picked = usable.slice(0, Math.max(0, maxTerms))
+  if (picked.length === 0) return null
+  return picked.map(quote).join(' OR ')
 }
 
 /**
@@ -124,6 +126,7 @@ export function buildShortFtsMatchQuery(query: string, maxTerms = MAX_FTS_TERMS)
     if (terms.length >= maxTerms) break
   }
 
-  if (terms.length === 0) return null
-  return terms.slice(0, maxTerms).map(quote).join(' OR ')
+  const picked = terms.slice(0, Math.max(0, maxTerms))
+  if (picked.length === 0) return null
+  return picked.map(quote).join(' OR ')
 }

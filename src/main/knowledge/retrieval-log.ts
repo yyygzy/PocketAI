@@ -32,7 +32,13 @@ function scrubPaths(text: string): string {
 function clipRedacted(text: string, max: number): string {
   const cleaned = scrubPaths(redactStrings(text)).replace(/\s+/g, ' ').trim()
   if (cleaned.length <= max) return cleaned
-  return `${cleaned.slice(0, Math.max(0, max - 1))}…`
+  let end = Math.max(0, max - 1)
+  // 截断点落在代理对中间时退一位，不把半个 emoji 写进库（孤立代理项）
+  if (end > 0) {
+    const code = cleaned.charCodeAt(end - 1)
+    if (code >= 0xd800 && code <= 0xdbff) end -= 1
+  }
+  return `${cleaned.slice(0, end)}…`
 }
 
 /** 降级摘要：先截条数，再逐条脱敏截断（顺序固定，避免先截断把半截密钥留下） */

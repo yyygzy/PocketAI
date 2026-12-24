@@ -8,6 +8,14 @@ export interface ChunkResult {
   sequence: number
 }
 
+/** 切点是否落在代理对中间（前一个码元是高代理、后一个是低代理） */
+function isMidSurrogatePair(s: string, i: number): boolean {
+  if (i <= 0 || i >= s.length) return false
+  const hi = s.charCodeAt(i - 1)
+  const lo = s.charCodeAt(i)
+  return hi >= 0xd800 && hi <= 0xdbff && lo >= 0xdc00 && lo <= 0xdfff
+}
+
 export function chunkText(
   text: string,
   opts: { chunkSize: number; chunkOverlap: number }
@@ -30,12 +38,14 @@ export function chunkText(
   const half = Math.floor(chunkSize * 0.5)
 
   while (pos < normalized.length) {
-    const end = pos + chunkSize
+    let end = pos + chunkSize
     if (end >= normalized.length) {
       const tail = normalized.slice(pos).trim()
       if (tail) chunks.push({ content: tail, sequence: seq++ })
       break
     }
+    // 块尾落在代理对中间时把低代理一并并入本块（多 1 个码元），不产出孤立代理项
+    if (isMidSurrogatePair(normalized, end)) end += 1
 
     const slice = normalized.slice(pos, end)
     // 优先在段落边界断开，其次句子，再次换行/空格
@@ -51,7 +61,12 @@ export function chunkText(
 
     // 带重叠推进
     const advance = Math.max(breakAt - chunkOverlap, 1)
-    pos += advance
+    let next = pos + advance
+    // 重叠回退点落在代理对中间时也要让开：能退就退到高代理（整对进下一块），退不了就跳过低代理
+    if (next < normalized.length && isMidSurrogatePair(normalized, next)) {
+      next = next - 1 > pos ? next - 1 : next + 1
+    }
+    pos = next
   }
 
   return chunks
@@ -303,12 +318,14 @@ function splitToCharBudget(content: string, maxChars: number): string[] {
   const parts: string[] = []
   let pos = 0
   while (pos < content.length) {
-    const end = Math.min(pos + maxChars, content.length)
+    let end = Math.min(pos + maxChars, content.length)
     if (end >= content.length) {
       const tail = content.slice(pos).trim()
       if (tail) parts.push(tail)
       break
     }
+    // 切点落在代理对中间时并入低代理（多 1 个码元），避免孤立代理项
+    if (isMidSurrogatePair(content, end)) end += 1
     const slice = content.slice(pos, end)
     const half = Math.floor(slice.length * 0.5)
     let breakAt = findLast(slice, '\n\n', half)

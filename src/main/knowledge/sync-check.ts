@@ -68,6 +68,9 @@ export async function checkKbFileUpdates(kbId: string): Promise<SyncCheckResult>
     }
   }
 
+  // 契约（SyncCheckResult.issues 注释）：changed 在前、missing 在后；同类保持原文档顺序
+  issues.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'changed' ? -1 : 1))
+
   return { checked: docs.length, unchanged, issues }
 }
 

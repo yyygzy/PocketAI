@@ -65,7 +65,8 @@ export function defaultImageFileName(name: string | undefined, ext: string): str
   const keepExt = rawExt.length > 1 && rawExt.length <= 16 && /^\.[A-Za-z0-9]+$/.test(rawExt)
   let stem = (keepExt ? cleaned.slice(0, -rawExt.length) : cleaned).replace(/[. ]+$/g, '')
   if (!stem) stem = 'image'
-  if (WINDOWS_RESERVED_RE.test(stem)) stem = `_${stem}`
+  // Windows 按「第一个点之前的部分」判定保留设备名：CON.foo.txt 同样会被拒写，不只是裸 CON
+  if (WINDOWS_RESERVED_RE.test(stem.split('.')[0] ?? '')) stem = `_${stem}`
   const suffix = keepExt ? rawExt : ''
   const out = `${sliceSafe(stem, Math.max(1, 120 - suffix.length))}${suffix}`
   return path.extname(out) ? out : `${out}.${ext}`
