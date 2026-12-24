@@ -35,6 +35,9 @@ export function isBackupActive(): boolean {
   return activeBackups > 0
 }
 
+/** Node 定时器延迟上限（32 位有符号毫秒）；超过会被静默改成 1ms */
+const MAX_TIMER_MS = 2_147_483_647
+
 /** 等待在途备份结束；超时返回 false，调用方不得据此认为备份已成功落盘。 */
 export function waitForBackupIdle(timeoutMs = 5_000): Promise<boolean> {
   if (activeBackups === 0) return Promise.resolve(true)
@@ -48,7 +51,9 @@ export function waitForBackupIdle(timeoutMs = 5_000): Promise<boolean> {
       resolve(ok)
     }
     const wake = () => finish(true)
-    const timer = setTimeout(() => finish(false), Math.max(0, timeoutMs))
+    // 不夹到 32 位上限的话，Infinity / >24.8 天会被 Node 变成 1ms，退出等待立刻误报超时
+    const delay = Math.min(Math.max(0, timeoutMs), MAX_TIMER_MS)
+    const timer = setTimeout(() => finish(false), delay)
     idleWaiters.add(wake)
   })
 }

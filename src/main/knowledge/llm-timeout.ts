@@ -12,6 +12,9 @@ export class RetrievalTimeoutError extends Error {
  * 给一次 LLM 调用加总超时：超时即 abort 传入的 signal 并拒绝。
  * 覆盖调用内部的所有重试/修复轮（rerank 的结构化修复轮共用同一个超时预算）。
  */
+/** Node 定时器延迟上限（32 位有符号毫秒）；超过会被静默改成 1ms，等于立即超时 */
+const MAX_TIMER_MS = 2_147_483_647
+
 export async function withLlmTimeout<T>(
   label: string,
   ms: number,
@@ -23,7 +26,7 @@ export async function withLlmTimeout<T>(
     timer = setTimeout(() => {
       ctrl.abort()
       reject(new RetrievalTimeoutError(label, ms))
-    }, ms)
+    }, Math.min(ms, MAX_TIMER_MS))
   })
   try {
     return await Promise.race([run(ctrl.signal), timeout])
