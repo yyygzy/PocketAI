@@ -564,6 +564,8 @@ export class McpOauthService {
         code_verifier: pending.verifier,
         ...(pending.config.resource ? { resource: pending.config.resource } : {})
       }, pending.config.issuer)
+      // postToken 在途期间用户可能已取消、或重新发起授权：旧流程不得把凭据写回覆盖新流程
+      if (this.pending.get(serverId) !== pending) return
       const accessToken = asString(body.access_token)
       if (!accessToken) throw new OauthTokenError(null, '授权服务器没有返回 access_token。')
       const expiresIn = asNumber(body.expires_in)

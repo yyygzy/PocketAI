@@ -123,6 +123,29 @@ describe('LockService — app-hidden / os-sleep 触发', () => {
     svc.onOsSleep()
     expect(events).toEqual([{ state: 'locked', reason: 'os-sleep' }])
   })
+
+  it('idleTimer 在途时 onOsSleep + unlock：旧延迟锁必须已清除，解锁后不再被锁回（V4-Iter-577）', () => {
+    svc.setAutoTimeout(30_000)
+    svc.onAppHidden()
+    vi.advanceTimersByTime(10_000)
+    svc.onOsSleep() // 抢先锁定；idleTimer 应在 lock() 里被清掉
+    const events: LockStateEvent[] = []
+    svc.onStateChange((e) => events.push(e))
+    svc.unlock()
+    vi.advanceTimersByTime(30_000)
+    expect(svc.getStatus().state).toBe('unlocked')
+    expect(events).toEqual([{ state: 'unlocked', reason: 'manual' }])
+  })
+
+  it('markIdle 在途时手动 lock + unlock：旧延迟锁不得在解锁后生效（V4-Iter-577）', () => {
+    svc.setAutoTimeout(20_000)
+    svc.markIdle()
+    vi.advanceTimersByTime(5_000)
+    svc.lock('manual')
+    svc.unlock()
+    vi.advanceTimersByTime(20_000)
+    expect(svc.getStatus().state).toBe('unlocked')
+  })
 })
 
 describe('LockService — markIdle / markActive', () => {

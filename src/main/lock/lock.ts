@@ -49,6 +49,12 @@ export class LockService extends EventEmitter {
 
   /** 手动锁定 */
   lock(reason: LockReason = 'manual'): void {
+    // 任何进入 locked 的路径（含 checkAutoLock / os-sleep）都清掉隐藏/闲置排的延迟锁，
+    // 否则用户刚解锁就又被旧的 idleTimer 锁回去
+    if (this.idleTimer) {
+      clearTimeout(this.idleTimer)
+      this.idleTimer = null
+    }
     if (this.state === 'locked') return
     this.state = 'locked'
     this.emit('state-change', {
@@ -59,6 +65,10 @@ export class LockService extends EventEmitter {
 
   /** 解锁（需要主密码验证在加密层完成后调用） */
   unlock(): void {
+    if (this.idleTimer) {
+      clearTimeout(this.idleTimer)
+      this.idleTimer = null
+    }
     if (this.state === 'unlocked') return
     this.state = 'unlocked'
     this.lastUnlockedAt = Date.now()

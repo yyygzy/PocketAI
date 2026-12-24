@@ -62,7 +62,13 @@ export function runAudit(): AuditResult {
       suggestion: unlocked ? undefined : '通过隐私锁解锁窗口输入主密码后再继续使用'
     })
     // 3. 自动锁屏
-    const timeoutMs = appConfigRepo.getAutoLockTimeout()
+    let timeoutMs = 0
+    try {
+      timeoutMs = appConfigRepo.getAutoLockTimeout()
+    } catch {
+      // 库锁定时配置读不到：降级为「未开启」引导，不能让整份体检崩溃
+      timeoutMs = 0
+    }
     if (timeoutMs > 0) {
       checks.push({
         id: 'auto-lock',

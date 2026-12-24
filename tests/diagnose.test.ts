@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   dbMode: 'none' as string,
   unlocked: false,
   autoLockTimeout: 0,
+  autoLockError: null as Error | null,
   // DB 查询结果
   integrity: 'ok' as string,
   orphanMessages: 0,
@@ -50,6 +51,7 @@ const mocks = vi.hoisted(() => ({
     this.dbMode = 'none'
     this.unlocked = false
     this.autoLockTimeout = 0
+    this.autoLockError = null
     this.integrity = 'ok'
     this.orphanMessages = 0
     this.orphanChunks = 0
@@ -100,7 +102,10 @@ vi.mock('../src/main/crypto/master-key', () => ({
 
 vi.mock('../src/main/db/repositories/app-config.repo', () => ({
   appConfigRepo: {
-    getAutoLockTimeout: () => mocks.autoLockTimeout
+    getAutoLockTimeout: () => {
+      if (mocks.autoLockError) throw mocks.autoLockError
+      return mocks.autoLockTimeout
+    }
   }
 }))
 
@@ -278,6 +283,17 @@ describe('runAudit 安全检测', () => {
     const r = runAudit()
     expect(findAudit(r.checks, 'auto-lock')?.level).toBe('warn')
     expect(r.score).toBe(90)
+  })
+
+  it('dbMode=db + 库锁定时 getAutoLockTimeout 抛错：体检不崩溃，auto-lock 降级 warn（V4-Iter-577）', () => {
+    mocks.dbMode = 'db'
+    mocks.unlocked = false
+    mocks.autoLockError = new Error('database is locked')
+    setupBackupOk()
+    const r = runAudit()
+    expect(findAudit(r.checks, 'lock-state')?.level).toBe('danger')
+    expect(findAudit(r.checks, 'auto-lock')?.level).toBe('warn')
+    expect(r.score).toBe(60)
   })
 
   it('integrity ok：level ok', () => {

@@ -645,6 +645,9 @@ export class HttpJsonRpcClient implements McpTransportClient {
     this.sseReconnectDelay = SSE_RECONNECT_INITIAL_MS
     const ac = new AbortController()
     this.sseAbortController = ac
+    // 每次 await 期间都可能被 endpoint 切换 / disconnectSseEndpoint 取代：
+    // 过期的旧连接不得清掉新连接的 sseAbortController / sseLastEndpoint，也不得回连旧地址
+    const isCurrent = () => this.sseAbortController === ac && !this.closed
 
     void (async () => {
       let res: DnsPinnedSseResponse
@@ -657,6 +660,7 @@ export class HttpJsonRpcClient implements McpTransportClient {
           allowPrivateOrigin = this.checkHostAllowed(url)
         } catch {
           // 策略直接拒绝：不重连、不重试——需要用户先把 host 加入白名单
+          if (!isCurrent()) return
           this.sseLastEndpoint = undefined
           this.sseAbortController = undefined
           return
@@ -668,6 +672,7 @@ export class HttpJsonRpcClient implements McpTransportClient {
         try {
           verifiedIp = await resolveAndValidate(u, !!allowPrivateOrigin)
         } catch {
+          if (!isCurrent()) return
           // DNS 校验失败：断 SSE 通道；指数退避重连
           this.sseLastEndpoint = undefined
           this.sseAbortController = undefined
@@ -685,16 +690,21 @@ export class HttpJsonRpcClient implements McpTransportClient {
         // TLS SNI + Host 头保留原域名。与 safeFetch POST 同口径（safeFetch 也是这么做的）。
         res = await dnsPinnedSseGet(u, verifiedIp, headers, ac.signal)
       } catch (e) {
-        if (isAbortError(e)) return // disconnectSseEndpoint 主动中止，正常退出
+        if (isAbortError(e) || !isCurrent()) return // disconnectSseEndpoint/新连接主动取代，正常退出
         // 网络/DNS 失败：指数退避重连
         this.sseLastEndpoint = undefined
         this.sseAbortController = undefined
         this.scheduleSseReconnect(url)
         return
       }
+      if (!isCurrent()) {
+        ac.abort()
+        return
+      }
 
       if (res.status < 200 || res.status >= 300) {
         // 非 2xx：指数退避重连
+        if (!isCurrent()) return
         this.sseLastEndpoint = undefined
         this.sseAbortController = undefined
         this.scheduleSseReconnect(url)
@@ -726,6 +736,7 @@ export class HttpJsonRpcClient implements McpTransportClient {
       }
 
       // 断开后指数退避重连
+      if (!isCurrent()) return
       this.sseLastEndpoint = undefined
       this.sseAbortController = undefined
       if (!this.closed) this.scheduleSseReconnect(url)
