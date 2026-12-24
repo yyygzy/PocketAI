@@ -77,4 +77,28 @@ describe('pdf-process 独占写入（体检第三批 E5）', () => {
       vi.useRealTimers()
     }
   }, 10_000)
+
+  it('拆分中途失败时回滚已写出的分片，不留半截结果（V4-Iter-581）', async () => {
+    const dir = tempDir()
+    const src = path.join(dir, 'doc.pdf')
+    const doc = await PDFDocument.create()
+    doc.addPage([120, 120])
+    doc.addPage([120, 120])
+    fs.writeFileSync(src, Buffer.from(await doc.save()))
+    const origOpen = fs.promises.open
+    vi.spyOn(fs.promises, 'open').mockImplementation(((p: fs.PathLike, ...rest: unknown[]) => {
+      if (String(p).endsWith('doc_split_2.pdf')) {
+        return Promise.reject(Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' }))
+      }
+      return (origOpen as (...args: unknown[]) => Promise<fs.promises.FileHandle>)(p, ...rest)
+    }) as typeof fs.promises.open)
+    try {
+      const r = await splitPdf({ input: src, range: '1, 2' })
+      expect(r.ok).toBe(false)
+      expect(fs.existsSync(path.join(dir, 'doc_split_1.pdf'))).toBe(false)
+      expect(fs.readdirSync(dir)).toEqual(['doc.pdf'])
+    } finally {
+      vi.restoreAllMocks()
+    }
+  }, 10_000)
 })

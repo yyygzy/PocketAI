@@ -13,6 +13,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { app } from 'electron'
+import { writeFileAtomicSync } from '../files/atomic-write'
 
 /** 记录文件名（落在 app.getPath('userData') 下，与 DATA_DIR/license.lic 分离） */
 const WATERMARK_FILE = 'license-updates.json'
@@ -70,10 +71,10 @@ export function raiseUpdatesWatermark(
   if (current !== null && current >= value) return current
   if (!filePath) return value // 无法落盘时至少让本次运行按新水位判定
   try {
-    const tmp = filePath + '.tmp'
     fs.mkdirSync(path.dirname(filePath), { recursive: true })
-    fs.writeFileSync(tmp, JSON.stringify({ version: 1, updates_until: value }, null, 2), 'utf8')
-    fs.renameSync(tmp, filePath)
+    // 固定 filePath + '.tmp' 在并发调用下会互相截断，且 rename 失败会残留 .tmp；
+    // writeFileAtomicSync 用独占随机临时文件并在失败时清理
+    writeFileAtomicSync(filePath, JSON.stringify({ version: 1, updates_until: value }, null, 2))
   } catch {
     // 写入失败（磁盘满/无权限）不阻塞授权流程：本次运行仍按 value 返回，下次启动再尝试
   }

@@ -239,9 +239,10 @@ export async function extractZip(input: ArchiveExtractInput): Promise<ArchiveExt
           // overwrite=true 时会把正在解压的源包删掉换成目录
           `${absInput}_extracted`
 
-    // staging 用唯一名：固定 `<out>.staging` 会先 rmSync 掉用户恰好同名的真实目录
-    staging = `${outRaw}.staging-${process.pid}-${Date.now()}`
-    fs.mkdirSync(staging, { recursive: true })
+    // staging 用唯一名：固定 `<out>.staging` 会先 rmSync 掉用户恰好同名的真实目录；
+    // pid+Date.now 在同一毫秒并发调用仍会撞名，用 mkdtempSync 独占创建
+    fs.mkdirSync(path.dirname(outRaw), { recursive: true })
+    staging = fs.mkdtempSync(path.join(path.dirname(outRaw), `.${path.basename(outRaw)}.staging-`))
 
     const overwrite = input.overwrite === true
     let totalFiles = 0

@@ -193,6 +193,7 @@ function parseRange(range: string, maxPage: number): number[][] {
 }
 
 export async function splitPdf(input: PdfSplitInput): Promise<PdfSplitResult | PdfSplitError> {
+  const written: string[] = []
   try {
     const file = await normalizePdfInput(input.input)
     const outDir = input.outputDir
@@ -224,12 +225,17 @@ export async function splitPdf(input: PdfSplitInput): Promise<PdfSplitResult | P
       const outBytes = await outDoc.save()
       const desired = path.join(outDir, `${baseName}_split_${i + 1}.pdf`)
       const outPath = await writeUniquePdf(desired, outBytes, forbidden)
+      written.push(outPath)
       forbidden.add(pathKey(outPath))
       outputs.push({ file: outPath, pages: pageNums })
     }
 
     return { ok: true, outputs, totalInputPages: maxPage }
   } catch (e) {
+    // 中途失败不留半截拆分结果：否则重试会生成 _2 副本，用户分不清哪份完整
+    for (const p of written) {
+      try { await fs.promises.unlink(p) } catch {}
+    }
     return { ok: false, error: e instanceof Error ? e.message : String(e) }
   }
 }
