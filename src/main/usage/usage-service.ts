@@ -28,6 +28,32 @@ export function localDateKey(ts: number): string {
   return `${y}-${m}-${day}`
 }
 
+/**
+ * 最近 days 天（含今天）的本地日期键，从早到晚。
+ * 必须用「本地日历日」倒推（new Date(y, m, d - i)），不能拿 `now - i*86400000` 算：
+ * 夏令时切换日只有 23/25 小时，固定 24h 减法会跳过一天（如纽约 2026-03-09 往前推一天落到 03-07）。
+ */
+export function recentLocalDateKeys(days: number, now: Date = new Date()): string[] {
+  const y = now.getFullYear()
+  const m = now.getMonth()
+  const d = now.getDate()
+  const keys: string[] = []
+  for (let i = days - 1; i >= 0; i--) {
+    keys.push(localDateKey(new Date(y, m, d - i).getTime()))
+  }
+  return keys
+}
+
+/**
+ * 最近 days 天的查询窗口起点 = days-1 天前的本地 0 点。
+ * 与 aggregateUsage 的日桶首日（recentLocalDateKeys 第一个键）对齐，
+ * 这样 SQL 取回的「窗口内行」与日趋势柱/汇总口径完全一致（最老那天是整日，不是从此刻倒推 24h 半截）。
+ */
+export function usageWindowStart(days: number, now: number = Date.now()): number {
+  const d = new Date(now)
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() - Math.max(days - 1, 0)).getTime()
+}
+
 /** 本地月份键（YYYY-MM，预算月周期用） */
 export function localMonthKey(ts: number): string {
   const d = new Date(ts)
@@ -77,22 +103,27 @@ export function pickBudgetWarnings(
   return events
 }
 
+/** 仅接受有限的非负 JSON 数字：Number(null)=0、Number(true)=1、Number('')=0 这类宽松转换会把脏数据当有效用量 */
+function nonNegativeNumber(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null
+}
+
 /** 解析 usage JSON，坏数据/形状不符返回 null（不阻断聚合） */
 export function parseUsageJson(raw: string | null): UsageStats | null {
   if (!raw) return null
   try {
-    const v = JSON.parse(raw) as Partial<UsageStats> | null
-    if (!v || typeof v !== 'object') return null
-    const prompt = Number(v.promptTokens)
-    const completion = Number(v.completionTokens)
-    const total = Number(v.totalTokens)
-    if (![prompt, completion, total].every((n) => Number.isFinite(n) && n >= 0)) return null
-    const cached = Number(v.cachedTokens)
+    const v = JSON.parse(raw) as Record<string, unknown> | null
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return null
+    const prompt = nonNegativeNumber(v.promptTokens)
+    const completion = nonNegativeNumber(v.completionTokens)
+    const total = nonNegativeNumber(v.totalTokens)
+    if (prompt === null || completion === null || total === null) return null
+    const cached = nonNegativeNumber(v.cachedTokens)
     return {
       promptTokens: prompt,
       completionTokens: completion,
       totalTokens: total,
-      ...(Number.isFinite(cached) && cached > 0 ? { cachedTokens: cached } : {})
+      ...(cached !== null && cached > 0 ? { cachedTokens: cached } : {})
     }
   } catch {
     return null
@@ -109,7 +140,8 @@ export function aggregateUsage(
   rows: UsageRow[],
   days: number,
   prices: Record<string, ModelPrice> = {},
-  events: UsageEventRow[] = []
+  events: UsageEventRow[] = [],
+  now: Date = new Date()
 ): UsageSummary {
   const totals = { requests: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0, cachedTokens: 0, cost: 0 }
   const sideMap = new Map<UsageSideCallKind, { requests: number; totalTokens: number; cost: number }>()
@@ -119,11 +151,8 @@ export function aggregateUsage(
   const providerMap = new Map<string, { requests: number; totalTokens: number; cost: number }>()
   const modelMap = new Map<string, { provider: string; model: string; requests: number; totalTokens: number; cost: number }>()
 
-  // 补零填充：范围内每一天都有柱
-  const today = new Date()
-  const dayMs = 24 * 3600 * 1000
-  for (let i = days - 1; i >= 0; i--) {
-    const key = localDateKey(today.getTime() - i * dayMs)
+  // 补零填充：范围内每一天都有柱（按本地日历日倒推，跨夏令时不缺日/不重日）
+  for (const key of recentLocalDateKeys(days, now)) {
     dailyMap.set(key, 0)
     dailyCostMap.set(key, 0)
   }
@@ -583,7 +612,8 @@ class UsageService {
   /** 查询最近 days 天的用量汇总（消息仅统计 status='done' 的 assistant；旁路事件按 kind 全计） */
   getSummary(days = 30, prices: Record<string, ModelPrice> = {}): UsageSummary {
     const safeDays = Number.isFinite(days) ? Math.min(Math.max(Math.trunc(days), 1), 365) : 30
-    const since = Date.now() - safeDays * 24 * 3600 * 1000
+    const now = new Date()
+    const since = usageWindowStart(safeDays, now.getTime())
     const rows = dbService
       .getHandle()
       .prepare(
@@ -592,7 +622,7 @@ class UsageService {
          ORDER BY created_at ASC`
       )
       .all(since) as UsageRow[]
-    return aggregateUsage(rows, safeDays, prices, usageEventRepo.listSince(since))
+    return aggregateUsage(rows, safeDays, prices, usageEventRepo.listSince(since), now)
   }
 
   /**
@@ -607,7 +637,7 @@ class UsageService {
   ): UsageConversationItem[] {
     const safeDays = Number.isFinite(days) ? Math.min(Math.max(Math.trunc(days), 1), 365) : 30
     const safeLimit = Number.isFinite(limit) ? Math.min(Math.max(Math.trunc(limit), 1), 100) : 20
-    const since = Date.now() - safeDays * 24 * 3600 * 1000
+    const since = usageWindowStart(safeDays)
     const rows = dbService
       .getHandle()
       .prepare(
@@ -633,7 +663,7 @@ class UsageService {
   ): UsageAssistantItem[] {
     const safeDays = Number.isFinite(days) ? Math.min(Math.max(Math.trunc(days), 1), 365) : 30
     const safeLimit = Number.isFinite(limit) ? Math.min(Math.max(Math.trunc(limit), 1), 100) : 10
-    const since = Date.now() - safeDays * 24 * 3600 * 1000
+    const since = usageWindowStart(safeDays)
     const rows = dbService
       .getHandle()
       .prepare(
@@ -664,7 +694,7 @@ class UsageService {
   ): { items: UsageDetailItem[]; truncated: boolean } {
     const safeDays = Number.isFinite(days) ? Math.min(Math.max(Math.trunc(days), 1), 365) : 30
     const safeLimit = Number.isFinite(limit) ? Math.min(Math.max(Math.trunc(limit), 1), 20000) : 10000
-    const since = Date.now() - safeDays * 24 * 3600 * 1000
+    const since = usageWindowStart(safeDays)
     const scope = buildUsageDetailScope(conversationId, assistantId)
     const eventScope = buildUsageDetailScope(conversationId, assistantId, 'e')
     const rows = dbService
@@ -695,7 +725,7 @@ class UsageService {
    * 按最近使用倒序，LIMIT 200 防爆；已配置单价但不在清单内的 key 由渲染端合并保留。
    */
   listDistinctModels(limit = 200): { provider: string; model: string; lastUsedAt: number }[] {
-    const safeLimit = Math.min(Math.max(Math.trunc(limit), 1), 500)
+    const safeLimit = Number.isFinite(limit) ? Math.min(Math.max(Math.trunc(limit), 1), 500) : 200
     const rows = dbService
       .getHandle()
       .prepare(

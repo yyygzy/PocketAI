@@ -74,7 +74,10 @@ export const usageEventRepo = {
     return dbService
       .getHandle()
       .prepare(
-        `SELECT e.conversation_id, c.title, e.provider, e.model, e.usage, e.created_at
+        // 会话已删（LEFT JOIN 不中 c.id）时按 NULL conversation_id 输出：与聚合侧注释口径一致，
+        // 归入「(未知会话)」这一行，而不是留下一个标题为「(未知会话)」的已删会话 id 再单列一行
+        `SELECT CASE WHEN c.id IS NULL THEN NULL ELSE e.conversation_id END AS conversation_id,
+                c.title, e.provider, e.model, e.usage, e.created_at
          FROM usage_events e
          LEFT JOIN conversations c ON c.id = e.conversation_id
          WHERE e.created_at >= ? ORDER BY e.created_at ASC`
