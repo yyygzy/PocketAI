@@ -307,6 +307,19 @@ describe('rangeWindow — 时间窗口', () => {
     expect(w.to!.getTime() - w.from.getTime()).toBe(30 * DAY)
   })
 
+  it('upcoming 按日历日 +30 天保留时刻（DST 切换时不是固定 30*DAY；V4-Iter-583）', () => {
+    const now = new Date(2026, 2, 1, 12, 0, 0) // 美东 3/1（EST），+30 天跨 3/8 DST 切换
+    vi.useFakeTimers()
+    vi.setSystemTime(now)
+    try {
+      const w = rangeWindow('upcoming')
+      const expected = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 30, now.getHours(), now.getMinutes(), now.getSeconds(), now.getMilliseconds())
+      expect(w.to!.getTime()).toBe(expected.getTime())
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('all → 1970-01-01 起，无上限', () => {
     const w = rangeWindow('all')
     expect(w.label).toBe('全部')

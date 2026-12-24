@@ -243,7 +243,7 @@ export const cryptoPriceTool: BuiltinTool = {
       data = await getJson<Record<string, CgEntry>>('行情服务', url, ctx)
     } catch (e) {
       // 主源失败：常见币种且计价 usd 时走 OKX 备源（USDT≈USD），否则原样抛出
-      const sym = OKX_SYMBOLS[coin]
+      const sym = Object.prototype.hasOwnProperty.call(OKX_SYMBOLS, coin) ? OKX_SYMBOLS[coin] : undefined
       if (sym && vs === 'usd') {
         try {
           const okx = await getJson<{ code?: string; data?: Array<{ last?: string }> }>(

@@ -161,7 +161,8 @@ export function compressSecondarySystemMessages(
     const m = messages[i]!
     if (m.role !== 'system' || typeof m.content !== 'string') continue
     if (m.content.includes(COMPRESSED_SYSTEM_MARK)) continue
-    if (m.content.length <= 200) continue
+    // 压缩后必须严格短于原文：标记 12 字，原文 201–212 字时 keep=200 反而更长
+    if (m.content.length <= 200 + COMPRESSED_SYSTEM_MARK.length) continue
     const before = estimateAdapterMessageTokens(m)
     const keep = Math.max(200, Math.floor(m.content.length * 0.5))
     m.content = `${m.content.slice(0, keep)}${COMPRESSED_SYSTEM_MARK}`

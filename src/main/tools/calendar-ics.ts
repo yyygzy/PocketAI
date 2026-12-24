@@ -272,8 +272,7 @@ export function fmtLocal(d: Date): { date: string; time: string | null } {
 export function rangeWindow(range: string): { label: string; from: Date; to: Date | null } {
   const now = new Date()
   const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  const DAY = 24 * 60 * 60 * 1000
-  // 按日历日加减，不能用 24h 毫秒：DST 切换日会是 23h/25h，固定 DAY 会让 today/tomorrow/this-week 偏一小时
+  // 按日历日加减，不能用 24h 毫秒：DST 切换日会是 23h/25h，固定 DAY 会让 today/tomorrow/upcoming 偏一小时
   const addDays = (d: Date, n: number): Date => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)
   switch (range) {
     case 'today':
@@ -286,7 +285,12 @@ export function rangeWindow(range: string): { label: string; from: Date; to: Dat
       return { label: '本周', from: monday, to: addDays(monday, 7) }
     }
     case 'upcoming':
-      return { label: '未来30天', from: now, to: new Date(now.getTime() + 30 * DAY) }
+      // 同样按日历日加减保留当日时刻：DST 切换时固定 30*DAY 毫秒会偏 ±1h
+      return {
+        label: '未来30天',
+        from: now,
+        to: new Date(now.getFullYear(), now.getMonth(), now.getDate() + 30, now.getHours(), now.getMinutes(), now.getSeconds(), now.getMilliseconds())
+      }
     default:
       return { label: '全部', from: new Date(0), to: null }
   }

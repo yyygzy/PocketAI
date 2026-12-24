@@ -9,12 +9,31 @@ import {
   trimOldestConversationTurn,
   trimOldestTurnBefore,
   clearOldToolResults,
+  compressSecondarySystemMessages,
   governLiveContext,
   recoverFromContextOverflow,
   estimateContextMessagesTokens,
   TOOL_CLEARED_PREFIX
 } from '../src/main/agent/context-overflow'
 import type { AdapterChatMessage } from '../src/main/providers/types'
+
+describe('compressSecondarySystemMessages — 非首条 system 压缩', () => {
+  it('201–212 字不压缩（加 12 字标记后反比原文更长），213 字起严格变短（V4-Iter-583）', () => {
+    const msgs: AdapterChatMessage[] = [
+      { role: 'system', content: 'main' },
+      { role: 'system', content: 'x'.repeat(205) }
+    ]
+    expect(compressSecondarySystemMessages(msgs)).toEqual({ compressed: 0, savedTokens: 0 })
+    expect(msgs[1]!.content).toBe('x'.repeat(205))
+
+    const msgs2: AdapterChatMessage[] = [
+      { role: 'system', content: 'main' },
+      { role: 'system', content: 'x'.repeat(213) }
+    ]
+    expect(compressSecondarySystemMessages(msgs2).compressed).toBe(1)
+    expect((msgs2[1]!.content as string).length).toBeLessThan(213)
+  })
+})
 
 describe('isContextOverflowError — 各家文案', () => {
   it('OpenAI / DeepSeek / Qwen / vLLM 的典型报错都识别', () => {

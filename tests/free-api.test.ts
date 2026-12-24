@@ -213,6 +213,12 @@ describe('crypto_price', () => {
     expect(out.note).toContain('备源')
   })
 
+  it('coin=constructor 不命中 OKX_SYMBOLS 原型链，不发备源请求（V4-Iter-583）', async () => {
+    mockNetworkError()
+    await expect(cryptoPriceTool.execute({ coin: 'constructor' })).rejects.toThrow(/SafeFetch 请求超时/)
+    expect(mockSafeFetch).toHaveBeenCalledTimes(1)
+  })
+
   it('coingecko 失败 + 非常见币种 → 原样抛主源错误（无备源）', async () => {
     mockNetworkError()
     await expect(cryptoPriceTool.execute({ coin: 'some-altcoin' })).rejects.toThrow(
