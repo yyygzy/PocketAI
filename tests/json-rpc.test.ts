@@ -112,6 +112,22 @@ describe('StdioJsonRpcClient - spawn', () => {
     expect(client.pid).toBe(12345)
     expect(client.transportClosed).toBe(false)
   })
+
+  it('shutdown 正常响应时不等满超时、不 SIGKILL（V4-Iter-582）', async () => {
+    await client.spawn()
+    const t0 = Date.now()
+    const p = client.shutdown(3000)
+    // 等 stdin 流入 shutdown 请求后回发正常响应
+    await new Promise((r) => setImmediate(r))
+    const sent = readSentRequests() as Array<{ method?: string; id?: number }>
+    const req = sent.find((x) => x.method === 'shutdown')
+    expect(req).toBeTruthy()
+    serverSends({ jsonrpc: '2.0', id: req!.id, result: null })
+    await p
+    expect(Date.now() - t0).toBeLessThan(1000)
+    expect(currentChild().kill).toHaveBeenCalledWith('SIGTERM')
+    expect(currentChild().kill).not.toHaveBeenCalledWith('SIGKILL')
+  })
 })
 
 describe('StdioJsonRpcClient - request', () => {

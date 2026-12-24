@@ -14,6 +14,7 @@ let docs: KbDocument[] = []
 let messageAlive = true
 const ingested: Array<{ kbId: string; docId: string; content: string; name: string }> = []
 let ingestFailFor: string | null = null
+let ingestSoftFailFor: string | null = null
 let ocrFailFor: string | null = null
 let nextDocId = 0
 
@@ -54,7 +55,12 @@ vi.mock('../src/main/knowledge/ingestion', () => ({
   ingestionService: {
     ingestText: async (kbId: string, docId: string, content: string, name: string) => {
       if (ingestFailFor && name === ingestFailFor) throw new Error('模拟入库失败')
+      // ingestText 的真实契约：失败不抛错，返回带失败标记的文档
+      if (ingestSoftFailFor && name === ingestSoftFailFor) {
+        return { id: docId, status: 'error', [Symbol.for('pocketai.kb.ingestFailed')]: true }
+      }
       ingested.push({ kbId, docId, content, name })
+      return undefined
     }
   }
 }))
@@ -95,6 +101,7 @@ beforeEach(() => {
   ingested.length = 0
   docs = []
   ingestFailFor = null
+  ingestSoftFailFor = null
   ocrFailFor = null
   nextDocId = 0
   messageAlive = true
@@ -105,6 +112,13 @@ describe('ingestAttachmentsToKb', () => {
     await ingestAttachmentsToKb('kb1', 'm1', [textAtt('a.txt', '内容A')], null)
     expect(inserted).toEqual([{ kbId: 'kb1', source: 'msg_m1', sourceType: 'txt', title: '[附件] a.txt' }])
     expect(ingested).toEqual([{ kbId: 'kb1', docId: 'doc1', content: '内容A', name: 'a.txt' }])
+  })
+
+  it('ingestText 返回带失败标记的文档（不抛错）时删除空文档（V4-Iter-582）', async () => {
+    ingestSoftFailFor = 'soft.txt'
+    await ingestAttachmentsToKb('kb1', 'm1', [textAtt('soft.txt', '内容A')], null)
+    expect(ingested).toEqual([])
+    expect(docs).toEqual([])
   })
 
   it('无 OCR 配置时 image 附件跳过，kb 类型跳过', async () => {

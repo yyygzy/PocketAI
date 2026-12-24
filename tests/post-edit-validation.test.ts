@@ -121,6 +121,22 @@ describe('runPostEditValidation 命令摘要', () => {
     expect(relatedCall[1]).not.toContain('../bad.ts')
   })
 
+  it('vitest 报 No test files found 且退出码 1 时仍归为已跳过（V4-Iter-582）', async () => {
+    spawnMock.mockImplementation(((_cmd: string, args: readonly string[] | undefined) => {
+      const child = new FakeChild()
+      const list = (args ?? []).map(String)
+      setImmediate(() => {
+        const isType = list.includes('typecheck')
+        child.stdout.emit('data', Buffer.from(isType ? '> tsc --noEmit\n' : 'No test files found, exiting with code 1\n'))
+        child.emit('close', isType ? 0 : 1)
+      })
+      return child as unknown as ChildProcess
+    }) as never)
+    const note = await runPostEditValidation(['src/a.ts'])
+    expect(note).toContain('相关测试：未找到匹配用例（已跳过）')
+    expect(note).not.toContain('相关测试：失败')
+  })
+
   it('没有可验证路径时直接跳过，不启动进程', async () => {
     const note = await runPostEditValidation(['../bad.ts'])
     expect(note).toContain('未识别到改动文件')

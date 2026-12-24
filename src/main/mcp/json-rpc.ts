@@ -365,13 +365,11 @@ export class StdioJsonRpcClient implements McpTransportClient {
     if (!this.proc) return
     const proc = this.proc
     this.proc = null
-    this.stdoutReader?.stop()
-    this.stderrReader?.stop()
-    this.stdoutReader = null
-    this.stderrReader = null
 
     if (!this.closed && proc.stdin.writable) {
       try {
+        // 必须在 shutdown 响应收完之后再停 reader：提前 stop 会让正常响应无人处理，
+        // 每次优雅关闭都等满 timeoutMs 并退化到强杀
         await this.requestRaw('shutdown', undefined, timeoutMs, proc)
         this.notifyRaw('exit', undefined, proc)
       } catch (e) {
@@ -379,6 +377,10 @@ export class StdioJsonRpcClient implements McpTransportClient {
         // 超时/失败走强杀
       }
     }
+    this.stdoutReader?.stop()
+    this.stderrReader?.stop()
+    this.stdoutReader = null
+    this.stderrReader = null
 
     if (!this.closed) {
       if (this.shimmed && process.platform === 'win32') {

@@ -192,7 +192,7 @@ export async function runPostEditValidation(changedPaths: string[], signal?: Abo
     return [
       '[自动验证]',
       commandLabel(typecheck, 'typecheck'),
-      noTests && related.ok
+      noTests
         ? '相关测试：未找到匹配用例（已跳过）'
         : commandLabel(related, '相关测试')
     ].join('\n')
@@ -204,7 +204,7 @@ export async function runPostEditValidation(changedPaths: string[], signal?: Abo
   return [
     '[自动验证]',
     commandLabel(typecheck, 'typecheck'),
-    noTests && related.ok
+    noTests
       ? '相关测试：未找到匹配用例（已跳过）'
       : commandLabel(related, '相关测试')
   ].join('\n')

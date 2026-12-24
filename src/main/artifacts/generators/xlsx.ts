@@ -234,10 +234,17 @@ class SheetEvaluator {
   /** 区域里的逐格结果：文本/空按"跳过"处理（不参与聚合，也不报错） */
   rangeCells(r1: number, c1: number, r2: number, c2: number): PVal {
     const out: PVal[] = []
-    for (let r = Math.min(r1, r2); r <= Math.max(r1, r2); r++) {
-      for (let c = Math.min(c1, c2); c <= Math.max(c1, c2); c++) {
-        if (r >= EXCEL_MAX_ROW || c >= EXCEL_MAX_COL) return { k: 'e', e: '#NAME?' }
-        const raw = this.grid[r]?.[c]
+    const startR = Math.min(r1, r2)
+    const startC = Math.min(c1, c2)
+    if (startR >= EXCEL_MAX_ROW || startC >= EXCEL_MAX_COL) return { k: 'e', e: '#NAME?' }
+    // 只遍历实际存在的网格行列：=SUM(A1:XFD1048576) 全量双层循环约 1.7e10 次会挂死主进程
+    const endR = Math.min(Math.max(r1, r2), this.grid.length - 1, EXCEL_MAX_ROW - 1)
+    const endC = Math.min(Math.max(c1, c2), EXCEL_MAX_COL - 1)
+    for (let r = startR; r <= endR; r++) {
+      const row = this.grid[r]
+      if (!row) continue
+      for (let c = startC; c <= Math.min(endC, row.length - 1); c++) {
+        const raw = row[c]
         if (raw === OUT_OF_RANGE) return { k: 'e', e: '#REF!' }
         if (raw === undefined) continue
         if (typeof raw === 'number') {

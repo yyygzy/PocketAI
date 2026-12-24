@@ -48,6 +48,23 @@ describe('buildXlsx', () => {
     expect(ws['!merges']).toEqual([{ s: { r: 0, c: 0 }, e: { r: 0, c: 1 } }])
   })
 
+  it('全表区间 =SUM(A1:XFD1048576) 不挂死且只累加实际单元格（V4-Iter-582）', async () => {
+    const buf = await buildXlsx({
+      title: '大区间',
+      sheets: [
+        {
+          name: 'S',
+          headers: ['A', 'B', 'C'],
+          rows: [[1, 2, { formula: 'SUM(A1:XFD1048576)' }]]
+        }
+      ]
+    })
+    const ws = readBack(buf).Sheets['S']!
+    // 全表区间在旧实现下要跑 1.7e10 次循环并挂死；这里只钉「快速返回且给出数值缓存」
+    expect(ws['C2']?.f).toBe('SUM(A1:XFD1048576)')
+    expect(typeof ws['C2']?.v).toBe('number')
+  })
+
   it('工作表名去非法字符；超过 31 字符直接拒绝', async () => {
     const wb = readBack(
       await buildXlsx({

@@ -15,6 +15,15 @@ import { errMsg } from '../error'
 import { createLogger } from '../logger'
 
 const logger = createLogger('attachment-ingestion')
+const KB_INGEST_FAILED = Symbol.for('pocketai.kb.ingestFailed')
+
+/** ingestText 契约是「失败不抛错、返回带失败标记的文档」，必须识别它才能清理空文档 */
+function assertIngestOk(doc: unknown): void {
+  const d = doc as { status?: string } | null | undefined
+  if ((d as unknown as Record<symbol, unknown> | null)?.[KB_INGEST_FAILED] === true || d?.status === 'error') {
+    throw new Error('知识库入库失败')
+  }
+}
 
 /** OCR 配置：providerId + model，均非空才启用图片识别 */
 export interface KbOcrConfig {
@@ -59,7 +68,7 @@ export async function ingestAttachmentsToKb(
           title: `[附件] ${att.name}`
         })
         docId = doc.id
-        await ingestionService.ingestText(kbId, doc.id, att.data, att.name)
+        assertIngestOk(await ingestionService.ingestText(kbId, doc.id, att.data, att.name))
         logger.info(`文本附件入库成功: ${att.name} → kb=${kbId}, doc=${doc.id}`)
       } catch (e) {
         // insert 已成功但 ingestText 失败会留下 0 chunk 的空文档，重试还会重复插入
@@ -86,7 +95,7 @@ export async function ingestAttachmentsToKb(
           title: `[附件] ${att.name}`
         })
         docId = doc.id
-        await ingestionService.ingestText(kbId, doc.id, text, att.name)
+        assertIngestOk(await ingestionService.ingestText(kbId, doc.id, text, att.name))
         logger.info(`图片附件 OCR 入库成功: ${att.name} → kb=${kbId}, doc=${doc.id}`)
       } catch (e) {
         if (docId) {
