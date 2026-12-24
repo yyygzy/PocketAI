@@ -320,6 +320,8 @@ export class McpOauthService {
       this.markNeedsReauth(serverId, msg)
       throw new McpOauthAuthRequiredError(msg)
     }
+    // postToken 最长 15s：期间用户可能清除授权或重新授权，旧刷新不得把已清除的凭据写回
+    const isCurrent = () => this.deps.repo.get(serverId)?.refreshToken === rec.refreshToken
     try {
       const body = await this.postToken(rec, {
         grant_type: 'refresh_token',
@@ -327,6 +329,7 @@ export class McpOauthService {
         client_id: rec.clientId,
         ...(rec.resource ? { resource: rec.resource } : {})
       }, rec.issuer)
+      if (!isCurrent()) return
       const accessToken = asString(body.access_token)
       if (!accessToken) throw new OauthTokenError(null, '授权服务器没有返回 access_token。')
       const expiresIn = asNumber(body.expires_in)
@@ -343,6 +346,7 @@ export class McpOauthService {
       this.emit(serverId)
       log.info(`OAuth token 已刷新: ${serverId}`)
     } catch (e) {
+      if (!isCurrent()) return
       const code = e instanceof OauthTokenError ? e.oauthCode : null
       const permanent =
         code === 'invalid_grant' ||

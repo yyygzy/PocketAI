@@ -44,6 +44,12 @@ describe('激活服务器地址（server-config）', () => {
     await expect(loadConfig('http://license.example.com')).rejects.toThrow(/https/)
     await expect(loadConfig('file:///etc/passwd')).rejects.toThrow()
   })
+
+  it('127.evil.com 不是回环 IP：明文 http 必须拒绝；127.0.0.2 仍放行（V4-Iter-579）', async () => {
+    await expect(loadConfig('http://127.evil.com:8787')).rejects.toThrow(/https/)
+    const { ACTIVATION_BASE_URL } = await loadConfig('http://127.0.0.2:8787')
+    expect(ACTIVATION_BASE_URL).toBe('http://127.0.0.2:8787')
+  })
 })
 
 describe('卡密请求（activation-client）', () => {

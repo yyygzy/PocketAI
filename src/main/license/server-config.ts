@@ -5,12 +5,14 @@
 //   避免把开发地址硬编进发布包（SEC-26）。
 // - 上行卡密是明文 POST body：非回环主机强制 https，拒绝明文 http（M2）。
 //   本机回环仍允许 http，保留本地开发体验；配置非法时直接抛错拒绝启动，不静默降级。
+import { isIP } from 'node:net'
+
 const DEV_DEFAULT = 'http://127.0.0.1:8787'
 
 /** 仅这几个本机回环形态允许明文 http；127.0.0.0/8 整段都算回环 */
 function isLoopbackHost(u: URL): boolean {
   const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, '')
-  return h === 'localhost' || h === '::1' || h.startsWith('127.')
+  return h === 'localhost' || h === '::1' || (isIP(h) === 4 && h.startsWith('127.'))
 }
 
 /** 注入校验：http(s) 绝对地址；公网主机必须 https，否则拒绝启动 */

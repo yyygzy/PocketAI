@@ -74,3 +74,25 @@ describe('extractZip — 非 .zip 命名输入默认输出到 _extracted，不�
     expect(fs.readFileSync(path.join(`${pack}_extracted`, 'b.txt'), 'utf8')).toBe('raw')
   })
 })
+
+describe('createZip — 不同目录下的同名文件去重命名（V4-Iter-579）', () => {
+  it('两个 a.txt 不相互覆盖，解压后 a.txt 与 a_2.txt 各留原内容', async () => {
+    const d1 = path.join(root, 'collide1', 'a.txt')
+    const d2 = path.join(root, 'collide2', 'a.txt')
+    fs.mkdirSync(path.dirname(d1), { recursive: true })
+    fs.mkdirSync(path.dirname(d2), { recursive: true })
+    fs.writeFileSync(d1, 'first', 'utf8')
+    fs.writeFileSync(d2, 'second', 'utf8')
+    const pack = path.join(root, 'collide.zip')
+    const created = await createZip({ inputs: [d1, d2], output: pack })
+    expect(created.ok).toBe(true)
+    if (!created.ok) return
+    expect(created.totalFiles).toBe(2)
+
+    const out = path.join(root, 'collide-out')
+    const res = await extractZip({ input: pack, outputDir: out })
+    expect(res.ok).toBe(true)
+    expect(fs.readFileSync(path.join(out, 'a.txt'), 'utf8')).toBe('first')
+    expect(fs.readFileSync(path.join(out, 'a_2.txt'), 'utf8')).toBe('second')
+  })
+})

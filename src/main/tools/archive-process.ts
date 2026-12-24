@@ -130,6 +130,22 @@ export async function createZip(input: ArchiveCreateInput): Promise<ArchiveCreat
     if (allFiles.length > MAX_CREATE_FILES) throw new Error(`展开后文件数超过上限 ${MAX_CREATE_FILES}（实际 ${allFiles.length}）`)
     if (grandTotal > MAX_CREATE_TOTAL_BYTES) throw new Error(`总大小超过上限 200MB（实际 ${(grandTotal / 1024 / 1024).toFixed(1)}MB）`)
 
+    // 不同输入目录下可能有同名文件：去重命名避免 zip 内条目相互覆盖（解压时后者静默盖掉前者）
+    const usedArc = new Set<string>()
+    for (const f of allFiles) {
+      if (!usedArc.has(f.arcname)) {
+        usedArc.add(f.arcname)
+        continue
+      }
+      const dot = f.arcname.lastIndexOf('.')
+      const base = dot > 0 ? f.arcname.slice(0, dot) : f.arcname
+      const ext = dot > 0 ? f.arcname.slice(dot) : ''
+      let n = 2
+      while (usedArc.has(`${base}_${n}${ext}`)) n++
+      f.arcname = `${base}_${n}${ext}`
+      usedArc.add(f.arcname)
+    }
+
     // 2. 写出 zip
     const outRaw = resolveOutputZip(input.output, input.inputs[0]!)
     const outPath = findNonConflictingOutput(path.resolve(outRaw!))
