@@ -203,6 +203,11 @@ function fromCsv(rawText: string, asObject: boolean): unknown {
     }
   }
   // 文件末尾没有换行时，最后一个字段和行也要收
+  if (inQuotes) {
+    throw new Error(
+      '[CSV_UNTERMINATED_QUOTE] CSV 中存在未闭合的双引号；请补全引号后重试（不静默把剩余内容并进最后一个字段）'
+    )
+  }
   if (curField.length > 0 || curRow.length > 0) {
     curRow.push(curField)
     rows.push(curRow)
@@ -317,6 +322,11 @@ export function convertFormat(input: ConvertInput): ConvertOutput {
   if (from === 'json') value = fromJson(text)
   else if (from === 'yaml') value = fromYaml(text)
   else value = fromCsv(text, input.csvAsObject !== false) // 默认 true（展开成对象）
+  // YAML 只有空白（如 " "）时 yaml.load 返回 undefined（注释-only 返回 null 不受影响）；
+  // 不拦住会让 toJson 得到 undefined，最后 Buffer.byteLength(undefined) 抛原生 TypeError
+  if (value === undefined) {
+    badCode('FORMAT_EMPTY_DOCUMENT', '输入没有可解析的内容（空文档或只有空白/注释）；请提供实际数据')
+  }
   checkIntermediateSize(value)
 
   // 阶段二：中间值 → 目标文本

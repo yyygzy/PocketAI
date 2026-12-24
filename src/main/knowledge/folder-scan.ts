@@ -54,7 +54,15 @@ export function scanFolderFiles(
   options: FolderScanOptions = {}
 ): FolderScanResult {
   const sinceMs = options.sinceMs
-  const maxFiles = Math.max(1, Math.floor(options.maxFiles ?? KB_MAX_FILES_PER_IMPORT))
+  // 非有限数（NaN/undefined）不能直接进 Math.floor：会得到 NaN，导致 truncated 恒 false 且 slice 返回空数组
+  // （表现为「扫到一堆文件却返回空列表、还不标截断」）。非法值回落默认上限，Infinity 保持不设上限。
+  const rawMaxFiles = options.maxFiles ?? KB_MAX_FILES_PER_IMPORT
+  const maxFiles =
+    rawMaxFiles === Number.POSITIVE_INFINITY
+      ? Number.POSITIVE_INFINITY
+      : Number.isFinite(rawMaxFiles)
+        ? Math.max(1, Math.floor(rawMaxFiles))
+        : KB_MAX_FILES_PER_IMPORT
   const matched: Array<{ full: string; mtimeMs: number }> = []
   let skippedCount = 0
 
