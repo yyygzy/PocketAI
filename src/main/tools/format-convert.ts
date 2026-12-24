@@ -66,10 +66,10 @@ function assertNoUnsafeIntegers(text: string): void {
     // 统一按 JS 实际解析值判定：1.5e20、100000000000000000000.5 这类写法
     // 同样会落成超出 2^53 的整数，只按字面形态匹配会漏放（与 YAML 侧 assertNoUnsafeValues 同口径）
     const numeric = Number(token)
-    if (Number.isInteger(numeric) && !Number.isSafeInteger(numeric)) {
+    if (!Number.isFinite(numeric) || (Number.isInteger(numeric) && !Number.isSafeInteger(numeric))) {
       badCode(
         'FORMAT_UNSAFE_INTEGER',
-        `输入包含超出 JS 安全整数范围的数字：${token}；请改成字符串后再转换，避免静默改值。`
+        `输入包含超出 JS 安全整数范围（或非有限）的数字：${token}；请改成字符串后再转换，避免静默改值。`
       )
     }
     i += token.length
@@ -79,10 +79,10 @@ function assertNoUnsafeIntegers(text: string): void {
 /** 递归检查解析后的 YAML 值：字符串/块标量不会被误判，只有真的数字才拦。 */
 function assertNoUnsafeValues(value: unknown): void {
   if (typeof value === 'number') {
-    if (Number.isInteger(value) && !Number.isSafeInteger(value)) {
+    if (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value))) {
       badCode(
         'FORMAT_UNSAFE_INTEGER',
-        `输入包含超出 JS 安全整数范围的数字：${value}；请改成字符串后再转换，避免静默改值。`
+        `输入包含超出 JS 安全整数范围（或非有限）的数字：${value}；请改成字符串后再转换，避免静默改值。`
       )
     }
     return

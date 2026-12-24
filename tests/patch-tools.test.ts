@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => {
       existsSync: (p: string) => files.has(p) || p === 'C:\\agent-workspace',
       realpathSync: (p: string) => p,
       mkdirSync: () => {},
+      rmSync: (p: string) => { mocks.files.delete(p) },
       writeFileSync: (p: string, data: string) => { files.set(p, data) },
       readFileSync: (p: string, _enc: string) => {
         if (!files.has(p)) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
@@ -165,6 +166,26 @@ describe('fs.apply_patch 拒绝与原子性', () => {
   it('工具权限为 confirm、原因码复用 WRITES_WORKSPACE_FILE', () => {
     expect(tool().schema.permission).toBe('confirm')
     expect(tool().policyReason).toBe('WRITES_WORKSPACE_FILE')
+  })
+
+  it('写盘阶段第 3 个文件抛错 → 前两个已写文件逆序回滚（V4-Iter-576）', async () => {
+    put('a.ts', 'A\n')
+    put('b.ts', 'B\n')
+    put('c.ts', 'C\n')
+    const origWrite = mocks.fs.writeFileSync
+    mocks.fs.writeFileSync = (p: string, data: string) => {
+      if (p.endsWith('c.ts')) throw new Error('ENOSPC')
+      origWrite(p, data)
+    }
+    await expect(tool().execute({ patches: [
+      { path: 'a.ts', edits: [{ old: 'A', new: 'A2' }] },
+      { path: 'b.ts', edits: [{ old: 'B', new: 'B2' }] },
+      { path: 'c.ts', edits: [{ old: 'C', new: 'C2' }] }
+    ] })).rejects.toThrow('ENOSPC')
+    mocks.fs.writeFileSync = origWrite
+    expect(get('a.ts')).toBe('A\n')
+    expect(get('b.ts')).toBe('B\n')
+    expect(get('c.ts')).toBe('C\n')
   })
 })
 

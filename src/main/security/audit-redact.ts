@@ -188,7 +188,8 @@ function redactJsonKeyValuesInPlace(text: string): string {
       v++
     }
     if (v >= n) {
-      out += text.slice(i)
+      // 截断的 trace 可能把 JSON 值切成半截：敏感键即使缺闭合引号也必须打码，不能明文落库
+      out += sensitive ? `${text.slice(i, k)}"[redacted]"` : text.slice(i)
       break
     }
     out += sensitive ? `${text.slice(i, k)}"[redacted]"` : text.slice(i, v + 1)

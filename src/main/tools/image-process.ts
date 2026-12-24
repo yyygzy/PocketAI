@@ -143,6 +143,10 @@ function deriveOutputPath(input: string, finalFmt: string): string {
   let suffix = 1
   let candidate = path.join(dir, `${base}_optimized${ext}`)
   while (fs.existsSync(candidate)) {
+    // 与 writeUniqueImage 同口径：碰撞过多直接报错，不能在同步主进程里无限循环
+    if (suffix > MAX_WRITE_CANDIDATES) {
+      throw bad(`输出路径冲突过多，无法为 ${input} 找到可用文件名`)
+    }
     candidate = path.join(dir, `${base}_optimized_${suffix}${ext}`)
     suffix++
   }

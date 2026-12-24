@@ -125,32 +125,47 @@ function planPatches(patches: FilePatch[]): AppliedFile[] {
 
 function commitPatches(planned: AppliedFile[]): string {
   const out: Array<Record<string, unknown>> = []
-  for (const f of planned) {
-    const snap =
-      f.before === '' && f.created
-        ? captureSnapshot(defaultSnapshotRoot(), {
-            relPath: relativeWorkspacePathFor(f.abs),
-            prevExists: false,
-            prevContent: '',
-            wroteContent: f.after
-          })
-        : captureSnapshot(defaultSnapshotRoot(), {
-            relPath: relativeWorkspacePathFor(f.abs),
-            prevExists: !f.created,
-            prevContent: f.before,
-            wroteContent: f.after
-          })
-    fs.mkdirSync(path.dirname(f.abs), { recursive: true })
-    fs.writeFileSync(f.abs, f.after, 'utf-8')
-    out.push({
-      path: f.rel,
-      bytes: Buffer.byteLength(f.after, 'utf-8'),
-      created: f.created,
-      edits: f.after.split('\n').length,
-      snapshotId: snap?.id ?? null
-    })
+  const written: AppliedFile[] = []
+  try {
+    for (const f of planned) {
+      const snap =
+        f.before === '' && f.created
+          ? captureSnapshot(defaultSnapshotRoot(), {
+              relPath: relativeWorkspacePathFor(f.abs),
+              prevExists: false,
+              prevContent: '',
+              wroteContent: f.after
+            })
+          : captureSnapshot(defaultSnapshotRoot(), {
+              relPath: relativeWorkspacePathFor(f.abs),
+              prevExists: !f.created,
+              prevContent: f.before,
+              wroteContent: f.after
+            })
+      fs.mkdirSync(path.dirname(f.abs), { recursive: true })
+      fs.writeFileSync(f.abs, f.after, 'utf-8')
+      written.push(f)
+      out.push({
+        path: f.rel,
+        bytes: Buffer.byteLength(f.after, 'utf-8'),
+        created: f.created,
+        edits: f.after.split('\n').length,
+        snapshotId: snap?.id ?? null
+      })
+    }
+    return JSON.stringify({ files: out, count: out.length })
+  } catch (e) {
+    // 多文件补丁必须全成或全败：逆序回滚已写文件，避免留半套改动
+    for (const f of written.reverse()) {
+      try {
+        if (f.created) fs.rmSync(f.abs, { force: true })
+        else fs.writeFileSync(f.abs, f.before, 'utf-8')
+      } catch {
+        /* 回滚失败不掩盖原始错误 */
+      }
+    }
+    throw e
   }
-  return JSON.stringify({ files: out, count: out.length })
 }
 
 export interface ApplyPatchPreview {
