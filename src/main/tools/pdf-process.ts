@@ -75,8 +75,12 @@ async function writeUniquePdf(desired: string, bytes: Uint8Array, forbidden: Set
     }
     try {
       await handle.writeFile(bytes)
-    } finally {
       await handle.close()
+    } catch (e) {
+      // 独占占位已创建：写失败（如 ENOSPC）不能留下 0 字节/半截输出文件
+      try { await handle.close() } catch {}
+      try { await fs.promises.unlink(candidate) } catch {}
+      throw e
     }
     return path.resolve(candidate)
   }

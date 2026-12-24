@@ -186,7 +186,10 @@ function fromCsv(rawText: string, asObject: boolean): unknown {
       }
     } else {
       if (ch === '"') {
-        inQuotes = true
+        // 只有字段开头的引号才算 quoting：字段中段裸引号（如 `27" 屏`）按普通字符收下，
+        // 与知识库 parsers/index.ts 同口径；字段起始的未闭合引号仍照旧抛 [CSV_UNTERMINATED_QUOTE]
+        if (curField === '') inQuotes = true
+        else curField += ch
       } else if (ch === ',') {
         curRow.push(curField)
         curField = ''

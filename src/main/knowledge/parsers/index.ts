@@ -259,6 +259,9 @@ function parseCsvRows(text: string): string[][] {
       field = ''
     } else if (ch !== '\r') field += ch
   }
+  if (quoted) {
+    throw new Error('[CSV_UNTERMINATED_QUOTE] CSV 中存在未闭合的双引号；请补全引号后重试')
+  }
   if (field !== '' || row.length > 0) {
     row.push(field)
     rows.push(row)

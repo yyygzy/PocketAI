@@ -104,6 +104,8 @@ async function readJsonResponse(res: Response, label: string): Promise<unknown> 
 export class McpOauthService {
   private readonly deps: McpOauthServiceDeps
   private readonly pending = new Map<string, PendingAuth>()
+  /** 每次发起/取消授权递增：await 期间若被新流程或取消取代，旧流程必须立刻让路 */
+  private readonly authEpoch = new Map<string, number>()
   private readonly refreshing = new Map<string, Promise<void>>()
 
   constructor(deps?: Partial<McpOauthServiceDeps>) {
@@ -146,9 +148,14 @@ export class McpOauthService {
       old.loopback.cancel('已发起新的授权，旧的等待已取消。')
       this.pending.delete(serverId)
     }
+    // 在第一个 await 前占住代次：并发/重复点击时后进入者不会读到旧 pending，必须靠 epoch 分辨谁已被取代
+    const epoch = (this.authEpoch.get(serverId) ?? 0) + 1
+    this.authEpoch.set(serverId, epoch)
+    const isStale = () => this.authEpoch.get(serverId) !== epoch
 
     const existing = this.deps.repo.get(serverId)
     const config = await this.resolveConfig(record, manual, existing)
+    if (isStale()) return
     // 换授权服务器（issuer 变了）：旧 DCR 注册与 token 只对旧 issuer 有效，
     // 一律作废后重新注册——绝不把旧 AS 的凭据沿用到新 AS 上。
     if (existing && oauthIssuerChanged(existing.issuer, config.issuer)) {
@@ -168,10 +175,18 @@ export class McpOauthService {
     const loopback = new OAuthLoopbackServer(state)
     try {
       await loopback.start()
+      if (isStale()) {
+        loopback.close()
+        return
+      }
       const redirectUri = loopback.redirectUri
       // 没有 client_id 才走 DCR；服务端不支持时给出可操作的错误
       if (!config.clientId) {
         const registered = await this.registerClient(config, redirectUri)
+        if (isStale()) {
+          loopback.close()
+          return
+        }
         config.clientId = registered.clientId
         if (registered.clientSecret) config.clientSecret = registered.clientSecret
         config.tokenEndpointAuthMethod =
@@ -181,6 +196,10 @@ export class McpOauthService {
       }
       const authUrl = this.buildAuthorizationUrl(config, redirectUri, state, pkce.challenge)
       if (!isOpenableOauthUrl(authUrl)) throw new Error('授权地址不合法，已拒绝打开。')
+      if (isStale()) {
+        loopback.close()
+        return
+      }
       const pending: PendingAuth = {
         serverId,
         state,
@@ -198,6 +217,8 @@ export class McpOauthService {
       // openUrl 等同步抛错时可能已经 set 过 pending；只删本次建的那条，不碰别的并发流程
       const current = this.pending.get(serverId)
       if (current && current.state === state) this.pending.delete(serverId)
+      // 已被新流程或用户取消取代：不再写失败状态，避免覆盖新流程的状态视图
+      if (isStale()) return
       const friendly = humanizeOauthError(e)
       this.recordFailure(serverId, friendly, existing)
       throw new Error(friendly)
@@ -206,6 +227,7 @@ export class McpOauthService {
 
   /** 用户取消等待中的授权；已授权状态不被破坏 */
   cancelAuth(serverId: string): void {
+    this.authEpoch.set(serverId, (this.authEpoch.get(serverId) ?? 0) + 1)
     const pending = this.pending.get(serverId)
     if (!pending) return
     pending.loopback.cancel('授权已取消。')
@@ -214,6 +236,7 @@ export class McpOauthService {
 
   /** 应用退出/停用连接器时清理所有等待中的回环服务 */
   dispose(): void {
+    for (const key of this.authEpoch.keys()) this.authEpoch.set(key, this.authEpoch.get(key)! + 1)
     for (const p of this.pending.values()) p.loopback.cancel('应用正在退出，授权已取消。')
     this.pending.clear()
   }

@@ -177,8 +177,12 @@ function writeUniqueImage(desired: string, bytes: Buffer, forbidden: Set<string>
     }
     try {
       fs.writeFileSync(fd, bytes)
-    } finally {
       fs.closeSync(fd)
+    } catch (e) {
+      // `wx` 占位已创建：写失败不能留下 0 字节/半截输出文件
+      try { fs.closeSync(fd) } catch {}
+      try { fs.unlinkSync(candidate) } catch {}
+      throw e
     }
     return path.resolve(candidate)
   }
