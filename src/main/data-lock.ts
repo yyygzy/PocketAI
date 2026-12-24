@@ -40,10 +40,17 @@ function writeLock(info: LockInfo): boolean {
   const tmp = `${LOCK_FILE}.${process.pid}.tmp`
   fs.writeFileSync(tmp, JSON.stringify(info, null, 2), 'utf8')
   fs.renameSync(tmp, LOCK_FILE)
-  // U-12 CAS 校验：renameSync 是覆盖语义不会 EEXIST，立刻读回验证 pid 确保自己赢了
-  // 防止两个 PocketAI 实例同时通过 stale 判定后各自覆盖写锁文件
+  // U-12 CAS 校验：renameSync 是覆盖语义不会 EEXIST，立刻读回验证确保自己赢了
+  // 防止两个 PocketAI 实例同时通过 stale 判定后各自覆盖写锁文件。
+  // 必须连 hostname + startedAt 一起比：跨机器共享盘上两台机器的进程完全可能同 PID，
+  // 只比 pid 会把对方写的锁误认成自己的，两边同时认为持锁。
   const verified = readLock()
-  return !!verified && verified.pid === process.pid
+  return (
+    !!verified &&
+    verified.pid === process.pid &&
+    verified.hostname === info.hostname &&
+    verified.startedAt === info.startedAt
+  )
 }
 
 /**
@@ -73,7 +80,12 @@ export function acquireDataLock(): DataLock | null {
     if (timer) clearInterval(timer)
     try {
       const current = readLock()
-      if (current && current.pid === info.pid && current.startedAt === info.startedAt) {
+      if (
+        current &&
+        current.pid === info.pid &&
+        current.hostname === info.hostname &&
+        current.startedAt === info.startedAt
+      ) {
         fs.unlinkSync(LOCK_FILE)
       }
     } catch {

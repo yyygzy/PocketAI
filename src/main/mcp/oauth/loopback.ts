@@ -65,6 +65,15 @@ export class OAuthLoopbackServer {
       clearTimeout(this.timer)
       this.timer = null
     }
+    // 外部直接调 close() 时也要结束挂起的 waitForCode：timer 已被清掉，
+    // 不在这里 reject 的话 Promise 会永远悬着（文档口径：超时/取消由 close() 结束）
+    if (!this.settled && this.rejectFn) {
+      this.settled = true
+      const reject = this.rejectFn
+      this.rejectFn = null
+      this.resolveFn = null
+      reject(new Error('授权流程已关闭。'))
+    }
     const server = this.server
     this.server = null
     if (server) {

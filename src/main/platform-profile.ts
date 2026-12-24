@@ -1,6 +1,6 @@
 // P2 平台差异配置：data/profiles/<platform>/override.json。
 // 放在独立模块，避免 app-config.repo 的「配置读写单一出口」静态闸门被 profile 文件 IO 干扰。
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import * as portable from './portable'
 
@@ -39,5 +39,18 @@ export function readProfileOverrides(): Record<string, string> {
 export function writeProfileOverrides(overrides: Record<string, string>): void {
   const file = profileOverrideFile()
   mkdirSync(dirname(file), { recursive: true })
-  writeFileSync(file, JSON.stringify(overrides, null, 2), 'utf8')
+  // 原子落盘：先写同目录 tmp 再 rename，中途崩溃/断电只会留下 tmp，
+  // 不会把既有 override.json 截成半截导致下次启动 readProfileOverrides 静默回空
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`
+  try {
+    writeFileSync(tmp, JSON.stringify(overrides, null, 2), 'utf8')
+    renameSync(tmp, file)
+  } catch (e) {
+    try {
+      unlinkSync(tmp)
+    } catch {
+      /* 清理失败不掩盖原始错误 */
+    }
+    throw e
+  }
 }
