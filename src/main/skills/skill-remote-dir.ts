@@ -100,7 +100,8 @@ export function parseSkillDirManifest(text: string): { ok: true; manifest: Skill
     if (size !== undefined && size > SKILL_FILE_READ_LIMIT_BYTES) return { ok: false, error: 'FILE_TOO_LARGE' }
     total += size ?? 0
     if (total > SKILL_DIR_TOTAL_LIMIT_BYTES) return { ok: false, error: 'DIR_TOO_LARGE' }
-    const hash = typeof raw.hash === 'string' && /^(sha256|md5):[0-9a-f]{32,64}$/i.test(raw.hash.trim())
+    // 按算法定长校验：旧正则允许 32–64 位任意（如 md5:<64位>）通过，下载后才在 verifyBytes 判失败
+    const hash = typeof raw.hash === 'string' && /^(?:sha256:[0-9a-f]{64}|md5:[0-9a-f]{32})$/i.test(raw.hash.trim())
       ? raw.hash.trim()
       : undefined
     files.push({ path: rel, size, hash })

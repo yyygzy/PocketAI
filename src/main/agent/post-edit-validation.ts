@@ -136,6 +136,16 @@ function commandLabel(r: CommandResult, label: string): string {
   return `${label}：失败（退出码 ${r.exitCode ?? '未知'}）${detail ? `（${detail}）` : ''}`
 }
 
+/**
+ * 相对工作目录的安全路径：非空、非绝对/盘符、无 `..` 段。
+ * 用分段判断而不是 `includes('..')`——后者会把 `src/a..b.ts` 这类合法文件名也误杀，
+ * 导致编辑后自动验证被静默跳过。
+ */
+function isSafeRelPath(p: string): boolean {
+  if (!p || p.startsWith('/') || /^[A-Za-z]:/.test(p)) return false
+  return !p.split('/').some((seg) => seg === '..')
+}
+
 /** 从编辑工具回执 JSON 中取相对工作目录路径；格式不符时返回空数组（不猜） */
 export function collectEditedPaths(toolName: string, content: string): string[] {
   if (!EDIT_TOOL_NAMES.has(toolName)) return []
@@ -143,7 +153,7 @@ export function collectEditedPaths(toolName: string, content: string): string[] 
     const data = JSON.parse(content) as Record<string, unknown>
     const pick = (raw: unknown): string => {
       const p = String(raw ?? '').trim().replace(/\\/g, '/')
-      return p && !p.startsWith('/') && !/^[A-Za-z]:/.test(p) && !p.includes('..') ? p : ''
+      return isSafeRelPath(p) ? p : ''
     }
     if (toolName === 'fs.write' || toolName === 'fs_write') {
       const path = pick(data.path)
@@ -166,7 +176,7 @@ export async function runPostEditValidation(changedPaths: string[], signal?: Abo
   const paths = Array.from(new Set(
     changedPaths
       .map((p) => String(p).trim().replace(/\\/g, '/'))
-      .filter((p) => p && !p.startsWith('/') && !/^[A-Za-z]:/.test(p) && !p.includes('..'))
+      .filter(isSafeRelPath)
   )).slice(0, MAX_PATHS)
   if (paths.length === 0) return '[自动验证] 未识别到改动文件，已跳过'
 

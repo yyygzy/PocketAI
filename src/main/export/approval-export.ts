@@ -98,9 +98,14 @@ export function formatLocalDateTime(ms: number): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
 }
 
+/** CSV 公式注入前缀（OWASP）：表格软件把以这些字符开头的单元格当公式执行 */
+const FORMULA_INJECTION_PREFIX = /^[=+\-@\t\r]/
+
 /**
  * CSV 单元格：RFC 4180 转义。
  * `null` → 字面量 `null`（不伪装成 0/空串）；空字符串 → `""`；含逗号/引号/换行的加引号并把内部引号翻倍。
+ * 以 `=`/`+`/`-`/`@`/制表/回车 开头的字符串加前导单引号按文本落地——tool_name、args_redacted 等字段
+ * 可能含外部内容（如 MCP 工具名），不能让人用 Excel 打开导出文件就执行公式。数字类型不受影响。
  */
 export function csvCell(value: string | number | null): string {
   if (value === null) return 'null'
@@ -108,7 +113,8 @@ export function csvCell(value: string | number | null): string {
   if (value === '') return '""'
   // 真实字符串 "null" 加引号，和空值字面量 null 区分开
   if (value === 'null') return '"null"'
-  return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value
+  const safe = FORMULA_INJECTION_PREFIX.test(value) ? `'${value}` : value
+  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe
 }
 
 /** 固定英文字段名：表头是数据契约，不随界面语言变化，脚本才能稳定解析 */

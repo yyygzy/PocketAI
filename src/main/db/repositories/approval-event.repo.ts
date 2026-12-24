@@ -111,8 +111,15 @@ export const approvalEventRepo = {
    * 失败不吞：让异常上抛，由 safeHandle 转成 `{ok:false}`，渲染端不许把它画成"没有记录"。
    */
   list(query: ApprovalAuditQuery): ApprovalAuditPage {
-    const limit = Math.min(Math.max(1, Math.trunc(query.limit)), APPROVAL_AUDIT_MAX_PAGE)
-    const offset = Math.max(0, Math.trunc(query.offset))
+    // 防御性 clamp：limit/offset 为非有限数（NaN/undefined）时 Math.trunc 得 NaN，
+    // better-sqlite3 会把 NaN 绑成 NULL，SQLite 直接抛 "datatype mismatch"（整页查询报错）。
+    // 非法 limit 回落单页硬上限（仍然分页），非法 offset 回落 0。
+    const rawLimit = Number(query.limit)
+    const rawOffset = Number(query.offset)
+    const limit = Number.isFinite(rawLimit)
+      ? Math.min(Math.max(1, Math.trunc(rawLimit)), APPROVAL_AUDIT_MAX_PAGE)
+      : APPROVAL_AUDIT_MAX_PAGE
+    const offset = Number.isFinite(rawOffset) ? Math.max(0, Math.trunc(rawOffset)) : 0
     const where: string[] = []
     const params: Array<string | number> = []
     if (query.conversationId) {
