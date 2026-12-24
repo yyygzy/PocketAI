@@ -169,17 +169,20 @@ function parseRange(range: string, maxPage: number): number[][] {
     const m = part.match(/^(\d+)\s*-\s*(\d*)$/)
     if (m) {
       const start = parseInt(m[1]!, 10)
+      // 页码 1-based：0-3 不能静默当成 1-3（与单页 "0" 报越界保持一致）
+      if (start < 1) throw new Error(`无效范围: ${part}`)
       const endStr = m[2] ?? ''
       const end = endStr ? parseInt(endStr, 10) : maxPage
-      const s = Math.max(1, start)
+      const s = start
       const e = Math.min(maxPage, end)
       if (s > e) throw new Error(`无效范围: ${part}`)
       groups.push(Array.from({ length: e - s + 1 }, (_, i) => s + i))
     } else {
+      // 单页必须是纯数字：2abc / 1-3-5 之类残渣不能靠 parseInt 前缀悄悄吞掉
+      if (!/^\d+$/.test(part)) throw new Error(`无效范围: ${part}`)
       const n = parseInt(part, 10)
-      if (!isNaN(n) && n >= 1 && n <= maxPage) groups.push([n])
-      else if (!isNaN(n)) throw new Error(`页码越界: ${n} (共 ${maxPage} 页)`)
-      else throw new Error(`无效范围: ${part}`)
+      if (n >= 1 && n <= maxPage) groups.push([n])
+      else throw new Error(`页码越界: ${n} (共 ${maxPage} 页)`)
     }
   }
   return groups

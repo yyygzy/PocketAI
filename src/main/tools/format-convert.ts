@@ -63,12 +63,10 @@ function assertNoUnsafeIntegers(text: string): void {
       continue
     }
     const token = match[0]
-    const isInteger =
-      /^[+-]?\d+$/.test(token) ||
-      /^[+-]?0[xXoObB][0-9a-fA-F]+$/.test(token) ||
-      /^[+-]?\d+\.0+$/.test(token) ||
-      (/^[+-]?\d+(?:\.0+)?[eE]\+?\d+$/.test(token) && Number.isInteger(Number(token)))
-    if (isInteger && !Number.isSafeInteger(Number(token))) {
+    // 统一按 JS 实际解析值判定：1.5e20、100000000000000000000.5 这类写法
+    // 同样会落成超出 2^53 的整数，只按字面形态匹配会漏放（与 YAML 侧 assertNoUnsafeValues 同口径）
+    const numeric = Number(token)
+    if (Number.isInteger(numeric) && !Number.isSafeInteger(numeric)) {
       badCode(
         'FORMAT_UNSAFE_INTEGER',
         `输入包含超出 JS 安全整数范围的数字：${token}；请改成字符串后再转换，避免静默改值。`

@@ -100,16 +100,16 @@ function validateOps(ops: Op[]): void {
     if (!op || typeof op !== 'object' || !('type' in op)) throw bad(`operations[${i}] 缺少 type`)
     switch (op.type) {
       case 'resize': {
-        if (!op.width && !op.height) throw bad(`operations[${i}]: resize 需要 width 或 height 至少一项`)
-        if (op.width && (op.width < 1 || op.width > MAX_DIM)) throw bad(`operations[${i}]: width 超出 1-${MAX_DIM}`)
-        if (op.height && (op.height < 1 || op.height > MAX_DIM)) throw bad(`operations[${i}]: height 超出 1-${MAX_DIM}`)
+        if (op.width === undefined && op.height === undefined) throw bad(`operations[${i}]: resize 需要 width 或 height 至少一项`)
+        if (op.width !== undefined && (!Number.isInteger(op.width) || op.width < 1 || op.width > MAX_DIM)) throw bad(`operations[${i}]: width 超出 1-${MAX_DIM}`)
+        if (op.height !== undefined && (!Number.isInteger(op.height) || op.height < 1 || op.height > MAX_DIM)) throw bad(`operations[${i}]: height 超出 1-${MAX_DIM}`)
         if (op.fit && !['inside', 'cover', 'contain'].includes(op.fit)) {
           throw bad(`operations[${i}]: fit 必须是 inside/cover/contain`)
         }
         break
       }
       case 'compress': {
-        if (op.quality !== undefined && (op.quality < 1 || op.quality > 100)) {
+        if (op.quality !== undefined && (!Number.isInteger(op.quality) || op.quality < 1 || op.quality > 100)) {
           throw bad(`operations[${i}]: quality 超出 1-100`)
         }
         if (op.format && !SUPPORTED_FORMATS.has(op.format)) {
@@ -119,6 +119,10 @@ function validateOps(ops: Op[]): void {
       }
       case 'convert': {
         if (!SUPPORTED_FORMATS.has(op.format)) throw bad(`operations[${i}]: 不支持的格式 ${op.format}`)
+        // convert 的 quality 与 compress 同口径校验（convert 也会覆盖后续 encode 的质量）
+        if (op.quality !== undefined && (!Number.isInteger(op.quality) || op.quality < 1 || op.quality > 100)) {
+          throw bad(`operations[${i}]: quality 超出 1-100`)
+        }
         break
       }
       default:
@@ -143,6 +147,42 @@ function deriveOutputPath(input: string, finalFmt: string): string {
     suffix++
   }
   return candidate
+}
+
+/** Windows 路径大小写不敏感，比较"是否同一文件"时统一小写 */
+function pathKey(p: string): string {
+  const abs = path.resolve(p)
+  return process.platform === 'win32' ? abs.toLowerCase() : abs
+}
+
+const MAX_WRITE_CANDIDATES = 1000
+
+/**
+ * 与 PDF 工具（E5）同口径：输出绝不静默覆盖——既不覆盖输入源，也不覆盖已存在的文件。
+ * 用 `wx` 独占创建做原子占位，撞名就换 `_1` / `_2` … 后缀再试。
+ */
+function writeUniqueImage(desired: string, bytes: Buffer, forbidden: Set<string>): string {
+  fs.mkdirSync(path.dirname(desired), { recursive: true })
+  const ext = path.extname(desired)
+  const stem = desired.slice(0, desired.length - ext.length)
+  for (let i = 0; i < MAX_WRITE_CANDIDATES; i++) {
+    const candidate = i === 0 ? desired : `${stem}_${i}${ext}`
+    if (forbidden.has(pathKey(candidate))) continue
+    let fd: number
+    try {
+      fd = fs.openSync(candidate, 'wx')
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'EEXIST') continue
+      throw e
+    }
+    try {
+      fs.writeFileSync(fd, bytes)
+    } finally {
+      fs.closeSync(fd)
+    }
+    return path.resolve(candidate)
+  }
+  throw bad(`输出路径冲突过多，无法为 ${desired} 找到可用文件名`)
 }
 
 async function processOne(input: string, operations: Op[], output?: string): Promise<ImageProcessResult> {
@@ -203,13 +243,12 @@ async function processOne(input: string, operations: Op[], output?: string): Pro
     throw bad(`输出文件 ${Math.ceil(outBuf.length / 1024 / 1024)}MB 超过 ${MAX_OUTPUT_BYTES / 1024 / 1024}MB 上限（原文件 ${Math.ceil(inputSize / 1024)}KB，可能是输入本来就已优化过，再压意义不大）`)
   }
 
-  fs.mkdirSync(path.dirname(outPath), { recursive: true })
-  fs.writeFileSync(outPath, outBuf)
+  const finalOutPath = writeUniqueImage(outPath, outBuf, new Set([pathKey(input)]))
 
   const meta = await sharp(outBuf).metadata()
   return {
     ok: true,
-    output: outPath,
+    output: finalOutPath,
     width: meta.width ?? 0,
     height: meta.height ?? 0,
     sizeBytes: outBuf.length,
