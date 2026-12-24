@@ -162,7 +162,9 @@ function toCsv(value: unknown): string {
 }
 
 /** CSV 文本 → 中间值（数组 of 数组；首行是表头时展开成对象数组） */
-function fromCsv(text: string, asObject: boolean): unknown {
+function fromCsv(rawText: string, asObject: boolean): unknown {
+  // Excel 导出的 UTF-8 CSV 常带 BOM：不剥掉会把首列表头污染成 "\uFEFFname"，下游按 name 取值全落空
+  const text = rawText.charCodeAt(0) === 0xfeff ? rawText.slice(1) : rawText
   // 朴素 CSV 解析器：只处理双引号包裹的字段和 "→ "" 转义
   const rows: string[][] = []
   let curRow: string[] = []

@@ -118,9 +118,14 @@ export function buildFileDiff(
     ? [...coarseRows(prevSplit.lines, nextSplit.lines), ...newlineRows]
     : [...aligned, ...newlineRows]
 
-  // newlineRows 已经在 full 里，计数就只数 full，别再补一次（补了会把"末尾换行"算两遍）
-  const added = coarse ? nextSplit.lines.length : full.filter((r) => r.kind === 'add').length
-  const removed = coarse ? prevSplit.lines.length : full.filter((r) => r.kind === 'del').length
+  // 计数与展示同轴：fine 分支数 full 里的 add/del；coarse 分支 full 只放了两侧各前 60 行，
+  // 所以要在总行数上单独补 newlineRows 那一行（否则末尾换行进了 rows 却没进 added/removed）
+  const added = coarse
+    ? nextSplit.lines.length + newlineRows.filter((r) => r.kind === 'add').length
+    : full.filter((r) => r.kind === 'add').length
+  const removed = coarse
+    ? prevSplit.lines.length + newlineRows.filter((r) => r.kind === 'del').length
+    : full.filter((r) => r.kind === 'del').length
 
   const truncated = full.length > maxRows
   const rows = truncated ? full.slice(0, maxRows) : full

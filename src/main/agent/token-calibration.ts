@@ -107,7 +107,10 @@ export function recordTokenCalibration(
 ): TokenCalibrationEntry | null {
   if (!providerId || !model) return null
   try {
-    const entries = loadEntries() ?? new Map<string, TokenCalibrationEntry>()
+    // 读库失败（loadEntries 返回 null）时不能拿空表当基线再落盘：那样会把 app_config 里
+    // 其它模型已有的系数整表覆盖成只剩这一条，也违背「读库失败不缓存空表、下次继续尝试」口径
+    const entries = loadEntries()
+    if (!entries) return null
     const key = keyOf(providerId, model)
     const next = nextTokenCalibration(entries.get(key), estimatedTokens, actualPromptTokens, now)
     if (!next) return null
