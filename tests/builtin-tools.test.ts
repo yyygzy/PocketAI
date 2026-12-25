@@ -139,6 +139,26 @@ describe('time.now execute', () => {
     expect(out.timestamp).toBeLessThan(before)
   })
 
+  it('offset_days 按本地日历日加、保留钟点与星期（DST 切换日不是固定 24h；V4-Iter-587）', async () => {
+    vi.useFakeTimers()
+    // 美东 2026-03-07 23:30 EST，次日 3/8 02:00 切到 EDT（当天只有 23 小时）；
+    // 在 TZ=America/New_York 下运行本文件时，固定 86_400_000ms 会错成 3/9 00:30 星期一。
+    const now = new Date(2026, 2, 7, 23, 30, 0)
+    vi.setSystemTime(now)
+    try {
+      const out = JSON.parse(await tool.execute({ offset_days: 1 }))
+      const expected = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, now.getHours(), now.getMinutes(), now.getSeconds(), now.getMilliseconds())
+      const pad = (n: number) => String(n).padStart(2, '0')
+      expect(out.timestamp).toBe(expected.getTime())
+      expect(out.local).toContain(
+        `${expected.getFullYear()}/${expected.getMonth() + 1}/${expected.getDate()} ${pad(expected.getHours())}:${pad(expected.getMinutes())}:00`
+      )
+      expect(out.weekday).toBe(`星期${['日', '一', '二', '三', '四', '五', '六'][expected.getDay()]}`)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('schema 声明 offset_days 为整数并带范围', () => {
     const params = tool.schema.parameters as { properties: Record<string, Record<string, unknown>> }
     expect(params.properties.offset_days).toMatchObject({

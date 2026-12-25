@@ -227,6 +227,23 @@ describe('assertWithinWorkspaceByRealpath — 符号链接逃逸防护（SEC-16-
     expect(() => assertWithinWorkspaceByRealpath(path.join(sub, 'f.txt'), WS)).not.toThrow()
   })
 
+  it('工作目录位于祖先 junction 下（realpath(WS) ≠ WS）→ 合法路径不误报逃逸（V4-Iter-587）', () => {
+    const realWs = 'D:\\real\\agent-workspace'
+    const ancestor = path.dirname(WS)
+    mocks.realpathMap.set(WS, realWs)
+    // 祖先 junction 指向 D:\real，工作目录 WS 自身不是链接
+    mocks.lstatMap.set(ancestor, { isSymbolicLink: true })
+    mocks.readlinkMap.set(ancestor, path.dirname(realWs))
+    const sub = path.join(WS, 'sub')
+    mocks.lstatMap.set(sub, { isSymbolicLink: false })
+    expect(() => assertWithinWorkspaceByRealpath(path.join(sub, 'f.txt'), WS)).not.toThrow()
+    // 工作目录内部的逃逸链接仍必须被拒绝（守卫未因提前终止而失效）
+    const link = path.join(WS, 'evil-link')
+    mocks.lstatMap.set(link, { isSymbolicLink: true })
+    mocks.readlinkMap.set(link, 'C:\\outside')
+    expect(() => assertWithinWorkspaceByRealpath(path.join(link, 'f.txt'), WS)).toThrow('符号链接逃逸')
+  })
+
   it('工作目录/数据目录本身不存在 → 放行（无从构造链接，交给 fs 自然报 ENOENT）', () => {
     // files-service 的单测里 DATA_DIR 是被 mock 的假路径；此处保证守卫不会把
     // 「目录尚未创建」变成所有文件操作统一报「路径校验失败」

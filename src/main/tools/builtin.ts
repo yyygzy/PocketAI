@@ -134,7 +134,9 @@ const timeNowTool: BuiltinTool = {
 
 function timeNowPayload(offsetDays: number): string {
   const base = new Date()
-  const target = new Date(base.getTime() + offsetDays * 86_400_000)
+  // 按本地日历日加减保留钟点：DST 切换日不是 24h，固定毫秒会偏 ±1h 并算错星期
+  const target = new Date(base)
+  target.setDate(target.getDate() + offsetDays)
   const formatLocal = (d: Date) => d.toLocaleString('zh-CN', { hour12: false })
   const weekdays = ['日', '一', '二', '三', '四', '五', '六']
   return JSON.stringify({

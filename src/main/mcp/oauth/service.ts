@@ -339,7 +339,9 @@ export class McpOauthService {
         ...(asString(body.refresh_token) ? { refreshToken: asString(body.refresh_token) } : {}),
         tokenType: asString(body.token_type) ?? rec.tokenType,
         scope: asString(body.scope) ?? rec.scope,
-        expiresAt: expiresIn !== null ? this.deps.now() + expiresIn * 1000 : rec.expiresAt,
+        // 与初始换取同口径：响应省略 expires_in（RFC 6749 允许）时有效期未知，
+        // 不能沿用旧的（可能已过期的）expiresAt，否则每次请求都会触发刷新风暴
+        expiresAt: expiresIn !== null ? this.deps.now() + expiresIn * 1000 : null,
         status: 'authorized',
         lastError: null
       })

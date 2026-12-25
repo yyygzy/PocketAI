@@ -83,13 +83,24 @@ export function assertWithinWorkspaceByRealpath(targetAbs: string, wsAbs: string
     // 让后续 fs 操作以 ENOENT 自然失败比在这里硬报错更可诊断
     return
   }
+  const wsResolved = path.resolve(wsAbs)
   let current = path.resolve(targetAbs)
   while (current !== path.dirname(current)) {
     // 已**到达**工作目录根：从根到目标的每一段都已验证为「非符号链接」或「指向目录内」，
-    // 再向上只会在工作目录的祖先上误报（可能是合法 junction），必须终止。
+    // 再向上只会在工作目录的祖先上误报——Windows 用户目录下的 junction 是合法的，祖先不是本守卫的管辖范围。
     // 注意这里必须用全等（===）：用 startsWith 会让**目标路径自己**（永远在工作目录内）
     // 一进循环就命中并 return，逐段 lstat 从未执行，守卫整体失效（回归测试锁死这一点）。
     if (current === realWs) return
+    // 工作目录位于 Windows junction 下时 realWs 是祖先链接解析后的真实路径，
+    // 从 wsAbs 回溯永远到不了 realWs；到 wsAbs 且它自身不是链接即可终止，
+    // 否则（wsAbs 本身是符号链接）继续走下方 readlink 校验，防止逃逸。
+    if (current === wsResolved) {
+      try {
+        if (!fs.lstatSync(wsResolved).isSymbolicLink()) return
+      } catch {
+        return
+      }
+    }
     let st: fs.Stats
     try {
       st = fs.lstatSync(current)

@@ -38,6 +38,13 @@ describe('convertFormat — CSV 列数一致性', () => {
     const out = convertFormat({ from: 'csv', to: 'json', input: 'a,b\n1,2,3,4', csvAsObject: false })
     expect(JSON.parse(out.output)).toEqual([['a', 'b'], ['1', '2', '3', '4']])
   })
+
+  it('CR-only 与 CRLF 行尾按换行解析，不吞掉整表（V4-Iter-587）', () => {
+    const cr = convertFormat({ from: 'csv', to: 'json', input: 'a,b\r1,2\r3,4' })
+    expect(JSON.parse(cr.output)).toEqual([{ a: '1', b: '2' }, { a: '3', b: '4' }])
+    const crlf = convertFormat({ from: 'csv', to: 'json', input: 'a,b\r\n1,2\r\n3,4\r\n' })
+    expect(JSON.parse(crlf.output)).toEqual([{ a: '1', b: '2' }, { a: '3', b: '4' }])
+  })
 })
 
 describe('convertFormat — 大整数与 YAML schema', () => {

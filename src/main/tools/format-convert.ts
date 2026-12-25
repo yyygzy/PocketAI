@@ -194,7 +194,12 @@ function fromCsv(rawText: string, asObject: boolean): unknown {
         curRow.push(curField)
         curField = ''
       } else if (ch === '\r') {
-        // \r\n 或单独 \r：跳过
+        // \r\n 或单独 \r 都是换行（Classic Mac CSV）；\r\n 只算一次，避免造出空行
+        if (text[i + 1] === '\n') i++
+        curRow.push(curField)
+        curField = ''
+        rows.push(curRow)
+        curRow = []
       } else if (ch === '\n') {
         curRow.push(curField)
         curField = ''
