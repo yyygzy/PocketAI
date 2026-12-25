@@ -141,4 +141,30 @@ describe('clipboard-guard — purge 联动与状态跟踪', () => {
     // writeText 失败 → pending 没设置 → purge 里 readText/clear 都不会被调
     expect(mocks.clear).not.toHaveBeenCalled()
   })
+
+  it('V4-Iter-595：purge 与更晚的 copySensitive 相邻 → 新文本仍按 TTL 清除', async () => {
+    mocks.readText.mockResolvedValue('second')
+    clipboardGuard.copySensitive('first')
+    await vi.advanceTimersByTimeAsync(0)
+    // 同一拍：先请求 purge（锁屏/隐藏/TTL 回调），紧接着复制新的敏感文本
+    const purged = clipboardGuard.purge()
+    clipboardGuard.copySensitive('second')
+    await purged
+    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(SENSITIVE_CLIPBOARD_TTL_MS)
+    // purge 只清掉第一代；新写入的 second 必须仍然登记并到期清除
+    expect(mocks.clear).toHaveBeenCalledTimes(1)
+  })
+
+  it('V4-Iter-595：新复制写失败 → 上一代仍在等待期的敏感文本继续按 TTL 清除', async () => {
+    mocks.readText.mockResolvedValue('first')
+    clipboardGuard.copySensitive('first')
+    await vi.advanceTimersByTimeAsync(0)
+    // 第二次写入失败：剪贴板里还是 first，不能因为失败就把它的跟踪清掉
+    mocks.writeText.mockRejectedValueOnce(new Error('clipboard busy'))
+    clipboardGuard.copySensitive('second')
+    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(SENSITIVE_CLIPBOARD_TTL_MS)
+    expect(mocks.clear).toHaveBeenCalledTimes(1)
+  })
 })

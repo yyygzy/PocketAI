@@ -43,7 +43,10 @@ vi.mock('../src/main/tools/archive-process', () => ({
   extractZip: vi.fn(() => Promise.resolve(archiveState.extractResult))
 }))
 vi.mock('../src/main/tools/fs-tools', () => ({
-  getWorkspaceDir: () => archiveState.workspace
+  getWorkspaceDir: () => archiveState.workspace,
+  // V4-Iter-595：archive.extract 增加真实落点校验（junction/符号链接）；这里工作目录是假路径，
+  // 只测返回结构，链接校验替身为空实现
+  assertWithinWorkspaceByRealpath: vi.fn()
 }))
 
 import { extractZip } from '../src/main/tools/archive-process'

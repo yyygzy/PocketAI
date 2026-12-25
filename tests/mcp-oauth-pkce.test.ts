@@ -53,6 +53,16 @@ describe('OAuth 端点安全闸', () => {
     expect(oauthEndpointProblem('http://127.0.0.1:9000/cb')).toBeNull()
   })
 
+  it('V4-Iter-595：公网域名以 fc/fd 开头不误杀，IPv6 私网/映射段不漏放', () => {
+    expect(oauthEndpointProblem('https://fdroid.org/token')).toBeNull()
+    expect(oauthEndpointProblem('https://fcc.gov/token')).toBeNull()
+    expect(oauthEndpointProblem('https://[fc00::1]/token')).toMatch(/内网/)
+    expect(oauthEndpointProblem('https://[fe80::1]/token')).toMatch(/内网/)
+    expect(oauthEndpointProblem('https://[::ffff:10.0.0.1]/token')).toMatch(/内网/)
+    expect(oauthEndpointProblem('https://[::ffff:127.0.0.1]/token')).toMatch(/内网/)
+    expect(oauthEndpointProblem('https://[2606:4700:4700::1111]/token')).toBeNull()
+  })
+
   it('打开浏览器前只认 http/https', () => {
     expect(isOpenableOauthUrl('https://auth.example.com/authorize?x=1')).toBe(true)
     expect(isOpenableOauthUrl('http://127.0.0.1:1234/cb')).toBe(true)

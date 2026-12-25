@@ -40,7 +40,7 @@ import { classifyCommand } from '../src/main/tools/shell-tools'
 import { classifyMcpToolPermission } from '../src/main/mcp/manager'
 import { pickSafeParams } from '../src/main/agent/safe-params'
 import { setWorkspaceDir, resolveWorkspacePath } from '../src/main/tools/fs-tools'
-import { safeMathEval } from '../src/main/tools/builtin'
+import { safeMathEval, BUILTIN_TOOLS } from '../src/main/tools/builtin'
 
 const WS = '/tmp/fake-workspace'
 
@@ -179,6 +179,33 @@ describe('resolveWorkspacePath — 路径穿越 + symlink 逃逸', () => {
       return ctx.skip(`junction realpath 未指向预期目标：${resolved}`)
     }
     expect(() => resolveWorkspacePath('evil/secret.txt')).toThrow(/超出工作目录/)
+  })
+
+  it('V4-Iter-595：archive_extract 经工作目录内 junction 逃逸被拒', async (ctx) => {
+    const link = path.join(wsDir, 'evil_archive')
+    try {
+      fs.symlinkSync(outsideDir, link, 'junction')
+    } catch {
+      return ctx.skip('环境不支持创建 junction')
+    }
+    let resolved: string
+    try {
+      resolved = fs.realpathSync(link)
+    } catch {
+      return ctx.skip('junction 已创建但 realpath 解析失败')
+    }
+    if (path.resolve(resolved) !== path.resolve(outsideDir)) {
+      return ctx.skip(`junction realpath 未指向预期目标：${resolved}`)
+    }
+    try {
+      const tool = BUILTIN_TOOLS.find((t) => t.schema.id === 'archive.extract')!
+      await expect(
+        tool.execute({ input: path.join(tmpRoot, 'a.zip'), outputDir: path.join(link, 'out') })
+      ).rejects.toThrow(/ARCHIVE_OUTPUT_OUTSIDE_WORKSPACE/)
+      expect(fs.existsSync(path.join(outsideDir, 'out'))).toBe(false)
+    } finally {
+      try { fs.rmdirSync(link) } catch { /* ignore */ }
+    }
   })
 })
 

@@ -624,7 +624,7 @@ const archiveExtractTool: BuiltinTool = {
     const input = requireNonEmpty(args.input, 'input')
     const outputDirRaw = args.outputDir as string | undefined
     const overwrite = args.overwrite as boolean | undefined
-    const { getWorkspaceDir } = await import('./fs-tools')
+    const { getWorkspaceDir, assertWithinWorkspaceByRealpath } = await import('./fs-tools')
     const workspaceDir = getWorkspaceDir()
 
     const defaultOutputDir = path.resolve(input).replace(/\.zip$/i, '')
@@ -637,6 +637,17 @@ const archiveExtractTool: BuiltinTool = {
       throw new Error(
         `[ARCHIVE_OUTPUT_OUTSIDE_WORKSPACE] outputDir 必须位于 Agent 工作目录内：${workspaceDir}；实际解析为 ${outputDirAbs}（原始输入：${outputDirRaw ?? input}）`
       )
+    }
+    // 词法边界过了不代表真实落点在里面：工作目录内的 junction/符号链接可能指向外部，
+    // 复用 fs-tools 的逐段链接校验把真实落点钳回工作目录（与 fs.* / shell_exec 同一口径）。
+    if (workspaceDir) {
+      try {
+        assertWithinWorkspaceByRealpath(outputDirAbs, workspaceDir)
+      } catch (e) {
+        throw new Error(
+          `[ARCHIVE_OUTPUT_OUTSIDE_WORKSPACE] outputDir 经符号链接解析后越出 Agent 工作目录：${workspaceDir}；实际解析为 ${outputDirAbs}（${errMsg(e)}）`
+        )
+      }
     }
 
     const result = await extractZip({ input, outputDir: outputDirAbs, overwrite })

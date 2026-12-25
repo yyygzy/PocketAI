@@ -3,7 +3,7 @@
 // 边界：OAuth 端点默认必须是 https；仅本机回环（127.0.0.1 / localhost / ::1）允许 http，
 // 便于本地开发服务。拒绝 URL 内账号密码，拒绝私网地址，避免把授权码/刷新令牌送到内网。
 import { z } from 'zod'
-import { isLoopbackHost } from './url-policy'
+import { isLoopbackHost, isPrivateNetworkHost } from './url-policy'
 
 export type McpOauthStatus = 'authorized' | 'needs_reauth' | 'error'
 
@@ -55,15 +55,6 @@ export function isLoopbackOauthHost(host: string): boolean {
   return h === 'localhost' || h === '127.0.0.1' || h === '::1' || isLoopbackHost(h)
 }
 
-function isPrivateHost(host: string): boolean {
-  const h = host.replace(/^\[|\]$/g, '').toLowerCase()
-  if (/^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h)) return true
-  if (/^172\.(1[6-9]|2[0-9]|3[01])\./.test(h)) return true
-  if (/^169\.254\./.test(h) || /^0\.0\.0\.0$/.test(h)) return true
-  if (h.startsWith('fc') || h.startsWith('fd') || h.startsWith('fe80')) return true
-  return false
-}
-
 /**
  * OAuth 端点安全闸：https（回环允许 http/https）、无账号密码、非私网。
  * 返回 null 表示通过，否则返回人话原因。
@@ -81,7 +72,7 @@ export function oauthEndpointProblem(raw: string | null | undefined, label = 'OA
   if (u.protocol !== 'https:' && u.protocol !== 'http:') return `${label}必须是 https（本机回环可用 http）`
   const loopback = isLoopbackOauthHost(u.hostname)
   if (u.protocol !== 'https:' && !loopback) return `${label}必须是 https（本机回环可用 http）`
-  if (isPrivateHost(u.hostname) && !loopback) return `${label}不能指向内网地址`
+  if (isPrivateNetworkHost(u.hostname) && !loopback) return `${label}不能指向内网地址`
   return null
 }
 

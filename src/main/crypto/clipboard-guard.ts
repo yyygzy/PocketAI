@@ -8,7 +8,8 @@
 //
 // 体检第四批 G2：writeText 与登记必须串行 + await；purge 必须走同一条串行队列，
 // 否则并发 purge 会在 writeText 真正落地前读到旧值、判断"剪贴板不是敏感文本"
-// 就放过了。代次 token 让 purge 只处理自己那一代，write 永远是最新一代。
+// 就放过了。代次 token 只由 copy 递增（purge 不递增）：写失败时用它判断
+// 「是否还有更新的一代在排队」，避免误清上一代或让更晚一代失去跟踪。
 
 import { clipboard } from 'electron'
 import { createLogger } from '../logger'
@@ -45,13 +46,20 @@ class ClipboardGuard {
         await clipboard.writeText(text)
       } catch (e) {
         log.error('clipboard.writeText 失败:', errMsg(e))
-        // 写失败，这一代不算了
-        if (this.gen === myGen) this.pending = null
+        // 写失败时剪贴板仍是上一代内容：若上一代还在等待期，它的 timer 已在上面被清掉，
+        // 这里补回定时清除（否则上一代敏感文本失去跟踪、永远留在剪贴板）；没有上一代就什么都不做
+        if (this.gen === myGen && this.pending) {
+          if (this.timer) clearTimeout(this.timer)
+          this.timer = setTimeout(() => {
+            void this.purge()
+          }, ttl)
+        }
         return
       }
-      // 写完才登记；但写之后 purge 可能已经进来了，检查代次
-      if (myGen < this.gen) return // 已被更新的一代取代
+      // 写成功就登记：串行队列保证更晚的 copy 排在本操作之后，最终 pending 一定是最新一代；
+      // 不能按代次丢弃（否则更晚的 copy 写失败时，刚写进去的这一代就无人清理）
       this.pending = text
+      if (this.timer) clearTimeout(this.timer)
       this.timer = setTimeout(() => {
         void this.purge()
       }, ttl)
@@ -68,7 +76,6 @@ class ClipboardGuard {
       if (!this.pending) return
       const text = this.pending
       this.pending = null
-      this.gen++ // purge 完了，后续 copy 重新起代
       try {
         // 用户已复制其他内容顶掉了敏感文本 → 无需再动剪贴板
         const current = await clipboard.readText()

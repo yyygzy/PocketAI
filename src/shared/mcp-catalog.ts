@@ -9,7 +9,7 @@
 import { z } from 'zod'
 import { listMcpTemplates, type McpTemplatePlaceholder } from './mcp-templates'
 import type { McpImportDraft } from './mcp-import'
-import { isLoopbackHost } from './url-policy'
+import { isPrivateNetworkHost } from './url-policy'
 
 export type McpCatalogCategory = 'web' | 'file' | 'think' | 'auto'
 export type McpCatalogRisk = 'low' | 'medium' | 'high'
@@ -237,16 +237,6 @@ function baseName(command: string): string {
   return normalized.split('/').pop() ?? normalized
 }
 
-function isPrivateIpHost(host: string): boolean {
-  const h = host.replace(/^\[|\]$/g, '').toLowerCase()
-  if (h === 'localhost' || h === '::1') return true
-  if (/^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h)) return true
-  if (/^172\.(1[6-9]|2[0-9]|3[01])\./.test(h)) return true
-  if (/^169\.254\./.test(h) || /^0\.0\.0\.0$/.test(h)) return true
-  if (h.startsWith('fc') || h.startsWith('fd') || h.startsWith('fe80')) return true
-  return false
-}
-
 /** 远程索引地址闸门：必须 https、不能带账号密码、不能指向本机/内网 */
 export function remoteCatalogIndexUrlProblem(raw: string): string | null {
   let u: URL
@@ -257,7 +247,7 @@ export function remoteCatalogIndexUrlProblem(raw: string): string | null {
   }
   if (u.protocol !== 'https:') return '远程目录地址必须是 https'
   if (u.username || u.password) return '远程目录地址不能携带账号密码'
-  if (isPrivateIpHost(u.hostname) || isLoopbackHost(u.hostname)) return '远程目录地址不能指向本机或内网'
+  if (isPrivateNetworkHost(u.hostname)) return '远程目录地址不能指向本机或内网'
   return null
 }
 
@@ -281,7 +271,7 @@ export function remoteCatalogEntryProblem(entry: McpCatalogEntry): string | null
     }
     if (u.protocol !== 'https:') return '远程目录里的 HTTP 连接器必须是 https 地址'
     if (u.username || u.password) return 'HTTP 条目不允许在 URL 里携带账号密码'
-    if (isPrivateIpHost(u.hostname) || isLoopbackHost(u.hostname)) return 'HTTP 条目不允许指向本机或内网地址'
+    if (isPrivateNetworkHost(u.hostname)) return 'HTTP 条目不允许指向本机或内网地址'
     return null
   }
   const command = baseName(String(d.command ?? '')).toLowerCase()

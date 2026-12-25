@@ -184,6 +184,14 @@ describe('远程索引地址', () => {
     expect(remoteCatalogIndexUrlProblem('https://192.168.1.2/catalog.json')).toMatch(/本机|内网/)
     expect(remoteCatalogIndexUrlProblem('https://user:pass@example.com/catalog.json')).toMatch(/账号密码/)
   })
+
+  it('V4-Iter-595：公网域名以 fc/fd 开头不误杀，IPv6 私网/映射段不漏放', () => {
+    expect(remoteCatalogIndexUrlProblem('https://fdroid.org/catalog.json')).toBeNull()
+    expect(remoteCatalogIndexUrlProblem('https://fcc.gov/catalog.json')).toBeNull()
+    expect(remoteCatalogIndexUrlProblem('https://[fd00::1]/catalog.json')).toMatch(/本机|内网/)
+    expect(remoteCatalogIndexUrlProblem('https://[::ffff:192.168.1.1]/catalog.json')).toMatch(/本机|内网/)
+    expect(remoteCatalogIndexUrlProblem('https://[2606:4700:4700::1111]/catalog.json')).toBeNull()
+  })
 })
 
 describe('目录合并', () => {

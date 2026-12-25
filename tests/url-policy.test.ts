@@ -5,7 +5,7 @@
 // - providers/types.normalizeBaseUrl：实际出网 URL 的拼装结果
 // 判据口径与 schemas/mcp.ts 的 pip 源例外、channels/gateway-base.ts 的回环例外一致。
 import { describe, it, expect } from 'vitest'
-import { ensureScheme, isPlainRemoteHttp, isLoopbackHost, urlHost, urlHostAndPort } from '../src/shared/url-policy'
+import { ensureScheme, isPlainRemoteHttp, isLoopbackHost, isPrivateNetworkHost, urlHost, urlHostAndPort } from '../src/shared/url-policy'
 import { normalizeBaseUrl } from '../src/main/providers/types'
 
 describe('ensureScheme', () => {
@@ -93,5 +93,47 @@ describe('normalizeBaseUrl', () => {
 
   it('本地服务缺协议仍是 http，不被改坏', () => {
     expect(normalizeBaseUrl('localhost:11434')).toBe('http://localhost:11434/v1')
+  })
+})
+
+// V4-Iter-595：OAuth 端点 / 远程目录地址共用的私网判定
+describe('isPrivateNetworkHost', () => {
+  it('IPv4 私有段、回环、链路本地、未指定、localhost 都算内网', () => {
+    for (const h of ['127.0.0.1', '10.0.0.8', '192.168.1.2', '172.16.0.1', '172.31.255.255', '169.254.169.254', '0.0.0.0', 'localhost', 'foo.localhost']) {
+      expect(isPrivateNetworkHost(h), h).toBe(true)
+    }
+    expect(isPrivateNetworkHost('172.32.0.1')).toBe(false)
+    expect(isPrivateNetworkHost('8.8.8.8')).toBe(false)
+    expect(isPrivateNetworkHost('')).toBe(false)
+    expect(isPrivateNetworkHost(null)).toBe(false)
+  })
+
+  it('公网域名以 fc/fd/fe80 开头不再被误判（fdroid.org / fcc.gov）', () => {
+    expect(isPrivateNetworkHost('fdroid.org')).toBe(false)
+    expect(isPrivateNetworkHost('fcc.gov')).toBe(false)
+    expect(isPrivateNetworkHost('fe80.example.com')).toBe(false)
+  })
+
+  it('IPv6 字面量：ULA / 链路本地 / 组播 / IPv4 映射与兼容段都算内网', () => {
+    for (const h of [
+      '[::1]',
+      '[::]',
+      '[fc00::1]',
+      '[fd12:3456::1]',
+      '[fe80::1]',
+      '[ff02::1]',
+      '[::ffff:127.0.0.1]',
+      '[::ffff:10.0.0.1]',
+      '[::ffff:192.168.1.1]',
+      '[::192.168.1.1]',
+      '[64:ff9b::7f00:1]',
+      '[2002:7f00:1::]'
+    ]) {
+      expect(isPrivateNetworkHost(h), h).toBe(true)
+    }
+  })
+
+  it('公网 IPv6 仍放行', () => {
+    expect(isPrivateNetworkHost('[2606:4700:4700::1111]')).toBe(false)
   })
 })
