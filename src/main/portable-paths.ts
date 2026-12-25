@@ -129,7 +129,11 @@ export function resolveSharedPath(value: string | null | undefined): string | nu
 
   if (!looksAbsolute(raw)) return raw
   const suffix = legacySuffix(raw)
-  if (suffix) return path.join(dataDir, ...suffix.split('/').filter(Boolean))
+  if (suffix) {
+    // 与 token 分支同口径：旧绝对路径里的 .. 也必须钳回数据根，不能逃出 data/
+    const resolved = path.resolve(dataDir, ...suffix.split('/').filter(Boolean))
+    return isInside(dataDir, resolved) ? resolved : path.resolve(dataDir)
+  }
   return raw
 }
 

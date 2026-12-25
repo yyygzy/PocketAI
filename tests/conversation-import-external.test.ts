@@ -167,6 +167,13 @@ describe('parseChatGptExport', () => {
     const r = parseChatGptExport(cgConv(mapping))
     expect(r.conversations[0]!.messages[0]!.content).toHaveLength(MAX_EXTERNAL_CONTENT_CHARS)
   })
+
+  it('mapping 含 null 值且 current_node 缺失 → 跳过该条不拖垮整批（V4-Iter-593）', () => {
+    const bad = JSON.stringify([{ title: 't', current_node: 'missing', mapping: { a: null } }])
+    const r = parseChatGptExport(bad)
+    expect(r.conversations).toEqual([])
+    expect(r.skippedConversationCount).toBe(1)
+  })
 })
 
 // ---------- Claude JSONL ----------

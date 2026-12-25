@@ -95,4 +95,9 @@ describe('共享数据路径序列化（P1）', { retry: 1 }, () => {
       path.resolve(process.env.POCKETAI_DATA_DIR!)
     )
   })
+
+  it('旧绝对路径中的 .. 同样不会逃出数据根（V4-Iter-593）', () => {
+    const legacy = `${roots.appData}/Moxia/data/../../../../Windows/x.txt`
+    expect(paths.resolveSharedPath(legacy)).toBe(path.resolve(process.env.POCKETAI_DATA_DIR!))
+  })
 })

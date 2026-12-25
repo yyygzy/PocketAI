@@ -132,6 +132,12 @@ describe('extractTextToolCalls 宽松兜底', () => {
     const r = extractTextToolCalls('结果如下：{"status": "ok", "data": [1,2]}')
     expect(r.calls).toEqual([])
   })
+
+  it('arguments 为 null 不触发 Object.keys(null) 崩溃（V4-Iter-593）', () => {
+    const r = extractTextToolCalls('{"arguments": null}', new Set(['read_file', 'kb_search']))
+    expect(r.calls).toEqual([])
+    expect(r.hasBadBlock).toBe(false)
+  })
 })
 
 describe('buildTextProtocolPrompt', () => {

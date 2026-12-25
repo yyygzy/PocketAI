@@ -122,6 +122,11 @@ describe('变量替换', () => {
   it('args 里整参引用 multiple 配置展开成多个参数', () => {
     expect(substituteMcpbArgs(['--tag', '${user_config.tags}', 'tail'], CTX)).toEqual(['--tag', 'a', 'b', 'tail'])
   })
+
+  it('原型链键（constructor/toString）不被当成已声明配置项（V4-Iter-593）', () => {
+    expect(() => substituteMcpbString('${user_config.toString}', CTX)).toThrow(/未填写/)
+    expect(() => substituteMcpbArgs(['${user_config.constructor}'], CTX)).toThrow(/未填写/)
+  })
 })
 
 describe('command 白名单', () => {
@@ -169,6 +174,11 @@ describe('validateMcpbUserConfigValues', () => {
     expect(r.values?.level).toBe(3)
     const over = validateMcpbUserConfigValues(m, { apiKey: 'x', level: '9' })
     expect(over.error).toMatch(/不能大于/)
+  })
+
+  it('原型链键（constructor）不被当作已声明配置项（V4-Iter-593）', () => {
+    const r = validateMcpbUserConfigValues(valid(), { apiKey: 'x', constructor: 'y' })
+    expect(r.error).toMatch(/包未声明配置项/)
   })
 })
 

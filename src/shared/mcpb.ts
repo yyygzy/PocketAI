@@ -193,8 +193,8 @@ export function validateMcpbManifest(raw: unknown): { manifest?: McpbManifest; e
     }
   }
 
-  // user_config：键名/字段类型/文案上限
-  const userConfig: Record<string, McpbUserConfigField> = {}
+  // user_config：键名/字段类型/文案上限；无原型对象避免键名 __proto__ 触发 setter 丢失声明
+  const userConfig: Record<string, McpbUserConfigField> = Object.create(null)
   if (o.user_config !== undefined) {
     const uc = o.user_config
     if (typeof uc !== 'object' || uc === null || Array.isArray(uc)) {
@@ -368,7 +368,8 @@ export function substituteMcpbString(value: string, ctx: McpbSubstitutionContext
     }
     if (key === 'user_config' || key.startsWith('user_config.')) {
       const fieldKey = key === 'user_config' ? '' : key.slice('user_config.'.length)
-      if (!fieldKey || !(fieldKey in ctx.userConfig)) {
+      // 只认自有键：in / 直接索引会命中原型链（toString/constructor 等）被替换成函数源码
+      if (!fieldKey || !Object.prototype.hasOwnProperty.call(ctx.userConfig, fieldKey)) {
         throw new Error(`manifest 引用了未填写的配置项: ${whole}`)
       }
       return String(ctx.userConfig[fieldKey]!)
@@ -388,7 +389,10 @@ export function substituteMcpbArgs(args: readonly string[], ctx: McpbSubstitutio
   for (const raw of args) {
     const exact = /^\$\{user_config\.([A-Za-z0-9_]+)\}$/.exec(raw.trim())
     if (exact) {
-      const v = ctx.userConfig[exact[1]!]
+      const fieldKey = exact[1]!
+      const v = Object.prototype.hasOwnProperty.call(ctx.userConfig, fieldKey)
+        ? ctx.userConfig[fieldKey]
+        : undefined
       if (v === undefined) throw new Error(`manifest 引用了未填写的配置项: ${raw}`)
       if (Array.isArray(v)) {
         out.push(...v.map(String))
@@ -455,7 +459,10 @@ export function validateMcpbUserConfigValues(
 ): { values?: Record<string, string | number | boolean | string[]>; error?: string } {
   const values: Record<string, string | number | boolean | string[]> = {}
   for (const [key, raw] of Object.entries(input)) {
-    const field = manifest.userConfig[key]
+    // 只认 manifest 自有键：直接索引会把 constructor/toString 等原型链键当成已声明配置项
+    const field = Object.prototype.hasOwnProperty.call(manifest.userConfig, key)
+      ? manifest.userConfig[key]
+      : undefined
     if (!field) return { error: `包未声明配置项: ${key}` }
     const v = coerceField(key, field, raw)
     if (!v.ok) return { error: v.error }

@@ -135,8 +135,11 @@ function extractTrunk(mapping: Record<string, ChatGptNode>, currentNode?: string
   }
 
   // 回退：parent 为 null/不在 mapping 中的节点为根，沿第一个孩子下行
+  // mapping 值可能为 null（坏导出），必须跳过，否则读 n.parent 会抛 TypeError 拖垮整批导入
   const root = Object.values(mapping).find(
-    (n) => n.parent == null || (typeof n.parent === 'string' && !mapping[n.parent])
+    (n) =>
+      n != null &&
+      (n.parent == null || (typeof n.parent === 'string' && !mapping[n.parent]))
   )
   let node: ChatGptNode | undefined = root
   const seen = new Set<string>()
@@ -146,7 +149,7 @@ function extractTrunk(mapping: Record<string, ChatGptNode>, currentNode?: string
     seen.add(key)
     path.push(node)
     const nextId = Array.isArray(node.children) ? node.children[0] : undefined
-    node = nextId ? mapping[nextId] : undefined
+    node = (nextId ? mapping[nextId] : undefined) ?? undefined
   }
   return path
 }

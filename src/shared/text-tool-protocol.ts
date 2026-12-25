@@ -118,7 +118,7 @@ export function extractTextToolCalls(
       if (call) return { calls: [call], hasBadBlock }
     }
     // 无 name 但有 arguments → 尝试猜工具名
-    if (!('name' in rec) && 'arguments' in rec && typeof rec.arguments === 'object') {
+    if (!('name' in rec) && 'arguments' in rec && typeof rec.arguments === 'object' && rec.arguments !== null) {
       const guessed = guessToolByArgsKeys(rec.arguments as Record<string, unknown>, knownToolNames)
       if (guessed) {
         return {
