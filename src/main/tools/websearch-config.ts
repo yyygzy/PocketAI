@@ -150,6 +150,11 @@ export function setWebSearchConfig(
     nextAllow = false
   }
 
+  // apiKey 长度校验必须在任何写库之前：否则抛错时 enabled/provider/depth 已被半写入
+  if (typeof patch.apiKey === 'string' && slot && patch.apiKey.trim().length > MAX_API_KEY_CHARS) {
+    throw new Error('API Key 过长（上限 256 字符），请检查后重试')
+  }
+
   if (typeof patch.enabled === 'boolean') {
     appConfigRepo.set(KEY_ENABLED, patch.enabled ? '1' : '0')
   }

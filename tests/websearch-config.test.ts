@@ -138,6 +138,15 @@ describe('按 provider 隔离密钥', () => {
     expect(() => setWebSearchConfig({ apiKey: 'a'.repeat(257) })).toThrow('上限 256')
     expect(mocks.secretStore.has(TAVILY_KEY)).toBe(false)
   })
+
+  it('apiKey 过长抛错时不半写入 enabled/provider（V4-Iter-591）', () => {
+    expect(getWebSearchConfig().enabled).toBe(false)
+    expect(() =>
+      setWebSearchConfig({ enabled: true, provider: 'bocha', apiKey: 'a'.repeat(257) })
+    ).toThrow('上限 256')
+    expect(getWebSearchConfig().enabled).toBe(false)
+    expect(getWebSearchConfig().provider).toBe('tavily')
+  })
 })
 
 describe('SearXNG 地址校验与私网确认', () => {

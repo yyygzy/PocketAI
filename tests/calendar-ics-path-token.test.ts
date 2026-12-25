@@ -91,6 +91,12 @@ describe('② token 流程可保存成功', () => {
     const next = setCalendarConfig({ removePaths: ['c:\\cal\\A.ICS'] })
     expect(next.paths).toEqual(['C:\\cal\\b.ics'])
   })
+
+  it('同一次 patch 同时 add + remove：新增项不丢、被移除项剔除（V4-Iter-591）', () => {
+    setCalendarConfig({ addPaths: ['C:\\cal\\a.ics'] })
+    const next = setCalendarConfig({ addPaths: ['C:\\cal\\c.ics'], removePaths: ['C:\\cal\\a.ics'] })
+    expect(next.paths).toEqual(['C:\\cal\\c.ics'])
+  })
 })
 
 describe('③ schema 校验与审批披露', () => {

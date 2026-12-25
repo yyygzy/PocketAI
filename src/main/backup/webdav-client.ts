@@ -276,14 +276,16 @@ export async function listFiles(creds: WebDAVCredentials): Promise<BackupFile[]>
   // pickLatestBackup、轮转先剔 NaN），唯独设置页那张列表把返回顺序当"从新到旧"显示，所以在这里就排对。
   return sortBackupsNewestFirst(
     entries
+      // 真实服务器的 filename 是相对站点根的路径（如 /PocketAI/pocketai-backup-….zip），
+      // 前缀必须按末段文件名判定，否则 listFiles 恒为空（轮转/完整性校验/设置页全部失效）
+      .map((e) => ({ e, name: e.filename.split(/[\\/]/).pop() ?? e.filename }))
       .filter(
-        (e) =>
+        ({ e, name }) =>
           e.type === 'file' &&
-          (e.filename.startsWith('pocketai-backup-') || e.filename.startsWith('pocketai-inc-'))
+          (name.startsWith('pocketai-backup-') || name.startsWith('pocketai-inc-'))
       )
-      .map((e) => {
-        const name = e.filename.split('/').pop()!
-        const encrypted = e.filename.endsWith('.enc.zip') || e.filename.endsWith('.json.enc')
+      .map(({ e, name }) => {
+        const encrypted = name.endsWith('.enc.zip') || name.endsWith('.json.enc')
         return {
           name,
           size: toSize(e.size),

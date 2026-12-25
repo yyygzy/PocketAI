@@ -135,6 +135,28 @@ describe('parseIcs — ICS 全文解析', () => {
     expect(events[0]!.allDay).toBe(true)
   })
 
+  it('VEVENT 内嵌 VALARM 的 DESCRIPTION/SUMMARY 不覆盖事件字段（V4-Iter-591）', () => {
+    const ics = [
+      'BEGIN:VCALENDAR',
+      'BEGIN:VEVENT',
+      'DTSTART:20260924T100000',
+      'SUMMARY:真实标题',
+      'DESCRIPTION:真实描述',
+      'BEGIN:VALARM',
+      'ACTION:DISPLAY',
+      'DESCRIPTION:Reminder',
+      'SUMMARY:提醒标题',
+      'TRIGGER:-PT15M',
+      'END:VALARM',
+      'END:VEVENT',
+      'END:VCALENDAR'
+    ].join('\r\n')
+    const events = parseIcs(ics)
+    expect(events).toHaveLength(1)
+    expect(events[0]!.summary).toBe('真实标题')
+    expect(events[0]!.description).toBe('真实描述')
+  })
+
   it('续行折叠（空格/Tab 开头拼回上一行，折叠字符被移除）', () => {
     const ics = [
       'BEGIN:VEVENT',

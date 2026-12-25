@@ -103,9 +103,14 @@ export function setCalendarConfig(patch: {
     appConfigRepo.set(KEY_ENABLED, patch.enabled ? '1' : '0')
   }
   const stored = readStoredPaths()
+  let next = stored
+  let changed = false
   if (Array.isArray(patch.addPaths) && patch.addPaths.length > 0) {
-    const added = cleanIcsCandidates(patch.addPaths, stored)
-    if (added.length > 0) appConfigRepo.set(KEY_PATHS, JSON.stringify([...stored, ...added]))
+    const added = cleanIcsCandidates(patch.addPaths, next)
+    if (added.length > 0) {
+      next = [...next, ...added]
+      changed = true
+    }
   }
   if (Array.isArray(patch.removePaths) && patch.removePaths.length > 0) {
     // 移除按解析后的绝对路径比对（Windows 不分大小写）：渲染端拿到的就是回读的绝对路径
@@ -114,9 +119,14 @@ export function setCalendarConfig(patch: {
         .filter((p): p is string => typeof p === 'string')
         .map((p) => (resolveSharedPath(p) ?? p).toLowerCase())
     )
-    const kept = stored.filter((s) => !doomed.has((resolveSharedPath(s) ?? s).toLowerCase()))
-    if (kept.length !== stored.length) appConfigRepo.set(KEY_PATHS, JSON.stringify(kept))
+    const kept = next.filter((s) => !doomed.has((resolveSharedPath(s) ?? s).toLowerCase()))
+    if (kept.length !== next.length) {
+      next = kept
+      changed = true
+    }
   }
+  // 同时 add + remove 时先在内存合并再一次性写库，避免后写的 remove 用旧 stored 覆盖掉新增项
+  if (changed) appConfigRepo.set(KEY_PATHS, JSON.stringify(next))
   return getCalendarConfig()
 }
 
@@ -213,10 +223,12 @@ export function parseIcs(content: string): IcsEvent[] {
 
   const events: IcsEvent[] = []
   let cur: Record<string, string> | null = null
+  let nested = 0 // VEVENT 内子组件（VALARM/VTIMEZONE 等）嵌套深度：其属性不得覆盖事件字段
   for (const line of lines) {
     const upper = line.toUpperCase()
     if (upper.startsWith('BEGIN:VEVENT')) {
       cur = {}
+      nested = 0
       continue
     }
     if (upper.startsWith('END:VEVENT')) {
@@ -235,9 +247,19 @@ export function parseIcs(content: string): IcsEvent[] {
         }
       }
       cur = null
+      nested = 0
       continue
     }
-    if (!cur) continue
+    if (cur && upper.startsWith('BEGIN:')) {
+      nested++
+      continue
+    }
+    if (cur && upper.startsWith('END:')) {
+      if (nested > 0) nested--
+      continue
+    }
+    // 只认 VEVENT 直属属性；VALARM 的 DESCRIPTION/SUMMARY 不能覆盖事件自身字段
+    if (!cur || nested > 0) continue
     const colon = line.indexOf(':')
     if (colon < 0) continue
     const propPart = line.slice(0, colon)

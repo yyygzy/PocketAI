@@ -147,6 +147,31 @@ describe('listFiles — 远端条目 → BackupFile[]', () => {
     expect(result[1]!.encrypted).toBe(true)
   })
 
+  it('filename 带目录前缀时按末段文件名判前缀，不误丢（V4-Iter-591）', async () => {
+    mockGetDirectoryContents.mockResolvedValue([
+      {
+        filename: '/PocketAI/pocketai-backup-20260920T032000Z.enc.zip',
+        size: 1024,
+        lastmod: '2026-09-20T03:20:00Z',
+        type: 'file'
+      },
+      {
+        filename: '/PocketAI/pocketai-inc-20260921T032000Z.json.enc',
+        size: 512,
+        lastmod: '2026-09-21T03:20:00Z',
+        type: 'file'
+      },
+      { filename: '/PocketAI/readme.txt', size: 100, lastmod: '2026-09-01T00:00:00Z', type: 'file' }
+    ])
+
+    const result = await listFiles(creds)
+    expect(result).toHaveLength(2)
+    expect(result[0]!.name).toBe('pocketai-inc-20260921T032000Z.json.enc')
+    expect(result[0]!.kind).toBe('incremental')
+    expect(result[1]!.name).toBe('pocketai-backup-20260920T032000Z.enc.zip')
+    expect(result[1]!.encrypted).toBe(true)
+  })
+
   it('未加密全量备份 encrypted=false', async () => {
     mockGetDirectoryContents.mockResolvedValue([
       {
