@@ -419,16 +419,19 @@ export function resolveMcpbCommand(command: string, ctx: McpbSubstitutionContext
   // 路径分隔符两种都认（manifest 可能是作者在另一平台写的），按当前平台归一
   const sep = pathSepOf(ctx.platform)
   const normalized = substituted.replace(/[\\/]/g, sep)
+  const root = ctx.bundleDir.replace(/[\\/]/g, sep)
+  // 单个前导反斜杠在 Windows 是「当前盘根目录」绝对路径，必须按绝对路径参与越界校验
   const isAbs =
-    /^[A-Za-z]:[\\/]/.test(substituted) || substituted.startsWith('/') || substituted.startsWith('\\\\')
-  const target = isAbs ? normalized : `${ctx.bundleDir}${sep}${normalized.replace(/^[.][\\/]/, '')}`
+    /^[A-Za-z]:[\\/]/.test(substituted) || substituted.startsWith('/') || substituted.startsWith('\\')
+  const target = isAbs ? normalized : `${root}${sep}${normalized.replace(/^[.][\\/]/, '')}`
   // resolve 后必须仍在解包目录内（防 .. / 绝对路径越界；bundleDir 自身必为绝对路径）
   const normTarget = normalizeForCheck(target, sep)
-  const normRoot = normalizeForCheck(ctx.bundleDir, sep)
+  const normRoot = normalizeForCheck(root, sep)
   if (!normRoot || !normTarget.startsWith(normRoot + sep) && normTarget !== normRoot) {
     throw new Error(`mcp_config.command 指向解包目录之外，已拒绝: ${command}`)
   }
-  return normalized
+  // V4-Iter-597：返回解析后的绝对路径；相对路径按进程 cwd 解析会找不到入口
+  return target
 }
 
 /** 纯字符串层面的路径归一（压缩 .. 分段），避免 shared 依赖 node:path。

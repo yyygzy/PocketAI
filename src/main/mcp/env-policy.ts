@@ -30,21 +30,45 @@ export function envValue(env: Record<string, string | undefined>, key: string): 
   return undefined
 }
 
+function setEnvKey(
+  out: Record<string, string>,
+  key: string,
+  value: string,
+  caseInsensitive: boolean
+): void {
+  if (caseInsensitive) {
+    const lower = key.toLowerCase()
+    for (const existing of Object.keys(out)) {
+      if (existing !== key && existing.toLowerCase() === lower) delete out[existing]
+    }
+  }
+  out[key] = value
+}
+
 /**
  * 合并 env：用户配置 → 应用环境 → 安全覆盖（后者优先）。
  * safetyOverrides 由应用侧构造，不做危险键过滤（venv 需要写 PATH）。
+ *
+ * V4-Iter-597：Windows 环境变量名大小写不敏感，process.env 常见 `Path` 而安全覆盖写 `PATH`，
+ * 旧实现按大小写敏感对象合并会产出 `Path`+`PATH` 两个键，envValue 取到的是排在前面的系统值、
+ * 实际 spawn 的环境块也取决于 libuv/Windows 去重顺序。win32 下同名（忽略大小写）只保留最后写入的键。
  */
 export function mergeMcpEnv(
   userEnv: Record<string, string> | null | undefined,
   safetyOverrides: Record<string, string> = {},
-  baseEnv: Record<string, string | undefined> = process.env
+  baseEnv: Record<string, string | undefined> = process.env,
+  platform: string = process.platform
 ): Record<string, string> {
-  const out: Record<string, string> = { ...sanitizeMcpEnv(userEnv) }
+  const caseInsensitive = platform === 'win32'
+  const out: Record<string, string> = {}
+  for (const [k, v] of Object.entries(sanitizeMcpEnv(userEnv))) {
+    setEnvKey(out, k, v, caseInsensitive)
+  }
   for (const [k, v] of Object.entries(baseEnv)) {
-    if (v !== undefined) out[k] = v
+    if (v !== undefined) setEnvKey(out, k, v, caseInsensitive)
   }
   for (const [k, v] of Object.entries(safetyOverrides)) {
-    if (v !== undefined) out[k] = v
+    if (v !== undefined) setEnvKey(out, k, v, caseInsensitive)
   }
   return out
 }

@@ -265,4 +265,13 @@ describe('路由 token 估算（历史/附件/系统提示/工具 schema 同口�
       ]
     })).toBe(estimateTokens(input) + estimateTokens('旧回答'))
   })
+
+  it('V4-Iter-597：history 里本轮同一条消息的附件不重复计入（重生成/改参重跑）', () => {
+    const att = { type: 'image' as const, data: 'data:image/png;base64,' + 'A'.repeat(2000) }
+    expect(estimateRouteTokens({
+      userInput: '看图',
+      history: [{ role: 'user', content: '看图', attachments: [att] }],
+      attachments: [att]
+    })).toBe(estimateTokens('看图') + IMAGE_ROUTE_TOKEN_ESTIMATE)
+  })
 })

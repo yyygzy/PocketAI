@@ -147,6 +147,14 @@ describe('command 白名单', () => {
   it('裸命令名含非法字符拒绝（防带参命令名）', () => {
     expect(() => resolveMcpbCommand('node --evil', CTX)).toThrow(/裸命令名/)
   })
+
+  it('V4-Iter-597：单个前导反斜杠按绝对路径拒绝；相对路径返回解包目录内绝对路径', () => {
+    expect(() => resolveMcpbCommand('\\evil\\x.exe', { ...CTX, platform: 'win32' })).toThrow(/解包目录之外/)
+    expect(resolveMcpbCommand('./bin/server', { ...CTX, platform: 'win32' })).toBe(
+      ['C:', 'ext', 'bundles', 'hello-1.0.0-abcd1234', 'bin', 'server'].join('\\')
+    )
+    expect(resolveMcpbCommand('./bin/server', { ...CTX, platform: 'linux', bundleDir: '/bundle' })).toBe('/bundle/bin/server')
+  })
 })
 
 describe('validateMcpbUserConfigValues', () => {

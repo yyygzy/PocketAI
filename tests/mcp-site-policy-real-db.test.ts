@@ -90,6 +90,17 @@ describe('host 归一化（纯函数）', () => {
     expect(sanitizeHost(123)).toBeNull()
   })
 
+  it('V4-Iter-597：完整 URL 很长但 host 合法时不因长度上限被误拒；host 本身超长仍拒绝', () => {
+    const longUrl = 'https://api.example.com/mcp?token=' + 'a'.repeat(300)
+    expect(sanitizeHost(longUrl)).toBe('api.example.com')
+    saveMcpSitePolicy({ allowedHosts: ['api.example.com'], allowOtherHosts: false })
+    expect(() => assertMcpHostAllowed(longUrl)).not.toThrow()
+    saveMcpSitePolicy({ allowedHosts: [], allowOtherHosts: false })
+    const longHost = Array.from({ length: 30 }, () => 'a'.repeat(8)).join('.')
+    expect(longHost.length).toBeGreaterThan(253)
+    expect(sanitizeHost(`https://${longHost}/mcp`)).toBeNull()
+  })
+
   it('读取侧：非法项丢弃、重复去重、缺省拒绝清单外地址', () => {
     const p = normalizeMcpSitePolicy({
       allowedHosts: ['A.example.com', 'a.example.com', '', 'http://'],

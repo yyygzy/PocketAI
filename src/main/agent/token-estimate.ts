@@ -216,7 +216,11 @@ export function estimateRouteTokens(input: RouteTokenEstimateInput): number {
       continue
     }
     total += estimateTokens(i === currentIndex ? '' : (m.content ?? ''))
-    for (const a of m.attachments ?? []) total += estimateRouteAttachment(a)
+    // V4-Iter-597：命中的本轮消息整条跳过（附件也算过一遍了），否则重生成/改参重跑时
+    // 同一条消息的附件会在 history 与 input.attachments 里各算一次
+    if (i !== currentIndex) {
+      for (const a of m.attachments ?? []) total += estimateRouteAttachment(a)
+    }
   }
   for (const a of input.attachments ?? []) total += estimateRouteAttachment(a)
   total += estimateTokens(input.systemPrompt ?? '')

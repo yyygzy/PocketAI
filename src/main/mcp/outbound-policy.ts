@@ -52,7 +52,7 @@ const DEFAULT_POLICY: McpSitePolicy = { allowedHosts: [], allowOtherHosts: false
 export function sanitizeHost(raw: unknown): string | null {
   if (typeof raw !== 'string') return null
   const value = raw.trim()
-  if (value === '' || value.length > MCP_MAX_HOST_CHARS) return null
+  if (value === '') return null
   let host: string
   try {
     // 已带协议就按 URL 解析；否则补 http:// 再解析（这样 host:port、[::1]:3000 都能吃下）
@@ -61,7 +61,9 @@ export function sanitizeHost(raw: unknown): string | null {
     return null
   }
   host = host.trim().toLowerCase().replace(/\.$/, '')
-  return host === '' ? null : host
+  // V4-Iter-597：长度上限只卡归一后的 hostname；输入可能是带长 path/query 的完整 URL，
+  // 先卡原始串会把合法 host 误判成非法域名
+  return host === '' || host.length > MCP_MAX_HOST_CHARS ? null : host
 }
 
 /**

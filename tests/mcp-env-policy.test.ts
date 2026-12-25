@@ -75,4 +75,20 @@ describe('运行时 env 合并', () => {
     expect(envValue({ Path: 'C:\\nodejs' }, 'PATH')).toBe('C:\\nodejs')
     expect(envValue({ PATH: '/usr/bin' }, 'PATH')).toBe('/usr/bin')
   })
+
+  it('V4-Iter-597：Windows 下 Path/PATH 不共存，安全覆盖仍是最先读到的值；POSIX 不合并大小写', () => {
+    const merged = mergeMcpEnv(
+      {},
+      { PATH: 'C:\\venv\\Scripts' },
+      { Path: 'C:\\Windows\\system32', OTHER: 'v' },
+      'win32'
+    )
+    expect(envValue(merged, 'PATH')).toBe('C:\\venv\\Scripts')
+    expect(Object.keys(merged).filter((k) => k.toLowerCase() === 'path')).toEqual(['PATH'])
+    expect(merged.OTHER).toBe('v')
+    // POSIX 大小写敏感：Path 与 PATH 是两个变量，不互相删除
+    const posix = mergeMcpEnv({}, { PATH: '/venv/bin' }, { Path: '/custom', PATH: '/usr/bin' }, 'linux')
+    expect(posix.Path).toBe('/custom')
+    expect(posix.PATH).toBe('/venv/bin')
+  })
 })
