@@ -266,9 +266,9 @@ export function findDangerRanges(command: string): Array<{ start: number; end: n
   return merged
 }
 
-/** 提取命令中出现的盘符路径（C:\... / C:/...）；盘符前须为起始/分隔符，
- *  避免把 URL 里的 "http://"（末字母 p 恰好像盘符）误判为路径 */
-const WIN_ABS_PATH_RE = /(?:^|[\s"'`=(,;])([a-zA-Z]:[\\/][^\s"'`|&;<>]*)/g
+// 盘符前须为起始/分隔符（含 cmd 紧贴的 & && | 链，否则 `echo ok&C:\Windows\...` 绕过工作区外确认闸），
+// 避免把 URL 里的 "http://"（末字母 p 恰好像盘符）误判为路径
+const WIN_ABS_PATH_RE = /(?:^|[\s"'`=(,;&|])([a-zA-Z]:[\\/][^\s"'`|&;<>]*)/g
 
 /**
  * 命令分类（纯函数，导出供走查/测试）。

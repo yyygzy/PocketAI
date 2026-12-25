@@ -45,6 +45,13 @@ describe('convertFormat — CSV 列数一致性', () => {
     const crlf = convertFormat({ from: 'csv', to: 'json', input: 'a,b\r\n1,2\r\n3,4\r\n' })
     expect(JSON.parse(crlf.output)).toEqual([{ a: '1', b: '2' }, { a: '3', b: '4' }])
   })
+
+  it('表头 __proto__ 不触发原型 setter 丢列（V4-Iter-589）', () => {
+    const out = convertFormat({ from: 'csv', to: 'json', input: '__proto__,a\n123,456\n' })
+    expect(JSON.parse(out.output)).toEqual([JSON.parse('{"__proto__":"123","a":"456"}')])
+    const yaml = convertFormat({ from: 'csv', to: 'yaml', input: '__proto__,a\n123,456\n' })
+    expect(yaml.output).toContain('123')
+  })
 })
 
 describe('convertFormat — 大整数与 YAML schema', () => {

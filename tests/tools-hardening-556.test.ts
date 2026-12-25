@@ -9,11 +9,13 @@ import os from 'node:os'
 import path from 'node:path'
 import { PDFDocument } from 'pdf-lib'
 
+const imgMock = vi.hoisted(() => ({ encodeCalls: [] as string[] }))
+
 vi.mock('sharp', () => {
   class FakePipe {
     resize(): this { return this }
-    jpeg(): this { return this }
-    png(): this { return this }
+    jpeg(): this { imgMock.encodeCalls.push('jpeg'); return this }
+    png(): this { imgMock.encodeCalls.push('png'); return this }
     webp(): this { return this }
     avif(): this { return this }
     heif(): this { return this }
@@ -49,6 +51,7 @@ async function makePdf(pages: number): Promise<Buffer> {
 }
 
 afterEach(() => {
+  imgMock.encodeCalls.length = 0
   for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true })
 })
 
@@ -139,6 +142,19 @@ describe('image-process — 参数校验与输出独占（V4-Iter-556）', () =>
         operations: [{ type: 'resize', width: Number.NaN, height: 100 }]
       })
     ).rejects.toThrow(/width 超出 1-4096/)
+  })
+
+  it('convert format=jpg 归一化为 jpeg 编码，输出 .jpg（V4-Iter-589）', async () => {
+    const dir = tempDir()
+    const file = path.join(dir, 'in.png')
+    fs.writeFileSync(file, Buffer.from('src'))
+    const r = (await runImageProcess({
+      input: file,
+      operations: [{ type: 'convert', format: 'jpg' }]
+    })) as ImageProcessResult
+    expect(r.ok).toBe(true)
+    expect(imgMock.encodeCalls).toEqual(['jpeg'])
+    expect(path.extname(r.output)).toBe('.jpg')
   })
 
   it('output 指向输入文件时改名，输入字节保持不变', async () => {

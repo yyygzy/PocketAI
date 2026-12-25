@@ -175,7 +175,10 @@ function wrapConnectionError(e: unknown, phase?: SafeFetchPhase): unknown {
   const err = e as { message?: unknown; code?: unknown }
   if (typeof err.message !== 'string') return e
   const code = typeof err.code === 'string' ? err.code : undefined
-  const label = code ? CONNECTION_ERROR_TEXT[code] : undefined
+  // 只查自身表项：底层错误 code 可能是 'constructor' 等原型链键，直接索引会把错误文案替换成函数源码
+  const label = code && Object.prototype.hasOwnProperty.call(CONNECTION_ERROR_TEXT, code)
+    ? CONNECTION_ERROR_TEXT[code]
+    : undefined
   if (!label) return e
   // 原始 code 留在 cause 里：Ollama 探测要靠 ECONNREFUSED 区分「没在跑」与「超时」
   return new SafeFetchError(`SafeFetch ${label}（${err.message}）`, phase, { cause: e })

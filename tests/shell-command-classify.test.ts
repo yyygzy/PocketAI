@@ -110,6 +110,17 @@ describe('classifyCommand（SEC-16-05 deny-list 补齐）', () => {
   })
 
   describe('合法命令不受影响（反例）', () => {
+    it('紧贴 & / | 的工作区外盘符路径 → confirm（V4-Iter-589）', () => {
+      for (const cmd of [
+        `echo ok&C:\\Windows\\System32\\hostname.exe`,
+        `echo ok&&C:\\Windows\\System32\\hostname.exe`,
+        `echo ok|C:\\Windows\\System32\\hostname.exe`
+      ]) {
+        const v = classifyCommand(cmd, WS)
+        expect(v.decision).toBe('confirm')
+        expect(v.reason).toBe('DANGEROUS_OUTSIDE')
+      }
+    })
     it('dd 读写普通文件 → allow', () => {
       expect(classifyCommand('dd if=a of=b', WS).decision).toBe('allow')
       expect(classifyCommand('dd if=./in.img of=./out.img', WS).decision).toBe('allow')

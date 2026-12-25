@@ -236,7 +236,8 @@ function fromCsv(rawText: string, asObject: boolean): unknown {
         `[CSV_COLUMN_COUNT_MISMATCH] CSV 第 ${r + 1} 行有 ${cells.length} 列，但表头有 ${headers.length} 列；请修正该行后重试（不静默丢弃或补空数据）`
       )
     }
-    const row: Record<string, unknown> = {}
+    // 用无原型对象，避免表头为 __proto__ / constructor 时触发原型 setter 丢弃整列
+    const row: Record<string, unknown> = Object.create(null)
     for (let c = 0; c < headers.length; c++) {
       row[headers[c]!] = cells[c] ?? ''
     }

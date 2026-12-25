@@ -10,6 +10,7 @@
 // 策略：纯函数直接断言，无需 mock。SSRF 防护是安全关键路径，
 // asar-patcher.test.ts 里 safeFetch 仅作 mock 占位，真实实现零覆盖。
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { EventEmitter } from 'node:events'
 import net from 'node:net'
 import http from 'node:http'
 
@@ -41,7 +42,8 @@ import {
   stripCredentialHeaders,
   safeFetch,
   safeFetchResponse,
-  SafeFetchError
+  SafeFetchError,
+  registerProxyResolver
 } from '../src/main/net/safe-fetch'
 
 describe('isDisallowedIpv4 — IPv4 禁止网段', () => {
@@ -205,6 +207,26 @@ describe('safeFetch — 连接类错误文案', () => {
 
   it('SSRF 拦截文案不被连接类包装改写', async () => {
     await expect(safeFetch('http://127.0.0.1:80/')).rejects.toThrow('禁止访问内网主机: 127.0.0.1')
+  })
+
+  it('底层 error.code 为原型链键（constructor）时保留原始错误（V4-Iter-589）', async () => {
+    const boom = Object.assign(new Error('boom'), { code: 'constructor' })
+    const spy = vi.spyOn(net, 'connect').mockImplementation((() => {
+      const fake = new EventEmitter() as EventEmitter & { connecting: boolean; destroy: () => void }
+      fake.connecting = true
+      fake.destroy = () => {}
+      queueMicrotask(() => fake.emit('error', boom))
+      return fake as unknown as net.Socket
+    }) as typeof net.connect)
+    registerProxyResolver(() => 'http://127.0.0.1:8888')
+    try {
+      await expect(
+        safeFetch('http://example.com/', { useProxy: true, timeoutMs: 3000 })
+      ).rejects.toBe(boom)
+    } finally {
+      registerProxyResolver(null)
+      spy.mockRestore()
+    }
   })
 })
 

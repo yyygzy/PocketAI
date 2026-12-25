@@ -40,8 +40,8 @@ interface CompressOp {
 }
 interface ConvertOp {
   type: 'convert'
-  /** 目标格式 */
-  format: 'jpeg' | 'png' | 'webp' | 'heif' | 'tiff' | 'gif' | 'avif'
+  /** 目标格式（jpg 为 jpeg 别名） */
+  format: 'jpeg' | 'jpg' | 'png' | 'webp' | 'heif' | 'tiff' | 'gif' | 'avif'
   /** 可选质量参数 1-100 */
   quality?: number
 }
@@ -198,11 +198,13 @@ async function processOne(input: string, operations: Op[], output?: string): Pro
   validateOps(operations)
   const inputSize = fs.statSync(input).size
 
-  // 最后一个 convert / compress 决定输出格式，否则用输入格式
+  // 最后一个 convert / compress 决定输出格式，否则用输入格式；jpg 归一化为 jpeg
+  // （extMap 与终态 encode 只认 jpeg，否则用户显式要求 jpg 会被静默忽略并按输入格式输出）
   let finalFmt = safeExt(input)
+  const normalizeFmt = (fmt: string): string => (fmt === 'jpg' ? 'jpeg' : fmt)
   for (const op of operations) {
-    if (op.type === 'convert') finalFmt = op.format
-    else if (op.type === 'compress' && op.format) finalFmt = op.format
+    if (op.type === 'convert') finalFmt = normalizeFmt(op.format)
+    else if (op.type === 'compress' && op.format) finalFmt = normalizeFmt(op.format)
   }
 
   const outPath = output ?? deriveOutputPath(input, finalFmt)
