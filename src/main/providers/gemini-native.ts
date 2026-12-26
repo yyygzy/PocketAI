@@ -16,6 +16,7 @@ import {
   NO_REDIRECT,
   assertNoRedirect,
   createStreamTimers,
+  parseImageDataUrl,
   parseRetryAfterMs,
   readSSE
 } from './native-stream'
@@ -44,6 +45,7 @@ interface GeminiResponse {
 interface GeminiPart {
   text?: string
   functionCall?: { name?: string; args?: unknown }
+  inlineData?: { mimeType: string; data: string }
   [key: string]: unknown
 }
 
@@ -102,7 +104,10 @@ function toGeminiContents(messages: AdapterChatMessage[]): { systemInstruction?:
       for (const part of m.content) {
         if (part.type === 'text' && part.text) parts.push({ text: part.text })
         if (part.type === 'image_url' && part.image_url?.url) {
-          parts.push({ fileData: { fileUri: part.image_url.url, mimeType: 'image/*' } })
+          const inline = parseImageDataUrl(part.image_url.url)
+          parts.push(inline
+            ? { inlineData: { mimeType: inline.mediaType, data: inline.data } }
+            : { fileData: { fileUri: part.image_url.url, mimeType: 'image/*' } })
         }
       }
     }

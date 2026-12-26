@@ -4,6 +4,17 @@ import { ProviderError, type ChatParams } from './types'
 
 export const NO_REDIRECT: RequestInit = { redirect: 'manual' }
 
+/**
+ * 聊天图片附件与 OCR 走的是 `data:image/...;base64,...`，Anthropic/Gemini 原生 API
+ * 都要求把这种内联图片拆成 base64 块（而不是 URL 引用），否则整轮请求 400 失败。
+ * 非 data URL 返回 null，交回调用方按远程 URL 处理。
+ */
+export function parseImageDataUrl(url: string): { mediaType: string; data: string } | null {
+  const m = /^data:(image\/[a-z0-9.+-]+);base64,([a-z0-9+/=_-]+)$/i.exec(url.trim())
+  if (!m?.[1] || !m[2]) return null
+  return { mediaType: m[1].toLowerCase(), data: m[2] }
+}
+
 const FIRST_BYTE_TIMEOUT_MS = 90_000
 const STREAM_IDLE_TIMEOUT_MS = 60_000
 const REQUEST_TOTAL_TIMEOUT_MS = 180_000

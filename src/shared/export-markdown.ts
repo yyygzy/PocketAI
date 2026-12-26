@@ -58,22 +58,28 @@ export function safeFileName(name: string): string {
  * 输入输出顺序一一对应。
  */
 export function dedupeFileNames(names: string[]): string[] {
-  const seen = new Map<string, number>()
+  // 原始名集合：生成的 -2/-3 名不能抢占原列表里本来就有的文件名
+  const original = new Set(names)
+  const counts = new Map<string, number>()
+  const used = new Set<string>()
   return names.map((name) => {
-    const count = seen.get(name) ?? 0
-    seen.set(name, count + 1)
-    if (count === 0) return name
+    const count = counts.get(name) ?? 0
+    counts.set(name, count + 1)
+    if (count === 0 && !used.has(name)) {
+      used.add(name)
+      return name
+    }
     const dot = name.lastIndexOf('.')
     const base = dot > 0 ? name.slice(0, dot) : name
     const ext = dot > 0 ? name.slice(dot) : ''
-    // 继续找不冲突序号（极端情况下 -2 也撞）
-    let candidate = `${base}-${count + 1}${ext}`
-    let n = count + 1
-    while (seen.has(candidate)) {
+    // 继续找不冲突序号（极端情况下 -2 也撞，或撞上原始名里已存在的 a-2.md）
+    let n = Math.max(count + 1, 2)
+    let candidate = `${base}-${n}${ext}`
+    while (used.has(candidate) || original.has(candidate)) {
       n += 1
       candidate = `${base}-${n}${ext}`
     }
-    seen.set(candidate, 1)
+    used.add(candidate)
     return candidate
   })
 }

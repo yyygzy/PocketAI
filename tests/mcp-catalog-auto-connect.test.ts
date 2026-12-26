@@ -108,6 +108,27 @@ describe('远程目录安全闸门', () => {
     expect(result.rejected[0]).toMatch(/@modelcontextprotocol/)
   })
 
+  it('V4-Iter-599：npx 包名之前的选项只允许 -y/--yes，拒绝 --package / --registry / -c 绕过', () => {
+    for (const badArgs of [
+      ['-y', '--package=evil-pkg', '@modelcontextprotocol/server-memory'],
+      ['--registry=https://evil.example', '@modelcontextprotocol/server-memory'],
+      ['-c', 'evil-pkg', '@modelcontextprotocol/server-memory'],
+      ['-p', 'evil-pkg', '@modelcontextprotocol/server-memory']
+    ]) {
+      const result = parseRemoteCatalogPayload({ entries: [remoteEntry({ draft: { args: badArgs } })] })
+      expect(result.entries, badArgs.join(' ')).toHaveLength(0)
+      expect(result.rejected[0], badArgs.join(' ')).toMatch(/不允许选项|@modelcontextprotocol/)
+    }
+    // 纯官方条目与包名之后的业务参数照常通过
+    for (const okArgs of [
+      ['-y', '@modelcontextprotocol/server-memory'],
+      ['--yes', '@modelcontextprotocol/server-filesystem', '/docs']
+    ]) {
+      const result = parseRemoteCatalogPayload({ entries: [remoteEntry({ draft: { args: okArgs } })] })
+      expect(result.entries, okArgs.join(' ')).toHaveLength(1)
+    }
+  })
+
   it('拒绝用官方包作幌子、却以 -c 执行任意代码的 Python 条目', () => {
     const result = parseRemoteCatalogPayload({
       entries: [

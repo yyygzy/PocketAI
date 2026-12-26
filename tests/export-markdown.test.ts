@@ -224,6 +224,15 @@ describe('usage / 文件名工具', () => {
     expect(dedupeFileNames(['x', 'x'])).toEqual(['x', 'x-2'])
     expect(dedupeFileNames([])).toEqual([])
   })
+
+  it('V4-Iter-597+：生成名不抢占原列表里本来就有的文件名（防批量导出互相覆盖）', () => {
+    const out = dedupeFileNames(['a.md', 'a.md', 'a-2.md'])
+    expect(new Set(out).size).toBe(3)
+    expect(out[0]).toBe('a.md')
+    expect(out[2]).toBe('a-2.md')
+    expect(out[1]).toBe('a-3.md')
+    expect(dedupeFileNames(['a-2.md', 'a.md', 'a.md'])).toEqual(['a-2.md', 'a.md', 'a-3.md'])
+  })
 })
 
 describe('buildKbAskSessionMarkdown', () => {

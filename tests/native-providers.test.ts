@@ -103,6 +103,38 @@ describe('AnthropicNativeAdapter', () => {
     await expect(adapter.embed(['x'], 'claude')).rejects.toThrow('不支持向量化')
     expect(providerFetchMock).not.toHaveBeenCalled()
   })
+
+  it('V4-Iter-599：data:image data URL 转为 base64 image source，远程 URL 保持 url 类型', async () => {
+    providerFetchMock.mockResolvedValue(sseResponse([{ type: 'message_stop' }]))
+    const adapter = new AnthropicNativeAdapter('https://api.anthropic.com/v1', ['sk-test'])
+    await adapter.streamChat(
+      [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: '看图' },
+            { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } },
+            { type: 'image_url', image_url: { url: 'https://example.com/a.jpg' } }
+          ]
+        }
+      ],
+      { model: 'claude-3-5-sonnet' },
+      { onDelta: () => {} }
+    )
+    const [, init] = providerFetchMock.mock.calls[0] as [string, RequestInit]
+    const body = JSON.parse(String(init.body)) as {
+      messages: Array<{ content: Array<{ type: string; source: Record<string, unknown> }> }>
+    }
+    const blocks = body.messages[0]?.content ?? []
+    expect(blocks[1]).toEqual({
+      type: 'image',
+      source: { type: 'base64', media_type: 'image/png', data: 'AAAA' }
+    })
+    expect(blocks[2]).toMatchObject({
+      type: 'image',
+      source: { type: 'url', url: 'https://example.com/a.jpg' }
+    })
+  })
 })
 
 describe('GeminiNativeAdapter', () => {
@@ -165,5 +197,32 @@ describe('GeminiNativeAdapter', () => {
     expect(providerFetchMock).toHaveBeenCalledTimes(2)
     expect(String(providerFetchMock.mock.calls[0]?.[0])).toContain(':embedContent')
     expect((providerFetchMock.mock.calls[0]?.[1] as RequestInit | undefined)?.redirect).toBe('manual')
+  })
+
+  it('V4-Iter-599：data:image data URL 转为 inlineData，非 data URL 保持 fileData', async () => {
+    providerFetchMock.mockResolvedValue(sseResponse([
+      { candidates: [{ content: { parts: [{ text: 'ok' }] } }] }
+    ]))
+    const adapter = new GeminiNativeAdapter('https://generativelanguage.googleapis.com/v1', ['ga-test'])
+    await adapter.streamChat(
+      [
+        {
+          role: 'user',
+          content: [
+            { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,AAAA' } },
+            { type: 'image_url', image_url: { url: 'https://example.com/a.jpg' } }
+          ]
+        }
+      ],
+      { model: 'gemini-2.5-pro' },
+      { onDelta: () => {} }
+    )
+    const [, init] = providerFetchMock.mock.calls[0] as [string, RequestInit]
+    const body = JSON.parse(String(init.body)) as {
+      contents: Array<{ parts: Array<Record<string, unknown>> }>
+    }
+    const parts = body.contents[0]?.parts ?? []
+    expect(parts[0]).toEqual({ inlineData: { mimeType: 'image/jpeg', data: 'AAAA' } })
+    expect(parts[1]).toMatchObject({ fileData: { fileUri: 'https://example.com/a.jpg' } })
   })
 })

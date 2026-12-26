@@ -291,11 +291,16 @@ export function remoteCatalogEntryProblem(entry: McpCatalogEntry): string | null
   }
   if (d.runtime === 'node') {
     if (command !== 'npx') return '远程目录里的 Node 连接器必须通过 npx 安装'
-    const packageArg = d.args.find((a) => a && !a.startsWith('-'))
+    const packageIdx = d.args.findIndex((a) => a && !a.startsWith('-'))
+    const packageArg = packageIdx >= 0 ? d.args[packageIdx] : ''
     if (!packageArg) return 'npx 条目缺少包名'
     if (!packageArg.startsWith(NPM_OFFICIAL_PREFIX)) {
       return `远程目录只允许 @modelcontextprotocol/* 官方包：${packageArg}`
     }
+    // V4-Iter-599：包名之前的 npx 自身选项只允许 -y/--yes；--package/-p/-c/--registry 等
+    // 会替换实际安装/执行的包或改 registry，使官方包名这道白名单形同虚设
+    const badFlag = d.args.slice(0, packageIdx).find((a) => a !== '-y' && a !== '--yes')
+    if (badFlag) return `远程目录的 npx 条目不允许选项：${badFlag}`
     return null
   }
   return '远程目录不允许 binary 类型的连接器'

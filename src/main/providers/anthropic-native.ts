@@ -17,6 +17,7 @@ import {
   NO_REDIRECT,
   assertNoRedirect,
   createStreamTimers,
+  parseImageDataUrl,
   parseRetryAfterMs,
   readSSE
 } from './native-stream'
@@ -110,7 +111,10 @@ function toAnthropicMessages(messages: AdapterChatMessage[]): { system?: unknown
       for (const part of m.content) {
         if (part.type === 'text' && part.text) blocks.push({ type: 'text', text: part.text })
         if (part.type === 'image_url' && part.image_url?.url) {
-          blocks.push({ type: 'image', source: { type: 'url', url: part.image_url.url } })
+          const inline = parseImageDataUrl(part.image_url.url)
+          blocks.push(inline
+            ? { type: 'image', source: { type: 'base64', media_type: inline.mediaType, data: inline.data } }
+            : { type: 'image', source: { type: 'url', url: part.image_url.url } })
         }
       }
     }
