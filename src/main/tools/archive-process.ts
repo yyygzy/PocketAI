@@ -137,9 +137,13 @@ export async function createZip(input: ArchiveCreateInput): Promise<ArchiveCreat
         usedArc.add(f.arcname)
         continue
       }
-      const dot = f.arcname.lastIndexOf('.')
-      const base = dot > 0 ? f.arcname.slice(0, dot) : f.arcname
-      const ext = dot > 0 ? f.arcname.slice(dot) : ''
+      // V4-Iter-607：只在最后一个 '/' 之后的文件名里找扩展名，
+      // 否则父目录含点（a.b/readme）会把重命名拼到目录段上（a_2.b/readme）
+      const slash = f.arcname.lastIndexOf('/')
+      const dot = slash < 0 ? f.arcname.lastIndexOf('.') : f.arcname.lastIndexOf('.', slash)
+      const hasExt = dot > Math.max(slash, 0)
+      const base = hasExt ? f.arcname.slice(0, dot) : f.arcname
+      const ext = hasExt ? f.arcname.slice(dot) : ''
       let n = 2
       while (usedArc.has(`${base}_${n}${ext}`)) n++
       f.arcname = `${base}_${n}${ext}`

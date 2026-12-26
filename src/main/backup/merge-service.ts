@@ -550,9 +550,12 @@ export function mergeTable(
       if (!localRow) {
         // 仅云端有：直接插入
         const vals = columns.map((c) => cloudRow[c] ?? null)
-        insertStmt.run(...vals)
-        inserted++
-        touchedIds?.push(id)
+        // V4-Iter-607：INSERT OR IGNORE 可能因外键/唯一约束静默忽略，
+        // 必须用 changes 判定，否则计数虚高且会把未写入的 id 误送进 touchedIds 清理向量映射
+        if (insertStmt.run(...vals).changes > 0) {
+          inserted++
+          touchedIds?.push(id)
+        }
         continue
       }
 

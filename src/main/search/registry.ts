@@ -79,7 +79,11 @@ export function canonicalUrl(raw: string): string {
 export function normalizeSearchHits(raw: RawSearchHit[], limit: number): SearchHit[] {
   const out: SearchHit[] = []
   const seen = new Set<string>()
+  // V4-Iter-607：上限先钳制，避免 limit <= 0 时先 push 一条再 break 越界返回
+  const cap = Math.floor(limit)
+  if (cap <= 0) return []
   for (const item of raw) {
+    if (out.length >= cap) break
     const title = cut(item.title, MAX_TITLE_CHARS)
     const url = String(item.url ?? '').trim()
     if (!title || !url) continue
@@ -89,7 +93,6 @@ export function normalizeSearchHits(raw: RawSearchHit[], limit: number): SearchH
     seen.add(key)
     // 返回归一化后的 URL（去掉 utm/fbclid/尾斜杠等），引用展示与去重口径一致
     out.push({ title, url: key, snippet: cut(item.snippet, MAX_SNIPPET_CHARS) })
-    if (out.length >= limit) break
   }
   return out
 }

@@ -53,6 +53,16 @@ describe('detectKbConfigChanges — 配置变更判定', () => {
     expect(r.needReindex).toBe(false)
   })
 
+  it('V4-Iter-607：仅显式改 embeddingDim 也需重建，旧库无维度或同维度不提示', () => {
+    expect(detectKbConfigChanges(existing({ embeddingDim: 768 }), { embeddingDim: 1536 })).toEqual({
+      embeddingChanged: true,
+      chunkingChanged: false,
+      needReindex: true
+    })
+    expect(detectKbConfigChanges(existing({ embeddingDim: 768 }), { embeddingDim: 768 }).needReindex).toBe(false)
+    expect(detectKbConfigChanges(existing({ embeddingDim: null }), { embeddingDim: 1536 }).needReindex).toBe(false)
+  })
+
   it('分块大小变更 ⇒ 需重建', () => {
     const r = detectKbConfigChanges(existing(), { chunkSize: 1200 })
     expect(r.chunkingChanged).toBe(true)

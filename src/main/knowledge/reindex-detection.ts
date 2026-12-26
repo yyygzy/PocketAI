@@ -30,8 +30,12 @@ export function detectKbConfigChanges(
     next.embeddingProviderId !== existing.embeddingProviderId
   const modelChanged =
     next.embeddingModel !== undefined && next.embeddingModel !== existing.embeddingModel
+  // V4-Iter-607：显式改 embeddingDim 同样让旧向量按维度分片失效，必须提示重建
+  const dimChanged =
+    next.embeddingDim !== undefined && next.embeddingDim !== existing.embeddingDim
   // 与旧实现一致：旧库还没有向量维度时谈不上"旧向量失配"，不提示
-  const embeddingChanged = existing.embeddingDim !== null && (providerChanged || modelChanged)
+  const embeddingChanged =
+    existing.embeddingDim !== null && (providerChanged || modelChanged || dimChanged)
 
   const chunkingChanged =
     (next.chunkSize !== undefined && next.chunkSize !== existing.chunkSize) ||

@@ -95,4 +95,23 @@ describe('createZip — 不同目录下的同名文件去重命名（V4-Iter-579
     expect(fs.readFileSync(path.join(out, 'a.txt'), 'utf8')).toBe('first')
     expect(fs.readFileSync(path.join(out, 'a_2.txt'), 'utf8')).toBe('second')
   })
+
+  it('V4-Iter-607：父目录含点且文件无扩展名时，去重命名留在原目录（a.b/readme_2）', async () => {
+    const d1 = path.join(root, 'dot-dir1', 'a.b', 'readme')
+    const d2 = path.join(root, 'dot-dir2', 'a.b', 'readme')
+    fs.mkdirSync(path.dirname(d1), { recursive: true })
+    fs.mkdirSync(path.dirname(d2), { recursive: true })
+    fs.writeFileSync(d1, 'first', 'utf8')
+    fs.writeFileSync(d2, 'second', 'utf8')
+    const pack = path.join(root, 'dot-dir.zip')
+    const created = await createZip({ inputs: [path.dirname(d1), path.dirname(d2)], output: pack })
+    expect(created.ok).toBe(true)
+    if (!created.ok) return
+    const out = path.join(root, 'dot-dir-out')
+    const res = await extractZip({ input: pack, outputDir: out })
+    expect(res.ok).toBe(true)
+    expect(fs.readFileSync(path.join(out, 'a.b', 'readme'), 'utf8')).toBe('first')
+    expect(fs.readFileSync(path.join(out, 'a.b', 'readme_2'), 'utf8')).toBe('second')
+    expect(fs.existsSync(path.join(out, 'a_2.b', 'readme'))).toBe(false)
+  })
 })

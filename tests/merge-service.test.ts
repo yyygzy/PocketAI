@@ -214,6 +214,25 @@ describe('mergeTable', () => {
     expect(r.inserted).toBe(0)
     expect(r.updated).toBe(0)
   })
+
+  it('V4-Iter-607：INSERT OR IGNORE 被唯一约束忽略时不计入 inserted / touchedIds', () => {
+    const schema = `
+      CREATE TABLE children (id TEXT PRIMARY KEY, alt TEXT UNIQUE);
+    `
+    const lc = new Database(':memory:')
+    const cc = new Database(':memory:')
+    lc.exec(schema)
+    cc.exec('CREATE TABLE children (id TEXT PRIMARY KEY, alt TEXT)')
+    cc.prepare('INSERT INTO children (id, alt) VALUES (?, ?)').run('c1', 'same')
+    cc.prepare('INSERT INTO children (id, alt) VALUES (?, ?)').run('c2', 'same')
+    // c2 的 alt 与 c1 冲突 ⇒ INSERT OR IGNORE 静默忽略，不应计入 inserted / touchedIds
+    const r = mergeTable(lc, cc, 'children', null, 'cloud', { trackTouched: true })
+    expect(r.inserted).toBe(1)
+    expect(r.touchedIds).toEqual(['c1'])
+    expect(lc.prepare('SELECT id FROM children').all()).toEqual([{ id: 'c1' }])
+    lc.close()
+    cc.close()
+  })
 })
 
 describe('overwriteTable', () => {

@@ -71,6 +71,13 @@ describe('结果归一化', () => {
     expect(hits[1]!.url).toBe('https://b.example.com/?id=1')
   })
 
+  it('V4-Iter-607：limit <= 0 或不足 1 时返回空数组，不越界吐出一条', () => {
+    const raw = [{ title: 'a', url: 'https://a.example.com', snippet: 's' }]
+    expect(normalizeSearchHits(raw, 0)).toEqual([])
+    expect(normalizeSearchHits(raw, -1)).toEqual([])
+    expect(normalizeSearchHits(raw, 0.5)).toEqual([])
+  })
+
   it('canonicalUrl：去 fragment/跟踪参数/尾斜杠，非法 URL 原样返回', () => {
     expect(canonicalUrl('https://a.com/path/?utm_source=x&fbclid=y#top')).toBe('https://a.com/path')
     expect(canonicalUrl('not a url')).toBe('not a url')
