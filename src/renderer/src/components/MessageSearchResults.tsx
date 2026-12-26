@@ -40,7 +40,9 @@ export function relTime(ts: number, t: (k: string, p?: Record<string, string | n
   const d = new Date(ts)
   const now = new Date()
   if (d.toDateString() === now.toDateString()) return t('chat.today')
-  const y = new Date(now.getTime() - 86_400_000)
+  // V4-Iter-605：按本地日历日回退一天，夏令时切换日不能用 86_400_000 毫秒加法
+  const y = new Date(now)
+  y.setDate(y.getDate() - 1)
   if (d.toDateString() === y.toDateString()) return t('chat.yesterday')
   return `${d.getMonth() + 1}/${d.getDate()}`
 }

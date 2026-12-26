@@ -392,6 +392,22 @@ describe('check 检查更新', () => {
     }
   })
 
+  it('V4-Iter-605：tag_name 带首尾空格先 trim 再去 v，newVersion 不留 v 前缀', async () => {
+    goPackaged()
+    const real = Object.getOwnPropertyDescriptor(process, 'platform')!
+    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
+    mocks.isPortable = true
+    mocks.releaseTag = ' v9.9.9 '
+    try {
+      const r = await updateManager.check()
+      expect(r).toEqual({ ok: true })
+      expect(updateManager.getStatusSnapshot().status).toBe('available')
+      expect(updateManager.getStatusSnapshot().newVersion).toBe('9.9.9')
+    } finally {
+      Object.defineProperty(process, 'platform', real)
+    }
+  })
+
   it('便携版 available → 下载 Release 资产、校验 SHA-256 后进入 downloaded', async () => {
     goPackaged()
     const real = Object.getOwnPropertyDescriptor(process, 'platform')!

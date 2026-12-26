@@ -51,6 +51,15 @@ describe('createEncryptionFlagSyncer', () => {
     expect(setDbEncrypted, '失败侧不许把副本写成 false（那等于宣布"数据是明文"）').not.toHaveBeenCalled()
   })
 
+  it('V4-Iter-605：IPC reject 时也要收尾 pending 并落「读不到」，不留「正在确认」', async () => {
+    stubPocketai({ getEncryptionStatus: () => Promise.reject(new Error('ipc dead')) })
+    await expect(createEncryptionFlagSyncer(deps)()).resolves.toBeUndefined()
+    expect(setEncPending).toHaveBeenLastCalledWith(false)
+    expect(setEncKnown).toHaveBeenLastCalledWith(false)
+    expect(setEncReadErr).toHaveBeenCalledWith(expect.stringContaining('ipc dead'))
+    expect(setDbEncrypted).not.toHaveBeenCalled()
+  })
+
   it('在飞那一段：pending 先立、known 还没立（§343 的"正在确认"就靠这两个值）', async () => {
     let release: ((v: unknown) => void) | null = null
     stubPocketai({ getEncryptionStatus: () => new Promise((resolve) => { release = resolve }) })

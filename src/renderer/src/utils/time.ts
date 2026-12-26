@@ -30,7 +30,9 @@ export function daySeparatorLabel(
   const d = new Date(ts)
   const today = new Date(now)
   if (d.toDateString() === today.toDateString()) return t('chat.dateSepToday')
-  const yesterday = new Date(now - 86_400_000)
+  // V4-Iter-605：按本地日历日回退一天，夏令时切换日不能用 86_400_000 毫秒加法
+  const yesterday = new Date(now)
+  yesterday.setDate(yesterday.getDate() - 1)
   if (d.toDateString() === yesterday.toDateString()) return t('chat.dateSepYesterday')
   return t('chat.dateSepDate', { m: d.getMonth() + 1, d: d.getDate() })
 }

@@ -126,8 +126,10 @@ export function nextWeekdayAt(
   atMinute = DEFAULT_PRESET_MINUTE
 ): number {
   const d = atLocalTime(new Date(now), atMinute)
+  // V4-Iter-605：weekday 是 1..7（周一=1、周日=7），getDay() 是 0..6（周日=0）
+  const target = weekday % 7
   const day = d.getDay()
-  const offset = day === weekday ? (d.getTime() <= now.getTime() ? 7 : 0) : ((7 + weekday - day) % 7)
+  const offset = day === target ? (d.getTime() <= now.getTime() ? 7 : 0) : ((7 + target - day) % 7)
   d.setDate(d.getDate() + offset)
   return d.getTime()
 }

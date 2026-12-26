@@ -33,7 +33,18 @@ export function createEncryptionFlagSyncer(deps: EncryptionFlagDeps): () => Prom
   return async () => {
     const my = ++gen
     deps.setEncPending(true)
-    const s = await window.pocketai.getEncryptionStatus()
+    let s: EncryptionStatus
+    try {
+      s = await window.pocketai.getEncryptionStatus()
+    } catch (e) {
+      // V4-Iter-605：IPC reject 也必须收尾 pending 并落「读不到」，否则遮罩永远停在「正在确认」
+      if (my !== gen) return
+      deps.setEncPending(false)
+      deps.setEncKnown(false)
+      deps.setEncReadErr(errText(e, deps.t('common.unknownError')))
+      logIpcError('lock-flags.getEncryptionStatus', e)
+      return
+    }
     // 期间又按了一次锁屏事件 ⇒ 这一发是旧读数，pending 由最新那发自己收尾
     if (my !== gen) return
     deps.setEncPending(false)

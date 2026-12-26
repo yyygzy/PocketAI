@@ -81,7 +81,9 @@ async function fetchLatestRelease(): Promise<{ version: string; url: string }> {
   })
   if (res.status !== 200) throw new Error(`GitHub API HTTP ${res.status}`)
   const data = JSON.parse(res.body.toString()) as GitHubReleaseApi
-  const version = String(data.tag_name ?? '').replace(/^v/i, '').trim()
+  // V4-Iter-605：先 trim 再去 v，否则带空格的 tag（' v9.9.9 '）留下 v 前缀，
+  // 污染 newVersion 并使便携版资产查找（Moxia-9.9.9-...）失配
+  const version = String(data.tag_name ?? '').trim().replace(/^v/i, '')
   if (!version) throw new Error('GitHub API 返回格式异常')
   const url = String(data.html_url ?? '').trim() || RELEASES_PAGE_URL
   return { version, url }

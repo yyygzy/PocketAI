@@ -136,6 +136,19 @@ describe('nextWeekdayAt / nextWeekdayAnyAt', () => {
     expect(r.getHours()).toBe(20)
     expect(r.getMinutes()).toBe(30)
   })
+  it('V4-Iter-605：weekday=7（周日）按 1..7 口径，周日已过 09:00 不顺延回当天过去时刻', () => {
+    // 2026-10-04 是周日
+    const after = new Date(2026, 9, 4, 10, 0, 0)
+    const r1 = new Date(nextWeekdayAt(after, 7, 9 * 60))
+    expect(r1.getDay()).toBe(0)
+    expect(r1.getDate()).toBe(11)
+    expect(r1.getTime()).toBeGreaterThan(after.getTime())
+    expect(new Date(nextWeekdayAnyAt(after, [7], 9 * 60)).getDate()).toBe(11)
+    const before = new Date(2026, 9, 4, 8, 0, 0)
+    const r2 = new Date(nextWeekdayAt(before, 7, 9 * 60))
+    expect(r2.getDay()).toBe(0)
+    expect(r2.getDate()).toBe(4)
+  })
   it('多选星期取最近的那个（周五晚上勾周三+周五，下一次应在下周三之前的周三）', () => {
     // 2026-10-02 是周五，21:00 已过当天 20:30 ⇒ 候选是 10/7(三) 与 10/9(五)，取 10/7
     const fri = new Date(2026, 9, 2, 21, 0, 0)
