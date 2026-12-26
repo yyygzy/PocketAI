@@ -90,6 +90,15 @@ describe('restoreMaskedMap — MCP env/headers 按 key 回填', () => {
     expect(restoreMaskedMap(null, existing)).toEqual({})
     expect(maskSecretMap(undefined)).toEqual({})
   })
+
+  it('V4-Iter-611：__proto__ / constructor 键不丢键、不把 Object 构造函数当原值回填', () => {
+    const protoEnv = JSON.parse('{"__proto__":"sk-AbCdEfGhIjKlMn"}') as Record<string, string>
+    const masked = maskSecretMap(protoEnv)
+    expect(Object.prototype.hasOwnProperty.call(masked, '__proto__')).toBe(true)
+    expect(masked['__proto__']).toBe('••••KlMn')
+    expect(restoreMaskedMap(masked, protoEnv)['__proto__']).toBe('sk-AbCdEfGhIjKlMn')
+    expect(restoreMaskedMap({ constructor: SECRET_MASK_PREFIX }, {})).toEqual({})
+  })
 })
 
 describe('looksLikeSecret — 导出侧值形态识别', () => {

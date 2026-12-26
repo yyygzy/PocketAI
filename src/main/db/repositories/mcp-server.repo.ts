@@ -335,7 +335,7 @@ export const mcpServerRepo = {
     snapshot: Record<string, { env: Record<string, string>; headers: Record<string, string> }>
     undecryptable: string[]
   } {
-    const snapshot: Record<string, { env: Record<string, string>; headers: Record<string, string> }> = {}
+    const snapshot = Object.create(null) as Record<string, { env: Record<string, string>; headers: Record<string, string> }>
     const undecryptable: string[] = []
     const rows = dbService
       .getHandle()

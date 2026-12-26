@@ -273,7 +273,8 @@ export const providerRepo = {
    * 所以把它们单列进 undecryptable（跳过重写、保持原密文，交给调用方如实上报），与「真没配密钥」分两栏。
    */
   exportAllApiKeys(): { snapshot: Record<string, string[]>; undecryptable: string[] } {
-    const snapshot: Record<string, string[]> = {}
+    // V4-Iter-611：provider id 允许任意字符串，'__proto__' 用普通对象会丢行、主密码轮换后永久解不开
+    const snapshot = Object.create(null) as Record<string, string[]>
     const undecryptable: string[] = []
     const rows = dbService
       .getHandle()

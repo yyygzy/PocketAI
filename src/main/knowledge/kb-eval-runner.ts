@@ -127,9 +127,11 @@ export async function runKbEvalSet(input: RunKbEvalInput): Promise<KbEvalRunResu
   if (stale.length > 0) warnings.push(`有 ${stale.length} 个期望目标引用的文档已不存在，指标是在坏卷子上算的`)
 
   const queryOf = new Map(set.cases.map((c) => [c.id, c.query]))
-  const hitsOf: Record<string, RankedHit[]> = {}
-  const latencyOf: Record<string, number> = {}
-  const returnedOf: Record<string, KbEvalRunResult['rows'][number]['returned']> = {}
+  // V4-Iter-611：caseId 允许任意字符串，用无原型对象承载，避免 '__proto__' 触发原型 setter
+  // 丢失键并把 hits/returned 挂到原型上串到 id 为 '0'/'length' 的其他用例
+  const hitsOf = Object.create(null) as Record<string, RankedHit[]>
+  const latencyOf = Object.create(null) as Record<string, number>
+  const returnedOf = Object.create(null) as Record<string, KbEvalRunResult['rows'][number]['returned']>
   const t0 = performance.now()
   for (const c of set.cases) {
     const tCase = performance.now()

@@ -196,6 +196,29 @@ describe('逐条跑真检索并算指标', () => {
     expect(r.warnings.some((w) => w.includes('没有配置 Embedding'))).toBe(true)
     expect(r.metrics.recallAtK).toBe(1)
   })
+
+  it('V4-Iter-611：caseId 为 __proto__ 与 0 时结果仍各自独立、类型契约不损坏', async () => {
+    const file = writeSet({
+      version: 1,
+      kbId: 'kbE',
+      name: '原型键卷子',
+      cases: [
+        { id: '__proto__', query: '退款额', expected: [{ docId: DOC_X }] },
+        { id: '0', query: '退款额', expected: [{ docId: DOC_Y, seq: 0 }] }
+      ]
+    })
+    const r = await runKbEvalSet({ kbId: 'kbE', filePath: file, k: 2 })
+    expect(r.rows.map((x) => x.caseId)).toEqual(['__proto__', '0'])
+    for (const row of r.rows) {
+      expect(typeof row.latencyMs).toBe('number')
+      expect(row.returned.length).toBeGreaterThan(0)
+      expect(row.returned[0]).toHaveProperty('title')
+      expect(row.returned[0]).not.toHaveProperty('docTitle')
+    }
+    expect(r.rows[0]!.recallAtK).toBe(1)
+    expect(r.rows[1]!.recallAtK).toBe(1)
+    expect(r.rows[0]!.returned).toEqual(r.rows[1]!.returned)
+  })
 })
 
 describe('坏卷子与错库要当场拒绝', () => {

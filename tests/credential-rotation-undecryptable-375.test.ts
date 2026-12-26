@@ -71,6 +71,13 @@ describe('providerRepo.exportAllApiKeys — 解不开的行分栏（§375）', (
     expect(snapshot).toEqual({})
     expect(undecryptable).toEqual([])
   })
+
+  it('V4-Iter-611：id 为 __proto__ 的行也进 snapshot（主密码轮换不丢凭据）', () => {
+    providerRows = [{ id: '__proto__', api_key_encrypted: encryptApiKeys(['sk-x']) }]
+    const { snapshot } = providerRepo.exportAllApiKeys()
+    expect(Object.prototype.hasOwnProperty.call(snapshot, '__proto__')).toBe(true)
+    expect(snapshot['__proto__']).toEqual(['sk-x'])
+  })
 })
 
 describe('mcpServerRepo.exportAllSecrets — 解不开的行分栏（§375）', () => {
@@ -84,5 +91,12 @@ describe('mcpServerRepo.exportAllSecrets — 解不开的行分栏（§375）', 
     const { snapshot, undecryptable } = mcpServerRepo.exportAllSecrets()
     expect(snapshot).toEqual({ 's-good': { env: { API_KEY: 'k' }, headers: {} } })
     expect(undecryptable.sort()).toEqual(['s-broken-env', 's-broken-hdr'])
+  })
+
+  it('V4-Iter-611：id 为 __proto__ 的 MCP 行也进 snapshot', () => {
+    mcpRows = [{ id: '__proto__', env: encryptSecretMap({ API_KEY: 'k' }), headers: '' }]
+    const { snapshot } = mcpServerRepo.exportAllSecrets()
+    expect(Object.prototype.hasOwnProperty.call(snapshot, '__proto__')).toBe(true)
+    expect(snapshot['__proto__']?.env).toEqual({ API_KEY: 'k' })
   })
 })

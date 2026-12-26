@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parseMcpServersJson, inferMcpRuntime } from '../src/shared/mcp-import'
+import { parseMcpServersJson, inferMcpRuntime, stripMcpSecrets } from '../src/shared/mcp-import'
 import { INTERPRETER_REF_KEY, PORTABLE_EXPORT_COMMAND } from '../src/shared/mcp-export'
 
 describe('mcp-import', () => {
@@ -182,5 +182,17 @@ describe('mcp-import', () => {
       expect(r.items[0]!.draft?.interpreterRef).toBeUndefined()
       expect(r.items[0]!.warning).toContain(INTERPRETER_REF_KEY)
     })
+  })
+
+  it('V4-Iter-611：stripMcpSecrets 保留自有 __proto__ 键（非凭据原样、凭据置空并计入 clearedKeys）', () => {
+    const plain = JSON.parse('{"__proto__":"plain","API_KEY":"sk-1234"}') as Record<string, string>
+    const r1 = stripMcpSecrets('srv', plain, {})
+    expect(Object.prototype.hasOwnProperty.call(r1.env, '__proto__')).toBe(true)
+    expect(r1.env['__proto__']).toBe('plain')
+    expect(r1.clearedKeys).toEqual(['srv>API_KEY'])
+    const secret = JSON.parse('{"__proto__":"sk-AbCdEfGhIjKlMn"}') as Record<string, string>
+    const r2 = stripMcpSecrets('srv', secret, {})
+    expect(r2.env['__proto__']).toBe('')
+    expect(r2.clearedKeys).toEqual(['srv>__proto__'])
   })
 })

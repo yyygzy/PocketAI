@@ -32,7 +32,8 @@ export function isMaskedSecret(value: unknown): boolean {
 
 /** 映射整体掩码（env / headers） */
 export function maskSecretMap(map: Record<string, string> | null | undefined): Record<string, string> {
-  const out: Record<string, string> = {}
+  // V4-Iter-611：env/headers 键允许任意字符串，普通对象的 '__proto__' setter 会静默丢键
+  const out = Object.create(null) as Record<string, string>
   for (const [k, v] of Object.entries(map ?? {})) out[k] = maskSecret(v)
   return out
 }
@@ -45,10 +46,11 @@ export function restoreMaskedMap(
   incoming: Record<string, string> | null | undefined,
   existing: Record<string, string> | null | undefined
 ): Record<string, string> {
-  const out: Record<string, string> = {}
+  const out = Object.create(null) as Record<string, string>
   for (const [k, v] of Object.entries(incoming ?? {})) {
     if (isMaskedSecret(v)) {
-      const prev = (existing ?? {})[k]
+      // V4-Iter-611：只用自有键查原值，否则 'constructor' 等原型键会命中 Object 构造函数
+      const prev = Object.prototype.hasOwnProperty.call(existing ?? {}, k) ? existing![k] : undefined
       if (prev) out[k] = prev
     } else {
       out[k] = v

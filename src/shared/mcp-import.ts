@@ -221,7 +221,8 @@ export function stripMcpSecrets(
 ): McpSecretStrip {
   const clearedKeys: string[] = []
   const walk = (rec: Record<string, string>): Record<string, string> => {
-    const out: Record<string, string> = {}
+    // V4-Iter-611：导入 JSON 可含自有 '__proto__' 键，普通对象会静默丢键、clearedKeys 与实际不符
+    const out = Object.create(null) as Record<string, string>
     for (const [k, v] of Object.entries(rec)) {
       if (isSecretEntry(k, v) || String(v) === REDACTED_PLACEHOLDER) {
         out[k] = ''
