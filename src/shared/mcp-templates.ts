@@ -191,9 +191,19 @@ const TEMPLATES: McpTemplate[] = [
 /** 场景分组固定展示顺序 */
 export const MCP_TEMPLATE_CATEGORIES = ['web', 'file', 'think', 'auto'] as const
 
-/** 读取全部内置模板（返回拷贝，防调用方误改常量） */
+/** 读取全部内置模板（返回拷贝，防调用方误改常量；嵌套数组/对象一并复制） */
 export function listMcpTemplates(): McpTemplate[] {
-  return TEMPLATES.map((t) => ({ ...t, draft: { ...t.draft } }))
+  return TEMPLATES.map((t) => ({
+    ...t,
+    ...(t.placeholders ? { placeholders: t.placeholders.map((p) => ({ ...p })) } : {}),
+    draft: {
+      ...t.draft,
+      ...(t.draft.args ? { args: [...t.draft.args] } : {}),
+      ...(t.draft.env ? { env: { ...t.draft.env } } : {}),
+      ...(t.draft.headers ? { headers: { ...t.draft.headers } } : {}),
+      ...(t.draft.pythonPackages ? { pythonPackages: [...t.draft.pythonPackages] } : {})
+    }
+  }))
 }
 
 export interface McpTemplateInstance {

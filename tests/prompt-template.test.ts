@@ -90,4 +90,10 @@ describe('renderPrompt — 模板变量渲染', () => {
     expect(out).toContain('偏好简洁')
     expect(out.endsWith('偏好简洁')).toBe(true)
   })
+
+  it('V4-Iter-601：占位符带空白（{{ skills }} / {{ memory }}）时只替换一次，不重复追加', () => {
+    expect(renderPrompt('技能：{{ skills }}', { skills: 'S' })).toBe('技能：S')
+    expect(renderPrompt('记忆：{{ memory }}', { memory: 'P' })).toBe('记忆：P')
+    expect(renderPrompt('{{ skills }}\n{{ memory }}', { skills: 'S', memory: 'P' })).toBe('S\nP')
+  })
 })

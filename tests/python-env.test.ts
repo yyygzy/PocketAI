@@ -52,6 +52,9 @@ vi.mock('../src/main/python-runtime', () => ({ currentPlatformKey: () => 'win32-
 vi.mock('../src/main/logger', () => ({
   createLogger: () => ({ info: () => {}, warn: () => {}, debug: () => {}, error: () => {} })
 }))
+vi.mock('../src/main/db/repositories/app-config.repo', () => ({
+  appConfigRepo: { get: () => null, set: () => {} }
+}))
 
 import {
   rewriteVenvHomeText,
@@ -279,6 +282,42 @@ describe('getEnvState — portable Python 代际比对', () => {
     h.versions.set(h.basePython, '3.12.14')
     h.versions.set(venvExe(), '3.12.13')
     expect((await pythonEnvService.getEnvState(record())).status).toBe('stale')
+  })
+
+  it('V4-Iter-601：便携运行时升级后 installForServer 重建 venv 并写回新版本，最终 ready', async () => {
+    writeMarker('3.12.13')
+    h.versions.set(h.basePython, '3.12.14')
+    h.versions.set(venvExe(), '3.12.13')
+    let venvRebuilt = false
+    h.setSpawn((cmd, args) => {
+      const proc = new EventEmitter()
+      const stdout = new EventEmitter()
+      const stderr = new EventEmitter()
+      Object.assign(proc, { stdout, stderr })
+      process.nextTick(() => {
+        if (args.includes('-m') && args.includes('venv')) {
+          venvRebuilt = true
+          // 真 venv 会重建 Scripts/python.exe；假 spawn 需补上，供后续 probeVersion 使用
+          fs.mkdirSync(path.dirname(venvExe()), { recursive: true })
+          fs.writeFileSync(venvExe(), '')
+          fs.writeFileSync(path.join(venvDir(id), 'pyvenv.cfg'), `home = ${path.dirname(h.basePython)}\n`)
+          h.versions.set(venvExe(), '3.12.14')
+        }
+        if (args.includes('--version')) {
+          stdout.emit('data', Buffer.from(`Python ${h.versions.get(cmd) ?? '3.12.14'}\n`))
+        }
+        proc.emit('close', 0)
+      })
+      return proc
+    })
+    const state = await pythonEnvService.installForServer(record())
+    expect(venvRebuilt).toBe(true)
+    expect(state.status).toBe('ready')
+    const marker = JSON.parse(
+      fs.readFileSync(path.join(venvDir(id), 'pai-marker.json'), 'utf8')
+    ) as { pythonVersion: string }
+    expect(marker.pythonVersion).toBe('3.12.14')
+    expect((await pythonEnvService.getEnvState(record())).status).toBe('ready')
   })
 })
 

@@ -618,6 +618,9 @@ class PythonEnvService extends EventEmitter {
       const cfgHome = exe ? readVenvHome(id) : null
       const prevMarker = exe ? readMarker(id) : null
       const expectedHome = path.dirname(basePython)
+      // V4-Iter-601：portable 同平台升级后 basePython 路径不变、--copies venv 仍自报旧版本；
+      // 必须比对当前 base 版本，否则复用旧 venv 并把旧版本写回 marker，getEnvState 永远判 stale
+      const baseVersion = portable ? await probeVersion(basePython) : null
       const platformOk = prevMarker !== null && prevMarker.platform === currentPlatformKey()
       const baseOk =
         prevMarker !== null &&
@@ -633,7 +636,11 @@ class PythonEnvService extends EventEmitter {
         baseOk &&
         cfgUsable &&
         prevMarker !== null &&
-        prevMarker.requirementsHash === hashRequirements(requirements)
+        prevMarker.requirementsHash === hashRequirements(requirements) &&
+        (!portable ||
+          (baseVersion !== null &&
+            exeVersion === baseVersion &&
+            prevMarker.pythonVersion === baseVersion))
 
       if (!venvUsable) {
         emit('venv', { message: '正在创建独立虚拟环境…' })

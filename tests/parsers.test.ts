@@ -5,7 +5,7 @@
 //
 // 策略：纯函数，直接导入测试。
 import { describe, it, expect } from 'vitest'
-import { decodeTextWithNotice, detectSourceType, isProbablyBinary } from '../src/main/knowledge/parsers'
+import { decodeTextWithNotice, detectSourceType, isProbablyBinary, parseDocumentBytes } from '../src/main/knowledge/parsers'
 
 describe('detectSourceType — 源类型推断', () => {
   it('http:// URL → url', () => {
@@ -118,5 +118,15 @@ describe('decodeTextWithNotice — 非 UTF-8 文本的兜底解码', () => {
   it('二进制（GB18030 也解不出）→ 保持 UTF-8 原样，不谎报「按 GB18030 解码」', () => {
     const r = decodeTextWithNotice(Buffer.alloc(200, 0xff))
     expect(r.notice).toBeUndefined()
+  })
+
+  it('V4-Iter-601：纯 GB18030 中文 txt 不被误判为二进制，入库/附件链路走兜底解码；真二进制仍拒绝', async () => {
+    // 「中文测试」的 GBK 编码：D6D0 CEC4 B2E2 CAD4
+    const gb = Buffer.from([0xd6, 0xd0, 0xce, 0xc4, 0xb2, 0xe2, 0xca, 0xd4])
+    expect(isProbablyBinary(gb)).toBe(false)
+    const r = await parseDocumentBytes('gbk.txt', gb)
+    expect(r.text).toBe('中文测试')
+    expect(r.notice).toContain('GB18030')
+    await expect(parseDocumentBytes('bin.txt', Buffer.alloc(200, 0xff))).rejects.toThrow(/不像 UTF-8 纯文本/)
   })
 })

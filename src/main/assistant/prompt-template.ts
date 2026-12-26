@@ -41,11 +41,12 @@ export function renderPrompt(template: string, ctx: PromptContext = {}): string 
 
   let result = rendered
   // 兜底：助手启用了技能但模板没写 {{skills}}，自动追加到末尾，保证技能生效
-  if (ctx.skills && ctx.skills.trim() && !template.includes('{{skills')) {
+  // V4-Iter-601：占位符替换允许 {{ skills }} 带空白，兜底判断也必须用同源正则，否则重复注入
+  if (ctx.skills && ctx.skills.trim() && !/\{\{\s*skills\s*\}\}/.test(template)) {
     result = result.trimEnd() + '\n\n' + ctx.skills
   }
   // 兜底：有用户记忆但模板没写 {{memory}}，自动追加到末尾
-  if (ctx.memory && ctx.memory.trim() && !template.includes('{{memory')) {
+  if (ctx.memory && ctx.memory.trim() && !/\{\{\s*memory\s*\}\}/.test(template)) {
     result = result.trimEnd() + '\n\n' + ctx.memory
   }
   return result

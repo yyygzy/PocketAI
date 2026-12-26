@@ -63,7 +63,9 @@ export function isProbablyBinary(bytes: Uint8Array): boolean {
   let nul = 0
   for (const b of sample) if (b === 0) nul++
   if (nul / sample.length > 0.005) return true
-  const text = Buffer.from(sample).toString('utf8')
+  // V4-Iter-601：先按 UTF-8 解码并回落 GB18030，再用「解码后」的替换字符占比判二进制。
+  // 旧实现直接按 UTF-8 判，纯 GB18030 中文文本几乎全是 U+FFFD，会在 GB18030 兜底前被误拒。
+  const { text } = decodeTextWithNotice(sample)
   let bad = 0
   for (const ch of text) if (ch === '\uFFFD') bad++
   // 取样尾部可能切断多字节字符（只丢出 1 个替换字符），所以用比例判断

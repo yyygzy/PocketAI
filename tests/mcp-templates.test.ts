@@ -120,4 +120,19 @@ describe('instantiateMcpTemplate', () => {
     const b = listMcpTemplates()
     expect(b[0]!.draft.name).not.toBe('tampered')
   })
+
+  it('V4-Iter-601：嵌套数组与对象也是拷贝，修改不影响内置模板常量', () => {
+    const a = listMcpTemplates()
+    const fs = a.find((t) => t.id === 'filesystem')!
+    fs.draft.args!.push('--tampered')
+    fs.placeholders![0]!.key = 'tampered'
+    const sqlite = a.find((t) => t.id === 'sqlite')!
+    sqlite.draft.pythonPackages!.push('tampered')
+    sqlite.draft.env!['TAMPERED'] = '1'
+    const b = listMcpTemplates()
+    expect(b.find((t) => t.id === 'filesystem')!.draft.args).not.toContain('--tampered')
+    expect(b.find((t) => t.id === 'filesystem')!.placeholders![0]!.key).not.toBe('tampered')
+    expect(b.find((t) => t.id === 'sqlite')!.draft.pythonPackages).not.toContain('tampered')
+    expect(b.find((t) => t.id === 'sqlite')!.draft.env!['TAMPERED']).toBeUndefined()
+  })
 })
