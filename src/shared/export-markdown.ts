@@ -39,7 +39,14 @@ const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i
  * 超长裁到 {@link EXPORT_FILE_NAME_MAX} 且保住扩展名（200 字以上的标题不再撑破入参闸）。
  */
 export function safeFileName(name: string): string {
-  const cleaned = name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/^\.+|\.+$/g, '').trim()
+  // V4-Iter-603：trim 与剥首尾点需交替执行至稳定，否则 '  .hidden  ' 的首空格挡住剥点、
+  // 'report.  ' 的尾空格会让尾点暴露出来（Windows 禁止尾点文件名）
+  let cleaned = name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
+  while (true) {
+    const next = cleaned.trim().replace(/^\.+|\.+$/g, '')
+    if (next === cleaned) break
+    cleaned = next
+  }
   // 替换后只剩下划线（如 '///' → '___'）同样视为无有效文件名
   if (cleaned === '' || /^_+$/.test(cleaned)) return 'conversation'
   const dot = cleaned.lastIndexOf('.')

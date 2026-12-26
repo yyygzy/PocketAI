@@ -51,6 +51,7 @@ export function parseMultiQueries(
   text: string,
   max = MAX_MULTI_QUERIES
 ): string[] {
+  if (max <= 0) return []
   const seen = new Set<string>()
   const out: string[] = []
   for (const raw of String(text ?? '').split('\n')) {

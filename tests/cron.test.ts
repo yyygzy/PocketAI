@@ -34,7 +34,8 @@ describe('parseCronExpression', () => {
     expect([...s!.nearestWeekdays]).toEqual([15])
     expect([...s!.daysOfMonth]).toEqual([])
     expect([...s!.daysOfWeek]).toEqual([1]) // 5#1 不进普通集合
-    expect(s!.nthWeekdays.get(5)).toBe(1)
+    // V4-Iter-603：nthWeekdays 支持同一星期几多个 # 项，故值为数组
+    expect(s!.nthWeekdays.get(5)).toEqual([1])
   })
 
   it('非法扩展：星期上的 L/W、日上的 #、# 超出 1..5、nW 越界一律拒绝', () => {
@@ -130,6 +131,17 @@ describe('nextCronFireAt', () => {
     it('n#m：5#1＝第一个周五（2026-07-03）、1#3＝第三个周一（2026-07-20）', () => {
       expect(nextCronFireAt('0 9 * * 5#1', at(2026, 7, 1, 9, 1))).toBe(at(2026, 7, 3, 9, 0))
       expect(nextCronFireAt('0 9 * * 1#3', at(2026, 7, 1, 9, 1))).toBe(at(2026, 7, 20, 9, 0))
+    })
+
+    it('V4-Iter-603：同一星期几多个 # 项（1#1,1#3）全部保留并依次触发', () => {
+      const s = parseCronExpression('0 9 * * 1#1,1#3')
+      expect(s!.nthWeekdays.get(1)).toEqual([1, 3])
+      expect(nextCronFireAt('0 9 * * 1#1,1#3', at(2026, 7, 1, 9, 1))).toBe(at(2026, 7, 6, 9, 0))
+      expect(nextCronFireAt('0 9 * * 1#1,1#3', at(2026, 7, 6, 9, 1))).toBe(at(2026, 7, 20, 9, 0))
+    })
+
+    it('V4-Iter-603：31W 在短月份钳制到月末再取最近工作日（2026-02-28 周六 ⇒ 02-27）', () => {
+      expect(nextCronFireAt('0 9 31W * *', at(2026, 2, 1, 0, 0))).toBe(at(2026, 2, 27, 9, 0))
     })
 
     it('扩展与普通日号并存时按「或」：L 与 5 号都触发，取更早的 5 号', () => {

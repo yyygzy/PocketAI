@@ -185,6 +185,12 @@ describe('usage / 文件名工具', () => {
     expect(safeFileName('///')).toBe('conversation')
   })
 
+  it('V4-Iter-603：首尾空格与点交替出现时彻底剥净（不留隐藏点 / Windows 尾点）', () => {
+    expect(safeFileName('  .hidden  ')).toBe('hidden')
+    expect(safeFileName('report.  ')).toBe('report')
+    expect(safeFileName('  ..draft..  ')).toBe('draft')
+  })
+
   // §330：两类曾经没人管的文件名——长标题会把整批导出挡死（批量通道的 name 上限是整条数组级校验），
   // Windows 保留名压根写不出来（落盘失败只汇成一句「N 个失败」）
   it('safeFileName 认 Windows 保留名（带扩展名也算），非保留名不误伤', () => {

@@ -40,8 +40,8 @@ export interface CronSchedule {
   lastWeekdayOfMonth: boolean
   /** Vixie 扩展：日字段 nW＝离当月 n 号最近的工作日 */
   nearestWeekdays: Set<number>
-  /** Vixie 扩展：星期字段 n#m＝当月第 m 个星期 n（映射：星期→第几个） */
-  nthWeekdays: Map<number, number>
+  /** Vixie 扩展：星期字段 n#m＝当月第 m 个星期 n（映射：星期→第几个列表） */
+  nthWeekdays: Map<number, number[]>
 }
 
 /**
@@ -126,9 +126,9 @@ function parseDayField(raw: string): {
  * 解析星期字段：拆出 n#m 扩展 token（当月第 m 个星期 n），其余交给普通解析器。
  * 星期的 7 归一到 0 在调用方统一做（含 nthWeekdays 的 key）。
  */
-function parseDowField(raw: string): { values: Set<number>; nth: Map<number, number> } | null {
+function parseDowField(raw: string): { values: Set<number>; nth: Map<number, number[]> } | null {
   const ordinary: string[] = []
-  const nth = new Map<number, number>()
+  const nth = new Map<number, number[]>()
   const range = FIELD_RANGES[4]! // 星期：0..7
   for (const item of raw.split(',')) {
     if (!item) return null
@@ -137,7 +137,11 @@ function parseDowField(raw: string): { values: Set<number>; nth: Map<number, num
       const dow = Number(m[1])
       const which = Number(m[2])
       if (dow < range.min || dow > range.max || which < 1 || which > 5) return null
-      nth.set(dow === 7 ? 0 : dow, which)
+      const key = dow === 7 ? 0 : dow
+      // V4-Iter-603：同一星期几可有多个 # 项（如 1#1,1#3），不能互相覆盖
+      const list = nth.get(key) ?? []
+      list.push(which)
+      nth.set(key, list)
     } else {
       ordinary.push(item)
     }
@@ -197,6 +201,8 @@ function lastDayOfMonth(date: Date): number {
 /** 离当月 n 号最近的工作日：周六取前一工作日、周日取后一工作日，越界则反向取 */
 function nearestWeekdayOfMonth(date: Date, day: number): number {
   const last = lastDayOfMonth(date)
+  // V4-Iter-603：钳制到当月天数，否则 31W 在 2 月会溢出到下月算星期，导致整月静默跳过
+  day = Math.min(day, last)
   const target = new Date(date.getFullYear(), date.getMonth(), day)
   const dow = target.getDay()
   if (dow === 6) {
@@ -236,11 +242,11 @@ function domMatches(schedule: CronSchedule, date: Date): boolean {
 /** 星期字段是否匹配（含 n#m 扩展：当月第 m 个星期 n） */
 function dowMatches(schedule: CronSchedule, date: Date): boolean {
   if (schedule.daysOfWeek.has(date.getDay())) return true
-  for (const [dow, nth] of schedule.nthWeekdays) {
+  for (const [dow, whiches] of schedule.nthWeekdays) {
     if (date.getDay() !== dow) continue
     // 同星期几的日期相差 7 天：第 m 个 = 首个日期 + (m-1)*7
     const first = 1 + ((dow - new Date(date.getFullYear(), date.getMonth(), 1).getDay() + 7) % 7)
-    if (date.getDate() === first + (nth - 1) * 7) return true
+    if (whiches.some((nth) => date.getDate() === first + (nth - 1) * 7)) return true
   }
   return false
 }

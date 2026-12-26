@@ -81,6 +81,11 @@ describe('parseMultiQueries — LLM 输出解析', () => {
     expect(parseMultiQueries(null as unknown as string)).toEqual([])
     expect(parseMultiQueries(undefined as unknown as string)).toEqual([])
   })
+
+  it('V4-Iter-603：max <= 0 时不返回任何变体（禁用多路改写）', () => {
+    expect(parseMultiQueries('查询A\n查询B', 0)).toEqual([])
+    expect(parseMultiQueries('查询A', -1)).toEqual([])
+  })
 })
 
 describe('generateMultiQueries 调用与超时降级', () => {
