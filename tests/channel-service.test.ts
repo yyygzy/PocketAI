@@ -243,6 +243,15 @@ describe('loadConvMap / saveConvMap — KV 会话映射收口', () => {
     expect(mocks.kv.get(convMapKey('telegram'))).toBe('{"chat1":"conv-x","chat2":"conv-y"}')
   })
 
+  it('V4-Iter-609：过滤原型链派生与非字符串值，杜绝 __proto__/constructor 混入', () => {
+    mocks.kv.set(convMapKey('telegram'), '{"__proto__":{"x":1},"c1":123,"c2":"conv-ok"}')
+    const map = loadConvMap('telegram')
+    expect(map).toEqual({ c2: 'conv-ok' })
+    expect(Object.getPrototypeOf(map)).toBeNull()
+    expect(map['__proto__']).toBeUndefined()
+    expect(map['constructor']).toBeUndefined()
+  })
+
   it('saveConvMap 覆盖旧值', () => {
     saveConvMap('telegram', { a: '1' })
     saveConvMap('telegram', { b: '2' })

@@ -221,6 +221,22 @@ describe('mcpServerRepo.save 的 none 模式闸门', () => {
 })
 
 describe('不受闸门影响的既有通路', () => {
+  it('V4-Iter-609：partial 保存省略 interpreterRef 时沿用旧便携绑定，显式 custom 才改回', () => {
+    const first = mcpServerRepo.save({
+      name: 'py',
+      transport: 'stdio',
+      runtime: 'python',
+      command: 'portable',
+      interpreterRef: 'portable'
+    })
+    expect(first.interpreterRef).toBe('portable')
+    const renamed = mcpServerRepo.save({ id: first.id, name: 'py2' })
+    expect(renamed.interpreterRef).toBe('portable')
+    expect(mcpServerRepo.get(first.id)?.interpreterRef).toBe('portable')
+    const switched = mcpServerRepo.save({ id: first.id, name: 'py2', interpreterRef: 'custom' })
+    expect(switched.interpreterRef).toBe('custom')
+  })
+
   it('明文模式仍能迁移历史明文 env（migratePlaintextSecrets 不经 save）', () => {
     mocks.db
       .prepare(

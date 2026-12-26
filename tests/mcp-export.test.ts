@@ -248,4 +248,18 @@ describe('mcp-export', () => {
       pythonPackages: ['mcp-server-fetch']
     })
   })
+
+  it('V4-Iter-609：name 或 env 键为 __proto__ 时不丢条目、不虚报脱敏计数', () => {
+    const env = JSON.parse('{"__proto__":"sk-AbCdEfGhIjKlMn"}') as Record<string, string>
+    const r = buildMcpExportPayload(
+      [rec({ name: '__proto__', transport: 'stdio', command: 'npx', env })],
+      { redactSecrets: true }
+    )
+    const json = JSON.parse(JSON.stringify(r.mcpServers)) as Record<string, any>
+    expect(Object.prototype.hasOwnProperty.call(json, '__proto__')).toBe(true)
+    expect(json['__proto__'].command).toBe('npx')
+    expect(json['__proto__'].env['__proto__']).toBe(REDACTED_PLACEHOLDER)
+    expect(r.redactedCount).toBe(1)
+    expect(r.redactedEntries).toEqual(['__proto__>__proto__'])
+  })
 })

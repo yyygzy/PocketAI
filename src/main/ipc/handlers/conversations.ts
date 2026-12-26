@@ -185,7 +185,20 @@ export function registerConversationHandlers(): void {
     },
     argsSchema(conversationSetAssistantArgsSchema)
   )
+  // V4-Iter-609：分组按助手维度过滤，绑到别的助手的组或不存在的组会让会话从视图中消失；
+  // 与 CONVERSATION_SET_ASSISTANT 同口径，错配宁可报错（groupId=null 是清分组，直接放行）
   safeHandle(IPC.CONVERSATION_SET_GROUP, (_e, convId: string, groupId: string | null) => {
+    const conv = conversationRepo.get(convId)
+    if (!conv) return { ok: false, error: '会话不存在' }
+    if (groupId !== null) {
+      // 与 buildGroupListWhere 同口径：asst-default 与 null 视为同一默认助手域
+      const convOwner = conv.assistantId ?? 'asst-default'
+      const group = conversationGroupRepo.list().find((g) => g.id === groupId)
+      if (!group) return { ok: false, error: '目标分组不存在' }
+      if ((group.assistantId ?? 'asst-default') !== convOwner) {
+        return { ok: false, error: '不能把会话移动到其他助手的分组' }
+      }
+    }
     conversationGroupRepo.setConversationGroup(convId, groupId)
     return { ok: true }
   }, argsSchema(idSchema, z.string().max(64).nullable()))

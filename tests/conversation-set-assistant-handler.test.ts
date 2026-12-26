@@ -8,9 +8,11 @@ import { IPC } from '../src/shared/types'
 
 const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (event: unknown, ...args: unknown[]) => unknown>(),
-  conv: null as null | { id: string },
+  conv: null as null | { id: string; assistantId?: string | null },
   assistant: null as null | { id: string },
-  setAssistant: null as unknown
+  setAssistant: null as unknown,
+  setGroup: null as unknown,
+  groups: [] as Array<{ id: string; assistantId: string | null; name: string; createdAt: number }>
 }))
 
 vi.mock('electron', () => ({
@@ -50,7 +52,7 @@ vi.mock('../src/main/db/database', () => ({
 
 vi.mock('../src/main/db/repositories/conversation.repo', () => ({
   conversationRepo: {
-    get: () => mocks.conv,
+    get: (id: string) => (mocks.conv && mocks.conv.id === id ? mocks.conv : null),
     setAssistant: (id: string, assistantId: string | null) => {
       mocks.setAssistant = { id, assistantId }
       return true
@@ -83,11 +85,13 @@ vi.mock('../src/main/db/repositories/message.repo', () => ({
 
 vi.mock('../src/main/db/repositories/conversation-group.repo', () => ({
   conversationGroupRepo: {
-    list: () => [],
+    list: () => mocks.groups,
     create: () => ({}),
     rename: () => {},
     delete: () => {},
-    setConversationGroup: () => {}
+    setConversationGroup: (id: string, groupId: string | null) => {
+      mocks.setGroup = { id, groupId }
+    }
   }
 }))
 
@@ -113,9 +117,15 @@ const call = async (payload: unknown): Promise<Record<string, unknown>> => {
 }
 
 beforeEach(() => {
-  mocks.conv = { id: 'c1' }
+  mocks.conv = { id: 'c1', assistantId: 'a-1' }
   mocks.assistant = { id: 'a-2' }
   mocks.setAssistant = null
+  mocks.setGroup = null
+  mocks.groups = [
+    { id: 'gA', assistantId: 'a-1', name: 'A 组', createdAt: 1 },
+    { id: 'gB', assistantId: 'a-2', name: 'B 组', createdAt: 2 },
+    { id: 'gDef', assistantId: null, name: '默认组', createdAt: 3 }
+  ]
 })
 
 describe('CONVERSATION_SET_ASSISTANT', () => {
@@ -156,5 +166,35 @@ describe('CONVERSATION_SET_ASSISTANT', () => {
   it('内置默认助手也可作为目标（它确实存在于 assistants 表里）', async () => {
     mocks.assistant = { id: 'asst-default' }
     expect(await call({ id: 'c1', assistantId: 'asst-default' })).toEqual({ ok: true })
+  })
+})
+
+describe('CONVERSATION_SET_GROUP — V4-Iter-609 分组归属校验', () => {
+  const callGroup = async (convId: string, groupId: string | null) => {
+    const fn = mocks.handlers.get(IPC.CONVERSATION_SET_GROUP)
+    if (!fn) throw new Error('CONVERSATION_SET_GROUP 未注册')
+    return (await fn({}, convId, groupId)) as Record<string, unknown>
+  }
+
+  it('同助手分组与 null 清分组均放行', async () => {
+    expect(await callGroup('c1', 'gA')).toEqual({ ok: true })
+    expect(mocks.setGroup).toEqual({ id: 'c1', groupId: 'gA' })
+    expect(await callGroup('c1', null)).toEqual({ ok: true })
+    expect(mocks.setGroup).toEqual({ id: 'c1', groupId: null })
+  })
+
+  it('跨助手分组 / 不存在的分组 / 不存在的会话 → 报错且不写库', async () => {
+    expect((await callGroup('c1', 'gB')).ok).toBe(false)
+    expect((await callGroup('c1', 'ghost')).ok).toBe(false)
+    expect((await callGroup('ghost', 'gA')).ok).toBe(false)
+    expect(mocks.setGroup).toBeNull()
+  })
+
+  it('null 与 asst-default 视为同一默认助手域', async () => {
+    mocks.conv = { id: 'c1', assistantId: null }
+    expect(await callGroup('c1', 'gDef')).toEqual({ ok: true })
+    expect(mocks.setGroup).toEqual({ id: 'c1', groupId: 'gDef' })
+    mocks.conv = { id: 'c1', assistantId: 'asst-default' }
+    expect(await callGroup('c1', 'gDef')).toEqual({ ok: true })
   })
 })

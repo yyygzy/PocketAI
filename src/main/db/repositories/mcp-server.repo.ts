@@ -168,8 +168,11 @@ function normalizeInput(
   const allowedHosts = rawHosts.map((h) => String(h).trim()).filter(Boolean)
   const networkMode = (input.networkMode ?? existing?.networkMode) === 'allow' ? 'allow' : 'deny'
   // v91 便携 MCP：仅 stdio+python 保留用户选择；其余恒为 custom（portable 只对 python 解释器有定义）
+  // V4-Iter-609：partial 保存省略 interpreterRef 时必须沿用旧值，否则改个名字就把便携绑定重置成 custom
   const interpreterRef =
-    transport === 'stdio' && runtime === 'python' && input.interpreterRef === 'portable'
+    transport === 'stdio' &&
+    runtime === 'python' &&
+    (input.interpreterRef ?? existing?.interpreterRef) === 'portable'
       ? 'portable'
       : 'custom'
   return { transport, runtime, pythonPackages, headers, authMode, allowedDirs, allowedHosts, networkMode, interpreterRef }

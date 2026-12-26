@@ -91,7 +91,8 @@ function redactRecord(
   rec: Record<string, string>,
   redact: boolean
 ): [Record<string, string>, string[]] {
-  const out: Record<string, string> = {}
+  // V4-Iter-609：env/header 键允许任意字符串，普通对象遇 '__proto__' 会静默丢键、脱敏计数虚报
+  const out = Object.create(null) as Record<string, string>
   const hit: string[] = []
   for (const [k, v] of Object.entries(rec)) {
     if (redact && isSecretEntry(k, v)) {
@@ -114,7 +115,8 @@ export function buildMcpExportPayload(
   opts: McpExportOptions = {}
 ): McpExportResult {
   const redact = opts.redactSecrets !== false
-  const mcpServers: Record<string, McpExportEntry> = {}
+  // V4-Iter-609：server name 允许任意非空字符串，用无原型对象承载 '__proto__' 等同名键，避免导出静默丢条目
+  const mcpServers = Object.create(null) as Record<string, McpExportEntry>
   const redactedEntries: string[] = []
 
   for (const r of records) {

@@ -65,7 +65,12 @@ export function loadConvMap(type: ChannelType): Record<string, string> {
     if (!raw) return {}
     const parsed = JSON.parse(raw) as unknown
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, string>
+      // V4-Iter-609：只允许自有字符串值，杜绝 '__proto__' 等原型派生对象/非字符串流入 conversationRepo.get
+      const out = Object.create(null) as Record<string, string>
+      for (const [k, v] of Object.entries(parsed)) {
+        if (typeof v === 'string') out[k] = v
+      }
+      return out
     }
     return {}
   } catch {
