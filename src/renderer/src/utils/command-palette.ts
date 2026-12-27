@@ -66,6 +66,8 @@ export function matchesQuery(item: PaletteItem, q: string): boolean {
  * - 否则按子串匹配，保持输入顺序（稳定，调用方按分组权重排好序）
  */
 export function filterPaletteItems(items: PaletteItem[], query: string, limit: number = PALETTE_LIMIT): PaletteItem[] {
+  // V4-Iter-613：先钳制上限，避免 limit<=0 时先 push 一条越界返回、limit=NaN 时上限失效
+  if (Number.isNaN(limit) || limit <= 0) return []
   const q = query.trim().toLowerCase()
   const out: PaletteItem[] = []
   for (const item of items) {

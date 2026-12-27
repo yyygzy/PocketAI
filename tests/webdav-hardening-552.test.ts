@@ -63,6 +63,12 @@ describe('编码穿越补全 — 任意位置 %2f/%5c、双编码 %252e', () => 
   it('正常相对名不受影响', () => {
     expect(fullRemotePath(creds, 'blobs/att-abc.enc')).toBe('pocketai/blobs/att-abc.enc')
   })
+
+  it('V4-Iter-613：归一化折叠前的原始 .. 段一律拒（blobs/../secret 不得越出子目录）', () => {
+    expect(() => fullRemotePath(creds, 'blobs/../secret')).toThrow(/穿越/)
+    expect(() => fullRemotePath(creds, 'blobs/sub/../../secret')).toThrow(/穿越/)
+    expect(fullRemotePath(creds, 'blobs/./att-abc.enc')).toBe('pocketai/blobs/att-abc.enc')
+  })
 })
 
 describe('写前先校验 —— 非法路径不产生远端建目录副作用', () => {

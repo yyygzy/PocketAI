@@ -78,6 +78,12 @@ describe('结果归一化', () => {
     expect(normalizeSearchHits(raw, 0.5)).toEqual([])
   })
 
+  it('V4-Iter-613：NaN / Infinity 上限同样返回空数组', () => {
+    const raw = [{ title: 'a', url: 'https://a.example.com', snippet: 's' }]
+    expect(normalizeSearchHits(raw, NaN)).toEqual([])
+    expect(normalizeSearchHits(raw, Infinity)).toEqual([])
+  })
+
   it('canonicalUrl：去 fragment/跟踪参数/尾斜杠，非法 URL 原样返回', () => {
     expect(canonicalUrl('https://a.com/path/?utm_source=x&fbclid=y#top')).toBe('https://a.com/path')
     expect(canonicalUrl('not a url')).toBe('not a url')

@@ -79,8 +79,8 @@ export function canonicalUrl(raw: string): string {
 export function normalizeSearchHits(raw: RawSearchHit[], limit: number): SearchHit[] {
   const out: SearchHit[] = []
   const seen = new Set<string>()
-  // V4-Iter-607：上限先钳制，避免 limit <= 0 时先 push 一条再 break 越界返回
-  const cap = Math.floor(limit)
+  // V4-Iter-607/613：上限先钳制，非有限数（NaN/Infinity）与 <=0 一律返回空列表
+  const cap = Number.isFinite(limit) ? Math.floor(limit) : 0
   if (cap <= 0) return []
   for (const item of raw) {
     if (out.length >= cap) break

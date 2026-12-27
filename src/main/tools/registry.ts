@@ -637,15 +637,17 @@ export function stringifyMcpResult(raw: unknown): string {
         c && typeof c === 'object' && c.type === 'text' && c.text
           ? String(c.text)
           : safeJsonStringify(c)
-      if (total + piece.length > MAX_MCP_RESULT_CHARS) {
-        parts.push(piece.slice(0, MAX_MCP_RESULT_CHARS - total))
+      // V4-Iter-613：预算计入 parts.join('\n') 插入的分隔符，避免 100 项短文本合计超出封顶却不触发截断
+      const sep = parts.length > 0 ? 1 : 0
+      if (total + sep + piece.length > MAX_MCP_RESULT_CHARS) {
+        parts.push(piece.slice(0, Math.max(0, MAX_MCP_RESULT_CHARS - total - sep)))
         total = MAX_MCP_RESULT_CHARS
         charLimited = true
         droppedItems = items.length - i - 1
         break
       }
       parts.push(piece)
-      total += piece.length
+      total += sep + piece.length
     }
     let out = parts.join('\n')
     if (charLimited) out = appendTruncatedNotice(out, MAX_MCP_RESULT_CHARS)

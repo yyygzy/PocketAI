@@ -83,6 +83,13 @@ describe('filterPaletteItems', () => {
   it('自定义 limit', () => {
     expect(filterPaletteItems(items, '', 2)).toHaveLength(2)
   })
+  it('V4-Iter-613：limit<=0 / NaN 不越界返回，Infinity 视为不限，正常上限不变', () => {
+    expect(filterPaletteItems(items, '', 0)).toEqual([])
+    expect(filterPaletteItems(items, '', -1)).toEqual([])
+    expect(filterPaletteItems(items, '', NaN)).toEqual([])
+    expect(filterPaletteItems(items, '', Infinity)).toHaveLength(items.length)
+    expect(filterPaletteItems(items, '', 1)).toHaveLength(1)
+  })
 })
 
 describe('nextPaletteIndex', () => {

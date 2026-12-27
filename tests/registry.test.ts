@@ -229,4 +229,11 @@ describe('stringifyMcpResult — MCP 结果序列化为字符串', () => {
     expect(out).not.toContain('丢弃')
     expect(out.split('\n')).toHaveLength(100)
   })
+
+  it('V4-Iter-613：分隔符计入预算，100 项长文本不越过字符封顶且触发截断提示', () => {
+    const raw = { content: Array.from({ length: 100 }, () => ({ type: 'text', text: 'x'.repeat(2622) })) }
+    const out = stringifyMcpResult(raw)
+    expect(out.replace(/\n…\[.*$/s, '').length).toBeLessThanOrEqual(MAX_MCP_RESULT_CHARS)
+    expect(out).toContain('已截断')
+  })
 })

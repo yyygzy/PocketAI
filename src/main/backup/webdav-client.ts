@@ -139,6 +139,11 @@ function validateRelPathSegment(seg: string, full: string): void {
 export function fullRemotePath(creds: WebDAVCredentials, relName: string): string {
   // 体检第四批 F2：先规范化再校验，把所有穿越/编码穿越/绝对路径都拒掉。
   const stripped = relName.replace(/^\/+/, '')
+  // V4-Iter-613：与 remotePath 同口径，归一化前先用原始段挡 '..'（否则 'blobs/../secret'
+  // 会被 normalize 折叠成 'secret'，绕过穿越校验后访问/删除目录前缀下的任意文件）
+  if (stripped.split('/').some((seg) => seg === '..')) {
+    throw new Error(`非法路径（.. 穿越）: ${relName}`)
+  }
   const normalized = path.posix.normalize(stripped)
   if (path.posix.isAbsolute(normalized)) throw new Error(`非法路径（绝对路径）: ${relName}`)
   if (normalized.startsWith('..')) throw new Error(`非法路径（.. 穿越）: ${relName}`)
