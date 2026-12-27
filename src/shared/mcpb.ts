@@ -460,7 +460,8 @@ export function validateMcpbUserConfigValues(
   manifest: McpbManifest,
   input: Record<string, unknown>
 ): { values?: Record<string, string | number | boolean | string[]>; error?: string } {
-  const values: Record<string, string | number | boolean | string[]> = {}
+  // 无原型容器：manifest.user_config 允许声明 __proto__ 键，普通对象会触发原型 setter 丢键
+  const values: Record<string, string | number | boolean | string[]> = Object.create(null)
   for (const [key, raw] of Object.entries(input)) {
     // 只认 manifest 自有键：直接索引会把 constructor/toString 等原型链键当成已声明配置项
     const field = Object.prototype.hasOwnProperty.call(manifest.userConfig, key)
@@ -579,7 +580,7 @@ export function previewMcpbLaunch(
     parts.push(resolveMcpbCommand(commandTpl, partialCtx))
     for (const a of argsTpl) {
       const exact = /^\$\{user_config\.([A-Za-z0-9_]+)\}$/.exec(a.trim())
-      if (exact && !(exact[1]! in partialCtx.userConfig)) {
+      if (exact && !Object.prototype.hasOwnProperty.call(partialCtx.userConfig, exact[1]!)) {
         parts.push(a)
         continue
       }

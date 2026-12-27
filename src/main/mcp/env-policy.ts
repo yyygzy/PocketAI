@@ -13,7 +13,7 @@ import { isDangerousMcpEnvKey } from '../../shared/mcp-env-policy'
 export function sanitizeMcpEnv(
   userEnv: Record<string, string> | null | undefined
 ): Record<string, string> {
-  const out: Record<string, string> = {}
+  const out: Record<string, string> = Object.create(null)
   for (const [k, v] of Object.entries(userEnv ?? {})) {
     if (isDangerousMcpEnvKey(k)) continue
     out[k] = v
@@ -60,7 +60,7 @@ export function mergeMcpEnv(
   platform: string = process.platform
 ): Record<string, string> {
   const caseInsensitive = platform === 'win32'
-  const out: Record<string, string> = {}
+  const out: Record<string, string> = Object.create(null)
   for (const [k, v] of Object.entries(sanitizeMcpEnv(userEnv))) {
     setEnvKey(out, k, v, caseInsensitive)
   }

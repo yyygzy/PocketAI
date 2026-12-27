@@ -1598,6 +1598,17 @@ describe('McpManager — 工具定义指纹（U-02）', () => {
     expect(stableJson({ b: 1, a: [2, { z: 3, y: 4 }] })).toBe(stableJson({ a: [2, { y: 4, z: 3 }], b: 1 }))
   })
 
+  it('原型名工具（constructor）无 outputSchema 时指纹按 null 参与，不命中 Object 构造函数', async () => {
+    mocks.repoList = [makeRecord({ trustReadOnly: true })]
+    mocks.requestImpl = request([{ ...TOOL, name: 'constructor' }])
+    const r = await mgr.start('srv1')
+    expect(defMocks.baselines.get('srv1')!['constructor']).toBe(
+      mcpToolDefinitionFingerprint(r.tools[0]!, null)
+    )
+    await mgr.restart('srv1')
+    expect(mgr.listRuntimes()[0]!.tools[0]?.definitionChanged).toBeUndefined()
+  })
+
   it('第一次握手建立基线，但不当成“定义变化”来报', async () => {
     mocks.repoList = [makeRecord({ trustReadOnly: true })]
     mocks.requestImpl = request([TOOL])

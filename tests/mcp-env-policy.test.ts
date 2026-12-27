@@ -59,6 +59,18 @@ describe('运行时 env 合并', () => {
     ).toEqual({ API_KEY: 'k' })
   })
 
+  it('自有 __proto__ 环境变量键不被原型 setter 吞掉', () => {
+    const userEnv = JSON.parse('{"__proto__":"v","API_KEY":"k"}')
+    const sanitized = sanitizeMcpEnv(userEnv)
+    expect(Object.prototype.hasOwnProperty.call(sanitized, '__proto__')).toBe(true)
+    expect(sanitized.__proto__).toBe('v')
+    const merged = mergeMcpEnv(userEnv, {}, { PATH: '/usr/bin' }, 'linux')
+    expect(Object.prototype.hasOwnProperty.call(merged, '__proto__')).toBe(true)
+    expect(merged.__proto__).toBe('v')
+    expect(merged.API_KEY).toBe('k')
+    expect(merged.PATH).toBe('/usr/bin')
+  })
+
   it('应用环境覆盖用户配置，安全值最后写入', () => {
     const merged = mergeMcpEnv(
       { API_KEY: 'user', PATH: 'evil', NODE_OPTIONS: '--require=evil.js' },

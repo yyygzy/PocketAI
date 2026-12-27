@@ -593,7 +593,7 @@ export class McpManager extends EventEmitter {
       // 移除告警跟着基线走（基线在库里，不跨重启丢失）：重连对账会重算，这里从零起
       removedAwaitingAck: 0,
       // outputSchema 哈希只属于这次连接的 tools/list，不跨重启继承
-      outputSchemaHashes: {},
+      outputSchemaHashes: Object.create(null),
       protocolVersion: null
     }
     this.runtimes.set(id, entry)
@@ -665,7 +665,7 @@ export class McpManager extends EventEmitter {
         clearTimeout(entry.stableTimer)
         entry.tools = []
         entry.toolsTotal = 0
-        entry.outputSchemaHashes = {}
+        entry.outputSchemaHashes = Object.create(null)
         entry.removedAwaitingAck = 0
         await client.shutdown().catch((e) => log.warn('shutdown 失败（握手期停止）:', errMsg(e)))
         return this.toRuntime(record)
@@ -889,7 +889,7 @@ export class McpManager extends EventEmitter {
     entry.status = 'stopped'
     entry.tools = []
     entry.toolsTotal = 0
-    entry.outputSchemaHashes = {}
+    entry.outputSchemaHashes = Object.create(null)
     clearTimeout(entry.stableTimer)
     entry.stableTimer = undefined
     // 停掉的 server 不再心跳/退避重连；若这是最后一台，连周期定时器一并撤掉
@@ -1225,7 +1225,8 @@ export class McpManager extends EventEmitter {
     // U-02 残余：outputSchema 只进定义指纹（不进 LLM 上下文），这里按工具收出 sha256 哈希。
     // 未声明/非对象 → 无条目（指纹 payload 里以 null 参与，与"显式空对象"区分开）；
     // 序列化超限拒绝启动——截断会让指纹对截断点之后的变化失明，口径同 inputSchema。
-    const outputSchemaHashes: Record<string, string> = {}
+    // 无原型容器：工具名允许 constructor/toString，普通对象查缺失键会命中原型函数
+    const outputSchemaHashes: Record<string, string> = Object.create(null)
     normalizedTools.forEach((t, i) => {
       const rawSchema = (exposed[i] as McpRawTool | undefined)?.outputSchema
       if (!rawSchema || typeof rawSchema !== 'object' || Array.isArray(rawSchema)) return
@@ -1321,7 +1322,7 @@ export class McpManager extends EventEmitter {
     entry.sseEndpointUnsubscribe = undefined
     entry.tools = []
     entry.toolsTotal = 0
-    entry.outputSchemaHashes = {}
+    entry.outputSchemaHashes = Object.create(null)
     // 崩溃时清除稳定运行定时器（未到稳定时长，计数器不复位）
     clearTimeout(entry.stableTimer)
     entry.stableTimer = undefined

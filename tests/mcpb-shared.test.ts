@@ -188,6 +188,47 @@ describe('validateMcpbUserConfigValues', () => {
     const r = validateMcpbUserConfigValues(valid(), { apiKey: 'x', constructor: 'y' })
     expect(r.error).toMatch(/包未声明配置项/)
   })
+
+  it('manifest 声明 __proto__ 配置项时必填/default/回填均按自有键生效', () => {
+    // 字面量 __proto__ 会改原型，用 JSON.parse 造出真正的自有键
+    const uc = JSON.parse(`{
+      "apiKey": {"type":"string","title":"API Key","description":"d","required":true},
+      "__proto__": {"type":"string","title":"Proto","description":"d","required":true}
+    }`)
+    const m = valid({ user_config: uc })
+    expect(validateMcpbUserConfigValues(m, { apiKey: 'x' }).error).toMatch(/必填配置项未填写/)
+    const filled = validateMcpbUserConfigValues(m, JSON.parse('{"apiKey":"x","__proto__":"v"}'))
+    expect(filled.error).toBeUndefined()
+    expect(Object.prototype.hasOwnProperty.call(filled.values, '__proto__')).toBe(true)
+    expect(filled.values?.['__proto__']).toBe('v')
+
+    const withDefault = JSON.parse(`{
+      "apiKey": {"type":"string","title":"API Key","description":"d","required":true},
+      "__proto__": {"type":"string","title":"Proto","description":"d","default":"dflt"}
+    }`)
+    const d = validateMcpbUserConfigValues(valid({ user_config: withDefault }), { apiKey: 'x' })
+    expect(d.values?.['__proto__']).toBe('dflt')
+  })
+
+  it('previewMcpbLaunch 对未填写的 __proto__ 引用原样留壳，不误判为已填写', () => {
+    const raw = JSON.parse(JSON.stringify(BASE_MANIFEST))
+    raw.server.mcp_config.args.push('${user_config.__proto__}')
+    // 字面量/赋值 __proto__ 会改原型，用 defineProperty 造出真正的自有键
+    Object.defineProperty(raw.user_config, '__proto__', {
+      value: { type: 'string', title: 'Proto', description: 'd' },
+      enumerable: true,
+      writable: true,
+      configurable: true
+    })
+    const m = valid(raw)
+    const out = previewMcpbLaunch(m, {
+      ...CTX,
+      platform: 'linux',
+      bundleDir: '/bundle',
+      userConfig: { apiKey: 'x' }
+    })
+    expect(out).toBe('node /bundle/server/index.js ${user_config.__proto__}')
+  })
 })
 
 describe('buildMcpbDraft / previewMcpbLaunch', () => {

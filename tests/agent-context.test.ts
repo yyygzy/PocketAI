@@ -637,9 +637,10 @@ describe('cutToTokens — token 预算截断', () => {
     }
   })
 
-  it('边界：预算 0 返回空串；预算 1 只剩省略号', () => {
+  it('边界：预算 0 返回空串；预算 1 只剩省略号；NaN 按 0 处理', () => {
     expect(cutToTokens('abc', 0)).toBe('')
     expect(cutToTokens('你好', 1)).toBe('…')
+    expect(cutToTokens('abc', NaN)).toBe('')
   })
 })
 

@@ -227,7 +227,8 @@ function redactJsonValue(value: unknown, depth = 0): unknown {
   if (value === null || typeof value !== 'object') return value
   if (depth >= MAX_JSON_DEPTH) return '[depth-limit]'
   if (Array.isArray(value)) return value.map((v) => redactJsonValue(v, depth + 1))
-  const out: Record<string, unknown> = {}
+  // 无原型对象：工具参数里的自有 __proto__ 键不能改写容器原型或凭空产生幻影键
+  const out: Record<string, unknown> = Object.create(null)
   for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
     out[k] = SENSITIVE_LOG_KEY_RE.test(k) ? REDACTED_PLACEHOLDER : redactJsonValue(v, depth + 1)
   }

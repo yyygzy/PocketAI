@@ -665,7 +665,7 @@ const LLM_SUMMARY_INPUT_TOKENS = 1200 // LLM 摘要输入总预算
  * 截断后追加 '…'（为省略号预留 1 token）。
  */
 export function cutToTokens(text: string, maxTokens: number): string {
-  if (maxTokens <= 0) return ''
+  if (Number.isNaN(maxTokens) || maxTokens <= 0) return ''
   if (estimateTokens(text) <= maxTokens) return text
   let lo = 0
   let hi = text.length

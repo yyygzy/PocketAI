@@ -17,6 +17,15 @@ describe('键名级脱敏（复用 redactLogValue）', () => {
     expect(out).toContain('ls -la')
   })
 
+  it('自有 __proto__ 键不改写容器原型、不凭空产生幻影键', () => {
+    expect(redactArgsForAudit('{"__proto__":{"polluted":1},"a":2}')).toBe(
+      '{"__proto__":{"polluted":1},"a":2}'
+    )
+    expect(redactArgsForAudit('{"__proto__":"v","api_key":"sk-live-123"}')).toBe(
+      '{"__proto__":"v","api_key":"[redacted]"}'
+    )
+  })
+
   it('非 JSON 原文直接走文本级规则（shell 命令场景）', () => {
     const out = redactArgsForAudit('curl -H "Authorization: Bearer sk-abc123" https://x.test/')
     expect(out).not.toContain('sk-abc123')
