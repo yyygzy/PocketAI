@@ -35,7 +35,7 @@ export function delegateNoticeText(
   if (typeof error === 'string') return error || fallback
   const params: Record<string, string | number> = { ...(error.params ?? {}) }
   const cap = params.capability
-  if (typeof cap === 'string' && cap in DELEGATE_CAPABILITY_LABEL_KEY) {
+  if (typeof cap === 'string' && Object.prototype.hasOwnProperty.call(DELEGATE_CAPABILITY_LABEL_KEY, cap)) {
     params.capability = t(DELEGATE_CAPABILITY_LABEL_KEY[cap as DelegateCapability])
   }
   return delegateFailureText(t, { ...error, params }, fallback)

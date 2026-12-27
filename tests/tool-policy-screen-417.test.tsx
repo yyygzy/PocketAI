@@ -188,4 +188,34 @@ describe('工具策略屏（P0-3a／P0-3c）', () => {
     screen.getByText('重试').click()
     await waitFor(() => expect(screen.getByTestId('tp-no-assistant')).toBeTruthy())
   })
+
+  it('V4-Iter-615：表外码撞上 Object.prototype 时原样显示字符串，不把函数当 React 子节点渲染', async () => {
+    const protoReasons = ['constructor', 'toString', '__proto__'] as unknown as ToolPolicySnapshot['shell']['confirmReasons']
+    const snapshot: ToolPolicySnapshot = {
+      ...registrySnapshot,
+      tools: [
+        ...registrySnapshot.tools,
+        {
+          id: 'mcp:proto',
+          name: 'mcp_proto',
+          source: 'mcp',
+          permission: 'deny',
+          state: 'denied',
+          dynamic: false,
+          reasons: protoReasons as unknown as ToolPolicySnapshot['tools'][number]['reasons']
+        }
+      ],
+      shell: { ...registrySnapshot.shell, confirmReasons: protoReasons }
+    }
+    stubPocketai({ getToolPolicy: () => snapshot })
+    mountWithProviders(<ToolPolicyDialog onClose={() => {}} />)
+
+    await waitFor(() => expect(screen.getByTestId('tp-no-assistant')).toBeTruthy())
+    screen.getByText('注册表全量').click()
+    await waitFor(() => expect(screen.getByText('mcp_proto')).toBeTruthy())
+    // 行内原因 + 终端确认原因各一处，逐字显示码本身而不是函数体或 Object.prototype 字符串化
+    expect(screen.getAllByText('constructor')).toHaveLength(2)
+    expect(screen.getAllByText('toString')).toHaveLength(2)
+    expect(screen.getAllByText('__proto__')).toHaveLength(2)
+  })
 })

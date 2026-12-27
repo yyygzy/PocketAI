@@ -174,6 +174,22 @@ describe('parseChatGptExport', () => {
     expect(r.conversations).toEqual([])
     expect(r.skippedConversationCount).toBe(1)
   })
+
+  it('V4-Iter-615：current_node / parent / children 撞上原型键时回退正常解析，不吞掉有效对话', () => {
+    const mapping: Record<string, CgNode> = {
+      root: { id: 'root', parent: 'constructor', children: ['u1'], message: null },
+      ...textNode('u1', 'root', 'user', 'hello', { children: ['a1'] }),
+      ...textNode('a1', 'u1', 'assistant', 'world', { children: ['toString'] })
+    }
+    for (const badCurrent of ['constructor', 'toString', '__proto__', 'valueOf']) {
+      const r = parseChatGptExport(cgConv(mapping, { current_node: badCurrent }))
+      expect(r.conversations, `current_node=${badCurrent} 被原型吞掉`).toHaveLength(1)
+      expect(r.conversations[0]!.messages.map((m) => m.content)).toEqual(['hello', 'world'])
+    }
+    // 合法 current_node 回溯时，parent 指向原型键在自有属性检查处安全截断
+    const r2 = parseChatGptExport(cgConv(mapping, { current_node: 'a1' }))
+    expect(r2.conversations[0]!.messages.map((m) => m.content)).toEqual(['hello', 'world'])
+  })
 })
 
 // ---------- Claude JSONL ----------

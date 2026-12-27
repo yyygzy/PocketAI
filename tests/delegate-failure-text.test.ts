@@ -158,6 +158,16 @@ describe('delegateNoticeText：两种失败来源要分流', () => {
     const f: DelegateFailure = { code: 'probe_incomplete', params: { failed: 2, total: 4 } }
     expect(delegateNoticeText(tOf('zh'), f, 'FB')).toContain('2/4')
   })
+
+  it('V4-Iter-615：capability / code 撞上 Object.prototype 的键不假命中，不把函数/对象塞进 t()', () => {
+    for (const key of ['constructor', '__proto__', 'toString', 'valueOf']) {
+      const f: DelegateFailure = { code: 'not_capable', params: { capability: key, hits: 0, samples: 3 } }
+      const text = delegateNoticeText(tOf('zh'), f, 'FB')
+      expect(text, `${key} 不该把原型成员当能力标签`).toContain(key)
+      expect(text, `${key} 泄漏了原型对象/函数`).not.toMatch(/function Object|\[object Object\]/)
+      expect(delegateNoticeText(tOf('zh'), { code: key } as unknown as DelegateFailure, 'FB'), `${key} 未知码应回落`).toBe('FB')
+    }
+  })
 })
 
 /**

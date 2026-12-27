@@ -56,7 +56,7 @@ export const ToolPolicyDialog: React.FC<{ assistantId?: string; onClose: () => v
   } satisfies Record<ToolPolicyReasonCode, string>
   // 快照里的码按主进程同一张规则表来；万一未来漂出一个表外码，原样显示码本身（不再拼 i18n key）
   const reasonTextOf = (code: string): string =>
-    code in reasonText ? reasonText[code as ToolPolicyReasonCode] : code
+    Object.prototype.hasOwnProperty.call(reasonText, code) ? reasonText[code as ToolPolicyReasonCode] : code
   const [snapshot, setSnapshot] = useState<ToolPolicySnapshot | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)

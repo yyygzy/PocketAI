@@ -122,13 +122,20 @@ function extractTrunk(mapping: Record<string, ChatGptNode>, currentNode?: string
   const path: ChatGptNode[] = []
   const visited = new Set<string>()
 
-  if (currentNode && mapping[currentNode]) {
+  // mapping 是外部 JSON，键可能撞上 Object.prototype（constructor/__proto__/toString）：
+  // 直接 mapping[id] 会把原型对象/函数当成节点，令整段对话被吞掉，所以一律先查自有属性。
+  const nodeOf = (id: string): ChatGptNode | undefined =>
+    Object.prototype.hasOwnProperty.call(mapping, id) ? (mapping[id] ?? undefined) : undefined
+
+  if (currentNode && nodeOf(currentNode)) {
     let curId: string | undefined | null = currentNode
-    while (curId && mapping[curId]) {
+    while (curId) {
+      const node = nodeOf(curId)
+      if (!node) break
       if (visited.has(curId)) break
       visited.add(curId)
-      path.push(mapping[curId]!)
-      curId = mapping[curId]!.parent ?? null
+      path.push(node)
+      curId = node.parent ?? null
     }
     path.reverse()
     if (path.length > 0) return path
@@ -139,7 +146,7 @@ function extractTrunk(mapping: Record<string, ChatGptNode>, currentNode?: string
   const root = Object.values(mapping).find(
     (n) =>
       n != null &&
-      (n.parent == null || (typeof n.parent === 'string' && !mapping[n.parent]))
+      (n.parent == null || (typeof n.parent === 'string' && !nodeOf(n.parent)))
   )
   let node: ChatGptNode | undefined = root
   const seen = new Set<string>()
@@ -149,7 +156,7 @@ function extractTrunk(mapping: Record<string, ChatGptNode>, currentNode?: string
     seen.add(key)
     path.push(node)
     const nextId = Array.isArray(node.children) ? node.children[0] : undefined
-    node = (nextId ? mapping[nextId] : undefined) ?? undefined
+    node = nextId ? nodeOf(nextId) : undefined
   }
   return path
 }

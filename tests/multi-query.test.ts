@@ -86,6 +86,13 @@ describe('parseMultiQueries — LLM 输出解析', () => {
     expect(parseMultiQueries('查询A\n查询B', 0)).toEqual([])
     expect(parseMultiQueries('查询A', -1)).toEqual([])
   })
+
+  it('V4-Iter-615：max 为 NaN/Infinity 不当成无限上限，返回空数组', () => {
+    const text = Array.from({ length: 10 }, (_, i) => `查询${i + 1}`).join('\n')
+    expect(parseMultiQueries(text, NaN)).toEqual([])
+    expect(parseMultiQueries(text, Infinity)).toEqual([])
+    expect(parseMultiQueries(text, -Infinity)).toEqual([])
+  })
 })
 
 describe('generateMultiQueries 调用与超时降级', () => {

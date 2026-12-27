@@ -227,10 +227,11 @@ export function delegateFailureText(
   fallback: string
 ): string {
   if (!failure) return fallback
-  const key = DELEGATE_FAILURE_KEYS[failure.code as DelegateFailureCode]
+  const ownCode = Object.prototype.hasOwnProperty.call(DELEGATE_FAILURE_KEYS, failure.code)
+  const key = ownCode ? DELEGATE_FAILURE_KEYS[failure.code as DelegateFailureCode] : undefined
   if (!key) return fallback
   const params: Record<string, string | number> = { ...(failure.params ?? {}) }
-  const buttonKey = FAILURE_QUOTED_BUTTON_KEYS[failure.code as DelegateFailureCode]
+  const buttonKey = ownCode ? FAILURE_QUOTED_BUTTON_KEYS[failure.code as DelegateFailureCode] : undefined
   // 主进程给的话里已经有 btn 就尊重它（现在没有；留着是为了将来某条拒绝要指的不是默认那颗按钮时不必改这里）
   if (buttonKey && params.btn === undefined) params.btn = t(buttonKey)
   return t(key, params)
