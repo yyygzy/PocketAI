@@ -24,8 +24,9 @@ export const McpSitePolicyCard: React.FC<{ notify: (msg: string) => void }> = ({
   }, [])
 
   const reload = useCallback(() => {
-    window.pocketai
-      .getMcpSitePolicy()
+    void Promise.resolve()
+      // 同步抛（旧 preload／桩没这根通道）也要走 catch，不能带崩整张卡（与 DataHealthPanel 同口径）
+      .then(() => window.pocketai.getMcpSitePolicy())
       .then((r) => {
         if (hasIpcFailed(r)) {
           setUnread({ error: ipcFailText(r, t('common.unknownError')) })
@@ -34,7 +35,12 @@ export const McpSitePolicyCard: React.FC<{ notify: (msg: string) => void }> = ({
         setUnread(null)
         applyPolicy(r)
       })
-      .catch(reportIpcError('mcp.getMcpSitePolicy'))
+      .catch((e: unknown) => {
+        // V4-Iter-621：reject 侧原先只进 console ⇒ 卡片把默认值当真实设置摆着，
+        // 与 resolve 失败侧（有 ShowingDefaultsNotice）不对称；原因落到同一句「读不到，这是默认值」上
+        setUnread({ error: errText(e, t('common.unknownError')) })
+        reportIpcError('mcp.getMcpSitePolicy')(e)
+      })
   }, [applyPolicy, t])
 
   useEffect(() => {
@@ -88,7 +94,13 @@ export const McpSitePolicyCard: React.FC<{ notify: (msg: string) => void }> = ({
         data-testid="mcp-site-policy-hosts"
       />
       <div className="flex items-center gap-2">
-        <button className="btn-ghost text-[11px] py-0.5 px-2 shrink-0" onClick={() => void save()}>
+        {/* V4-Iter-621：读不到时屏上摆的是默认值——这时按保存会把「空清单＋放行所有主机」当成
+            用户设置写回，抹掉真实的严格域名清单。宁可让人重开面板重读，也不许盲写。 */}
+        <button
+          className="btn-ghost text-[11px] py-0.5 px-2 shrink-0"
+          onClick={() => void save()}
+          disabled={unread !== null}
+        >
           {t('common.save')}
         </button>
       </div>

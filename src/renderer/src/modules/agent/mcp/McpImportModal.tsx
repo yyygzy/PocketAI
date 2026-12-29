@@ -98,6 +98,9 @@ export const McpImportModal: React.FC<Props> = ({ onClose, onImported }) => {
             onChange={(e) => {
               setRaw(e.target.value)
               setResult(null)
+              // V4-Iter-621：改前只清结果不清预览——编辑文本后「可导入（N）」与按钮仍按旧文本说话，
+              // 点确认实际提交的是新文本（可能整条非法）。预览失效，必须重新解析。
+              setParsed(null)
             }}
             placeholder={t('agent.importPh')}
             spellCheck={false}

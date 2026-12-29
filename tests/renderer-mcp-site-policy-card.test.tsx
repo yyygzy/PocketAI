@@ -61,6 +61,33 @@ describe('McpSitePolicyCard', () => {
     )
   })
 
+  // V4-Iter-621：读失败的两条尾巴——①reject/同步抛侧原先只进 console，卡片把默认值当真实设置摆着；
+  // ②读不到时「保存」仍可点，一按就把「空清单＋放行所有主机」写回，抹掉真实的严格域名清单。
+  it('读失败（reject）：卡片点名「这是默认值」，且保存禁用——不许把默认值写回成设置', async () => {
+    await mountCard({
+      getMcpSitePolicy: () => Promise.reject(new Error('通道断了'))
+    })
+    const alert = screen.getByRole('alert')
+    expect(alert.textContent).toContain('站点级出网限制')
+    expect(alert.textContent).toContain('通道断了')
+    const saveBtn = screen.getByRole('button', { name: '保存' }) as HTMLButtonElement
+    expect(saveBtn.disabled).toBe(true)
+    await act(async () => {
+      saveBtn.click()
+    })
+    expect(pocketaiCalls().some((c) => c.fn === 'setMcpSitePolicy')).toBe(false)
+  })
+
+  it('通道缺失（同步抛）：不带崩整张卡，同样留下「读不到」点名', async () => {
+    await mountCard({
+      getMcpSitePolicy: () => {
+        throw new Error('桥没这根通道')
+      }
+    })
+    expect(screen.getByRole('alert').textContent).toContain('桥没这根通道')
+    expect((screen.getByRole('button', { name: '保存' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
   it('保存失败：主进程原因常驻显示（不是静默吞掉），也不冒充已保存', async () => {
     const { notify } = await mountCard({
       setMcpSitePolicy: () => ({ ok: false, error: '域名格式无效：http://' })

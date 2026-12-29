@@ -111,6 +111,20 @@ describe('① 批量导入：走主进程同一条路径，计数与提示都按
     expect(screen.getByText(zh['agent.importPasteNotice'])).toBeTruthy()
   })
 
+  it('解析后又编辑文本 ⇒ 旧预览作废，不许按旧预览把新文本提交上去（V4-Iter-621）', async () => {
+    mount({ ok: true, checksum: 'absent', imported: [], failed: [], clearedKeys: [], warnings: [] })
+    const ta = screen.getByPlaceholderText(zh['agent.importPh'])
+    fireEvent.change(ta, { target: { value: JSON_TWO } })
+    fireEvent.click(screen.getByText(zh['agent.importParse']))
+    expect(await screen.findByText(zh['agent.importOk'].replace('{n}', '2'))).toBeTruthy()
+    // 改前这里只清结果不清预览：「可导入（2）」与按钮仍按旧文本说话，点确认提交的却是刚敲坏的 '{'
+    fireEvent.change(ta, { target: { value: '{' } })
+    expect(screen.queryByText(zh['agent.importOk'].replace('{n}', '2'))).toBeNull()
+    const btn = (screen.getByText(zh['agent.importConfirm']).closest('button')) as HTMLButtonElement
+    expect(btn.disabled).toBe(true)
+    expect(importCalls()).toBe(0)
+  })
+
   it('一条都没有时「导入」按钮不可点（不让人对着空列表按下去等一个不会来的结果）', async () => {
     mount({ ok: true, checksum: 'absent', imported: [], failed: [], clearedKeys: [], warnings: [] })
     fireEvent.change(screen.getByPlaceholderText(zh['agent.importPh']), { target: { value: '{' } })
