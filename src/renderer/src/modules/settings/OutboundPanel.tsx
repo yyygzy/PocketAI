@@ -26,6 +26,9 @@ export const OutboundPanel: React.FC = () => {
   const [policy, setPolicy] = useState<OutboundSitePolicyView | null>(null)
   const [draft, setDraft] = useState<PolicyDraft>({ enabled: false, hosts: '' })
   const [policyErr, setPolicyErr] = useState('')
+  // V4-Iter-623：策略那一发**读失败**（≠保存失败）单独记——失败时草稿停在默认值
+  // （关闭＋空清单），这时按保存会把默认值写回、抹掉真实的严格 allowlist（与 621② 同口径禁盲写）。
+  const [policyReadFailed, setPolicyReadFailed] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [exporting, setExporting] = useState(false)
@@ -62,8 +65,10 @@ export const OutboundPanel: React.FC = () => {
         if (!alive) return
         if (hasIpcFailed(r)) {
           setPolicyErr(ipcFailText(r, t('common.unknownError')))
+          setPolicyReadFailed(true)
           return
         }
+        setPolicyReadFailed(false)
         // 初读回包迟到：保存已发生（或正在飞），这份是点击保存之前的老策略，不许盖回草稿。
         if (saveSeqRef.current !== seqAtMount) return
         setPolicy(r)
@@ -72,6 +77,7 @@ export const OutboundPanel: React.FC = () => {
       .catch((e) => {
         if (!alive) return
         setPolicyErr(errText(e, t('common.unknownError')))
+        setPolicyReadFailed(true)
         logIpcError('settings.getOutboundPolicy', e)
       })
     return () => {
@@ -195,7 +201,8 @@ export const OutboundPanel: React.FC = () => {
           <button
             type="button"
             data-testid="outbound-policy-save"
-            disabled={saving}
+            // 读失败时草稿是默认值——禁用保存，宁可重开面板重读，也不许把默认值写回成设置
+            disabled={saving || policyReadFailed}
             onClick={() => void savePolicy()}
             className="ml-auto px-2 py-0.5 rounded border border-[var(--rule-strong)] text-[var(--color-text)] disabled:opacity-50"
           >

@@ -53,6 +53,11 @@ export const UsagePanel: React.FC = () => {
   // §376：producer（listUsageDetail）在行数超上限时如实回 truncated=true；footer 的合计只覆盖
   // 已展示的那部分，不接这个 flag 就会被读成「这一窗全量」⇒对话框每次开都要重置、成功才写
   const [detailTruncated, setDetailTruncated] = useState(false)
+  // V4-Iter-623：明细那一读失败原先只有一条会消失的 toast ⇒ 弹窗停在「暂无明细」，
+  // 把"读不到"演成"这一窗没有记录"（§222 同族）。原因常驻弹窗内，并给一颗重读同一发的键。
+  const [detailErr, setDetailErr] = useState<string | null>(null)
+  // 记下这台弹窗的参数：重试键要重发同一发（会话/助手两个维度共用一台）
+  const lastDetailRef = useRef<{ kind: 'conv' | 'asst'; id: string | null } | null>(null)
   // 明细弹窗请求序号：会话/助手两个维度共用一台弹窗，A→B 快速切换（或关闭）时，
   // 迟到的 A 响应不许覆盖 B 的明细/加载态。每次开启或关闭都自增，旧序号的回包一律丢弃。
   const detailReqRef = useRef(0)
@@ -78,21 +83,29 @@ export const UsagePanel: React.FC = () => {
 
   const openDetail = useCallback(async (id: string, title: string) => {
     const req = ++detailReqRef.current
+    lastDetailRef.current = { kind: 'conv', id }
     setDetail({ title, showConv: false })
     setDetailLoading(true)
     setDetailItems([])
     setDetailTruncated(false)
+    setDetailErr(null)
     try {
       const r = await window.pocketai.getUsageDetail(days, EXPORT_LIMIT, id)
       if (req !== detailReqRef.current) return // 已切到别的明细/已关闭，丢弃这次迟到响应
       // safeHandle 的失败是 resolve 的 {ok:false}：不判就 setDetailItems(对象.items=undefined) ⇒ 550 行 .map 崩
-      if (hasIpcFailed(r)) toast.error(t('common.opFailed', { msg: ipcFailText(r, t('common.unknownError')) }))
-      else {
+      if (hasIpcFailed(r)) {
+        const msg = ipcFailText(r, t('common.unknownError'))
+        toast.error(t('common.opFailed', { msg }))
+        setDetailErr(msg)
+      } else {
         setDetailItems(r.items)
         setDetailTruncated(r.truncated)
       }
     } catch (e) {
-      if (req === detailReqRef.current) reportIpcError('usage.detail')(e)
+      if (req === detailReqRef.current) {
+        setDetailErr(errText(e, t('common.unknownError')))
+        reportIpcError('usage.detail')(e)
+      }
     } finally {
       if (req === detailReqRef.current) setDetailLoading(false)
     }
@@ -101,25 +114,42 @@ export const UsagePanel: React.FC = () => {
   // 助手维度明细：assistantId 为 null 表示自由会话（排行里聚合为「(未知助手)」）
   const openAsstDetail = useCallback(async (assistantId: string | null, name: string) => {
     const req = ++detailReqRef.current
+    lastDetailRef.current = { kind: 'asst', id: assistantId }
     setDetail({ title: name, showConv: true })
     setDetailLoading(true)
     setDetailItems([])
     setDetailTruncated(false)
+    setDetailErr(null)
     try {
       const r = await window.pocketai.getUsageDetail(days, EXPORT_LIMIT, undefined, assistantId)
       if (req !== detailReqRef.current) return // 已切到别的明细/已关闭，丢弃这次迟到响应
       // safeHandle 的失败是 resolve 的 {ok:false}：不判就 setDetailItems(对象.items=undefined) ⇒ 550 行 .map 崩
-      if (hasIpcFailed(r)) toast.error(t('common.opFailed', { msg: ipcFailText(r, t('common.unknownError')) }))
-      else {
+      if (hasIpcFailed(r)) {
+        const msg = ipcFailText(r, t('common.unknownError'))
+        toast.error(t('common.opFailed', { msg }))
+        setDetailErr(msg)
+      } else {
         setDetailItems(r.items)
         setDetailTruncated(r.truncated)
       }
     } catch (e) {
-      if (req === detailReqRef.current) reportIpcError('usage.detail')(e)
+      if (req === detailReqRef.current) {
+        setDetailErr(errText(e, t('common.unknownError')))
+        reportIpcError('usage.detail')(e)
+      }
     } finally {
       if (req === detailReqRef.current) setDetailLoading(false)
     }
   }, [days])
+
+  /** 重试键重发同一发：按 lastDetailRef 记的维度与 id 走回各自的 loader（标题沿用弹窗现题） */
+  const retryDetail = useCallback(() => {
+    const c = lastDetailRef.current
+    if (!c) return
+    const title = detail?.title ?? ''
+    if (c.kind === 'conv') void openDetail(c.id ?? '', title)
+    else void openAsstDetail(c.id, title)
+  }, [detail?.title, openDetail, openAsstDetail])
 
   const currencySymbol = currencySymbolOf(pricing?.currency)
   /**
@@ -212,7 +242,15 @@ export const UsagePanel: React.FC = () => {
     if (exporting) return
     setExporting(true)
     try {
-      const { items, truncated } = await window.pocketai.getUsageDetail(days, EXPORT_LIMIT)
+      // V4-Iter-623：safeHandle 的失败是 resolve 的 {ok:false}——不判就解构出 items=undefined，
+      // `items.length` 抛 TypeError 被 catch 翻成「操作失败：Cannot read properties…」，
+      // 把主进程的原因换成内部崩溃细节。信封先判、原因照说。
+      const dr = await window.pocketai.getUsageDetail(days, EXPORT_LIMIT)
+      if (hasIpcFailed(dr)) {
+        toast.error(t('common.opFailed', { msg: ipcFailText(dr, t('common.unknownError')) }))
+        return
+      }
+      const { items, truncated } = dr
       if (items.length === 0) return
       const csv = buildUsageCsv(items, {
         time: t('usage.colTime'),
@@ -752,6 +790,17 @@ export const UsagePanel: React.FC = () => {
             <div className="flex-1 overflow-y-auto">
               {detailLoading ? (
                 <EmptyState message={t('common.loading')} className="p-8 text-center text-sm text-[var(--color-text-muted)]" />
+              ) : detailErr ? (
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 p-8">
+                  <LoadFailNotice what={detail.title} msg={detailErr} />
+                  <button
+                    data-testid="usage-detail-retry"
+                    className="text-xs underline text-[var(--color-text-muted)]"
+                    onClick={() => void retryDetail()}
+                  >
+                    {t('agent.retryRead')}
+                  </button>
+                </div>
               ) : detailItems.length === 0 ? (
                 <EmptyState message={t('usage.detailEmpty')} className="p-8 text-center text-sm text-[var(--color-text-muted)]" />
               ) : (

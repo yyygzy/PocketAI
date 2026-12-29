@@ -154,6 +154,34 @@ describe('OutboundPanel', () => {
     expect(call?.args[0]).toEqual({ enabled: true, allowedHosts: ['a.example.com', 'b.example.com'] })
   })
 
+  // V4-Iter-623：策略那一发读失败时草稿停在默认值（关闭＋空清单）——这时按保存会把默认值
+  // 写回、抹掉真实的严格 allowlist。保存必须禁用（宁可重开面板重读，不许盲写；与 621② 同口径）。
+  it('策略读失败（信封）：原因照说，保存禁用，一次 setOutboundPolicy 都不发', async () => {
+    stubPocketai({
+      getOutboundEntries: () => entries,
+      getOutboundPolicy: () => ({ ok: false, error: '配置存储不可用' })
+    })
+    mountWithProviders(<OutboundPanel />)
+    await screen.findByText(zh['outbound.entry.modelProviders'])
+    expect(await screen.findByText(/配置存储不可用/)).toBeTruthy()
+    expect((screen.getByTestId('outbound-policy-save') as HTMLButtonElement).disabled).toBe(true)
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('outbound-policy-save'))
+    })
+    expect(pocketaiCalls().some((c) => c.fn === 'setOutboundPolicy')).toBe(false)
+  })
+
+  it('策略读失败（reject）：同样点名并禁用保存', async () => {
+    stubPocketai({
+      getOutboundEntries: () => entries,
+      getOutboundPolicy: () => Promise.reject(new Error('桥不通'))
+    })
+    mountWithProviders(<OutboundPanel />)
+    await screen.findByText(zh['outbound.entry.modelProviders'])
+    expect(await screen.findByText(/桥不通/)).toBeTruthy()
+    expect((screen.getByTestId('outbound-policy-save') as HTMLButtonElement).disabled).toBe(true)
+  })
+
   it('IPC 失败时显示失败原因，不渲染空表', async () => {
     stubPocketai({ getOutboundEntries: () => ({ ok: false, error: '主进程不可用' }) })
     mountWithProviders(<OutboundPanel />)
