@@ -195,12 +195,22 @@ function tryParse(text: string): ExtractedJson {
   }
 }
 
+/**
+ * 括号平衡扫描的总字符预算：每个起点都扫到文本末尾，大量未闭合括号的模型输出
+ * （截断的大 JSON）会让总量呈 O(n²)，把主进程冻在提取这一步。预算耗尽即按
+ * 「提取失败」收口——那种输入本来就不是可解析 JSON，正常量级的输出不受影响。
+ */
+const BALANCE_SCAN_BUDGET_CHARS = 1_000_000
+
 /** 从每一个 `{` / `[` 起点尝试括号平衡提取，第一个能 parse 的胜出。 */
 function scanBalanced(text: string): ExtractedJson {
   let lastDetail = '未找到 JSON 对象或数组'
+  let budget = BALANCE_SCAN_BUDGET_CHARS
   for (let start = 0; start < text.length; start++) {
     const ch = text.charAt(start)
     if (ch !== '{' && ch !== '[') continue
+    budget -= text.length - start
+    if (budget <= 0) break
     const result = tryBalancedFrom(text, start)
     if (result.ok) return result
     lastDetail = result.detail

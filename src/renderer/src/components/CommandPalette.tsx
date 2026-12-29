@@ -78,8 +78,11 @@ export const CommandPalette: React.FC = () => {
     ]).then(([chatR, asstR, kbR]) => {
       if (cancelled) return
       const chat = chatR.status === 'fulfilled' ? chatR.value : []
-      const assistants = asstR.status === 'fulfilled' ? asstR.value : []
-      const kbs = kbR.status === 'fulfilled' ? kbR.value : []
+      // V4-Iter-619：safeHandle 失败时回的是 `{ok:false}` 信封而不是数组——chat 有 Array.isArray
+      // 兜底，assistants/kbs 没有，`for (const a of {ok:false})` 抛 TypeError 会把整段 .then
+      // 打断：面板永远停在「加载中」，连不依赖 IPC 的模块组也一起消失。与 chat 同口径判形。
+      const assistants = asstR.status === 'fulfilled' && Array.isArray(asstR.value) ? asstR.value : []
+      const kbs = kbR.status === 'fulfilled' && Array.isArray(kbR.value) ? kbR.value : []
       const next: PaletteItem[] = buildConversationItems(Array.isArray(chat) ? chat : [], CONV_PREVIEW_LIMIT)
       for (const a of assistants) {
         next.push({ id: a.id, type: 'assistant', title: assistantDisplayName(a, t), subtitle: assistantDisplayDescription(a, t) || undefined })

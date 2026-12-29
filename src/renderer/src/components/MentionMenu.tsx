@@ -23,7 +23,9 @@ export const MentionMenu: React.FC<Props> = ({ items, activeIndex, onHover, onPi
   const listRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    const el = listRef.current?.children[activeIndex] as HTMLElement | undefined
+    // V4-Iter-619：children 里混着组标题与分隔线（非 option 节点），按下标取会错位一格起——
+    // activeIndex=0 滚的是「最近文件」标题，往后滚到的是上一项。按 role 过滤后再取。
+    const el = listRef.current?.querySelectorAll('[role="option"]')[activeIndex] as HTMLElement | undefined
     el?.scrollIntoView({ block: 'nearest' })
   }, [activeIndex])
 

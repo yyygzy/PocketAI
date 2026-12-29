@@ -580,7 +580,9 @@ describe('§364 闸门：waitFor 的门不许等 A、断言却读 B（屏）', (
       // 选文件后预览就绪、安装结果页上屏（×2 处），门里均按「存在」读屏。
       // U-06 拖入即安装补测：+4 颗（拖入后预览页挂上、结果页上屏、错误态 pick 解禁、读取中防重入门回读），
       // 同样按「存在/禁用态」读屏；合计 8 颗，上限＝现数，不留余量。
-      'tests/mcpb-modal.test.tsx': 8,
+      // V4-Iter-619 补账（历史欠账，非本批新增）：后续用例再加 2 颗（结果页上屏、pick 解禁），
+      // 逐条过目仍是「存在/禁用态」读屏；8→10，上限＝现数，不留余量。
+      'tests/mcpb-modal.test.tsx': 10,
       // P2-1 首页状态：点亮/熄灭那一发落地后读屏，按存在断；仅 1 颗，上限＝现数，不留余量。
       'tests/p2-1-home-status.test.tsx': 1,
       // P2-2 维护任务开关/间隔：四颗门分别等设置读回、保存成功、非法间隔回包、关闭态文案落地，
@@ -714,7 +716,9 @@ describe('§364 闸门：waitFor 的门不许等 A、断言却读 B（屏）', (
       'tests/title-gen-structured.test.ts': 5,
       // V4-Iter-467：新增「高成本只展示」用例——挂载后等空态、切注册表后等 web_search 到货，
       // 两颗都按存在读屏；上限 7→9，上限＝现数，不留余量。
-      'tests/tool-policy-screen-417.test.tsx': 9,
+      // V4-Iter-619 补账（历史欠账，非本批新增）：后续批次又各补了门（读失败回退、mcp_proto 到货等），
+      // 逐条过目全部是「门内 toBeTruthy 等屏」的存在型；9→11，上限＝现数，不留余量。
+      'tests/tool-policy-screen-417.test.tsx': 11,
       'tests/update-panel-restart-312.test.tsx': 3,
       // 记忆来源面板（既有缺口，本次补登记）：列表与「来自会话」两发读库都在挂载后落地。
       // 上限＝现数 4，不留余量。
@@ -740,7 +744,15 @@ describe('§364 闸门：waitFor 的门不许等 A、断言却读 B（屏）', (
       // 上限＝现数 1，不留余量。
       'tests/usage-detail-race.test.tsx': 1,
       // 记忆冲突审计视图：重试/删除/空态各等一次异步落定，现数 4，不留余量。
-      'tests/memory-conflict-list-ipc-stage5-3.test.tsx': 4
+      'tests/memory-conflict-list-ipc-stage5-3.test.tsx': 4,
+      // V4-Iter-619 补登记（历史欠账，非本批新增）：四个既有文件的门逐条过目——
+      // hardening-577/579 是文件内自写的 waitFor 轮询桩调用计数（H.tokenCalls），门后不读屏；
+      // mcpb-panel-drop 两颗都等拖拽提示文案上屏（存在型）；module-hardening-546 是
+      // vi.waitFor 等桩调用计数。全部与「门等 A、断言读 B」不同族。上限＝现数，不留余量。
+      'tests/hardening-577.test.ts': 1,
+      'tests/hardening-579.test.ts': 1,
+      'tests/mcpb-panel-drop.test.tsx': 2,
+      'tests/module-hardening-546.test.ts': 1
     }
     const sum = Object.values(PER_FILE_AWAITS).reduce((a, b) => a + b, 0)
     expect(sum, '逐文件合计必须等于总量（两套读法同源）').toBe(ALL.awaits)

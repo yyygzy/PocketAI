@@ -217,4 +217,18 @@ describe('extractJson', () => {
     expect(result.ok).toBe(true)
     if (result.ok) expect(result.value).toEqual({ a: '这里有个 } 和 ]', b: [1, 2] })
   })
+
+  it('V4-Iter-619：海量未闭合括号按预算封顶收口，不再逐起点全量扫描', () => {
+    const t0 = Date.now()
+    const result = extractJson('{'.repeat(300_000))
+    expect(result).toMatchObject({ ok: false, detail: 'JSON 括号未闭合' })
+    // 修复前：30 万个起点各扫到文末＝O(n²)，本机会跑进分钟级把主进程冻住
+    expect(Date.now() - t0, '扫描总量必须被预算封顶').toBeLessThan(3000)
+  })
+
+  it('V4-Iter-619：预算内的正常输出（长前缀 + 合法 JSON）不受影响', () => {
+    const result = extractJson('前缀'.repeat(2000) + '{"a":1}')
+    expect(result.ok).toBe(true)
+    if (result.ok) expect(result.value).toEqual({ a: 1 })
+  })
 })
