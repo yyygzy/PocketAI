@@ -18,7 +18,7 @@ import { modelWindowKey } from '../../../../shared/model-window'
 import { MODEL_WINDOW_MAX_TOKENS, MODEL_WINDOW_MIN_TOKENS } from '../../../../shared/model-window'
 import { useI18n } from '../../i18n'
 import { useToast } from '../../components/ToastProvider'
-import { hasIpcFailed, ipcFailText, logIpcError, reportIpcError } from '../../utils/ipc'
+import { hasIpcFailed, ipcFailText, logIpcError } from '../../utils/ipc'
 import { errText } from '../../utils/error'
 
 export interface AgentModelExtras {
@@ -138,7 +138,11 @@ export function useAgentModelExtras(
         setModelWindowsUnread(null)
         setModelWindows(res)
       })
-      .catch(reportIpcError('agent.getModelContextWindows'))
+      // V4-Iter-625：reject 面与信封面同口径——读不到要留 unread 原因，不许演成"没设过"
+      .catch((e: unknown) => {
+        setModelWindowsUnread(errText(e, t('agent.unknownError')))
+        logIpcError('agent.getModelContextWindows', e)
+      })
   }, [t])
 
   /** 当前选中模型声明的窗口；null=未设（引擎那一侧自动识别本地窗口，读不到按保守默认） */
@@ -173,7 +177,10 @@ export function useAgentModelExtras(
           setModelWindows(res.windows)
           setModelWindowsUnread(null)
         })
-        .catch(reportIpcError('agent.setModelContextWindow'))
+        .catch((e: unknown) => {
+          toast.error(errText(e, t('agent.unknownError')))
+          logIpcError('agent.setModelContextWindow', e)
+        })
     },
     [providerId, model, toast, t]
   )
@@ -191,7 +198,11 @@ export function useAgentModelExtras(
         setFallbackUnread(null)
         setFallbackTargets(res)
       })
-      .catch(reportIpcError('agent.getFallbackTargets'))
+      // V4-Iter-625：同上——reject 面也要把原因留在 fallbackUnread
+      .catch((e: unknown) => {
+        setFallbackUnread(errText(e, t('agent.unknownError')))
+        logIpcError('agent.getFallbackTargets', e)
+      })
   }, [t])
 
   /** 当前选中那台模型的备用；null=没设过 */
@@ -234,7 +245,10 @@ export function useAgentModelExtras(
           setFallbackTargets(res.targets)
           setFallbackUnread(null)
         })
-        .catch(reportIpcError('agent.setFallbackTarget'))
+        .catch((e: unknown) => {
+          toast.error(errText(e, t('agent.unknownError')))
+          logIpcError('agent.setFallbackTarget', e)
+        })
     },
     [providerId, model, toast, t]
   )
@@ -255,7 +269,10 @@ export function useAgentModelExtras(
           setTextProtocolModels(Array.isArray(list) ? list : [])
           setTextProtocolUnread(null)
         })
-        .catch(reportIpcError('agent.setAgentTextProtocol'))
+        .catch((e: unknown) => {
+          toast.error(errText(e, t('agent.unknownError')))
+          logIpcError('agent.setAgentTextProtocol', e)
+        })
     },
     [providerId, model, toast, t]
   )
@@ -275,7 +292,10 @@ export function useAgentModelExtras(
           setThinkingDisabledModels(Array.isArray(list) ? list : [])
           setThinkingUnread(null)
         })
-        .catch(reportIpcError('agent.setAgentThinkingDisabled'))
+        .catch((e: unknown) => {
+          toast.error(errText(e, t('agent.unknownError')))
+          logIpcError('agent.setAgentThinkingDisabled', e)
+        })
     },
     [providerId, model, toast, t]
   )

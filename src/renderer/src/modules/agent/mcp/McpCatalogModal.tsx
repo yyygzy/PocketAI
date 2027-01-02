@@ -263,6 +263,11 @@ export const McpCatalogModal: React.FC<Props> = ({ onClose, onChanged }) => {
         toast.success(t('agent.catalogConnected'))
       }
       await loadRecords()
+    } catch (e) {
+      // V4-Iter-625：reject 面与 handleInstall 同口径——桥层抛错也要在卡片点名，不许变成 unhandled rejection
+      const msg = errText(e, t('common.unknownError'))
+      setEntryErrors((prev) => ({ ...prev, [entry.id]: msg }))
+      toast.error(t('agent.catalogStartFailed', { msg }))
     } finally {
       setBusyId(null)
     }

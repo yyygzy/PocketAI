@@ -6,7 +6,7 @@
 // · 二级项右侧带 ›，点开在本浮层内换页（不用第二层定位，窄窗口下不会压住父菜单）；
 // · 「读不到」的句子**不进本浮层**：浮层一关句子就没了＝替这次失败闭嘴（§222／§268）。
 //   技能／知识库／工具那几发的失败句由 Composer 渲染在输入框上方；这里只负责让"再点那一格"就是重发。
-import React, { useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useState } from 'react'
 import { isThinkingCapableModel } from '../../../../shared/thinking-models'
 import type { ModelStrategy } from '../../../../shared/types'
 import type {
@@ -25,6 +25,9 @@ import {
 import { useI18n } from '../../i18n'
 import { enabledModelsOf } from '../../../../shared/provider-models'
 import { FloatingPanel } from '../../components/FloatingPanel'
+import { useToast } from '../../components/ToastProvider'
+import { hasIpcFailed, ipcFailText, logIpcError } from '../../utils/ipc'
+import { errText } from '../../utils/error'
 import { Select } from '../../components/Select'
 import { AgentToolBars, agentToolSummary } from './AgentToolBars'
 import type { AgentToolConfigs } from './useAgentToolConfigs'
@@ -111,6 +114,7 @@ export const ComposerPlusMenu: React.FC<Props> = ({
   tools
 }) => {
   const { t } = useI18n()
+  const toast = useToast()
   const [view, setView] = useState<View>('main')
   // 窗口/备用两页的草稿（打开那一页时灌当前值；不打开就不建）
   const [windowDraft, setWindowDraft] = useState('')
@@ -118,16 +122,48 @@ export const ComposerPlusMenu: React.FC<Props> = ({
   const [fallbackDraftModel, setFallbackDraftModel] = useState('')
   // 模型策略：mount 时读 app_config，用户点选后写回
   const [strategy, setStrategy] = useState<ModelStrategy>('cloudOnly')
+  // V4-Iter-625：读失败时不能把默认 'cloudOnly' 演成"当前就是线上模型模式"——原因留在策略页
+  const [strategyUnread, setStrategyUnread] = useState<string | null>(null)
+
+  const loadStrategy = useCallback(() => {
+    void window.pocketai
+      .getAppConfig('model_strategy')
+      .then((v: unknown) => {
+        if (hasIpcFailed(v)) {
+          setStrategyUnread(ipcFailText(v, t('common.unknownError')))
+          return
+        }
+        setStrategyUnread(null)
+        if (typeof v === 'string' && isModelStrategy(v)) setStrategy(v)
+      })
+      .catch((e: unknown) => {
+        setStrategyUnread(errText(e, t('common.unknownError')))
+        logIpcError('composer.modelStrategyGet', e)
+      })
+  }, [t])
 
   // 关闭即回到首层；打开时刷新模型策略（可能被别的地方改过）
   useEffect(() => {
     if (!open) setView('main')
-    else {
-      void window.pocketai.getAppConfig('model_strategy').then((v: unknown) => {
-        if (typeof v === 'string' && isModelStrategy(v)) setStrategy(v)
-      })
+    else loadStrategy()
+  }, [open, loadStrategy])
+
+  /** 点选策略：先写库、成功才改本地选中态并回主视图；失败留在策略页并说原因 */
+  const pickStrategy = async (s: ModelStrategy): Promise<void> => {
+    try {
+      const r = await window.pocketai.setAppConfig('model_strategy', s)
+      if (hasIpcFailed(r)) {
+        toast.error(t('common.opFailed', { msg: ipcFailText(r, t('common.unknownError')) }))
+        return
+      }
+      setStrategy(s)
+      setStrategyUnread(null)
+      setView('main')
+    } catch (e) {
+      toast.error(t('common.opFailed', { msg: errText(e, t('common.unknownError')) }))
+      logIpcError('composer.modelStrategySet', e)
     }
-  }, [open])
+  }
 
   if (!open) return null
 
@@ -717,6 +753,19 @@ export const ComposerPlusMenu: React.FC<Props> = ({
         <div>
           {back(t('composer.plus.strategy'))}
           <div className="p-3">
+            {strategyUnread && (
+              <div className="mb-2 flex items-center gap-2 text-[11px] text-[var(--color-danger)]">
+                <span>
+                  {t('common.loadFailedDefaults', {
+                    what: t('composer.plus.strategy'),
+                    msg: strategyUnread
+                  })}
+                </span>
+                <button type="button" className="underline shrink-0" onClick={loadStrategy}>
+                  {t('agent.retryConnect')}
+                </button>
+              </div>
+            )}
             <div className="flex flex-wrap gap-1.5">
               {STRATEGIES.map((s) => (
                 <button
@@ -724,11 +773,7 @@ export const ComposerPlusMenu: React.FC<Props> = ({
                   type="button"
                   className={chipCls(strategy === s)}
                   title={t(`modelStrategy.mode.${s}.desc`)}
-                  onClick={() => {
-                    setStrategy(s)
-                    void window.pocketai.setAppConfig('model_strategy', s)
-                    setView('main')
-                  }}
+                  onClick={() => void pickStrategy(s)}
                 >
                   {t(`modelStrategy.mode.${s}.title`)}
                 </button>
